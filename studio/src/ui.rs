@@ -1,0 +1,2264 @@
+//! The window: suite on the left, steps in the middle and values on the right.
+
+use crate::files;
+use crate::theme::{self, Line, ROW, Row, icon, look};
+use eframe::egui::{self, Align, Button, Color32, ComboBox, FontId, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, RichText, ScrollArea, TextEdit, Ui};
+use openguitest_studio::describe::{self, COMPARISONS, Category, OPERATORS, Part};
+use openguitest_studio::edit::{Steps, Type};
+use openguitest_studio::keyword::{Field, Format, Kind, ObjectCheck, Source, Step};
+use openguitest_studio::session::{Place, Problem, Session};
+use openguitest_studio::settings::{Recent, Settings};
+use openguitest_studio::steps::{self, Catalog};
+use openguitest_studio::suite::{self, ListKind, Project, Target, TestItem, file_id};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+#[path = "ui_apps.rs"]
+mod apps_ui;
+#[path = "ui_bar.rs"]
+mod bar_ui;
+#[path = "ui_disk.rs"]
+mod disk_ui;
+#[path = "ui_find.rs"]
+mod find_ui;
+#[path = "ui_columns.rs"]
+mod columns_ui;
+#[path = "ui_dialog.rs"]
+mod dialog_ui;
+#[path = "ui_debug.rs"]
+mod debug_ui;
+#[path = "ui_declared.rs"]
+mod declared_ui;
+#[path = "ui_inspect.rs"]
+mod inspect_ui;
+#[path = "ui_create.rs"]
+mod create_ui;
+#[path = "ui_lists.rs"]
+mod lists_ui;
+#[path = "ui_log.rs"]
+mod log_ui;
+#[path = "ui_log_summary.rs"]
+mod summary_ui;
+#[path = "ui_accept.rs"]
+mod accept_ui;
+#[path = "ui_health.rs"]
+mod health_ui;
+#[path = "ui_taking.rs"]
+mod taking_ui;
+#[path = "ui_mapping.rs"]
+mod mapping_ui;
+#[path = "ui_menu.rs"]
+mod menu_ui;
+#[path = "ui_picture.rs"]
+mod picture_ui;
+#[path = "ui_options.rs"]
+mod options_ui;
+#[path = "ui_palette.rs"]
+mod palette_ui;
+#[path = "ui_plan.rs"]
+mod plan_ui;
+#[path = "ui_properties.rs"]
+mod properties_ui;
+#[path = "ui_regions.rs"]
+mod regions_ui;
+#[path = "ui_run.rs"]
+mod run_ui;
+#[path = "ui_script.rs"]
+mod script_ui;
+#[path = "ui_search.rs"]
+mod search_ui;
+#[path = "ui_steps.rs"]
+mod steps_ui;
+#[path = "ui_table.rs"]
+mod table_ui;
+#[path = "ui_tabs.rs"]
+mod tabs_ui;
+#[path = "ui_updates.rs"]
+mod updates_ui;
+use steps_ui::{contains, step_menu};
+
+/// What is chosen, and is seen in the middle.
+#[derive(Debug, Clone, PartialEq)]
+enum Chosen {
+    /// The projects of the suite.
+    Suite,
+    /// The list of what a project runs.
+    Project(usize),
+    /// One of its entries.
+    Item(usize, Vec<usize>),
+    Keyword(usize, usize),
+    /// Script or table of a project.
+    Part(usize, ListKind, usize),
+    /// Applications, events and others, only to be seen.
+    Extra(usize, usize),
+    /// Results of a run, by their folder.
+    Log(PathBuf),
+    /// Objects of the name mapping of a project.
+    Map(usize),
+    /// Controls of the program that is open.
+    Live,
+}
+
+/// The tree is like the one of TestComplete. The entries of what runs are in the list of each project, in the middle.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum Node {
+    Suite,
+    Project(usize),
+    Item(usize, Vec<usize>),
+    /// The keyword tests of a project, and a folder of them.
+    Tests(usize),
+    Folder(usize, Vec<String>),
+    Keyword(usize, usize),
+    /// All the scripts, or the tables, of a project, and one of them.
+    Parts(usize, ListKind),
+    Part(usize, ListKind, usize),
+    Stores(usize),
+    Map(usize),
+    Extra(usize, usize),
+    /// The runs of the suite, and one of them.
+    Logs,
+    /// Those of a project.
+    LogsOf(String),
+    Log(PathBuf),
+    /// The inspector on the open program: it is not in the tree.
+    Live,
+}
+
+/// What waits for the changes to be saved or lost.
+#[derive(Clone)]
+enum Next {
+    Close,
+    CloseSuite,
+    Open(PathBuf),
+    /// A project, inside a suite.
+    Project(PathBuf, PathBuf),
+}
+
+enum Ask {
+    Unsaved(Next),
+    /// The file changed on the disk; what was going on before.
+    Conflict(PathBuf, Option<Next>),
+    /// The same, without having tried to save it.
+    Changed(PathBuf),
+}
+
+/// What the window with a list is choosing.
+#[derive(Clone, PartialEq)]
+enum Choice {
+    Object(Place),
+    Test,
+    Routine,
+    /// A new step for the test.
+    Step,
+}
+
+struct Picker {
+    choice: Choice,
+    search: String,
+    /// The one that Enter takes, among those found.
+    at: usize,
+    fresh: bool,
+    /// For an object: how it is written, the one of the map that is chosen, and those that are unfolded.
+    text: String,
+    object: Option<usize>,
+    open: HashSet<usize>,
+    /// The routine or the test takes the place of that of the chosen step.
+    instead: bool,
+}
+
+impl Picker {
+    fn new(choice: Choice) -> Picker {
+        Picker { choice, search: String::new(), at: 0, fresh: true, text: String::new(), object: None, open: HashSet::new(), instead: false }
+    }
+}
+
+struct Typing {
+    place: Place,
+    text: String,
+    error: Option<String>,
+}
+
+pub struct Studio {
+    /// What is being dragged from the bar of operations, and its name.
+    adding: Option<(steps_ui::Action, String)>,
+    /// Where the next step goes, when it has been said with the mouse.
+    drop_at: Option<(Vec<usize>, usize)>,
+    palette_search: String,
+    session: Session,
+    /// Suites in the same folder.
+    suites: Vec<PathBuf>,
+    chosen: Option<Chosen>,
+    /// File and project of the test shown.
+    test: Option<(PathBuf, usize)>,
+    step: Option<Vec<usize>>,
+    /// The other end of the selection, among the steps next to `step`.
+    anchor: Option<usize>,
+    /// Steps copied, as text.
+    copied: String,
+    /// The selection is being taken to another place.
+    dragging: bool,
+    /// Names of the project of the test, read when they are needed.
+    catalog: Option<(PathBuf, Catalog)>,
+    picker: Option<Picker>,
+    running: run_ui::Running,
+    /// The log shown, and the runs of the suite.
+    log: Option<log_ui::LogView>,
+    past: Vec<openguitest_studio::log::Past>,
+    inspecting: inspect_ui::Inspecting,
+    updating: Option<mapping_ui::Updating>,
+    taking: Option<taking_ui::Taking>,
+    health: health_ui::Health,
+    /// Going to something by its name, and the routines and the objects that there are.
+    finder: Option<find_ui::Finder>,
+    insides: find_ui::Behind<Vec<find_ui::Named>>,
+    /// Tests that nobody uses in their project.
+    idle: find_ui::Behind<HashSet<(usize, PathBuf)>>,
+    which: Option<bar_ui::Which>,
+    /// The last suite, project or test opened: what is run.
+    last_opened: Option<lists_ui::Identity>,
+    /// What the program had where a test failed.
+    offer: Option<accept_ui::Offer>,
+    failed_table: Option<(PathBuf, openguitest_studio::table::Shown)>,
+    asking: Option<lists_ui::Asking>,
+    /// The window that creates things offers these.
+    creating: Option<create_ui::Adding>,
+    tabs: tabs_ui::Tabs,
+    menus: menu_ui::Menus,
+    /// What is seen of the test, and the variable or parameter chosen.
+    side: declared_ui::Side,
+    declared_row: usize,
+    /// How many tests and scripts use each variable of a project: its file, their names and the numbers.
+    variable_uses: Option<(PathBuf, Vec<String>, Vec<usize>)>,
+    /// A name just made, to be changed.
+    fresh_name: Option<Place>,
+    searching: search_ui::Searching,
+    /// Who uses a program: its list, its name and where.
+    app_uses: Option<apps_ui::Uses>,
+    /// A program to be taken out, that is asked before: its project, its list and its name.
+    app_removing: Option<(usize, PathBuf, String)>,
+    regions: regions_ui::Regions,
+    disk: disk_ui::Disk,
+    /// The program that is seen, in the list of its project.
+    app_row: usize,
+    /// The answer of the runner, while a program is being opened.
+    app_opening: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    /// What is known of the files of the programs.
+    app_files: HashMap<PathBuf, apps_ui::OnDisk>,
+    /// Processes of the programs that are being seen.
+    app_open: apps_ui::Open,
+    /// The chosen one of them.
+    app_process: Option<u32>,
+    /// One to be ended: while it is asked, and while it ends.
+    app_ask: Option<apps_ui::Stopping>,
+    /// What was clicked in the tree, while nothing else is: the keyboard is for it, and not for the steps. With the test and the step of then,
+    /// as with another one the keyboard is for that.
+    in_tree: Option<(Node, Option<(PathBuf, usize)>, Option<Vec<usize>>)>,
+    debugging: debug_ui::Debugging,
+    /// To be taken out, when it is confirmed.
+    removing: Option<Node>,
+    app_stopping: Option<(apps_ui::Stopping, std::sync::mpsc::Receiver<Result<(), String>>)>,
+    /// When the file of settings was looked at, and when it had been written.
+    updates: updates_ui::Updates,
+    /// The colours of Windows, looked at with the settings.
+    windows_light: bool,
+    settings_seen: Option<(std::time::Instant, Option<std::time::SystemTime>)>,
+    /// The window with all of them.
+    options: Option<options_ui::Options>,
+    /// The size that has been given to everything, in percentage.
+    zoomed: u32,
+    script: Option<script_ui::ScriptView>,
+    table: Option<table_ui::TableView>,
+    /// An entry or a project of the tree is being taken to another place.
+    moving: Option<Node>,
+    open_nodes: HashSet<Node>,
+    folded: HashSet<Vec<usize>>,
+    filter: String,
+    search: String,
+    typing: Option<Typing>,
+    message: Option<(bool, String)>,
+    ask: Option<Ask>,
+    save: bool,
+    leaving: bool,
+    recent: Recent,
+    /// Title that the window has now.
+    titled: String,
+    /// Suites offered at the beginning: those that there are around the last ones.
+    offered: Vec<PathBuf>,
+    /// Those of the copy to be changed.
+    /// What is chosen in the tree has to be brought into view.
+    follow_tree: bool,
+    follow_plan: bool,
+    /// The chosen step has to be brought into view.
+    follow: bool,
+}
+
+/// A suite inside the folder with all of them; the names do not matter.
+
+fn name_of(path: &Path) -> String {
+    path.file_stem().unwrap_or_default().to_string_lossy().into()
+}
+
+fn color(category: Category) -> Color32 {
+    match category {
+        Category::Action => look().accent,
+        Category::Check => look().good,
+        Category::Call => look().violet,
+        Category::Flow => look().warn,
+        Category::Note => look().faint,
+        Category::Data => look().data,
+    }
+}
+
+fn category_name(category: Category) -> &'static str {
+    match category {
+        Category::Action => t!("On-screen action"),
+        Category::Check => t!("Check¦group"),
+        Category::Call => t!("Call"),
+        Category::Flow => "Control",
+        Category::Note => t!("Note or log"),
+        Category::Data => t!("Data and waits"),
+    }
+}
+
+fn step_icon(kind: &Kind) -> &'static str {
+    match kind {
+        Kind::Action { property: true, .. } => icon::EDIT,
+        Kind::Action { method, .. } => {
+            let m = method.to_lowercase();
+            if m.contains("click") || m.contains("drag") || m.contains("mouse") {
+                icon::MOUSE
+            } else if m.contains("key") || m.contains("text") {
+                icon::KEYBOARD
+            } else {
+                icon::ACT
+            }
+        }
+        Kind::Menu => icon::LIST,
+        Kind::Script { .. } | Kind::Code => icon::CODE,
+        Kind::Keyword(_) => icon::TEST,
+        Kind::If | Kind::IfObject(_) | Kind::Else => icon::QUESTION,
+        Kind::While | Kind::For => icon::REPEAT,
+        Kind::SetVariable(_) => icon::TAG,
+        Kind::CheckProperty | Kind::CompareProperty => icon::DONE,
+        Kind::CheckTable(_) => icon::TABLE,
+        Kind::CheckPicture(_) => icon::PICTURE,
+        Kind::CheckFile(_) => icon::PAGE,
+        Kind::Comment => icon::COMMENT,
+        Kind::Group => icon::GROUP,
+        Kind::PushFolder | Kind::PopFolder => icon::FOLDER,
+        Kind::Message(_) | Kind::Indicator => icon::INFO,
+        Kind::Delay => icon::TIMER,
+        Kind::RunApp(_) => icon::PLAY,
+        Kind::Process { .. } | Kind::Stop | Kind::Return => icon::STOP,
+        Kind::Try | Kind::Finally => icon::SHIELD,
+        Kind::Unknown(_) => icon::ACTIVITY,
+    }
+}
+
+/// Name of what is shown in the middle, and what is known of it.
+fn heading(ui: &mut Ui, symbol: &str, shade: Color32, name: &str, modified: bool, more: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.label(theme::symbol(symbol, 18.0, shade));
+        // At least the number of steps has to fit beside it.
+        let room = (ui.available_width() - 100.0).max(80.0);
+        ui.scope(|ui| {
+            ui.set_max_width(room);
+            ui.add(egui::Label::new(RichText::new(name).font(FontId::new(18.0, theme::bold())).color(look().strong)).truncate()).on_hover_text(name);
+        });
+        if modified {
+            ui.label(RichText::new(t!("● not saved")).small().color(look().accent));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), more);
+    });
+}
+
+/// In lower case and without accents: nobody looks for them.
+fn folded(text: &str) -> String {
+    text.to_lowercase().chars().map(|c| match c {
+        'á' | 'à' => 'a',
+        'é' | 'è' => 'e',
+        'í' | 'ï' => 'i',
+        'ó' | 'ò' => 'o',
+        'ú' | 'ü' => 'u',
+        c => c,
+    }).collect()
+}
+
+/// How a test that nobody uses is marked, and what is looked for in the tree to see only those.
+const IDLE: &str = n!("unused");
+
+fn matches(text: &str, wanted: &str) -> bool {
+    wanted.is_empty() || folded(text).contains(&folded(wanted))
+}
+
+/// Boxes that a key goes to.
+fn find_box(name: &str) -> egui::Id {
+    egui::Id::unique(("find", name.to_string()))
+}
+
+impl Studio {
+    pub fn new(ctx: &egui::Context, settings: Settings, open: Option<PathBuf>) -> Studio {
+        theme::apply(ctx);
+        let mut s = Studio {
+            adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
+            in_tree: None, debugging: debug_ui::Debugging::default(), removing: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), which: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
+            save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], follow_tree: false, follow_plan: false, follow: false,
+        };
+        if let Some(path) = open {
+            s.open_file(path);
+        }
+        s
+    }
+
+    /// Something that was wrong before the window was there.
+    pub fn complain(&mut self, what: String) {
+        self.message = Some((false, what));
+    }
+
+    /// The colours chosen or, without any, those of Windows.
+    pub(super) fn is_light(&self) -> bool {
+        self.recent.light.unwrap_or(self.windows_light)
+    }
+
+    /// What is chosen in the window, as its file says it now.
+    pub(super) fn read_recent(&mut self) {
+        self.recent.read_again();
+        if self.recent.speak() {
+            // What was found is written in the other language.
+            self.health.known = Default::default();
+            self.message = None;
+        }
+    }
+
+    /// What is known from other times. Without a suite, it goes on where it was.
+    pub fn remember_from(&mut self, recent: Recent) {
+        // What there is around the last ones, for who begins without any.
+        for suite in recent.suites.iter().take(3) {
+            for other in suite::siblings(suite) {
+                if !self.offered.contains(&other) {
+                    self.offered.push(other);
+                }
+            }
+        }
+        self.recent = recent;
+        match self.session.suite.as_ref().map(|s| s.path.clone()) {
+            Some(open) => self.recent.add(&open),
+            None => {
+                let (suite, tabs, test) = (self.recent.suites.first().cloned(), self.recent.tabs.clone(), self.recent.test.clone());
+                if let Some(s) = suite {
+                    self.open_suite(&s);
+                    if self.session.suite.is_some() {
+                        self.reopen(&tabs, test.as_deref());
+                    }
+                }
+            }
+        }
+    }
+
+    /// The size of everything, that is changed from here and also by the keys of the library.
+    fn follow_zoom(&mut self, ctx: &egui::Context) {
+        let wanted = self.recent.zoom.unwrap_or(100);
+        let now = (ctx.zoom_factor() * 100.0).round() as u32;
+        if wanted != self.zoomed {
+            // It is seen in the next frame.
+            ctx.set_zoom_factor(wanted as f32 / 100.0);
+            self.zoomed = wanted;
+        } else if now != wanted && (60..=250).contains(&now) {
+            (self.recent.zoom, self.zoomed) = (Some(now), now);
+            self.recent.save();
+        }
+    }
+
+    /// Notes the window, to open it the same way.
+    fn note_window(&mut self, ctx: &egui::Context) {
+        let (size, maximized, minimized) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.inner_rect.map(|r| [r.width(), r.height()]), v.maximized, v.minimized)
+        });
+        if minimized == Some(true) {
+            return;
+        }
+        if let Some(m) = maximized {
+            self.recent.maximized = m;
+            self.recent.size = size.filter(|_| !m).or(self.recent.size);
+        }
+    }
+
+    fn open_suite(&mut self, path: &Path) {
+        match self.session.open_suite(path) {
+            Ok(()) => {
+                self.recent.add(path);
+                self.tabs = tabs_ui::Tabs::default();
+                self.searching = search_ui::Searching::default();
+                self.forget_known();
+                self.suites = suite::siblings(path);
+                self.open_nodes.clear();
+                self.catalog = None;
+                let projects = self.session.suite.as_ref().map_or(&[][..], |s| &s.projects);
+                // Only the projects in the tree. In their lists, the groups are open.
+                for (p, project) in projects.iter().enumerate() {
+                    self.open_nodes.insert(Node::Suite);
+                    fn groups(p: usize, items: &[TestItem], at: &[usize], out: &mut HashSet<Node>) {
+                        for (i, item) in items.iter().enumerate().filter(|(_, i)| !i.children.is_empty()) {
+                            let path = [at, &[i]].concat();
+                            groups(p, &item.children, &path, out);
+                            out.insert(Node::Item(p, path));
+                        }
+                    }
+                    groups(p, &project.items, &[], &mut self.open_nodes);
+                }
+                (self.chosen, self.test, self.step, self.typing, self.message) = (None, None, None, None, None);
+                (self.script, self.table, self.log) = (None, None, None);
+                self.note_runs();
+                self.choose(Chosen::Suite);
+            }
+            Err(e) => self.message = Some((false, e)),
+        }
+    }
+
+    /// Opens a suite, asking first when something would be lost.
+    fn request(&mut self, next: Next) {
+        if self.commit() && self.session.modified().is_empty() {
+            self.go(next);
+        } else {
+            self.ask = Some(Ask::Unsaved(next));
+        }
+    }
+
+    fn go(&mut self, next: Next) {
+        match next {
+            Next::Close => self.leaving = true,
+            Next::CloseSuite => self.close_suite(),
+            Next::Open(path) => self.open_suite(&path),
+            Next::Project(suite, project) => {
+                self.open_suite(&suite);
+                self.show_project(&project);
+            }
+        }
+    }
+
+    /// Leaves the window as it is without a suite.
+    fn close_suite(&mut self) {
+        self.session = Session::new(std::mem::take(&mut self.session.settings));
+        (self.script, self.table, self.chosen, self.typing, self.catalog) = (None, None, None, None, None);
+        self.show(None);
+        (self.log, self.past) = (None, vec![]);
+        self.open_nodes.clear();
+        self.suites.clear();
+        self.filter.clear();
+        // What was open is still noted, for the next time.
+        self.tabs = tabs_ui::Tabs::default();
+        self.inspecting = inspect_ui::Inspecting::default();
+        self.updating = None;
+        self.taking = None;
+        self.health = health_ui::Health::default();
+        self.forget_known();
+        (self.offer, self.failed_table) = (None, None);
+        self.searching = search_ui::Searching::default();
+    }
+
+    /// Until nobody is reading the files.
+    #[cfg(test)]
+    fn quiet(&mut self) {
+        self.health.known.wait();
+        self.insides.wait();
+        self.idle.wait();
+    }
+
+    /// What was found out of another suite.
+    fn forget_known(&mut self) {
+        self.health.known = find_ui::Behind::default();
+        self.insides = find_ui::Behind::default();
+        self.idle = find_ui::Behind::default();
+        (self.finder, self.which, self.last_opened) = (None, None, None);
+    }
+
+    /// Takes what is being typed. A wrong value stays in its box, with the reason, and gives `false`.
+    fn commit(&mut self) -> bool {
+        if !self.commit_script() {
+            return false;
+        }
+        let Some(mut t) = self.typing.take() else { return true };
+        let Err(e) = self.set(&t.place, &t.text) else { return true };
+        self.message = Some((false, tf!("There is a value that is not valid: {e}. Correct it, or press Esc to leave the one that there was"; e = e)));
+        t.error = Some(e);
+        self.typing = Some(t);
+        false
+    }
+
+    fn set(&mut self, place: &Place, value: &str) -> Result<(), String> {
+        self.message = None;
+        if let Place::DeclaredName(file, variable, i) = place {
+            let others = self.session.rename_declared(file, *variable, *i, value)?;
+            if others > 0 {
+                self.message = Some((true, tf!("Name changed also in {}: plans and tests that give it a value", plan_ui::count(others, t!("more file"), t!("more files")))));
+            }
+            return Ok(());
+        }
+        if self.session.is_secret(place) {
+            // Erased while it was being typed: the one that there was.
+            return if value.is_empty() { Ok(()) } else { self.session.set(place, &openguitest_formats::secrets::hide(value)?) };
+        }
+        self.session.set(place, value)
+    }
+
+    fn save_all(&mut self, next: Option<Next>) {
+        if !self.commit() {
+            return;
+        }
+        match self.session.save_all() {
+            Ok(n) => {
+                self.message = Some((true, match n {
+                    0 => t!("There was nothing to save").into(),
+                    1 => t!("Saved").into(),
+                    n => tf!("{n} files saved"; n = n),
+                }));
+                if let Some(next) = next {
+                    self.go(next);
+                }
+            }
+            Err(Problem::ChangedOnDisk(file)) => self.ask = Some(Ask::Conflict(file, next)),
+            Err(Problem::Other(e)) => self.message = Some((false, tf!("Not saved: {e}"; e = e))),
+        }
+    }
+
+    fn travel(&mut self, back: bool) {
+        self.typing = None;
+        let steps = |s: &Studio| s.test.as_ref().and_then(|(f, _)| s.session.test(f)).map_or(0, |t| t.count());
+        let before = steps(self);
+        let memory = self.remember();
+        let touched = self.session.last_change(!back).to_vec();
+        let file = if back { self.session.undo() } else { self.session.redo() };
+        let lost = self.chosen.is_some();
+        self.recall(memory);
+        if lost && self.chosen.is_none() {
+            // What was being seen is not there now: it had another name, or did not exist.
+            let other = touched.iter().find_map(|f| self.chosen_of_file(f));
+            (self.script, self.table) = (None, None);
+            match other {
+                Some(c) => self.put(c),
+                None => self.show(None),
+            }
+            self.arrive(None);
+        }
+        self.catalog = None;
+        self.reread_script();
+        if steps(self) != before {
+            // The positions of the folded ones are no longer theirs.
+            self.folded.clear();
+        }
+        self.anchor = None;
+        let test = self.test.as_ref().and_then(|(f, _)| self.session.test(f));
+        self.step = self.step.take().filter(|p| test.is_some_and(|t| t.step(p).is_some()));
+        if let Some(f) = file {
+            // What changes is what has to be seen.
+            self.show_changed(&f);
+            let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            self.message = Some((true, tf!("{} in {name}", if back { t!("Undone") } else { t!("Redone") }; name = name)));
+        }
+    }
+
+    /// Several files have changed at once: what is on the screen is read again.
+    fn after_change(&mut self) {
+        self.reread_script();
+        self.catalog = None;
+        self.variable_uses = None;
+    }
+
+    /// Where a test, a script or a table is in the tree.
+    fn chosen_of_file(&self, file: &Path) -> Option<Chosen> {
+        let id = file_id(file);
+        let at = |list: &[suite::Listed]| list.iter().position(|l| file_id(&l.path) == id);
+        self.session.suite.iter().flat_map(|s| &s.projects).enumerate().find_map(|(p, x)| {
+            at(&x.keywords).map(|i| Chosen::Keyword(p, i)).or_else(|| [ListKind::Scripts, ListKind::Tables].into_iter().find_map(|k| Some(Chosen::Part(p, k, at(x.files(k))?))))
+        })
+    }
+
+    fn choose(&mut self, chosen: Chosen) {
+        if !self.commit() {
+            return;
+        }
+        let from = self.leave();
+        self.put(chosen);
+        self.arrive(from);
+    }
+
+    /// Shows something, without its tab.
+    fn put(&mut self, chosen: Chosen) {
+        self.enter_inspector(&chosen);
+        self.follow_tree = true;
+        self.script = None;
+        self.table = None;
+        if let Chosen::Part(p, kind, i) = &chosen {
+            let file = self.session.suite.as_ref().and_then(|s| s.projects.get(*p)?.files(*kind).get(*i)).map(|f| f.path.clone());
+            let (p, kind) = (*p, *kind);
+            self.reveal(&chosen);
+            self.chosen = Some(chosen);
+            self.show(None);
+            if let Some(f) = file {
+                if kind == ListKind::Scripts { self.show_script(p, &f) } else { self.show_table(p, &f) }
+            }
+            return;
+        }
+        self.follow_plan = true;
+        self.reveal(&chosen);
+        let Some(suite) = &self.session.suite else { return };
+        let target = match &chosen {
+            Chosen::Keyword(p, i) => suite.projects[*p].keywords.get(*i).map(|k| (k.path.clone(), *p)),
+            _ => None,
+        };
+        let log = if let Chosen::Log(f) = &chosen { Some(f.clone()) } else { None };
+        self.chosen = Some(chosen);
+        self.show(target);
+        if let Some(f) = log {
+            self.put_log(&f);
+        }
+    }
+
+    /// Opens in the tree, or in the list, what something is in.
+    fn reveal(&mut self, chosen: &Chosen) {
+        let nodes: Vec<Node> = match chosen {
+            Chosen::Suite | Chosen::Live => vec![],
+            Chosen::Map(p) => vec![Node::Suite, Node::Project(*p)],
+            Chosen::Log(f) => {
+                let of = self.past.iter().find(|p| p.folder == *f).and_then(|p| p.of_project());
+                [Node::Logs].into_iter().chain(of.map(|p| Node::LogsOf(p.into()))).collect()
+            }
+            Chosen::Project(_) | Chosen::Extra(..) => vec![Node::Suite],
+            Chosen::Item(p, path) => (1..path.len()).map(|n| Node::Item(*p, path[..n].to_vec())).chain([Node::Suite]).collect(),
+            Chosen::Keyword(p, i) => {
+                let folder = self.session.suite.as_ref().and_then(|s| Some(s.projects.get(*p)?.keywords.get(*i)?.folder.clone())).unwrap_or_default();
+                (1..=folder.len()).map(|n| Node::Folder(*p, folder[..n].to_vec())).chain([Node::Suite, Node::Project(*p), Node::Tests(*p)]).collect()
+            }
+            Chosen::Part(p, kind, _) => [Node::Suite, Node::Project(*p), Node::Parts(*p, *kind)].into_iter().chain((*kind == ListKind::Tables).then_some(Node::Stores(*p))).collect(),
+        };
+        self.open_nodes.extend(nodes);
+        if let Chosen::Extra(p, _) = chosen {
+            self.open_nodes.insert(Node::Project(*p));
+        }
+    }
+
+    fn show(&mut self, target: Option<(PathBuf, usize)>) {
+        self.side = declared_ui::Side::Steps;
+        self.variable_uses = None;
+        self.step = None;
+        self.anchor = None;
+        self.folded.clear();
+        self.search.clear();
+        self.message = None;
+        self.test = None;
+        if let Some((path, project)) = target {
+            match self.session.open_test(&path) {
+                Ok(()) => {
+                    self.test = Some((path, project));
+                    // To know what is missing.
+                    self.catalog();
+                }
+                Err(e) => self.message = Some((false, e)),
+            }
+        }
+    }
+
+    /// Shows a test by its name in the list, or by the one of its file, and one of its steps by its number.
+    pub fn go_to(&mut self, name: &str, step: Option<usize>) {
+        fn find(items: &[TestItem], name: &str) -> Option<Vec<usize>> {
+            items.iter().enumerate().find_map(|(i, item)| {
+                if !item.group && item.name.eq_ignore_ascii_case(name) {
+                    return Some(vec![i]);
+                }
+                find(&item.children, name).map(|rest| [&[i], &rest[..]].concat())
+            })
+        }
+        let projects = || self.session.suite.iter().flat_map(|s| &s.projects).enumerate();
+        // `@` is the suite, and `@Name` what a project runs.
+        if let Some(project) = name.strip_prefix('@') {
+            let (project, part) = project.split_once('/').map_or((project, None), |(p, x)| (p, Some(x)));
+            let extra = |p: &Project| p.extras.iter().position(|x| part == Some(plan_ui::extra_name(x.kind).0));
+            let map = |p: &Project| part.is_some() && p.maps.last().map(|m| name_of(m)).as_deref() == part;
+            let of_map = projects().find(|(_, p)| p.name.eq_ignore_ascii_case(project) && map(p)).map(|(p, _)| Chosen::Map(p));
+            let found = if project.is_empty() { Some(Chosen::Suite) } else if of_map.is_some() { of_map } else if part.is_some() { projects().find(|(_, p)| p.name.eq_ignore_ascii_case(project)).and_then(|(i, p)| Some(Chosen::Extra(i, extra(p)?))) } else { projects().find(|(_, p)| p.name.eq_ignore_ascii_case(project)).map(|(p, _)| Chosen::Project(p)) };
+            match found {
+                Some(c) => self.choose(c),
+                None => self.message = Some((false, tf!("The suite does not have the project {project}"; project = project))),
+            }
+            return;
+        }
+        // The test, better where it runs; if not, an entry with that name.
+        let tests = || projects().filter_map(|(p, x)| Some((p, x, x.keywords.iter().position(|k| k.name.eq_ignore_ascii_case(name))?)));
+        let item = tests().find(|(_, x, i)| !x.entries_of(&x.keywords[*i]).is_empty()).or_else(|| tests().next()).map(|(p, _, i)| Chosen::Keyword(p, i));
+        let other = || projects().find_map(|(p, project)| {
+            let path = find(&project.items, name)?;
+            Some(match project.target(project.item(&path)?) {
+                Some(Target::Keyword(k)) => Chosen::Keyword(p, project.keywords.iter().position(|x| x.key == k.key)?),
+                _ => Chosen::Item(p, path),
+            })
+        });
+        // Also a routine, `Unit.Routine`, and a table.
+        let routine = name.split_once('.').and_then(|(u, r)| projects().find(|(_, p)| p.scripts.iter().any(|s| s.name.eq_ignore_ascii_case(u))).map(|(p, _)| (p, u, r)));
+        let table = projects().find(|(_, p)| p.tables.iter().any(|t| t.name.eq_ignore_ascii_case(name))).map(|(p, _)| p);
+        let Some(chosen) = item.or_else(other) else {
+            match (routine, table) {
+                (Some((p, u, r)), _) => return self.open_routine(p, u, r),
+                (_, Some(p)) => return self.open_table_named(p, name),
+                _ => {}
+            }
+            self.message = Some((false, tf!("The suite has no test called {name}"; name = name)));
+            return;
+        };
+        self.choose(chosen);
+        self.step = self.step_rows().into_iter().find(|r| Some(r.number) == step).map(|r| r.path);
+        self.follow = self.step.is_some();
+    }
+
+    /// Follows a step that calls another test.
+    fn open_called(&mut self, project: usize, name: &str) {
+        let Some(suite) = &self.session.suite else { return };
+        match suite.projects[project].keywords.iter().position(|k| k.name.eq_ignore_ascii_case(name)) {
+            Some(i) => {
+                self.choose(Chosen::Keyword(project, i));
+            }
+            None => self.message = Some((false, tf!("The project has no test called {name}"; name = name))),
+        }
+    }
+}
+
+impl Drop for Studio {
+    fn drop(&mut self) {
+        self.recent.save();
+    }
+}
+
+fn trouble_color(level: openguitest_studio::health::Level) -> Color32 {
+    if level == openguitest_studio::health::Level::Error { look().bad } else { look().warn }
+}
+
+impl eframe::App for Studio {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.window(ui);
+    }
+}
+
+impl Studio {
+    fn window(&mut self, ui: &mut Ui) {
+        let ctx = ui.ctx().clone();
+        self.keys(&ctx);
+        if ctx.input(|i| i.viewport().close_requested()) && !self.leaving {
+            if !self.commit() || !self.session.modified().is_empty() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.ask = Some(Ask::Unsaved(Next::Close));
+            }
+        }
+        self.note_window(&ctx);
+        self.watch_settings();
+        self.follow_disk(&ctx);
+        self.follow_updates(&ctx);
+        self.follow_zoom(&ctx);
+        if look().dark == self.is_light() {
+            theme::paint(&ctx, self.is_light());
+            // Its colours are kept with the text.
+            if let Some(v) = &mut self.script {
+                v.look();
+            }
+        }
+        self.title(&ctx);
+        let margin = |x: i8, y: i8| Frame::new().inner_margin(Margin::symmetric(x, y));
+        egui::Panel::top("menus").frame(margin(6, 1).fill(look().back)).show(ui, |ui| self.menu_bar(ui));
+        egui::Panel::top("top").frame(margin(10, 6).fill(look().panel)).show(ui, |ui| self.top(ui));
+        #[cfg(not(test))]
+        theme::title_bar();
+        self.follow_run(&ctx);
+        self.follow_halt();
+        self.follow_program(&ctx);
+        if self.session.suite.is_some() && self.health.known.follow(&self.session, &ctx, Session::troubles) {
+            ctx.request_repaint();
+        }
+        if self.session.suite.is_some() && self.idle.follow(&self.session, &ctx, Session::idle_files) {
+            ctx.request_repaint();
+        }
+        let alarm = matches!(self.message, Some((false, _)));
+        egui::Panel::bottom("status").frame(margin(12, 3).fill(if alarm { look().alarm } else { look().panel })).show(ui, |ui| self.status_bar(ui));
+        let suite = self.session.suite.is_some();
+        if suite {
+            egui::Panel::left("suite").frame(margin(8, 8).fill(look().panel)).default_size(330.0).size_range(240.0..=700.0).show(ui, |ui| self.tree(ui));
+        }
+        if self.running.shown {
+            egui::Panel::bottom("run").frame(margin(12, 8).fill(look().panel)).default_size(220.0).size_range(130.0..=700.0).show(ui, |ui| self.run_panel(ui));
+        }
+        if suite && self.searching.shown {
+            egui::Panel::bottom("search").frame(margin(12, 8).fill(look().panel)).default_size(260.0).size_range(120.0..=700.0).show(ui, |ui| self.search_panel(ui));
+        }
+        if suite && self.health.shown {
+            egui::Panel::bottom("health").frame(margin(12, 8).fill(look().panel)).default_size(260.0).size_range(120.0..=700.0).show(ui, |ui| self.health_panel(ui));
+        }
+        // The other parts have everything in the middle.
+        // Going to a step shows the steps.
+        if self.follow {
+            self.side = declared_ui::Side::Steps;
+        }
+        let steps = self.side == declared_ui::Side::Steps;
+        // Of the suite there is nothing to say: its table needs the room.
+        if suite && steps && !self.recent.no_values && !matches!(self.chosen, Some(Chosen::Suite | Chosen::Extra(..) | Chosen::Log(_) | Chosen::Map(_) | Chosen::Live)) {
+            egui::Panel::right("values").frame(margin(12, 10).fill(look().panel)).default_size(370.0).size_range(300.0..=700.0).show(ui, |ui| self.values(ui));
+        }
+        if suite && (!self.tabs.list.is_empty() || self.can_travel(true)) {
+            egui::Panel::top("tabs").frame(margin(2, 0).fill(look().panel)).show(ui, |ui| self.tab_bar(ui));
+        }
+        if self.session.suite.as_ref().is_some_and(|s| self.session.locked(&s.path)) && !matches!(self.chosen, Some(Chosen::Log(_))) {
+            egui::Panel::top("locked").frame(margin(12, 4).fill(look().notice)).show(ui, apps_ui::locked_bar);
+        }
+        let plan = matches!(self.chosen, Some(Chosen::Project(_) | Chosen::Item(..)));
+        if suite && (self.test.is_some() || plan) && self.script.is_none() && self.table.is_none() {
+            egui::Panel::bottom("sides").frame(margin(0, 0).fill(look().panel)).show(ui, |ui| self.sides(ui));
+        }
+        if suite && self.log.is_some() && matches!(self.chosen, Some(Chosen::Log(_))) {
+            egui::Panel::bottom("log sides").frame(margin(0, 0).fill(look().panel)).show(ui, |ui| self.log_sides(ui));
+        }
+        egui::CentralPanel::no_frame().frame(margin(12, 10).fill(look().back)).show(ui, |ui| if suite { self.steps(ui) } else { self.start_page(ui) });
+        self.picking(&ctx);
+        self.finding(&ctx);
+        self.which_suite(&ctx);
+        self.follow_inspector(&ctx);
+        self.spy_window(&ctx);
+        self.recording_window(&ctx);
+        self.asked(&ctx);
+        self.questions(&ctx);
+        self.help_window(&ctx);
+        self.options_window(&ctx);
+        self.stop_window(&ctx);
+        self.remove_app_window(&ctx);
+        self.region_window(&ctx);
+        self.remove_window(&ctx);
+        self.clean_window(&ctx);
+        // At the end, when the box that had the focus has already given its value.
+        if std::mem::take(&mut self.save) {
+            self.save_all(None);
+        }
+        if self.leaving {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+}
+
+// ---- keyboard and top bar -------------------------------------------------------------------
+
+impl Studio {
+    fn keys(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            self.in_tree = None;
+        }
+        if self.removing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.app_removing.is_some() || self.regions.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some()) {
+            return;
+        }
+        let pressed = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
+        self.save |= pressed(Modifiers::CTRL, Key::S);
+        if pressed(Modifiers::CTRL, Key::O) {
+            self.choose_suite();
+        }
+        if pressed(Modifiers::NONE, Key::F2) {
+            self.rename_chosen();
+        }
+        if pressed(Modifiers::NONE, Key::F1) {
+            self.menus.help = Some(menu_ui::Help::Keys);
+        }
+        if pressed(Modifiers::CTRL, Key::Comma) {
+            self.open_options(0);
+        }
+        if pressed(Modifiers::CTRL, Key::P) {
+            self.open_finder();
+        }
+        // The one with Shift first: the other one would take it.
+        if pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::H) {
+            self.open_replace(ctx);
+        }
+        if pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::F) {
+            self.open_search(ctx);
+        }
+        self.halt_keys(ctx, &pressed);
+        if pressed(Modifiers::SHIFT, Key::F4) {
+            self.next_found(-1);
+        } else if pressed(Modifiers::NONE, Key::F4) {
+            self.next_found(1);
+        }
+        if pressed(Modifiers::SHIFT, Key::F8) {
+            self.next_error(false);
+        } else if pressed(Modifiers::NONE, Key::F8) {
+            self.next_error(true);
+        }
+        if pressed(Modifiers::CTRL, Key::F) {
+            self.log_details();
+            ctx.memory_mut(|m| m.request_focus(find_box(self.find_name())));
+        }
+        if self.script.is_some() && pressed(Modifiers::CTRL, Key::G) {
+            ctx.memory_mut(|m| m.request_focus(find_box("line")));
+        }
+        if pressed(Modifiers::CTRL, Key::W) {
+            self.close_current_tab();
+        }
+        // The one with Shift first: the other one would take it.
+        if pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) || pressed(Modifiers::CTRL, Key::PageUp) {
+            self.next_tab(-1);
+        } else if pressed(Modifiers::CTRL, Key::Tab) || pressed(Modifiers::CTRL, Key::PageDown) {
+            self.next_tab(1);
+        }
+        let button = |b| ctx.input(|i| i.pointer.button_pressed(b));
+        if pressed(Modifiers::CTRL | Modifiers::ALT, Key::ArrowLeft) || button(egui::PointerButton::Extra1) {
+            self.go_back(true);
+        }
+        if pressed(Modifiers::CTRL | Modifiers::ALT, Key::ArrowRight) || button(egui::PointerButton::Extra2) {
+            self.go_back(false);
+        }
+        if pressed(Modifiers::CTRL, Key::F5) {
+            self.run_part_or_say(false);
+        } else if pressed(Modifiers::NONE, Key::F10) {
+            self.run_part_or_say(true);
+        }
+        if pressed(Modifiers::SHIFT, Key::F5) {
+            self.stop_run();
+        } else if pressed(Modifiers::NONE, Key::F5) {
+            self.run_target();
+        }
+        if ctx.memory(|m| m.focused().is_some()) {
+            // The box being typed in has its own undo and its own arrows.
+            return;
+        }
+        if pressed(Modifiers::CTRL, Key::Z) {
+            self.travel(true);
+        }
+        if pressed(Modifiers::CTRL, Key::Y) || pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::Z) {
+            self.travel(false);
+        }
+        match self.in_tree.clone().filter(|(_, test, step)| (test, step) == (&self.test, &self.step)) {
+            Some((node, ..)) if pressed(Modifiers::NONE, Key::Delete) => self.ask_to_remove(node),
+            _ => {}
+        }
+        self.step_keys(ctx, &pressed);
+        let by = i32::from(pressed(Modifiers::NONE, Key::ArrowDown)) - i32::from(pressed(Modifiers::NONE, Key::ArrowUp));
+        if by != 0 {
+            self.in_tree = None;
+            if let Some(v) = self.log.as_mut().filter(|_| matches!(self.chosen, Some(Chosen::Log(_)))) {
+                return v.go_along(by as isize);
+            }
+            let rows = self.step_rows();
+            let at = rows.iter().position(|r| Some(&r.path) == self.step.as_ref());
+            let to = at.map_or(0, |a| a.saturating_add_signed(by as isize)).min(rows.len().saturating_sub(1));
+            if let Some(r) = rows.get(to).filter(|_| self.commit()) {
+                self.step = Some(r.path.clone());
+                self.anchor = None;
+                self.follow = true;
+            }
+        }
+    }
+
+    /// The suite in the title of the window, with a mark when there is something to save.
+    fn title(&mut self, ctx: &egui::Context) {
+        let name = self.session.suite.as_ref().map(|s| format!("{} · ", s.name)).unwrap_or_default();
+        let mark = if self.session.modified().is_empty() { "" } else { "● " };
+        let title = format!("{mark}{name}OpenGUITest Studio");
+        if title != self.titled {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.titled = title;
+        }
+    }
+
+    /// At the bottom: what has just happened and, on the right, where one is.
+    fn status_bar(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.session.suite.as_ref().is_some_and(|s| self.session.locked(&s.path)) {
+                    ui.label(RichText::new(t!("Read-only")).small().color(look().warn)).on_hover_text(t!("The file of the suite is marked as read-only in its Windows properties"));
+                    ui.label(theme::symbol(icon::LOCK, 12.0, look().warn));
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| match &self.message {
+                    Some((good, text)) => {
+                        let (symbol, shade) = if *good { (icon::DONE, look().good) } else { (icon::ERROR, look().bad) };
+                        ui.label(theme::symbol(symbol, 13.0, shade));
+                        ui.add(egui::Label::new(RichText::new(text).color(if *good { look().text } else { look().strong })).truncate()).on_hover_text(text);
+                    }
+                    None => {
+                        let file = self.other_file().or(self.test.as_ref().map(|t| t.0.clone())).or(self.session.suite.as_ref().map(|s| s.path.clone()));
+                        ui.add(egui::Label::new(RichText::new(file.map_or(String::new(), |f| f.display().to_string())).small().color(look().faint)).truncate());
+                    }
+                });
+            });
+        });
+    }
+
+    /// File of what is chosen, when it is not a test.
+    fn other_file(&self) -> Option<PathBuf> {
+        let suite = self.session.suite.as_ref()?;
+        match self.chosen.as_ref()? {
+            Chosen::Suite | Chosen::Keyword(..) | Chosen::Live => None,
+            Chosen::Map(p) => suite.projects.get(*p)?.maps.last().cloned(),
+            Chosen::Log(folder) => Some(folder.clone()),
+            Chosen::Project(p) | Chosen::Item(p, _) => suite.projects.get(*p).map(|p| p.path.clone()),
+            Chosen::Part(p, kind, i) => suite.projects.get(*p)?.files(*kind).get(*i).map(|f| f.path.clone()),
+            Chosen::Extra(p, e) => suite.projects.get(*p)?.extras.get(*e).map(|e| e.path.clone()),
+        }
+    }
+
+    /// Without a suite: the last ones, and those that the program runs.
+    fn start_page(&mut self, ui: &mut Ui) {
+        const WIDTH: f32 = 560.0;
+        let mut open = None;
+        let side = ((ui.available_width() - WIDTH) / 2.0).max(0.0);
+        ui.add_space((ui.available_height() * 0.12).min(90.0));
+        ui.horizontal_top(|ui| {
+            ui.add_space(side);
+            ui.vertical(|ui| {
+                ui.set_width(WIDTH.min(ui.available_width()));
+                ui.label(RichText::new("OpenGUITest Studio").font(FontId::new(28.0, theme::bold())).color(look().strong));
+                ui.label(RichText::new(t!("TestComplete suites, without TestComplete")).color(look().dim));
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if ui.add(theme::main_button(icon::OPEN, t!("Open a suite or a project…"))).clicked() {
+                        self.choose_suite();
+                    }
+                    if ui.add(theme::button(icon::SUITE, t!("New suite…"))).clicked() {
+                        self.ask_for_new_suite();
+                    }
+                });
+                ui.add_space(18.0);
+                ScrollArea::vertical().id_salt("start").auto_shrink(false).show(ui, |ui| {
+                    let known: HashSet<PathBuf> = self.recent.suites.iter().map(|s| file_id(s)).collect();
+                    let others: Vec<PathBuf> = self.offered.iter().filter(|s| !known.contains(&file_id(s))).cloned().collect();
+                    for (title, list) in [(t!("Recent"), &self.recent.suites), (t!("Near the recent ones"), &others)] {
+                        if list.is_empty() {
+                            continue;
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(title).font(FontId::new(14.0, theme::bold())).color(look().text));
+                        });
+                        ui.scope(|ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            for s in list {
+                                let mut line = Line::default();
+                                line.plain(&name_of(s), look().strong);
+                                {
+                                    line.small(&format!("   {}", s.parent().unwrap_or(s).display()), look().faint);
+                                }
+                                if theme::row(ui, Row::flat(icon::TEST, look().accent, line)).response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                    open = Some(s.clone());
+                                }
+                            }
+                        });
+                        ui.add_space(14.0);
+                    }
+                });
+            });
+        });
+        if let Some(path) = open {
+            self.open_file(path);
+        }
+    }
+}
+
+// ---- suite ----------------------------------------------------------------------------------
+
+struct TreeRow {
+    node: Node,
+    depth: usize,
+    fold: Option<bool>,
+    line: Line,
+    mark: Color32,
+    icon: &'static str,
+    hint: String,
+    check: Option<bool>,
+    /// In a table: another box, and the other columns.
+    second: Option<bool>,
+    cells: Vec<(f32, Line)>,
+    /// Said at the end of the row.
+    right: String,
+    /// Its colour, when it is not the usual one.
+    tag: Option<Color32>,
+}
+
+impl Studio {
+    fn tree(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            let locked = self.session.suite.as_ref().is_some_and(|s| self.session.locked(&s.path));
+            let width = (ui.available_width() - if locked { 0.0 } else { 98.0 }).max(120.0);
+            ui.add(TextEdit::singleline(&mut self.filter).id(find_box("tree")).hint_text(t!("Search for a test, script or table")).desired_width(width));
+            if !locked {
+                self.list_menu(ui);
+            }
+        });
+        ui.add_space(4.0);
+        let rows = self.tree_rows();
+        if rows.is_empty() {
+            ui.label(RichText::new(t!("No test is called that")).color(look().dim));
+        }
+        let (mut fold, mut choose, mut fix) = (None, None, false);
+        let mut clicked = None;
+        let mut action = None;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let at = rows.iter().position(|r| self.is_chosen(&r.node)).filter(|_| self.follow_tree);
+        self.follow_tree = false;
+        ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, range| {
+            if let Some(at) = at {
+                theme::show_row(ui, at, range.start);
+            }
+            for r in rows.into_iter().skip(range.start).take(range.len()) {
+                let selected = self.is_chosen(&r.node);
+                let done = theme::row(ui, Row { depth: r.depth, fold: r.fold, selected, mark: r.mark, icon: r.icon, line: r.line, right: r.right, tag: r.tag, ..Default::default() });
+                let node = r.node.clone();
+                done.response.context_menu(|ui| action = action.take().or(self.node_menu(ui, &node)));
+                if self.new_button(ui, &node, done.response.rect) {
+                    action = Some((node, lists_ui::Change::New));
+                } else if done.fold_clicked {
+                    fold = Some(r.node);
+                } else if done.response.clicked() {
+                    fix |= done.response.double_clicked();
+                    clicked = Some(r.node.clone());
+                    match r.node {
+                        // They have nothing to show in the middle.
+                        Node::Tests(_) | Node::Folder(..) | Node::Parts(..) | Node::Stores(_) | Node::Logs | Node::LogsOf(_) => fold = Some(r.node),
+                        n => choose = Some(n),
+                    }
+                }
+                if !r.hint.is_empty() {
+                    done.response.on_hover_text_at_pointer(r.hint);
+                }
+            }
+        });
+        if let Some(n) = fold {
+            if !self.open_nodes.remove(&n) {
+                if n == Node::Logs {
+                    self.note_runs();
+                    // The last run, at a glance.
+                    let last = self.past.first().and_then(|p| p.of_project()).map(|p| Node::LogsOf(p.into()));
+                    self.open_nodes.extend(last);
+                }
+                self.open_nodes.insert(n);
+            }
+        }
+        if let Some(n) = choose {
+            self.choose_node(&n, fix);
+        }
+        if let Some(n) = clicked {
+            self.in_tree = Some((n, self.test.clone(), self.step.clone()));
+        }
+        if let Some((node, a)) = action.filter(|_| self.commit()) {
+            self.change_list(&node, a);
+        }
+    }
+
+    /// Shows what a row of the tree has.
+    fn choose_node(&mut self, node: &Node, fix: bool) {
+        let chosen = match node {
+            Node::Suite => Chosen::Suite,
+            Node::Project(p) => Chosen::Project(*p),
+            Node::Item(p, path) => Chosen::Item(*p, path.clone()),
+            Node::Keyword(p, i) => Chosen::Keyword(*p, *i),
+            Node::Part(p, k, i) => Chosen::Part(*p, *k, *i),
+            Node::Extra(p, e) => Chosen::Extra(*p, *e),
+            Node::Log(f) => Chosen::Log(f.clone()),
+            Node::Map(p) => Chosen::Map(*p),
+            Node::Live => Chosen::Live,
+            Node::Tests(_) | Node::Folder(..) | Node::Parts(..) | Node::Stores(_) | Node::Logs | Node::LogsOf(_) => return,
+        };
+        self.choose(chosen);
+        if fix {
+            self.fix_tab();
+        }
+    }
+
+    fn is_chosen(&self, node: &Node) -> bool {
+        match (node, &self.chosen) {
+            (Node::Suite, Some(Chosen::Suite)) => true,
+            (Node::Project(p), Some(Chosen::Project(q) | Chosen::Item(q, _))) => p == q,
+            (Node::Item(p, a), Some(Chosen::Item(q, b))) => p == q && a == b,
+            (Node::Keyword(p, i), Some(Chosen::Keyword(q, j))) => p == q && i == j,
+            (Node::Part(p, k, i), Some(Chosen::Part(q, l, j))) => p == q && k == l && i == j,
+            (Node::Extra(p, e), Some(Chosen::Extra(q, f))) => p == q && e == f,
+            (Node::Log(a), Some(Chosen::Log(b))) => a == b,
+            (Node::Map(p), Some(Chosen::Map(q))) => p == q,
+            _ => false,
+        }
+    }
+
+    fn tree_rows(&self) -> Vec<TreeRow> {
+        let Some(suite) = &self.session.suite else { return vec![] };
+        let wanted = self.filter.trim().to_lowercase();
+        let looking = !wanted.is_empty();
+        let mut out = Vec::new();
+        let mut line = Line::default();
+        line.strong(&suite.name, look().strong);
+        if self.session.is_modified(&suite.path) {
+            line.strong("  ●", look().accent);
+        }
+        let open = looking || self.open_nodes.contains(&Node::Suite);
+        let logs = if looking { vec![] } else { self.log_rows(suite) };
+        out.push(TreeRow { node: Node::Suite, depth: 0, fold: Some(open), line, mark: look().accent, icon: icon::SUITE, hint: suite.path.display().to_string(), check: None, second: None, cells: vec![], right: String::new(), tag: None });
+        if !open {
+            out.extend(logs);
+            return out;
+        }
+        for (p, project) in suite.projects.iter().enumerate() {
+            // With the name of the project, it is seen as without looking for anything.
+            let whole = matches(&project.name, &wanted);
+            let open = (looking && !whole) || self.open_nodes.contains(&Node::Project(p));
+            let inside = if open { self.project_rows(p, project, if whole { "" } else { &wanted }) } else { vec![] };
+            if !whole && inside.is_empty() {
+                continue;
+            }
+            let mut line = Line::default();
+            line.strong(&project.name, if project.enabled { look().strong } else { look().dim });
+            if self.session.is_modified(&project.path) {
+                line.strong("  ●", look().accent);
+            }
+            let bad = !project.problems.is_empty();
+            out.push(TreeRow {
+                icon: icon::PROJECT, node: Node::Project(p), depth: 1, fold: Some(open), line, mark: if bad { look().bad } else if project.enabled { look().warn } else { look().faint },
+                hint: if bad { project.problems.join("\n") } else if project.enabled { project.path.display().to_string() } else { tf!("It does not run with the suite\n{}", project.path.display()) },
+                check: None, second: None, cells: vec![], right: String::new(), tag: None,
+            });
+            out.extend(inside);
+        }
+        out.extend(logs);
+        out
+    }
+
+    /// The runs: those of each project and, after them, those of the suite, from the oldest one.
+    fn log_rows(&self, suite: &suite::Suite) -> Vec<TreeRow> {
+        let row = |node, depth, fold, line, mark, icon, hint: &str, right| TreeRow { node, depth, fold, line, mark, icon, hint: hint.into(), check: None, second: None, cells: vec![], right, tag: None };
+        let open = self.open_nodes.contains(&Node::Logs);
+        let mut line = Line::default();
+        line.strong(t!("Logs of the suite"), look().strong);
+        let mut out = vec![row(Node::Logs, 0, Some(open), line, look().accent, icon::REPORT, t!("Runs of this suite and of its projects"), if self.past.is_empty() { String::new() } else { self.past.len().to_string() })];
+        if !open {
+            return out;
+        }
+        let run = |p: &openguitest_studio::log::Past, depth| {
+            let mut line = Line::default();
+            // Those of a project are below its name, that would leave no place for the date.
+            line.plain(&if depth > 1 { p.when() } else { format!("{} {}", p.suite, p.when()) }, look().text);
+            let (symbol, mark) = [(icon::WELL, look().good), (icon::WARNED, look().alert), (icon::BADLY, look().bad)][usize::from(p.status.min(2))];
+            let hint = tf!("{} {}\n{}, {} with errors\n{}", p.of_project().unwrap_or(&p.suite), p.when(), plan_ui::count(p.tests, "test", "tests"), p.failed, p.folder.display());
+            row(Node::Log(p.folder.clone()), depth, None, line, mark, symbol, &hint, String::new())
+        };
+        // Those that are no longer in the suite too.
+        let mut names: Vec<&str> = suite.projects.iter().map(|p| p.name.as_str()).collect();
+        for p in self.past.iter().filter_map(|p| p.of_project()) {
+            if !names.iter().any(|n| n.eq_ignore_ascii_case(p)) {
+                names.push(p);
+            }
+        }
+        names.sort_by_key(|n| folded(n));
+        for name in names {
+            let runs: Vec<_> = self.past.iter().rev().filter(|p| p.of_project().is_some_and(|o| o.eq_ignore_ascii_case(name))).collect();
+            let node = Node::LogsOf(name.into());
+            let open = self.open_nodes.contains(&node);
+            let mut line = Line::default();
+            line.plain(&tf!("Logs of {name}"; name = name), if runs.is_empty() { look().faint } else { look().text });
+            let some = !runs.is_empty();
+            out.push(row(node, 1, some.then_some(open), line, if some { look().accent } else { look().faint }, icon::REPORT, &tf!("Runs of {name}"; name = name), if some { runs.len().to_string() } else { String::new() }));
+            out.extend(runs.into_iter().filter(|_| open).map(|p| run(p, 2)));
+        }
+        out.extend(self.past.iter().rev().filter(|p| p.of_project().is_none()).map(|p| run(p, 1)));
+        out
+    }
+
+    /// The parts of a project, with the names of TestComplete. Looking for something, only what matches.
+    fn project_rows(&self, p: usize, project: &Project, wanted: &str) -> Vec<TreeRow> {
+        let looking = !wanted.is_empty();
+        let mut out = Vec::new();
+        let is_open = |n: &Node| looking || self.open_nodes.contains(n);
+        let folder = |node: Node, depth: usize, name: &str, n: usize, hint: &str| {
+            let mut line = Line::default();
+            line.plain(name, look().text);
+            if n > 0 {
+                line.small(&format!("   {n}"), look().faint);
+            }
+            TreeRow { fold: Some(is_open(&node)), node, depth, line, mark: look().dim, icon: icon::FOLDER, hint: hint.into(), check: None, second: None, cells: vec![], right: String::new(), tag: None }
+        };
+        let leaf = |node: Node, depth: usize, name: &str, path: &Path, symbol: &'static str, mark: Color32| {
+            let mut line = Line::default();
+            line.plain(name, look().text);
+            if self.session.is_modified(path) {
+                line.strong("  ●", look().accent);
+            }
+            TreeRow { node, depth, fold: None, line, mark, icon: symbol, hint: path.display().to_string(), check: None, second: None, cells: vec![], right: String::new(), tag: None }
+        };
+        // Keyword tests: which ones run, with the names that they have in the list, and which ones only help.
+        let mut runs: HashMap<String, (Vec<String>, bool)> = HashMap::new();
+        project.each_item(&mut |_, item, on| {
+            if let Some(Target::Keyword(k)) = project.target(item) {
+                let r = runs.entry(k.key.clone()).or_default();
+                r.0.push(item.name.clone());
+                r.1 |= on;
+            }
+        });
+        // The worst that each file has.
+        let wrong: HashMap<&PathBuf, openguitest_studio::health::Level> = self.health.known.value.iter().filter(|s| s.project == p).filter_map(|s| Some((&s.file, s.troubles.iter().map(|t| t.level).min()?))).collect();
+        let sick = |r: &mut TreeRow, l: &suite::Listed| {
+            let Some(level) = wrong.get(&l.path) else { return };
+            r.mark = trouble_color(*level);
+            r.icon = icon::WARNING;
+            let said = if *level == openguitest_studio::health::Level::Error {
+                r.right = t!("with errors").into();
+                r.tag = Some(look().bad);
+                t!("It has something that will not work: it is in red when it is opened, and in the problems")
+            } else {
+                t!("It has something that may not work: it is in amber when it is opened, and in the problems")
+            };
+            r.hint = format!("{said}\n{}", r.hint);
+        };
+        let idle = |k: &suite::Listed| self.idle.value.contains(&(p, file_id(&k.path)));
+        // Looking for this, those that nobody uses.
+        let only_idle = folded(wanted) == folded(t!(IDLE));
+        let fits = |k: &suite::Listed| only_idle && idle(k) || matches(&k.name, wanted) || runs.get(&k.key).is_some_and(|r| r.0.iter().any(|n| matches(n, wanted)));
+        let tests: Vec<usize> = (0..project.keywords.len()).filter(|&i| fits(&project.keywords[i])).collect();
+        if !tests.is_empty() || !looking {
+            let node = Node::Tests(p);
+            let open = is_open(&node);
+            out.push(folder(node, 2, "KeywordTests", tests.len(), ""));
+            let test = |i: usize, depth: usize| {
+                let k = &project.keywords[i];
+                let run = runs.get(&k.key);
+                let mut r = leaf(Node::Keyword(p, i), depth, &k.name, &k.path, icon::TEST, if run.is_some_and(|r| r.1) { look().accent } else { look().faint });
+                let (said, hint) = match run {
+                    None if idle(k) => {
+                        r.mark = look().warn;
+                        r.line.shade(look().warn);
+                        r.tag = Some(look().warn);
+                        (t!(IDLE), self.idle_said(k, &project.name))
+                    }
+                    None => (t!("auxiliary"), t!("It is not in the plan of the project: other tests call it").to_string()),
+                    Some((names, false)) => {
+                        r.line.shade(look().faint);
+                        (t!("disabled"), tf!("In the plan, disabled: {}", names.join(", ")))
+                    }
+                    Some((names, true)) => {
+                        r.tag = Some(look().good);
+                        ("test", tf!("In the plan: {}", names.join(", ")))
+                    }
+                };
+                r.right = said.into();
+                r.hint = format!("{hint}\n{}", r.hint);
+                sick(&mut r, k);
+                r
+            };
+            // As they are in the file: a folder, where its first test is.
+            fn inside(project: &Project, tests: &[usize], at: &[String], depth: usize, open: &dyn Fn(&[String]) -> bool, folder: &dyn Fn(&[String], usize, usize) -> TreeRow, test: &dyn Fn(usize, usize) -> TreeRow, out: &mut Vec<TreeRow>) {
+                let mut seen: Vec<&String> = Vec::new();
+                for &i in tests.iter().filter(|&&i| project.keywords[i].folder.starts_with(at)) {
+                    match project.keywords[i].folder.get(at.len()) {
+                        None => out.push(test(i, depth)),
+                        Some(f) if !seen.contains(&f) => {
+                            seen.push(f);
+                            let path = [at, std::slice::from_ref(f)].concat();
+                            out.push(folder(&path, depth, tests.iter().filter(|&&i| project.keywords[i].folder.starts_with(&path)).count()));
+                            if open(&path) {
+                                inside(project, tests, &path, depth + 1, open, folder, test, out);
+                            }
+                        }
+                        Some(_) => {}
+                    }
+                }
+            }
+            if open {
+                let opened = |f: &[String]| is_open(&Node::Folder(p, f.to_vec()));
+                let row = |f: &[String], depth: usize, n: usize| folder(Node::Folder(p, f.to_vec()), depth, f.last().map_or("", |f| f), n, "");
+                inside(project, &tests, &[], 3, &opened, &row, &test, &mut out);
+            }
+        }
+        for map in &project.maps {
+            let name = name_of(map);
+            if matches(&name, wanted) {
+                out.push(TreeRow { hint: tf!("Name mapping\n{}", map.display()), ..leaf(Node::Map(p), 2, &name, map, icon::CONTROL, look().accent) });
+            }
+        }
+        let found = |kind: ListKind| -> Vec<usize> { (0..project.files(kind).len()).filter(|&i| matches(&project.files(kind)[i].name, wanted) || only_idle && idle(&project.files(kind)[i])).collect() };
+        let list = |kind: ListKind, name: &str, depth: usize, symbol: &'static str, mark: Color32, out: &mut Vec<TreeRow>| {
+            let files = found(kind);
+            if files.is_empty() {
+                return;
+            }
+            let node = Node::Parts(p, kind);
+            let open = is_open(&node);
+            out.push(folder(node, depth, name, files.len(), ""));
+            for i in files.into_iter().filter(|_| open) {
+                let f = &project.files(kind)[i];
+                let mut r = leaf(Node::Part(p, kind, i), depth + 1, &f.name, &f.path, symbol, mark);
+                if idle(f) {
+                    r.mark = look().warn;
+                    r.line.shade(look().warn);
+                    r.tag = Some(look().warn);
+                    r.right = t!(IDLE).into();
+                    r.hint = format!("{}\n{}", self.part_idle_said(f, &project.name), r.hint);
+                }
+                sick(&mut r, f);
+                out.push(r);
+            }
+        };
+        list(ListKind::Scripts, "Script", 2, icon::CODE, look().violet, &mut out);
+        let extra = |stores: bool, depth: usize, out: &mut Vec<TreeRow>| {
+            for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| matches!(x.kind, suite::ExtraKind::Regions | suite::ExtraKind::Files) == stores) {
+                let (name, symbol) = plan_ui::extra_name(x.kind);
+                let entry = x.entries.iter().any(|n| matches(&n.name, wanted));
+                if entry || matches(name, wanted) {
+                    let mut r = leaf(Node::Extra(p, e), depth, name, &x.path, symbol, look().dim);
+                    r.line.small(&format!("   {}", x.entries.len()), look().faint);
+                    r.hint = x.entries.iter().map(|n| n.name.as_str()).take(20).collect::<Vec<_>>().join("\n");
+                    if let Some(level) = wrong.get(&x.path) {
+                        (r.mark, r.icon, r.right, r.tag) = (trouble_color(*level), icon::WARNING, t!("files are missing").into(), Some(trouble_color(*level)));
+                    }
+                    out.push(r);
+                }
+            }
+        };
+        let mut stores = Vec::new();
+        list(ListKind::Tables, "Tables", 3, icon::TABLE, look().good, &mut stores);
+        extra(true, 3, &mut stores);
+        if !stores.is_empty() {
+            let node = Node::Stores(p);
+            let open = is_open(&node);
+            out.push(folder(node, 2, "Stores", 0, t!("Tables, pictures and files to compare with")));
+            out.extend(stores.into_iter().filter(|_| open));
+        }
+        extra(false, 2, &mut out);
+        out
+    }
+
+    /// Entries of the list of a project; the ones in a group that does not run, dimmed.
+    fn item_rows(&self, p: usize, project: &Project, items: &[TestItem], at: &[usize], above: bool, starts: &[f32], out: &mut Vec<TreeRow>) {
+        for (i, item) in items.iter().enumerate() {
+            let path = [at, &[i]].concat();
+            let on = above && item.is_enabled();
+            let target = project.target(item);
+            let mut line = Line::default();
+            if item.group { line.strong(&item.name, if on { look().strong } else { look().faint }) } else { line.plain(&item.name, if on { look().text } else { look().faint }) };
+            // What it runs, as TestComplete writes it: where it is, when there is room to say it, and its name.
+            let mut entity = Line::default();
+            let room = starts.get(1).zip(starts.first()).is_some_and(|(b, a)| b - a > 260.0);
+            let mut runs = |kind: &str, name: &str| {
+                entity.small(if room { kind } else { "" }, look().faint).plain(name, if on { look().text } else { look().faint });
+            };
+            let (mark, symbol, hint) = match &target {
+                Some(Target::Keyword(k)) => {
+                    if self.session.is_modified(&k.path) {
+                        line.strong("  ●", look().accent);
+                    }
+                    runs("KeywordTests - ", &k.name);
+                    (look().accent, icon::TEST, k.path.display().to_string())
+                }
+                Some(Target::Routine(s, routine)) => {
+                    runs("Script - ", &format!("{}.{}", s.name, routine.trim_start_matches(['\\', '.'])));
+                    (look().violet, icon::CODE, t!("Runs a script routine").into())
+                }
+                None if item.group || item.moniker.is_empty() => (look().dim, icon::FOLDER, String::new()),
+                None => {
+                    entity.plain(t!("not found"), look().bad);
+                    (look().bad, icon::ERROR, t!("The test that it runs was not found").into())
+                }
+            };
+            let hint = match item.parameters.len() {
+                0 => hint,
+                _ => format!("{hint}\n\n{}", item.parameters.iter().map(|f| format!("{} = {}", f.name, f.shown())).collect::<Vec<_>>().join("\n")),
+            };
+            let mut given = Line::default();
+            for (i, f) in item.parameters.iter().enumerate() {
+                given.small(&format!("{}{} = ", if i > 0 { ";  " } else { "" }, f.name), look().faint);
+                given.plain(&f.shown(), if on { look().text } else { look().faint });
+            }
+            if item.parameters.is_empty() && target.is_some() {
+                given.small(t!("none"), look().faint);
+            }
+            let cells = starts.iter().copied().zip([entity, given]).collect();
+            let node = Node::Item(p, path.clone());
+            let open = self.open_nodes.contains(&node);
+            out.push(TreeRow { depth: at.len(), node, fold: (!item.children.is_empty()).then_some(open), line, mark: if on { mark } else { look().faint }, icon: symbol, hint, check: Some(item.is_enabled()), second: None, cells, right: String::new(), tag: None });
+            if open {
+                self.item_rows(p, project, &item.children, &path, on, starts, out);
+            }
+        }
+    }
+}
+
+// ---- steps ----------------------------------------------------------------------------------
+
+struct StepRow {
+    path: Vec<usize>,
+    number: usize,
+    fold: Option<bool>,
+}
+
+impl Studio {
+    /// Steps that can be seen: all but the folded ones or, when searching, the ones found.
+    fn step_rows(&self) -> Vec<StepRow> {
+        let Some(test) = self.test.as_ref().and_then(|(f, _)| self.session.test(f)) else { return vec![] };
+        let wanted = self.search.trim().to_lowercase();
+        let (mut out, mut number) = (Vec::new(), 0);
+        fn walk(s: &Studio, steps: &[Step], at: &[usize], hidden: bool, wanted: &str, number: &mut usize, out: &mut Vec<StepRow>) {
+            for (i, step) in steps.iter().enumerate() {
+                *number += 1;
+                let path = [at, &[i]].concat();
+                let open = !s.folded.contains(&path);
+                let own = *number;
+                if wanted.is_empty() {
+                    if !hidden {
+                        out.push(StepRow { path: path.clone(), number: own, fold: (!step.children.is_empty()).then_some(open) });
+                    }
+                } else if found(step, wanted) {
+                    out.push(StepRow { path: path.clone(), number: own, fold: None });
+                }
+                walk(s, &step.children, &path, hidden || !open, wanted, number, out);
+            }
+        }
+        walk(self, &test.steps, &[], false, &wanted, &mut number, &mut out);
+        out
+    }
+
+    fn steps(&mut self, ui: &mut Ui) {
+        if self.script.is_some() {
+            return self.script_view(ui);
+        }
+        if self.table.is_some() {
+            return self.table_view(ui);
+        }
+        let Some((file, _)) = self.test.clone() else {
+            return match self.chosen {
+                Some(Chosen::Suite) => self.suite_view(ui),
+                Some(Chosen::Log(_)) => self.log_view(ui),
+                Some(Chosen::Map(_) | Chosen::Live) => self.inspector_view(ui),
+                Some(Chosen::Project(p) | Chosen::Item(p, _)) if self.side == declared_ui::Side::Variables => self.project_variables(ui, p),
+                Some(Chosen::Project(p) | Chosen::Item(p, _)) if self.side == declared_ui::Side::Properties => self.properties_view(ui, p),
+                Some(Chosen::Project(p) | Chosen::Item(p, _)) => self.plan_view(ui, p),
+                Some(Chosen::Extra(p, e)) => {
+                    match self.session.suite.as_ref().and_then(|s| s.projects.get(p)?.extras.get(e)).map(|x| x.kind) {
+                        Some(suite::ExtraKind::Apps) => self.apps_view(ui, p, e),
+                        Some(suite::ExtraKind::Regions) => self.regions_view(ui, p, e),
+                        _ => self.extra_view(ui, p, e),
+                    }
+                }
+                _ => self.nothing(ui),
+            };
+        };
+        let Some(test) = self.session.test(&file) else { return };
+        let total = test.count();
+        let locked = self.session.locked(&file);
+        let users = self.session.suite.as_ref().map(|s| s.users(&file)).unwrap_or_default();
+        // Its name in the project and, when it is not the same, the one it has in what runs.
+        let project = match &self.chosen {
+            Some(Chosen::Keyword(p, i)) => self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).and_then(|x| Some((x, x.keywords.get(*i)?))),
+            _ => None,
+        };
+        let own = project.map_or_else(|| name_of(&file), |(_, k)| k.name.clone());
+        let listed = project.and_then(|(x, k)| Some(x.item(x.entries_of(k).first()?)?.name.clone()));
+        let modified = self.session.is_modified(&file);
+        heading(ui, icon::TEST, look().accent, &own, modified, |ui| {
+            ui.label(RichText::new(if total == 1 { t!("1 step").into() } else { tf!("{total} steps"; total = total) }).color(look().dim));
+            if users.len() > 1 {
+                ui.label(RichText::new(tf!("Shared by {} projects", users.len())).color(look().warn)).on_hover_text(tf!("A change affects all of them:\n{}", users.join("\n")));
+                ui.label(theme::symbol(icon::WARNING, 13.0, look().warn));
+            }
+            if let Some(l) = listed.filter(|l| *l != own) {
+                ui.add(egui::Label::new(RichText::new(l).small().color(look().faint)).truncate()).on_hover_text(t!("Name that it has in the execution plan"));
+            }
+        });
+        if self.side != declared_ui::Side::Steps {
+            return self.declared_view(ui, &file, self.side == declared_ui::Side::Variables);
+        }
+        self.step_bar(ui, &file, locked);
+        ui.add_space(4.0);
+        if !self.recent.no_palette && !locked && ui.available_width() > palette_ui::ROOM {
+            egui::Panel::left("operations").frame(Frame::new().inner_margin(Margin { left: 0, right: 8, top: 0, bottom: 0 })).default_size(200.0).size_range(150.0..=340.0).show(ui, |ui| self.palette(ui));
+        }
+        let rows = self.step_rows();
+        if rows.is_empty() {
+            ui.label(RichText::new(if total == 0 { t!("This test has no steps") } else { t!("No step has that text") }).color(look().dim));
+        }
+        self.step_list(ui, &file, &rows);
+    }
+
+    /// The box to look for something in what is in the middle.
+    fn find_name(&self) -> &'static str {
+        if self.script.is_some() { "script" } else if matches!(self.chosen, Some(Chosen::Log(_))) { "log" } else if matches!(self.chosen, Some(Chosen::Map(_) | Chosen::Live)) { "inspector" } else { "steps" }
+    }
+
+    fn step_list(&mut self, ui: &mut Ui, file: &Path, rows: &[StepRow]) {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let (mut fold, mut choose, mut stop) = (None, None, None);
+        let (stops, halted) = (self.stops_of(file), self.halted_in(file));
+        let at = rows.iter().position(|r| Some(&r.path) == self.step.as_ref());
+        let follow = std::mem::take(&mut self.follow);
+        let flat = !self.search.trim().is_empty();
+        let locked = self.session.locked(file);
+        let chosen = self.selection();
+        let (mut start_drag, mut menu, mut visible) = (None, None, Vec::new());
+        let wide = ui.input(|i| i.modifiers.shift);
+        let starts = if self.recent.phrases { None } else { Some(self.columns_head(ui)) };
+        let fresh = self.just_recorded(ui, file);
+        ScrollArea::vertical().id_salt(file).auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, range| {
+            if let Some(at) = at.filter(|_| follow) {
+                theme::show_row(ui, at, range.start);
+            }
+            let Some(test) = self.session.test(file) else { return };
+            for r in &rows[range.start.min(rows.len())..range.end.min(rows.len())] {
+                let Some(step) = test.step(&r.path) else { continue };
+                let category = describe::category(&step.kind);
+                let parts = describe::step(step);
+                let problem = self.problem(file, &r.path);
+                let mark = if step.disabled { look().line } else if let Some(p) = &problem { trouble_color(p.0) } else { color(category) };
+                let own = chosen.as_ref().is_some_and(|s| s.parent.len() + 1 == r.path.len() && s.contain(&r.path));
+                let wrong = problem.as_ref().filter(|p| p.0 == openguitest_studio::health::Level::Error);
+                let (line, mut cells) = match &starts {
+                    Some(s) => columns_ui::cells(step, &parts, s),
+                    None => (told(step, &parts), vec![]),
+                };
+                if let (Some(p), Some(last)) = (&problem, cells.get_mut(2)) {
+                    // Instead of the description: what is wrong.
+                    last.1 = Line::default();
+                    last.1.plain(&p.1, trouble_color(p.0));
+                }
+                let done = theme::row(ui, Row {
+                    fresh: fresh.as_ref().filter(|f| f.0.contains(&r.path)).map_or(0.0, |f| f.1), wrong: wrong.is_some(), stop: stops.iter().any(|s| matches!(s, debug_ui::At::Step(p) if *p == r.path)),
+                    halted: halted.as_ref().filter(|h| matches!(&h.0, debug_ui::At::Step(p) if *p == r.path)).map(|h| h.1), depth: if flat { 0 } else { r.path.len() - 1 }, fold: r.fold, selected: own, mark, icon: if problem.is_some() { icon::WARNING } else { step_icon(&step.kind) }, number: Some(r.number), line, cells, ..Default::default()
+                });
+                visible.push((r.path.clone(), done.response.rect, contains(&step.kind)));
+                if done.number_clicked {
+                    stop = Some(r.path.clone());
+                } else if done.fold_clicked {
+                    fold = Some(r.path.clone());
+                } else if done.response.clicked() {
+                    choose = Some((r.path.clone(), wide));
+                }
+                if !locked {
+                    if done.response.drag_started() && !flat {
+                        start_drag = Some((r.path.clone(), own));
+                    }
+                    if done.response.secondary_clicked() && !own {
+                        choose = Some((r.path.clone(), false));
+                    }
+                } else if done.response.secondary_clicked() && !own {
+                    choose = Some((r.path.clone(), false));
+                }
+                let object = step.field("Object").is_some_and(|o| !o.value.trim().is_empty());
+                done.response.context_menu(|ui| menu = menu.take().or(step_menu(ui, object, (!locked).then_some((step.disabled, !self.copied.is_empty(), step.kind == Kind::Group)))));
+                done.response.on_hover_ui_at_pointer(|ui| {
+                    ui.set_max_width(620.0);
+                    ui.label(RichText::new(category_name(category)).small().color(color(category)));
+                    ui.label(describe::plain(&parts));
+                    if let Some(o) = step.field("Object") {
+                        ui.label(RichText::new(&o.value).monospace().color(look().dim));
+                    }
+                    if let Some(p) = &problem {
+                        ui.label(RichText::new(&p.1).color(trouble_color(p.0)));
+                    }
+                });
+            }
+        });
+        if let Some(path) = stop {
+            self.toggle_stop(file, debug_ui::At::Step(path));
+        }
+        if let Some(path) = fold {
+            if !self.folded.remove(&path) {
+                self.folded.insert(path);
+            }
+        }
+        if let Some((path, wide)) = choose.filter(|_| self.commit()) {
+            // With Shift, up to there when it is next to the others.
+            let anchor = self.step.as_ref().filter(|s| wide && s.len() == path.len() && s[..s.len() - 1] == path[..path.len() - 1]).map(|s| self.anchor.unwrap_or(s[s.len() - 1]));
+            self.anchor = anchor;
+            self.step = Some(path);
+        }
+        if let Some((path, own)) = start_drag.filter(|_| self.commit()) {
+            if !own {
+                self.step = Some(path);
+                self.anchor = None;
+            }
+            self.dragging = true;
+        }
+        if self.dragging {
+            self.drag(ui, &visible);
+        }
+        self.drag_new(ui, file, &visible);
+        if let Some(m) = menu.filter(|_| self.commit()) {
+            self.run(ui.ctx(), m);
+        }
+    }
+
+    fn nothing(&mut self, ui: &mut Ui) {
+        let text = match &self.chosen {
+            None => t!("Choose a test to see its steps"),
+            _ => t!("It could not be opened"),
+        };
+        ui.centered_and_justified(|ui| ui.label(RichText::new(text).size(16.0).color(look().dim)));
+    }
+}
+
+fn numbered(names: &[&str]) -> Vec<(String, String)> {
+    names.iter().enumerate().map(|(i, n)| (i.to_string(), t!(n).to_string())).collect()
+}
+
+/// Lines that a value has from the beginning, for what is usually long; 0 for what fits next to its name.
+fn lines_of(f: &Field) -> usize {
+    match (f.format, f.name.as_str()) {
+        (Format::Snippet, _) => 8,
+        (Format::Text, "Comment") => 6,
+        (Format::Text, "AdditionalInformation") => 4,
+        (Format::Text, "MessageText" | "ErrorMessage") => 2,
+        (Format::Text, "Text" | "wText" | "Keys" | "GroupName" | "Checkpoint") => 1,
+        _ => 0,
+    }
+}
+
+/// Whether a value needs more than one line.
+fn long(f: &Field, text: &str) -> bool {
+    text.contains('\n') || f.format == Format::Snippet || (matches!(f.format, Format::Code | Format::Text) && text.chars().count() > if f.format == Format::Code { 20 } else { 26 })
+}
+
+fn found(s: &Step, wanted: &str) -> bool {
+    matches(&describe::plain(&describe::step(s)), wanted) || s.fields.iter().any(|f| matches(&f.value, wanted)) || s.description.as_ref().is_some_and(|d| matches(d, wanted))
+}
+
+/// Parts of a sentence, or of a column, each one with its look.
+fn paint_parts(line: &mut Line, s: &Step, parts: &[Part]) {
+    let shade = |c: Color32| if s.disabled { look().faint } else { c };
+    for p in parts {
+        match (p, &s.kind) {
+            (Part::Plain(t), Kind::Comment) => line.add(t, FontId::proportional(14.0), shade(look().comment)),
+            (Part::Plain(t), Kind::Group) => line.strong(t, shade(look().strong)),
+            // The words of the instructions, as in the scripts.
+            (Part::Plain(t), _) if ["If", "Else", "While", "For", "Try", "Finally", "Return", "and", "or", "to", "step"].contains(&t.trim()) => line.plain(t, shade(look().keyword)),
+            (Part::Plain(t), _) => line.plain(t, shade(look().dim)),
+            (Part::Object { name, inside }, _) => {
+                line.strong(name, shade(look().strong));
+                if !inside.is_empty() {
+                    line.small(&format!(" ({inside})"), shade(look().faint));
+                }
+                &mut *line
+            }
+            (Part::Value(t), _) => line.plain(&tf!("'{}'", t), shade(look().value)),
+            (Part::Literal(t), _) => line.plain(t, shade(look().value)),
+            (Part::Code(t), _) => line.plain(t, shade(look().code)),
+        };
+    }
+}
+
+/// A step in one line.
+fn told(s: &Step, parts: &[Part]) -> Line {
+    let mut line = Line::default();
+    paint_parts(&mut line, s, parts);
+    if let Some(d) = &s.description {
+        line.small(&format!("   {d}"), look().faint);
+    }
+    if s.disabled {
+        line.small(t!("   disabled"), look().faint);
+    }
+    line
+}
+
+// ---- values ---------------------------------------------------------------------------------
+
+impl Studio {
+    fn values(&mut self, ui: &mut Ui) {
+        if self.script.is_some() {
+            return self.script_side(ui);
+        }
+        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if self.table.is_some() {
+                return self.table_side(ui);
+            }
+            if let (Some((file, project)), Some(path)) = (self.test.clone(), self.step.clone()) {
+                self.step_values(ui, &file, project, &path);
+                if matches!(self.chosen, Some(Chosen::Keyword(..))) {
+                    ui.add_space(14.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                }
+            }
+            match self.chosen.clone() {
+                Some(Chosen::Item(p, path)) => self.item_values(ui, p, &path),
+                Some(Chosen::Keyword(p, i)) => self.planned_side(ui, p, i),
+                Some(Chosen::Project(p)) => self.project_side(ui, p),
+                Some(Chosen::Suite) => {
+                    ui.label(RichText::new(t!("Click a project to see what it runs. The other tests, scripts and tables are in the tree")).color(look().dim));
+                }
+                None => {
+                    ui.label(RichText::new(t!("The values of what is chosen appear here")).color(look().dim));
+                }
+                _ => {}
+            }
+        });
+    }
+
+    fn step_values(&mut self, ui: &mut Ui, file: &Path, project: usize, path: &[usize]) {
+        let Some(step) = self.session.test(file).and_then(|t| t.step(path)).cloned() else { return };
+        if matches!(step.kind, Kind::CheckTable(_)) {
+            self.catalog();
+        }
+        let category = describe::category(&step.kind);
+        ui.horizontal(|ui| {
+            ui.label(theme::symbol(step_icon(&step.kind), 14.0, color(category)));
+            ui.label(RichText::new(category_name(category)).small().color(color(category)));
+        });
+        let said = describe::plain(&describe::step(&step));
+        let mut short = Line::default();
+        short.plain(&said, look().strong);
+        short.0.wrap = egui::text::TextWrapping { max_width: ui.available_width(), max_rows: 2, ..Default::default() };
+        ui.label(short.0).on_hover_text(said);
+        if let Some(d) = &step.description {
+            ui.label(RichText::new(d).small().color(look().dim));
+        }
+        if step.disabled {
+            ui.label(RichText::new(t!("Disabled: it does not run")).color(look().warn));
+        }
+        self.offer_side(ui, file, path);
+        if let Some(p) = self.problem(file, path) {
+            ui.label(RichText::new(p.1).color(trouble_color(p.0)));
+        }
+        if self.anchor.is_some() {
+            ui.label(RichText::new(t!("Several steps are chosen: this is the last one that was clicked")).small().color(look().dim));
+        }
+        self.step_form(ui, file, project, path, &step);
+    }
+
+    fn item_values(&mut self, ui: &mut Ui, p: usize, path: &[usize]) {
+        let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
+        let Some(item) = project.item(path).cloned() else { return };
+        let file = project.path.clone();
+        ui.label(RichText::new(tf!("In the plan of {}", project.name)).small().color(look().dim));
+        ui.label(RichText::new(&item.name).font(FontId::new(15.0, theme::bold())).color(look().strong));
+        let mut on = item.is_enabled();
+        let editable = !self.session.locked(&file);
+        if ui.add_enabled(editable, egui::Checkbox::new(&mut on, t!("Enabled"))).changed() && self.commit() {
+            if let Err(e) = self.set(&Place::ItemEnabled(p, path.into()), if on { "True" } else { "False" }) {
+                self.message = Some((false, e));
+            }
+        }
+        if let Some(f) = &item.label {
+            ui.add_space(4.0);
+            self.labelled(ui, t!("Name in the list"), f, &Place::ItemName(p, path.into()));
+        }
+        if !item.parameters.is_empty() {
+            ui.add_space(6.0);
+            ui.label(RichText::new(t!("Values with which it runs")).small().color(look().dim));
+            ui.add_space(4.0);
+        }
+        for (i, f) in item.parameters.iter().enumerate() {
+            self.labelled(ui, &f.name, f, &Place::ItemParameter(p, path.into(), i));
+        }
+    }
+
+    /// A value with its name before it, or above when it is long.
+    fn labelled(&mut self, ui: &mut Ui, label: &str, f: &Field, place: &Place) {
+        const NAME: f32 = 118.0;
+        // The longest one fits: if not, the panel grows by itself.
+        const SOURCE: f32 = 58.0;
+        let step_file = if let Place::Step(file, ..) = place { Some(file) } else { None };
+        let free = step_file.is_some_and(|f| !self.session.locked(f));
+        let object = free && (f.name == "Object" || matches!(f.source(), Some(Source::Object | Source::Property)));
+        let default = f.default.as_ref().filter(|d| !d.is_empty()).map(|d| f.choices.iter().find(|(v, _)| v == d).map_or(d, |(_, t)| t).clone());
+        // What someone has changed stands out from what the step comes with.
+        let changed = !f.unset && f.default.as_ref().is_none_or(|d| *d != f.value);
+        let name = |ui: &mut Ui| {
+            let mut hint = f.name.clone();
+            if let Some(d) = &default {
+                hint += &tf!("\nDefault: {d}"; d = d);
+            }
+            ui.add(egui::Label::new(RichText::new(label).color(if changed { look().text } else { look().dim })).truncate()).on_hover_text(hint);
+        };
+        let height = ui.spacing().interact_size.y;
+        // Cut names are often the same: they have the whole line.
+        let wide = ui.painter().layout_no_wrap(label.into(), FontId::proportional(14.0), look().text).size().x > NAME;
+        if object || wide || lines_of(f) > 0 || long(f, &f.to_edit()) {
+            ui.horizontal(|ui| {
+                name(ui);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    self.source_of(ui, place, f, free);
+                    if object {
+                        self.aim_button(ui, inspect_ui::To::Object(place.clone()), "");
+                        if theme::tool(ui, icon::LOOK, t!("See in the inspector"), t!("How it is recognised and where it is used"), true) {
+                            self.inspect_alias(&f.value);
+                        }
+                        if theme::tool(ui, icon::SEARCH, t!("Search"), t!("Choose an object of the name mapping"), true) && self.commit() {
+                            self.picker = Some(Picker::new(Choice::Object(place.clone())));
+                        }
+                    }
+                });
+            });
+            self.input(ui, place, f32::INFINITY);
+            if f.name == "Object" && step_file.is_some() {
+                self.unmapped_note(ui, &f.value, !free);
+            }
+            ui.add_space(2.0);
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.allocate_ui_with_layout(egui::vec2(NAME, height), Layout::left_to_right(Align::Center), |ui| {
+                ui.set_width(NAME);
+                name(ui);
+            });
+            let source = if free { f.source().is_some() } else { !steps_ui::short(f).is_empty() };
+            let room = ui.available_width() - if source { SOURCE + ui.spacing().item_spacing.x } else { 0.0 };
+            ui.allocate_ui_with_layout(egui::vec2(room, height), Layout::top_down(Align::Min), |ui| {
+                ui.set_width(room);
+                self.input(ui, place, f32::INFINITY);
+            });
+            if source {
+                self.source_of(ui, place, f, free);
+            }
+        });
+    }
+
+    fn source_of(&mut self, ui: &mut Ui, place: &Place, f: &Field, free: bool) {
+        if free {
+            self.sources(ui, place, f);
+        } else {
+            ui.label(RichText::new(steps_ui::short(f)).small().color(look().faint)).on_hover_text(describe::format_name(f.format));
+        }
+    }
+
+    /// Named values for a field: its own, the operators of a comparison or the names declared in the test.
+    fn choices(&self, place: &Place, f: &Field) -> Vec<(String, String)> {
+        let same = |names: Vec<&str>| -> Vec<(String, String)> {
+            // A variable of the project is not in the list: it can only be typed.
+            if names.iter().any(|n| n.eq_ignore_ascii_case(&f.value)) { names.iter().map(|n| (n.to_string(), n.to_string())).collect() } else { vec![] }
+        };
+        let Place::Step(file, path, _) = place else {
+            // Of the settings of a project, those with a list.
+            return if f.format == Format::Bool { same(vec!["True", "False"]) } else { f.choices.clone() };
+        };
+        let Some(test) = self.session.test(file) else { return vec![] };
+        let check = test.step(path).is_some_and(|s| matches!(s.kind, Kind::CheckProperty | Kind::CompareProperty));
+        match f.format {
+            Format::Bool => same(vec!["True", "False"]),
+            Format::Parameter => same(test.parameters.iter().map(|d| d.field.name.as_str()).collect()),
+            Format::Variable if f.of_project => vec![],
+            Format::Variable => same(test.variables.iter().map(|d| d.field.name.as_str()).collect()),
+            Format::Int if f.name == "Joint" => [("1", t!("all the comparisons")), ("0", t!("at least one"))].map(|(v, t)| (v.into(), t.into())).to_vec(),
+            Format::Int if check && f.name == "Condition" => numbered(&OPERATORS),
+            Format::Int if f.name == "Operator" => numbered(&COMPARISONS),
+            Format::Int => f.choices.clone(),
+            Format::Text if f.name == "TestedApp" => same(self.app_names().iter().map(String::as_str).collect()),
+            Format::Text if f.name == "Checkpoint" && test.step(path).is_some_and(|s| matches!(s.kind, Kind::CheckPicture(_))) => same(self.picture_names().iter().map(String::as_str).collect()),
+            Format::Text if f.name == "Checkpoint" => {
+                // Loaded since the step is shown.
+                let tables = self.catalog.as_ref().map(|c| &c.1.tables[..]).unwrap_or_default();
+                same(tables.iter().map(String::as_str).collect())
+            }
+            _ => vec![],
+        }
+    }
+
+    fn input(&mut self, ui: &mut Ui, place: &Place, width: f32) {
+        let Some(f) = self.session.field(place).cloned() else { return };
+        let width = width.min(ui.available_width());
+        let file = match place {
+            Place::Step(f, ..) | Place::Parameter(f, _) | Place::Variable(f, _) | Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) | Place::TableObject(f) | Place::Cell(f, ..) | Place::App(f, ..) | Place::AppPath(f, _) | Place::Property(f, _) => Some(f.clone()),
+            Place::ProjectEnabled(_) | Place::ProjectStops(_) => self.session.suite.as_ref().map(|s| s.path.clone()),
+            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemParameter(p, ..) => self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).map(|p| p.path.clone()),
+        };
+        let locked = file.is_none_or(|f| self.session.locked(&f));
+        if !f.editable() {
+            let step = if let Place::Step(file, path, _) = place { self.session.test(file).and_then(|t| t.step(path)) } else { None };
+            // Empty has nothing to be typed, but it means something.
+            let (text, hint) = match step.filter(|_| f.format == Format::Empty) {
+                Some(s) if f.source().is_some() => (describe::nothing(s, &f), t!("To type a value, choose where it comes from with the button on the right")),
+                _ if f.value.is_empty() => (describe::format_name(f.format), t!("This kind of value cannot be changed here")),
+                _ => (f.value.as_str(), t!("This kind of value cannot be changed here")),
+            };
+            // As high as the boxes: it is in line with its name.
+            ui.horizontal(|ui| ui.label(RichText::new(text).color(if f.unset || f.format != Format::Empty { look().faint } else { look().text })).on_hover_text(hint));
+            return;
+        }
+        let choices = self.choices(place, &f);
+        if !choices.is_empty() {
+            let current = choices.iter().find(|(v, _)| v.eq_ignore_ascii_case(&f.value)).map_or(f.value.clone(), |(_, t)| t.clone());
+            let mut picked = None;
+            ui.add_enabled_ui(!locked, |ui| {
+                ComboBox::from_id_salt(place).selected_text(current).truncate().width(width.min(360.0)).show_ui(ui, |ui| {
+                    for (value, text) in &choices {
+                        if ui.selectable_label(*value == f.value, text).clicked() {
+                            picked = Some(value.clone());
+                        }
+                    }
+                });
+            });
+            if let Some(value) = picked.filter(|_| self.commit()) {
+                if let Err(e) = self.set(place, &value) {
+                    self.message = Some((false, e));
+                }
+            }
+            return;
+        }
+        let mine = self.typing.as_ref().filter(|t| t.place == *place);
+        let (mut text, error) = mine.map_or_else(|| (f.to_edit(), None), |t| (t.text.clone(), t.error.clone()));
+        let code = matches!(f.format, Format::Code | Format::Snippet);
+        let rows = lines_of(&f);
+        let long = rows > 1 || long(&f, &text);
+        let font = if code { egui::TextStyle::Monospace } else { egui::TextStyle::Body };
+        let id = ui.make_persistent_id(place);
+        // The middle of the window is darker than the sides.
+        let back = if matches!(place, Place::Parameter(..) | Place::Variable(..) | Place::DeclaredName(..) | Place::DeclaredNote(..) | Place::Property(..) | Place::App(..) | Place::AppPath(..)) { look().field_over_back } else { look().field };
+        let text_is_short = !text.contains('\n') && text.chars().count() < 44;
+        let edit = if long { TextEdit::multiline(&mut text).desired_rows(rows.max(if text_is_short { 1 } else { 2 })) } else { TextEdit::singleline(&mut text) };
+        let r = ui.add_enabled(!locked, edit.id(id).font(font).desired_width(width).background_color(back).text_color(if error.is_some() { look().bad } else { look().strong }));
+        if r.changed() {
+            self.typing = Some(Typing { place: place.clone(), text: f.from_edit(&text), error: None });
+        }
+        if self.fresh_name.as_ref() == Some(place) {
+            self.fresh_name = None;
+            r.request_focus();
+            // The whole name, to write another one over it.
+            if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), id) {
+                state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+                state.store(ui.ctx(), id);
+            }
+        }
+        if self.typing.as_ref().is_some_and(|t| t.place == *place) {
+            if ui.input(|i| i.key_pressed(Key::Escape)) {
+                self.typing = None;
+                self.message = None;
+            } else if r.lost_focus() {
+                self.commit();
+            }
+        }
+        // In a table there is no room for the reason: it is at the bottom of the window.
+        let in_table = matches!(place, Place::Parameter(..) | Place::Variable(..) | Place::DeclaredName(..) | Place::DeclaredNote(..));
+        if let Some(e) = error.filter(|_| !in_table) {
+            ui.label(RichText::new(e).small().color(look().bad));
+        }
+    }
+}
+
+// ---- questions ------------------------------------------------------------------------------
+
+impl Studio {
+    /// Shows one of the small windows, for the captures.
+    pub fn show_window(&mut self, name: &str) {
+        match name {
+            "save" => {
+                // Something that has changed, only in memory.
+                let test = self.session.suite.as_ref().and_then(|s| s.projects.iter().flat_map(|p| &p.scripts).next()).map(|s| s.path.clone());
+                if let Some(f) = test.filter(|f| self.session.open_script(f).is_ok()) {
+                    let text = self.session.script(&f).unwrap_or_default();
+                    let _ = self.session.set_script(&f, &format!("{text}\n"));
+                }
+                self.ask = Some(Ask::Unsaved(Next::Close));
+            }
+            "find" => {
+                self.open_finder();
+                if let Some(f) = &mut self.finder {
+                    f.search = "provincia".into();
+                }
+            }
+            "suite" => self.ask_for_new_suite(),
+            "item" => self.change_list(&Node::Project(0), lists_ui::Change::New),
+            "open" => self.choose_suite(),
+            "project" => self.change_list(&Node::Suite, lists_ui::Change::NewProject),
+            "existing" => self.change_list(&Node::Suite, lists_ui::Change::Existing),
+            "existing item" => self.change_list(&Node::Project(2), lists_ui::Change::Existing),
+            "options" => self.open_options(0),
+            "run options" => self.open_options(options_ui::RUN),
+            "about" => self.menus.help = Some(menu_ui::Help::About),
+            "license" => self.menus.help = Some(menu_ui::Help::License),
+            "help" => self.menus.help = Some(menu_ui::Help::Keys),
+            "fold" => self.fold_script(),
+            "table" => self.change_list(&Node::Project(0), lists_ui::Change::NewPart(ListKind::Tables)),
+            _ => self.change_list(&Node::Project(0), lists_ui::Change::NewTest),
+        }
+    }
+
+    fn questions(&mut self, ctx: &egui::Context) {
+        use dialog_ui::{Head, danger, dialog, foot, main, other};
+        let Some(ask) = self.ask.take() else { return };
+        let mut answered = false;
+        // Nothing else has the focus: `Intro` is the button that is expected.
+        let enter = ctx.input(|i| i.key_pressed(Key::Enter)) && ctx.memory(|m| m.focused().is_none());
+        let home = self.session.home();
+        let leave = match &ask {
+            Ask::Unsaved(next) => {
+                let files = self.session.modified();
+                let before = match next {
+                    Next::Close => t!("leaving"),
+                    Next::CloseSuite => t!("closing the suite"),
+                    Next::Open(_) | Next::Project(..) => t!("opening another suite"),
+                };
+                let about = match files.len() {
+                    0 => tf!("Something is half typed. Save it before {before}?"; before = before),
+                    1 => tf!("A file has changed. Save it before {before}?"; before = before),
+                    n => tf!("{n} files have changed. Save them before {before}?"; n = n, before = before),
+                };
+                dialog(ctx, "ask", 520.0, Head { icon: icon::SAVE, shade: look().accent, title: t!("There are unsaved changes"), about: &about }, |ui| {
+                    if !files.is_empty() {
+                        dialog_ui::files(ui, &files, home.as_deref());
+                    }
+                    if let Some(e) = self.typing.as_ref().and_then(|t| t.error.as_ref()) {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(tf!("A value is not valid: {e}"; e = e)).color(look().bad));
+                    }
+                    let (mut save, mut lose) = (enter, false);
+                    foot(ui, |ui| lose = ui.add(danger(t!("Discard the changes"))).on_hover_text(t!("They are lost: they cannot be recovered")).clicked(), |ui| {
+                        save |= ui.add(main(t!("Save"))).clicked();
+                        answered |= ui.add(other(t!("Cancel"))).clicked();
+                    });
+                    if save {
+                        answered = true;
+                        self.save_all(Some(next.clone()));
+                    } else if lose {
+                        answered = true;
+                        self.typing = None;
+                        self.go(next.clone());
+                    }
+                }).1
+            }
+            Ask::Changed(file) => {
+                let about = t!("Another program has changed it, and here it has unsaved changes. If yours is kept, saving asks again.");
+                dialog(ctx, "ask", 560.0, Head { icon: icon::WARNING, shade: look().warn, title: t!("The file has changed on the disk"), about }, |ui| {
+                    dialog_ui::files(ui, std::slice::from_ref(file), home.as_deref());
+                    let mut again = false;
+                    foot(ui, |ui| again = ui.add(danger(t!("Read it again"))).on_hover_text(t!("The changes made here are lost")).clicked(), |ui| {
+                        answered |= ui.add(main(t!("Go on with mine"))).clicked();
+                    });
+                    if again {
+                        answered = true;
+                        self.typing = None;
+                        self.step = None;
+                        if let Err(e) = self.rearrange(|s| s.session.reload(file)) {
+                            self.message = Some((false, e));
+                        }
+                        self.catalog = None;
+                        self.reread_script();
+                    }
+                }).1
+            }
+            Ask::Conflict(file, next) => {
+                let about = t!("Another program changed it after it was opened here. It has not been saved.");
+                dialog(ctx, "ask", 520.0, Head { icon: icon::WARNING, shade: look().warn, title: t!("The file has changed on the disk"), about }, |ui| {
+                    dialog_ui::files(ui, std::slice::from_ref(file), home.as_deref());
+                    let (mut again, mut mine) = (false, false);
+                    foot(ui, |ui| mine = ui.add(danger(t!("Save mine"))).on_hover_text(t!("The changes of the other program are lost")).clicked(), |ui| {
+                        again = ui.add(main(t!("Read it again"))).on_hover_text(t!("The changes made here are lost")).clicked();
+                        answered |= ui.add(other(t!("Cancel"))).clicked();
+                    });
+                    if again {
+                        answered = true;
+                        self.step = None;
+                        if let Err(e) = self.session.reload(file) {
+                            self.message = Some((false, e));
+                        }
+                    } else if mine {
+                        answered = true;
+                        match self.session.save(file, true) {
+                            Ok(()) => self.save_all(next.clone()),
+                            Err(Problem::Other(e)) => self.message = Some((false, e)),
+                            Err(Problem::ChangedOnDisk(_)) => {}
+                        }
+                    }
+                }).1
+            }
+        };
+        answered |= leave;
+        // Saving may have asked something else.
+        if !answered {
+            self.ask = Some(ask);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "ui_tests.rs"]
+mod tests;

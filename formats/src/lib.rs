@@ -1,0 +1,31 @@
+//! What the runner and the editor share: how the files of TestComplete are, to read them and to change
+//! them. It knows neither of them.
+
+/// Name of the product, for what it leaves in Windows: the pipe of the agent and the turn of the runs. The programs go without it.
+pub const NAME: &str = "openguitest";
+
+#[macro_use]
+pub mod lang;
+
+pub mod apps;
+pub mod around;
+pub mod create;
+pub mod describe;
+pub mod edit;
+pub mod ini;
+pub mod keys;
+pub mod keyword;
+pub mod lists;
+pub mod mapping;
+pub mod namemap;
+pub mod names;
+pub mod properties;
+pub mod regions;
+pub mod rename;
+pub mod script;
+pub mod secrets;
+pub mod steps;
+pub mod suite;
+pub mod syntax;
+pub mod table;
+pub mod xml;

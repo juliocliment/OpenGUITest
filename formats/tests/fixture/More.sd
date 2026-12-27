@@ -1,0 +1,6 @@
+uses Tools;
+
+procedure Go;
+begin
+  Wait(Aliases.APP);
+end;

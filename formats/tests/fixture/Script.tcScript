@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root>
+	<children>
+		<child name="Tools" key="{T}" path="Tools.sd" />
+		<child name="More" key="{M}" path="More.sd" />
+	</children>
+</Root>

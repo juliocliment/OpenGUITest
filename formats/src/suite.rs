@@ -1,0 +1,519 @@
+//! Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind each part.
+
+use crate::around::around;
+use crate::keyword::{self, Declared, Field, Format};
+use crate::properties::{self, Property};
+use crate::xml::Doc;
+use roxmltree::Node;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone)]
+pub struct Suite {
+    pub path: PathBuf,
+    pub name: String,
+    pub projects: Vec<Project>,
+    /// Projects that have each keyword test, among all those next to the suite, and the key of the test in each one.
+    pub listings: BTreeMap<PathBuf, Vec<Listing>>,
+    /// Project of each list of tests.
+    pub owners: BTreeMap<PathBuf, PathBuf>,
+}
+
+/// What a list of a project has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ListKind {
+    Keywords,
+    Scripts,
+    Tables,
+}
+
+#[derive(Clone)]
+pub struct Project {
+    pub name: String,
+    pub path: PathBuf,
+    pub enabled: bool,
+    /// Where the suite says it.
+    pub enabled_field: Option<Field>,
+    /// Whether the suite stops when it fails, for TestComplete.
+    pub stops_field: Option<Field>,
+    pub items: Vec<TestItem>,
+    pub variables: Vec<Declared>,
+    pub properties: Vec<Property>,
+    pub keywords: Vec<Listed>,
+    pub scripts: Vec<Listed>,
+    pub tables: Vec<Listed>,
+    /// Name mapping files.
+    pub maps: Vec<PathBuf>,
+    /// What is only shown: applications, events, and the other stores.
+    pub extras: Vec<Extra>,
+    /// Files with the lists of what it has.
+    pub lists: Vec<(ListKind, PathBuf)>,
+    /// What could not be read.
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExtraKind {
+    /// Programs that the tests open by their name.
+    Apps,
+    Events,
+    Regions,
+    Files,
+}
+
+/// A part of a project that is shown as it is.
+#[derive(Clone)]
+pub struct Extra {
+    pub kind: ExtraKind,
+    pub path: PathBuf,
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Clone)]
+pub struct Entry {
+    pub name: String,
+    /// Names and values, without the empty ones.
+    pub details: Vec<(&'static str, String)>,
+    /// Of a program or a picture: see `apps` and `regions`.
+    pub fields: Vec<Field>,
+    /// Of a program: its folder and its file, together.
+    pub whole: Option<Field>,
+    /// File that it keeps.
+    pub file: Option<PathBuf>,
+}
+
+/// A file listed in a `.tcKDT`, a `.tcScript` or a `.tcTbls`.
+#[derive(Debug, Clone)]
+pub struct Listed {
+    pub name: String,
+    pub key: String,
+    pub path: PathBuf,
+    /// Folders that it is in, from the outside: they only exist in the list.
+    pub folder: Vec<String>,
+}
+
+/// A project that has a keyword test, and how it calls it.
+#[derive(Clone)]
+pub struct Listing {
+    pub project: PathBuf,
+    pub key: String,
+    pub name: String,
+}
+
+/// An entry of the list of tests of a project.
+#[derive(Clone)]
+pub struct TestItem {
+    pub name: String,
+    /// Identifier of the entry in the file.
+    pub key: String,
+    pub group: bool,
+    /// Times that it runs.
+    pub count: u32,
+    /// Test it runs, as TestComplete writes it.
+    pub moniker: String,
+    pub label: Option<Field>,
+    pub enabled: Option<Field>,
+    /// What to do when it fails, as a position in the choices of «On error» of its project; 3 is what the project says.
+    pub on_error: Option<u32>,
+    pub parameters: Vec<Field>,
+    pub children: Vec<TestItem>,
+}
+
+pub enum Target<'a> {
+    Keyword(&'a Listed),
+    Routine(&'a Listed, &'a str),
+}
+
+impl TestItem {
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.as_ref().is_some_and(|f| f.value == "True")
+    }
+}
+
+fn child<'a, 'b>(n: Node<'a, 'b>, tag: &str) -> Option<Node<'a, 'b>> {
+    n.children().find(|c| c.has_tag_name(tag))
+}
+
+pub(crate) fn resolve(base: &Path, relative: &str) -> PathBuf {
+    let mut out = base.parent().unwrap_or(Path::new("")).to_path_buf();
+    for part in relative.split(['\\', '/']) {
+        match part {
+            "." | "" => {}
+            ".." => {
+                out.pop();
+            }
+            p => out.push(p),
+        }
+    }
+    out
+}
+
+/// The same file can be written with different capitals.
+pub fn file_id(path: &Path) -> PathBuf {
+    PathBuf::from(path.to_string_lossy().to_lowercase())
+}
+
+fn stem(path: &Path) -> String {
+    path.file_stem().unwrap_or_default().to_string_lossy().into()
+}
+
+pub fn has_extension(path: &Path, extension: &str) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension))
+}
+
+/// Files of a list, as it is in the disk.
+pub fn listed(path: &Path) -> Result<Vec<Listed>, String> {
+    Ok(list_of(&Doc::open(path)?))
+}
+
+fn folders(n: Node) -> Vec<String> {
+    let mut out: Vec<String> = n.ancestors().filter(|a| a.has_tag_name("folder")).filter_map(|a| a.attribute("name")).map(Into::into).collect();
+    out.reverse();
+    out
+}
+
+fn extra(kind: ExtraKind, path: &Path) -> Result<Extra, String> {
+    Ok(Extra { kind, path: path.into(), entries: extra_entries(kind, &Doc::open(path)?) })
+}
+
+/// What there is in one of the parts that are not lists of files.
+pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
+    let path = &doc.path;
+    doc.read(|root, offset| {
+        child(root, "children").into_iter().flat_map(|c| c.children()).filter(|n| n.has_tag_name("child")).filter_map(|n| match kind {
+            ExtraKind::Apps => {
+                let fields = crate::apps::fields(n, offset)?;
+                Some(Entry { name: fields[crate::apps::NAME].value.clone(), details: vec![], whole: Some(crate::apps::whole(&fields)), fields, file: None })
+            }
+            ExtraKind::Events => Some(Entry {
+                name: child(n, "config")?.attribute("nodeName")?.into(), fields: vec![], whole: None, file: None,
+                details: vec![(t!("Events"), child(n, "config")?.children().filter_map(|e| e.attribute("infoEventName")).collect::<Vec<_>>().join(", "))],
+            }),
+            ExtraKind::Regions | ExtraKind::Files => {
+                let file = child(n, "data").and_then(|d| d.attribute("FileName")).map(|f| resolve(path, f));
+                let fields = if kind == ExtraKind::Regions { crate::regions::fields(n, offset).unwrap_or_default() } else { vec![] };
+                Some(Entry { name: n.attribute("name")?.into(), details: file.iter().map(|f| (t!("File"), f.display().to_string())).collect(), fields, whole: None, file })
+            }
+        }).collect()
+    })
+}
+
+/// Files of a list.
+pub fn list_of(doc: &Doc) -> Vec<Listed> {
+    doc.read(|root, _| {
+        root.descendants().filter(|n| n.has_tag_name("child")).filter_map(|n| {
+            Some(Listed { name: n.attribute("name")?.into(), key: n.attribute("key")?.to_uppercase(), path: resolve(&doc.path, n.attribute("path")?), folder: folders(n) })
+        }).collect()
+    })
+}
+
+impl Suite {
+    /// Names of the projects that have a test.
+    pub fn users(&self, test: &Path) -> Vec<String> {
+        let mut out: Vec<String> = self.listings.get(&file_id(test)).into_iter().flatten().map(|l| stem(&l.project)).collect();
+        out.dedup();
+        out
+    }
+
+    pub fn load(path: &Path) -> Result<Suite, String> {
+        let mut suite = Suite { path: path.into(), name: stem(path), projects: vec![], listings: BTreeMap::new(), owners: BTreeMap::new() };
+        (suite.listings, suite.owners) = listings(path);
+        suite.arrange(&Doc::open(path)?);
+        Ok(suite)
+    }
+
+    /// Puts the projects as the file of the suite says now. Those already read are not read again.
+    pub fn arrange(&mut self, doc: &Doc) {
+        let order = order(doc);
+        let mut known = std::mem::take(&mut self.projects);
+        for Placed { path: file, enabled: field, stops } in order {
+            let enabled = field.as_ref().is_some_and(|f| f.value == "True");
+            let mut p = match known.iter().position(|p| file_id(&p.path) == file_id(&file)) {
+                Some(i) => known.swap_remove(i),
+                None => Project::load(&file, enabled),
+            };
+            (p.enabled, p.enabled_field, p.stops_field) = (enabled, field, stops);
+            self.projects.push(p);
+        }
+    }
+
+    /// Reads again a list of a project that has changed.
+    pub fn relist(&mut self, doc: &Doc) {
+        let id = file_id(&doc.path);
+        let tests = list_of(doc);
+        let kind = |p: &Project| p.lists.iter().find(|(_, l)| file_id(l) == id).map(|l| l.0);
+        let mut owner = None;
+        for p in &mut self.projects {
+            match kind(p) {
+                Some(ListKind::Keywords) => {
+                    p.keywords = tests.clone();
+                    owner = Some(p.path.clone());
+                }
+                Some(ListKind::Scripts) => p.scripts = tests.clone(),
+                Some(ListKind::Tables) => p.tables = tests.clone(),
+                None => {}
+            }
+        }
+        // Also the lists of projects that are not in the suite.
+        let Some(project) = owner.or_else(|| self.owners.get(&id).cloned()) else { return };
+        for l in self.listings.values_mut() {
+            l.retain(|l| l.project != project);
+        }
+        for t in tests {
+            self.listings.entry(file_id(&t.path)).or_default().push(Listing { project: project.clone(), key: t.key, name: t.name });
+        }
+        self.listings.retain(|_, l| !l.is_empty());
+    }
+}
+
+/// A project in the list of a suite.
+pub struct Placed {
+    pub path: PathBuf,
+    /// Where the file says whether it runs, and whether the suite stops when it fails.
+    pub enabled: Option<Field>,
+    pub stops: Option<Field>,
+}
+
+/// Projects of a suite in the order they run.
+pub fn order(doc: &Doc) -> Vec<Placed> {
+    doc.read(|root, offset| {
+        let files: HashMap<&str, PathBuf> = child(root, "children").into_iter().flat_map(|c| c.children())
+            .filter_map(|c| Some((c.attribute("key")?, resolve(&doc.path, c.attribute("path")?)))).collect();
+        root.descendants().filter(|n| n.has_tag_name("testItem")).filter_map(|n| {
+            let field = |name: &str| Field::attribute(n, offset, name, name, Format::Bool);
+            Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError") })
+        }).collect()
+    })
+}
+
+/// Every project near a suite: those that are around it, and those that it names wherever they are.
+pub fn projects_near(suite: &Path) -> Vec<PathBuf> {
+    let mut out = listed(suite).unwrap_or_default().into_iter().map(|l| l.path).filter(|p| p.is_file()).collect::<Vec<_>>();
+    out.extend(around(suite).projects);
+    out.sort();
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|p| seen.insert(file_id(p)));
+    out
+}
+
+/// Keys of what a project is made of, with the name of each thing: its lists, and what is in them. `text` gives what a file
+/// has now. TestComplete wants them different in the whole suite, also when two projects share a file.
+pub fn keys(project: &Path, text: &dyn Fn(&Path) -> Option<String>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut pending = vec![(project.to_path_buf(), String::new())];
+    let mut seen = std::collections::HashSet::new();
+    while let Some((file, place)) = pending.pop() {
+        let lists = ["mds", "tcKDT", "tcScript", "tcStores", "tcTbls", "tcTAs", "tcAX"].iter().any(|e| has_extension(&file, e));
+        if !lists || !seen.insert(file_id(&file)) {
+            continue;
+        }
+        let Some(text) = text(&file) else { continue };
+        let Ok(xml) = roxmltree::Document::parse(text.trim_start_matches('\u{feff}')) else { continue };
+        for n in xml.root_element().descendants().filter(|n| n.has_tag_name("child")) {
+            let Some(key) = n.attribute("key") else { continue };
+            let name = n.attribute("name").or_else(|| child(n, "config")?.attribute("nodeName")).unwrap_or("?");
+            let name = if place.is_empty() { name.to_string() } else { format!("{place} | {name}") };
+            if let Some(way) = n.attribute("path") {
+                pending.push((resolve(&file, way), name.clone()));
+            }
+            out.push((key.to_uppercase(), name));
+        }
+    }
+    out
+}
+
+/// Key that other suites give to a project.
+pub fn project_key(suite: &Path, project: &Path) -> Option<String> {
+    siblings(suite).iter().filter_map(|s| listed(s).ok()).flatten().find(|l| file_id(&l.path) == file_id(project)).map(|l| l.key)
+}
+
+/// Suites near this one, itself included.
+pub fn siblings(suite: &Path) -> Vec<PathBuf> {
+    around(suite).suites
+}
+
+/// Suites that have a project, among those that are near it.
+pub fn suites_with(project: &Path) -> Vec<PathBuf> {
+    let id = file_id(project);
+    siblings(project).into_iter().filter(|s| listed(s).is_ok_and(|l| l.iter().any(|l| file_id(&l.path) == id))).collect()
+}
+
+/// Projects of each test, and the one of each list of tests.
+fn listings(suite: &Path) -> (BTreeMap<PathBuf, Vec<Listing>>, BTreeMap<PathBuf, PathBuf>) {
+    let (mut out, mut owners) = (BTreeMap::<PathBuf, Vec<Listing>>::new(), BTreeMap::new());
+    for project in projects_near(suite) {
+        let Ok(parts) = parts(&project) else { continue };
+        for part in parts.iter().filter(|p| has_extension(p, "tcKDT")) {
+            owners.insert(file_id(part), project.clone());
+            for test in listed(part).unwrap_or_default() {
+                out.entry(file_id(&test.path)).or_default().push(Listing { project: project.clone(), key: test.key, name: test.name });
+            }
+        }
+    }
+    (out, owners)
+}
+
+fn parts(project: &Path) -> Result<Vec<PathBuf>, String> {
+    Ok(listed(project)?.into_iter().map(|l| l.path).collect())
+}
+
+/// Variables of a project.
+pub fn variables(doc: &Doc) -> Vec<Declared> {
+    doc.read(|root, offset| child(root, "variables").map(|v| keyword::variables(v, offset)).unwrap_or_default())
+}
+
+/// Entries of the list of tests of a `.mds`.
+pub fn items(doc: &Doc) -> Vec<TestItem> {
+    doc.read(|root, offset| child(root, "testItems").map(|n| test_items(n, offset)).unwrap_or_default())
+}
+
+fn test_items(parent: Node, offset: usize) -> Vec<TestItem> {
+    let nodes = child(parent, "children").into_iter().flat_map(|c| c.children()).filter(|n| n.has_tag_name("testItem"));
+    nodes.map(|n| {
+        let parameters = child(n, "testParameters").into_iter().flat_map(|p| p.children()).filter(|p| p.is_element());
+        TestItem {
+            name: n.attribute("name").unwrap_or("").into(),
+            key: n.attribute("key").unwrap_or("").into(),
+            group: n.attribute("group") == Some("True"),
+            count: n.attribute("count").and_then(|c| c.parse().ok()).unwrap_or(1),
+            moniker: n.attribute("testMoniker").unwrap_or("").into(),
+            label: Field::attribute(n, offset, "name", "name", Format::Text),
+            enabled: Field::attribute(n, offset, "enabled", "enabled", Format::Bool),
+            on_error: n.attribute("stopOnError").and_then(|v| v.parse().ok()).filter(|v| *v < 3),
+            parameters: parameters.filter_map(|p| {
+                let format = match (p.attribute("type"), p.attribute("varType")) {
+                    (Some("0"), _) | (Some("3"), Some("2" | "3")) => Format::Int,
+                    (Some("2"), _) => Format::Bool,
+                    (Some("3"), Some("4" | "5")) => Format::FloatComma,
+                    _ => Format::Text,
+                };
+                Field::attribute(p, offset, "value", p.attribute("name").unwrap_or(""), format)
+            }).collect(),
+            children: test_items(n, offset),
+        }
+    }).collect()
+}
+
+impl Project {
+    pub fn load(path: &Path, enabled: bool) -> Project {
+        let mut p = Project { name: stem(path), path: path.into(), enabled, enabled_field: None, stops_field: None, items: vec![], variables: vec![], properties: vec![], keywords: vec![], scripts: vec![], tables: vec![], maps: vec![], extras: vec![], lists: vec![], problems: vec![] };
+        match Doc::open(path) {
+            Ok(doc) => {
+                p.items = items(&doc);
+                p.variables = variables(&doc);
+                p.properties = properties::all(&doc);
+            }
+            Err(e) => p.problems.push(e),
+        }
+        for part in parts(path).unwrap_or_default() {
+            if has_extension(&part, "tcNM") {
+                p.maps.push(part);
+            } else if has_extension(&part, "tcKDT") {
+                p.lists.push((ListKind::Keywords, part));
+            } else if has_extension(&part, "tcScript") {
+                p.lists.push((ListKind::Scripts, part));
+            } else if has_extension(&part, "tcTAs") {
+                p.add_extra(ExtraKind::Apps, &part);
+            } else if has_extension(&part, "tcAX") {
+                p.add_extra(ExtraKind::Events, &part);
+            } else if has_extension(&part, "tcStores") {
+                let stores = listed(&part).unwrap_or_default();
+                for l in &stores {
+                    if has_extension(&l.path, "tcRegions") {
+                        p.add_extra(ExtraKind::Regions, &l.path);
+                    } else if has_extension(&l.path, "tcFiles") {
+                        p.add_extra(ExtraKind::Files, &l.path);
+                    }
+                }
+                p.lists.extend(stores.into_iter().filter(|l| has_extension(&l.path, "tcTbls")).map(|l| (ListKind::Tables, l.path)));
+            }
+        }
+        for (kind, list) in &p.lists {
+            match (listed(list), kind) {
+                (Ok(l), ListKind::Keywords) => p.keywords = l,
+                (Ok(l), ListKind::Scripts) => p.scripts = l,
+                (Ok(l), ListKind::Tables) => p.tables = l,
+                (Err(e), _) => p.problems.push(e),
+            }
+        }
+        p
+    }
+
+    fn add_extra(&mut self, kind: ExtraKind, path: &Path) {
+        match extra(kind, path) {
+            Ok(e) => self.extras.push(e),
+            Err(e) => self.problems.push(e),
+        }
+    }
+
+    /// Entries of the list of tests that run a keyword test, by their positions.
+    pub fn entries_of(&self, test: &Listed) -> Vec<Vec<usize>> {
+        let mut out = Vec::new();
+        self.each_item(&mut |path, item, _| {
+            if matches!(self.target(item), Some(Target::Keyword(k)) if k.key == test.key) {
+                out.push(path.to_vec());
+            }
+        });
+        out
+    }
+
+    /// Every entry, with its place and whether it runs: it is enabled, and so are its groups.
+    pub fn each_item(&self, f: &mut impl FnMut(&[usize], &TestItem, bool)) {
+        fn walk(items: &[TestItem], at: &mut Vec<usize>, on: bool, f: &mut impl FnMut(&[usize], &TestItem, bool)) {
+            for (i, item) in items.iter().enumerate() {
+                at.push(i);
+                let on = on && item.is_enabled();
+                f(at, item, on);
+                walk(&item.children, at, on, f);
+                at.pop();
+            }
+        }
+        walk(&self.items, &mut Vec::new(), true, f);
+    }
+
+    /// Entries that run, and all of them. The groups do not count.
+    pub fn plan_size(&self) -> (usize, usize) {
+        let (mut on, mut all) = (0, 0);
+        self.each_item(&mut |_, item, runs| {
+            if !item.group {
+                all += 1;
+                on += usize::from(runs);
+            }
+        });
+        (on, all)
+    }
+
+    pub fn keyword(&self, name: &str) -> Option<&Listed> {
+        self.keywords.iter().find(|k| k.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Files of one of its lists.
+    pub fn files(&self, kind: ListKind) -> &[Listed] {
+        match kind {
+            ListKind::Keywords => &self.keywords,
+            ListKind::Scripts => &self.scripts,
+            ListKind::Tables => &self.tables,
+        }
+    }
+
+    /// File with one of its lists.
+    pub fn list(&self, kind: ListKind) -> Option<&PathBuf> {
+        self.lists.iter().find(|l| l.0 == kind).map(|l| &l.1)
+    }
+
+    /// What an entry runs: a keyword test, or a routine of a script.
+    pub fn target<'a>(&'a self, item: &'a TestItem) -> Option<Target<'a>> {
+        let (start, end) = (item.moniker.find('{')?, item.moniker.find('}')?);
+        let key = item.moniker.get(start..=end)?.to_uppercase();
+        if item.moniker.starts_with("KDT\\") {
+            return self.keywords.iter().find(|k| k.key == key).map(Target::Keyword);
+        }
+        self.scripts.iter().find(|s| s.key == key).map(|s| Target::Routine(s, &item.moniker[end + 1..]))
+    }
+
+    /// The entry at a path of positions.
+    pub fn item(&self, path: &[usize]) -> Option<&TestItem> {
+        let (first, rest) = path.split_first()?;
+        rest.iter().try_fold(self.items.get(*first)?, |s, i| s.children.get(*i))
+    }
+}

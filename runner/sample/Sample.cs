@@ -1,0 +1,90 @@
+// A program that is not of Delphi, for the tests of the runner: the same window made with WinForms or with WPF. sample.ps1 compiles it.
+//   openguitest-sample.exe forms|wpf|classic      classic: as forms, with a menu of those that Windows draws
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using WF = System.Windows.Forms;
+using WC = System.Windows.Controls;
+
+static class Sample {
+    static readonly string[] Cities = { "Alicante", "Madrid", "Málaga" };
+
+    [STAThread]
+    static void Main(string[] args) {
+        if (args.Length > 0 && args[0] == "wpf") Wpf(); else Forms(args.Length > 0 && args[0] == "classic");
+    }
+
+    static void Forms(bool classic) {
+        WF.Application.EnableVisualStyles();
+        var f = new WF.Form { Text = "Sample (Forms)", Name = "MainForm", Width = 520, Height = 420 };
+        var menu = new WF.MenuStrip { Name = "menu", Text = "menu" };
+        var file = new WF.ToolStripMenuItem("File");
+        var status = new WF.Label { Name = "status", Left = 10, Top = 340, Width = 480, Text = "Ready" };
+        file.DropDownItems.Add("New", null, (s, e) => status.Text = "New chosen");
+        file.DropDownItems.Add("About", null, (s, e) => WF.MessageBox.Show(f, "About this", "About"));
+        menu.Items.Add(file);
+        var name = new WF.TextBox { Name = "customer", AccessibleName = "Customer", Left = 10, Top = 40, Width = 200 };
+        var secret = new WF.TextBox { Name = "secret", AccessibleName = "Secret", Left = 230, Top = 40, Width = 200, UseSystemPasswordChar = true };
+        var city = new WF.ComboBox { Name = "city", AccessibleName = "City", Left = 10, Top = 75, Width = 200, DropDownStyle = WF.ComboBoxStyle.DropDownList };
+        city.Items.AddRange(Cities);
+        var vip = new WF.CheckBox { Name = "vip", Text = "VIP", Left = 230, Top = 75 };
+        var list = new WF.ListBox { Name = "extras", AccessibleName = "Extras", Left = 10, Top = 110, Width = 200, Height = 60 };
+        list.Items.AddRange(new object[] { "GPS", "Baby seat", "Chains" });
+        var one = new WF.RadioButton { Name = "cash", Text = "Cash", Left = 230, Top = 110 };
+        var two = new WF.RadioButton { Name = "card", Text = "Card", Left = 340, Top = 110 };
+        var tabs = new WF.TabControl { Name = "tabs", Left = 10, Top = 180, Width = 480, Height = 120 };
+        var first = new WF.TabPage("Lines"); var second = new WF.TabPage("Notes");
+        var grid = new WF.DataGridView { Name = "lines", Dock = WF.DockStyle.Fill, AllowUserToAddRows = false };
+        grid.Columns.Add("item", "Item"); grid.Columns.Add("price", "Price"); grid.Rows.Add("Car", "100"); grid.Rows.Add("Fuel", "40");
+        first.Controls.Add(grid);
+        second.Controls.Add(new WF.TextBox { Name = "notes", AccessibleName = "Notes text", Multiline = true, Dock = WF.DockStyle.Fill });
+        tabs.TabPages.Add(first); tabs.TabPages.Add(second);
+        var save = new WF.Button { Name = "save", Text = "Save", Left = 10, Top = 308 };
+        save.Click += (s, e) => status.Text = "Saved: " + name.Text + ", " + city.Text + ", " + vip.Checked + ", " + (one.Checked ? "cash" : two.Checked ? "card" : "?") + ", " + list.Text;
+        var ask = new WF.Button { Name = "ask", Text = "Ask", Left = 100, Top = 308 };
+        ask.Click += (s, e) => status.Text = WF.MessageBox.Show(f, "Continue?", "Question", WF.MessageBoxButtons.YesNo).ToString();
+        f.Controls.AddRange(new WF.Control[] { name, secret, city, vip, list, one, two, tabs, save, ask, status, menu });
+        if (classic) {
+            f.Controls.Remove(menu);
+            var more = new WF.MenuItem("&More", new[] { new WF.MenuItem("&Deep", (s, e) => status.Text = "Deep chosen") });
+            var off = new WF.MenuItem("&Off") { Enabled = false };
+            f.Menu = new WF.MainMenu(new[] { new WF.MenuItem("&File", new[] { new WF.MenuItem("&New\tCtrl+N", (s, e) => status.Text = "New chosen"), more, off }), new WF.MenuItem("&Direct", (s, e) => status.Text = "Direct chosen") });
+        } else f.MainMenuStrip = menu;
+        WF.Application.Run(f);
+    }
+
+    static T Named<T>(T c, string id, string name) where T : FrameworkElement {
+        c.Name = id;
+        if (name != null) System.Windows.Automation.AutomationProperties.SetName(c, name);
+        c.Margin = new Thickness(3);
+        return c;
+    }
+
+    public class Line { public string Item { get; set; } public string Price { get; set; } }
+
+    static void Wpf() {
+        var w = new Window { Title = "Sample (WPF)", Name = "MainForm", Width = 520, Height = 520 };
+        var p = new WC.StackPanel();
+        var status = Named(new WC.TextBlock { Text = "Ready" }, "status", null);
+        var menu = new WC.Menu(); var file = new WC.MenuItem { Header = "File" }; var fresh = new WC.MenuItem { Header = "New" }; var about = new WC.MenuItem { Header = "About" };
+        fresh.Click += (s, e) => status.Text = "New chosen"; about.Click += (s, e) => MessageBox.Show(w, "About this", "About");
+        file.Items.Add(fresh); file.Items.Add(about); menu.Items.Add(file);
+        var name = Named(new WC.TextBox(), "customer", "Customer");
+        var secret = Named(new WC.PasswordBox(), "secret", "Secret");
+        var city = Named(new WC.ComboBox { ItemsSource = Cities }, "city", "City");
+        var vip = Named(new WC.CheckBox { Content = "VIP" }, "vip", null);
+        var list = Named(new WC.ListBox { ItemsSource = new[] { "GPS", "Baby seat", "Chains" } }, "extras", "Extras");
+        var one = Named(new WC.RadioButton { Content = "Cash" }, "cash", null); var two = Named(new WC.RadioButton { Content = "Card" }, "card", null);
+        var grid = Named(new WC.DataGrid { ItemsSource = new List<Line> { new Line { Item = "Car", Price = "100" }, new Line { Item = "Fuel", Price = "40" } }, Height = 90, CanUserAddRows = false }, "lines", "Lines grid");
+        var tabs = Named(new WC.TabControl { Height = 130 }, "tabs", "Tabs");
+        tabs.Items.Add(new WC.TabItem { Header = "Lines", Content = grid });
+        tabs.Items.Add(new WC.TabItem { Header = "Notes", Content = Named(new WC.TextBox { AcceptsReturn = true }, "notes", "Notes text") });
+        var save = Named(new WC.Button { Content = "Save" }, "save", null);
+        save.Click += (s, e) => status.Text = "Saved: " + name.Text + ", " + city.Text + ", " + (vip.IsChecked == true) + ", " + (one.IsChecked == true ? "cash" : two.IsChecked == true ? "card" : "?") + ", " + list.SelectedItem;
+        var ask = Named(new WC.Button { Content = "Ask" }, "ask", null);
+        ask.Click += (s, e) => status.Text = MessageBox.Show(w, "Continue?", "Question", MessageBoxButton.YesNo).ToString();
+        foreach (var c in new UIElement[] { menu, name, secret, city, vip, list, one, two, tabs, save, ask, status }) p.Children.Add(c);
+        w.Content = p;
+        new Application().Run(w);
+    }
+}

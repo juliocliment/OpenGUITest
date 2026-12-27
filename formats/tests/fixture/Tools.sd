@@ -1,0 +1,9 @@
+procedure Wait(obj);
+begin
+  obj.Refresh;
+end;
+
+procedure Broken;
+begin
+  Log.Message(lost);
+end;

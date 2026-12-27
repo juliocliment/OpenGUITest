@@ -1,0 +1,20 @@
+# Built
+target/
+dist/
+OpenGUITest-*.zip
+*.class
+*.jar
+
+# Left by running the tests of a suite
+results/
+*.log
+
+# Editors and Windows
+.vs/
+.vscode/
+.idea/
+*.user
+*.bak
+*.tmp
+Thumbs.db
+desktop.ini

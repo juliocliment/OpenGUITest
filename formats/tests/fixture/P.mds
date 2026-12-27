@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root>
+	<children>
+		<child name="K" key="{2}" path="K\K.tcKDT" />
+		<child name="Map" key="{4}" path="Map.tcNM" />
+		<child name="Script" key="{5}" path="Script\Script.tcScript" />
+		<child name="Stores" key="{6}" path="Stores\Stores.tcStores" />
+	</children>
+	<testItems>
+		<children>
+			<testItem name="Group" key="{G}" group="True" enabled="True" testMoniker="">
+				<testParameters />
+				<children>
+					<testItem name="First" key="{F}" group="False" enabled="True" testMoniker="KDT\{A}">
+						<testParameters>
+							<param0 name="who" type="1" localVarName="" value="A &amp; B" />
+						</testParameters>
+						<children />
+					</testItem>
+				</children>
+			</testItem>
+		</children>
+	</testItems>
+	<variables key="{V}" />
+</Root>

@@ -1,0 +1,385 @@
+//! Static check: reads everything a suite uses and lists what this runner would not know how to do.
+
+use crate::project::{Arg, Cond, KeywordTest, Kind, Named, Op, Project, Target};
+use crate::syntax::{Expr, Literal, Routine, Stmt};
+use crate::value::Value;
+use crate::{host, projects_of};
+use openguitest_formats::keys;
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
+
+#[derive(Default)]
+struct Findings {
+    problems: BTreeMap<String, usize>,
+    /// It works, but not as it seems.
+    warnings: BTreeMap<String, usize>,
+    later: BTreeMap<String, usize>,
+    unmapped: BTreeMap<String, usize>,
+    aliases: usize,
+}
+
+struct Checker<'a> {
+    p: &'a Project,
+    out: &'a mut Findings,
+    names: HashSet<String>,
+    /// Test or routine that is being read.
+    place: String,
+}
+
+pub fn run(files: &[PathBuf]) -> Result<bool, String> {
+    let (mut all, mut seen) = (Findings::default(), HashSet::new());
+    let (mut tests, mut keywords, mut routines) = (0, 0, 0);
+    for f in files {
+        for item in projects_of(f)? {
+            if !seen.insert(item.project.clone()) {
+                continue;
+            }
+            let p = match Project::load(&item.project) {
+                Ok(p) => p,
+                Err(e) => {
+                    all.problems.insert(format!("{}: {e}", f.file_stem().unwrap_or_default().to_string_lossy()), 1);
+                    continue;
+                }
+            };
+            for e in &p.problems {
+                *all.problems.entry(format!("could not be read: {e}")).or_default() += 1;
+            }
+            for (name, i) in p.runnable() {
+                tests += 1;
+                let known = match p.target(&i.moniker) {
+                    Some(Target::Keyword(_)) => true,
+                    Some(Target::Routine(u, r)) => p.units[&u.to_lowercase()].routines.iter().any(|x| x.name.eq_ignore_ascii_case(&r)),
+                    None => false,
+                };
+                if !known {
+                    *all.problems.entry(format!("{}: '{name}' has nothing to run", p.name)).or_default() += 1;
+                }
+            }
+            for (name, path) in &p.tables {
+                if let Err(e) = crate::project::load_table(path) {
+                    *all.problems.entry(format!("the table {name} could not be read: {e}")).or_default() += 1;
+                }
+            }
+            let mut c = Checker { p: &p, out: &mut all, names: HashSet::new(), place: String::new() };
+            for k in p.keywords.values() {
+                keywords += 1;
+                c.keyword(k);
+            }
+            for u in p.units.values() {
+                for r in &u.routines {
+                    routines += 1;
+                    c.routine(r);
+                }
+            }
+        }
+    }
+    println!("{} projects, {tests} tests, {keywords} keyword tests, {routines} routines, {} references to controls", seen.len(), all.aliases);
+    let show = |title: &str, map: &BTreeMap<String, usize>| {
+        println!("\n{title}: {}", map.len());
+        let mut v: Vec<_> = map.iter().collect();
+        v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        for (k, n) in v {
+            println!("  {n:5}  {k}");
+        }
+    };
+    show("Not implemented", &all.later);
+    show("Not mapped: looked for by their name", &all.unmapped);
+    show("Warnings", &all.warnings);
+    show("Problems", &all.problems);
+    Ok(all.problems.is_empty())
+}
+
+impl Checker<'_> {
+    fn problem(&mut self, text: String) {
+        *self.out.problems.entry(text).or_default() += 1;
+    }
+
+    fn keys(&mut self, text: &str, place: &str) {
+        for w in keys::typed(text).1 {
+            *self.out.warnings.entry(format!("{w} [{place}]")).or_default() += 1;
+        }
+    }
+
+    fn keyword(&mut self, k: &KeywordTest) {
+        self.names.clear();
+        self.place = k.name.clone();
+        let vars: HashSet<String> = k.params.iter().chain(&k.variables).map(|(n, _)| n.to_lowercase()).collect();
+        self.ops(&k.ops, &k.name, &vars);
+    }
+
+    fn ops(&mut self, ops: &[Op], test: &str, vars: &HashSet<String>) {
+        for op in ops {
+            let mut args: Vec<&Named> = Vec::new();
+            match &op.kind {
+                Kind::Action { object, args: a, method, .. } => {
+                    self.expr(object);
+                    if method.eq_ignore_ascii_case("Keys") {
+                        a.iter().for_each(|a| if let Arg::Value(Value::Str(t)) = &a.arg { self.keys(t, test) });
+                    }
+                    args.extend(a);
+                }
+                Kind::Script { unit, routine, args: a } => {
+                    match self.p.units.get(&unit.to_lowercase()).map(|u| u.routines.iter().find(|r| r.name.eq_ignore_ascii_case(routine))) {
+                        None => self.problem(format!("{}: the unit {unit} is missing (used by {test})", self.p.name)),
+                        Some(None) => self.problem(format!("{unit}.{routine} does not exist (used by {test})")),
+                        Some(Some(r)) if a.len() > r.params.len() => self.problem(format!("{unit}.{routine}: too many parameters in {test}")),
+                        _ => {}
+                    }
+                    args.extend(a);
+                }
+                Kind::Keyword { test: called, args: a } => {
+                    if !self.p.keywords.contains_key(&called.to_lowercase()) {
+                        self.problem(format!("{}: the test {called} is missing (used by {test})", self.p.name));
+                    }
+                    args.extend(a);
+                }
+                Kind::If(c) | Kind::While(c) => self.cond(c, test, vars),
+                Kind::IfObject(o, _) => self.expr(o),
+                Kind::Code(code) => self.stmts(code),
+                Kind::Process { name, method, args: a, .. } => {
+                    if !crate::app::OF_PROCESS.contains(&method.to_ascii_lowercase().as_str()) {
+                        *self.out.later.entry(format!("Process Action {method}, on {name}  [{test}]")).or_default() += 1;
+                    }
+                    args.extend(a);
+                }
+                Kind::For { from, to, step, .. } => [from, to, step].iter().for_each(|a| self.arg(a, test, vars)),
+                Kind::SetVariable { value, .. } => self.arg(value, test, vars),
+                Kind::CheckProperty(a) | Kind::CompareProperty(a) | Kind::Message(_, a) | Kind::PushFolder(a) | Kind::Delay(a)
+                | Kind::Stop(a) | Kind::Return(a) => args.extend(a),
+                Kind::CheckTable(t) if !self.p.tables.contains_key(&t.to_lowercase()) => self.problem(format!("{}: the table {t} is missing (used by {test})", self.p.name)),
+                Kind::CheckPicture(t, a) | Kind::CheckFile(t, a) => {
+                    match self.p.pictures.get(&t.to_lowercase()) {
+                        None => self.problem(format!("{}: the picture or file {t} is missing (used by {test})", self.p.name)),
+                        Some(f) if !f.is_file() => self.problem(format!("{}: {t} is in the list, but its file is missing, {} (used by {test})", self.p.name, f.display())),
+                        _ => {}
+                    }
+                    args.extend(a);
+                }
+                Kind::RunApp(a) if !self.p.apps.iter().any(|x| x.name.eq_ignore_ascii_case(a)) => self.problem(format!("{}: the application {a} is missing (used by {test})", self.p.name)),
+                _ => {}
+            }
+            for a in args {
+                self.arg(&a.arg, test, vars);
+            }
+            self.ops(&op.children, test, vars);
+        }
+    }
+
+    fn cond(&mut self, c: &Cond, test: &str, vars: &HashSet<String>) {
+        match c {
+            Cond::Compare(_, l, r) => {
+                self.arg(l, test, vars);
+                self.arg(r, test, vars);
+            }
+            Cond::Group { items, .. } => items.iter().for_each(|i| self.cond(i, test, vars)),
+        }
+    }
+
+    fn arg(&mut self, a: &Arg, test: &str, vars: &HashSet<String>) {
+        match a {
+            Arg::Expr(e) => self.expr(e),
+            Arg::Parameter(n) if !vars.contains(&n.to_lowercase()) => self.problem(format!("{test}: the parameter {n} does not exist")),
+            _ => {}
+        }
+    }
+
+    fn routine(&mut self, r: &Routine) {
+        self.place = format!("{}.{}", r.unit, r.name);
+        self.names = r.params.iter().map(|p| p.name.to_lowercase()).chain(r.locals.iter().map(|l| l.name.to_lowercase())).collect();
+        self.names.extend(["result".into(), r.name.to_lowercase()]);
+        let unit = &self.p.units[&r.unit.to_lowercase()];
+        let used = unit.uses.iter().filter_map(|u| self.p.units.get(&u.to_lowercase()));
+        for u in std::iter::once(unit).chain(used) {
+            self.names.extend(u.globals.iter().map(|g| g.name.to_lowercase()));
+            self.names.extend(u.routines.iter().map(|x| x.name.to_lowercase()));
+        }
+        assigned(&r.body, &mut self.names);
+        let before = self.out.problems.clone();
+        self.stmts(&r.body);
+        // Says where each new problem is.
+        let new: Vec<_> = self.out.problems.keys().filter(|k| !before.contains_key(*k)).cloned().collect();
+        for k in new {
+            let n = self.out.problems.remove(&k).unwrap();
+            *self.out.problems.entry(format!("{k} [{}.{}]", r.unit, r.name)).or_default() += n;
+        }
+    }
+
+    fn stmts(&mut self, list: &[Stmt]) {
+        list.iter().for_each(|s| self.stmt(s));
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        match s {
+            Stmt::Expr(e, _) | Stmt::Raise(Some(e)) => self.expr(e),
+            Stmt::Assign(a, b, _) => {
+                self.expr(a);
+                self.expr(b);
+            }
+            Stmt::At(_, s) => self.stmts(std::slice::from_ref(s)),
+            Stmt::Block(b) => self.stmts(b),
+            Stmt::If(c, y, n) => {
+                self.expr(c);
+                self.stmt(y);
+                n.iter().for_each(|n| self.stmt(n));
+            }
+            Stmt::While(c, b) => {
+                self.expr(c);
+                self.stmt(b);
+            }
+            Stmt::Repeat(b, c) => {
+                self.stmts(b);
+                self.expr(c);
+            }
+            Stmt::For { from, to, body, .. } => {
+                self.expr(from);
+                self.expr(to);
+                self.stmt(body);
+            }
+            Stmt::Case(v, arms, other) => {
+                self.expr(v);
+                arms.iter().for_each(|(_, b)| self.stmt(b));
+                other.iter().for_each(|o| self.stmts(o));
+            }
+            Stmt::TryExcept(a, b) | Stmt::TryFinally(a, b) => {
+                self.stmts(a);
+                self.stmts(b);
+            }
+            Stmt::With(e, b) => {
+                self.expr(e);
+                // Every "with" of the suites is over a query.
+                let extra = ["open", "eof", "next", "close", "fieldbyname", "first", "isempty"];
+                let added: Vec<_> = extra.iter().filter(|n| self.names.insert(n.to_string())).collect();
+                self.stmt(b);
+                added.iter().for_each(|n| {
+                    self.names.remove(**n);
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        match e {
+            Expr::Lit(_) => {}
+            Expr::Name(n) => self.name(n),
+            Expr::Member(o, member) => {
+                // Only of those whose members are all known.
+                if let Expr::Name(object) = &**o && crate::aq::has(object, member) == Some(false) {
+                    *self.out.later.entry(format!("{object}.{member}  [{}]", self.place)).or_default() += 1;
+                }
+                if self.alias(e).is_none() {
+                    self.expr(o);
+                }
+            }
+            Expr::Call(c, args) => {
+                self.expr(c);
+                if matches!(&**c, Expr::Member(_, n) if n.eq_ignore_ascii_case("Keys")) {
+                    let place = self.place.clone();
+                    args.iter().for_each(|a| self.literals(a, &place));
+                }
+                args.iter().for_each(|a| self.expr(a));
+            }
+            Expr::Set(l) => l.iter().for_each(|a| self.expr(a)),
+            Expr::Unary(_, a) => self.expr(a),
+            Expr::Binary(_, a, b) => {
+                self.expr(a);
+                self.expr(b);
+            }
+        }
+    }
+
+    /// Texts that are joined to be typed.
+    fn literals(&mut self, e: &Expr, place: &str) {
+        match e {
+            Expr::Lit(Literal::Str(t)) => self.keys(t, place),
+            Expr::Binary(_, a, b) => [a, b].iter().for_each(|x| self.literals(x, place)),
+            _ => {}
+        }
+    }
+
+    fn name(&mut self, n: &str) {
+        let key = n.to_lowercase();
+        let functions = [
+            "exceptionmessage", "delay", "mkset", "inttostr", "vartostr", "floattostr", "datetimetostr", "strtoint", "vartoint", "strtofloat",
+            "strtodatetime", "strtodate", "trim", "lowercase", "uppercase", "length", "copy", "pos", "sametext", "quotedstr",
+            "getenvironmentvariable", "now", "date", "inc", "dec", "random", "randomize",
+        ];
+        let known = self.names.contains(&key) || functions.contains(&key.as_str()) || host::GLOBALS.contains(&key.as_str())
+            || host::constant(&key).is_some() || self.p.units.contains_key(&key)
+            || self.names.is_empty() && self.p.units.values().any(|u| {
+                u.routines.iter().any(|r| r.name.eq_ignore_ascii_case(n)) || u.globals.iter().any(|g| g.name.eq_ignore_ascii_case(n))
+            });
+        if !known {
+            self.problem(format!("'{n}' does not exist"));
+        }
+    }
+
+    /// Path of a mapped object. Reports the first name missing from the map when it looks like a
+    /// control and not like a property.
+    fn alias(&mut self, e: &Expr) -> Option<()> {
+        let mut path = Vec::new();
+        let mut at = e;
+        while let Expr::Member(o, n) = at {
+            path.push(n.as_str());
+            at = o;
+        }
+        if !matches!(at, Expr::Name(n) if n.eq_ignore_ascii_case("aliases")) {
+            return None;
+        }
+        path.reverse();
+        self.out.aliases += 1;
+        let mut node = None;
+        for (i, n) in path.iter().enumerate() {
+            match self.p.map.child(node, n) {
+                Some(c) => node = Some(c),
+                None => {
+                    let of_process = ["vclobject", "window", "find", "findchild", "close", "terminate", "exists", "waitproperty"];
+                    if i == 1 && of_process.contains(&n.to_ascii_lowercase().as_str()) {
+                        break;
+                    }
+                    if i == 1 && n.to_ascii_lowercase().starts_with("form") {
+                        *self.out.unmapped.entry(n.to_string()).or_default() += 1;
+                        break;
+                    }
+                    // The last name, or what follows a control, may be one of its members.
+                    if node.is_none() || i < 2 {
+                        self.problem(format!("{}: Aliases.{} is not in the map", self.p.name, path[..=i].join(".")));
+                    }
+                    break;
+                }
+            }
+        }
+        Some(())
+    }
+}
+
+/// Names created by assigning them, which DelphiScript code here sometimes does without declaring.
+fn assigned(list: &[Stmt], out: &mut HashSet<String>) {
+    for s in list {
+        match s {
+            Stmt::Assign(Expr::Name(n), ..) => {
+                out.insert(n.to_lowercase());
+            }
+            Stmt::At(_, s) => assigned(std::slice::from_ref(s), out),
+            Stmt::Block(b) | Stmt::Repeat(b, _) => assigned(b, out),
+            Stmt::If(_, y, n) => {
+                assigned(std::slice::from_ref(y), out);
+                n.iter().for_each(|n| assigned(std::slice::from_ref(n), out));
+            }
+            Stmt::While(_, b) | Stmt::With(_, b) => assigned(std::slice::from_ref(b), out),
+            Stmt::For { var, body, .. } => {
+                out.insert(var.to_lowercase());
+                assigned(std::slice::from_ref(body), out);
+            }
+            Stmt::TryExcept(a, b) | Stmt::TryFinally(a, b) => {
+                assigned(a, out);
+                assigned(b, out);
+            }
+            Stmt::Case(_, arms, other) => {
+                arms.iter().for_each(|(_, b)| assigned(std::slice::from_ref(b), out));
+                other.iter().for_each(|o| assigned(o, out));
+            }
+            _ => {}
+        }
+    }
+}

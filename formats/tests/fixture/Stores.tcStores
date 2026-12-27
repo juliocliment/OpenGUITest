@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root>
+	<children>
+		<child name="Tables" key="{7}" path="Tables\Tables.tcTbls" />
+	</children>
+</Root>

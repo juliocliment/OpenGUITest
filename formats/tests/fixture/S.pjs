@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root>
+	<children>
+		<child name="P" key="{1}" path="..\P\P.mds" />
+	</children>
+	<testItems>
+		<children>
+			<testItem key="{1}" enabled="True" timeout="0" stopOnError="True" description="" />
+		</children>
+	</testItems>
+</Root>

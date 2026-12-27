@@ -1,0 +1,29 @@
+# The agent is apart: it is compiled for 32 bits and without the standard library.
+[workspace]
+resolver = "3"
+members = ["formats", "runner", "studio"]
+exclude = ["agent"]
+
+# The first version. The later ones come from the tags of Git, with tools/version.ps1: it is only changed for a bigger one, such as 1.0.0.
+[workspace.package]
+version = "0.1.0"
+license = "GPL-3.0-only"
+repository = "https://github.com/juliocliment/OpenGUITest"
+publish = false
+
+[profile.release]
+strip = true
+
+[profile.release.package.openguitest-studio]
+opt-level = 3
+
+# For the tests: it compiles before release does, and only what changes. `cargo test --profile testing --offline`
+[profile.testing]
+inherits = "release"
+opt-level = 1
+codegen-units = 16
+incremental = true
+strip = false
+
+[profile.testing.package."*"]
+opt-level = 2

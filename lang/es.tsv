@@ -1,0 +1,1799 @@
+# A language of OpenGUITest Studio: in each line, the text in English, a tab and its translation. The file can be changed without compiling anything.
+# For another language, copy it as its code, such as fr.tsv. What is missing is seen in English.
+# A line break is \n. The places in braces, such as {} or {name}, have to be there too; {0} and {1} instead of {} change their order.
+# What follows ¦ is a note that is not shown.
+@name	Español
+@decimal	,
+@thousand	.
+the program is missing	falta el programa
+there is already a program called {name}	ya hay un programa que se llama {name}
+list of programs with an unknown form	lista de programas con una forma desconocida
+that program is no longer there	ese programa ya no está
+program with an unknown form	programa con una forma desconocida
+the name cannot be empty, end in a dot or have \\ / : * ? " < > |	el nombre no puede estar vacío, acabar en punto ni llevar \\ / : * ? " < > |
+it is not a project	no es un proyecto
+the project to start from lacks a file: {e}	al proyecto de partida le falta un archivo: {e}
+parameter {}	parámetro {}
+project variable {}	variable del proyecto {}
+the last result	el último resultado
+an empty text	un texto vacío
+the empty item	el elemento vacío
+no value	sin valor
+Put 	Poner 
+ in 	 en 
+Choose 	Elegir 
+Click 	Pulsar 
+Right-click 	Pulsar con el botón derecho 
+Double-click 	Pulsar dos veces 
+Open the tab 	Abrir la pestaña 
+ of 	 de 
+Type 	Escribir 
+Press keys 	Teclear 
+Press the key 	Pulsar la tecla 
+Set the focus on 	Poner el foco en 
+Remove the focus from 	Quitar el foco de 
+Click¦grid	Pulsar
+Double-click¦grid	Pulsar dos veces
+{verb} the row 	{verb} la fila 
+Click the header of the column 	Pulsar la cabecera de la columna 
+Wait until 	Esperar a que 
+Turn the mouse wheel on 	Girar la rueda del ratón en 
+Move the mouse over 	Pasar el ratón por 
+Close 	Cerrar 
+Select all in 	Seleccionar todo en 
+Set {method} of 	Poner {method} de 
+ with 	 con 
+is equal to	es igual a
+is different from	es distinto de
+is greater than	es mayor que
+is less than	es menor que
+is greater than or equal to	es mayor o igual que
+is less than or equal to	es menor o igual que
+does not contain	no contiene
+ (comparison {code}) 	 (comparación {code}) 
+ exists	 existe
+ does not exist	 no existe
+ is visible	 se ve
+ is not visible	 no se ve
+ is enabled	 está habilitado
+ is not enabled	 no está habilitado
+Group without a name	Grupo sin nombre
+ in the popup menu of 	 en el menú emergente de 
+Run 	Ejecutar 
+Do the test 	Hacer el test 
+Store in the project variable 	Guardar en la variable del proyecto 
+Store in the variable 	Guardar en la variable 
+Check that 	Comprobar que 
+Compare with the table 	Comparar con la tabla 
+Compare with the picture 	Comparar con la imagen 
+Compare with the file 	Comparar con el archivo 
+Write in the log 	Anotar en el registro 
+Give the error 	Dar el error 
+Give the warning 	Dar el aviso 
+Write the event 	Anotar el evento 
+Open the log folder 	Abrir la carpeta del registro 
+Close the log folder	Cerrar la carpeta del registro
+Wait {}	Esperar {}
+Wait 	Esperar 
+Run the code 	Ejecutar el código 
+Open the program 	Abrir el programa 
+Close the program 	Cerrar el programa 
+Terminate the program 	Terminar el programa 
+Of the program 	Del programa 
+Stop the test: 	Parar el test: 
+Stop everything: 	Parar todo: 
+Change the text of the indicator	Cambiar el texto del indicador
+Step that Studio does not know ({id})	Paso que Studio no conoce ({id})
+Object	Objeto
+Name of the group	Nombre del grupo
+Code	Código
+X in the control	X en el control
+Y in the control	Y en el control
+Keys held down	Teclas pulsadas
+Item	Elemento
+Text	Texto
+Keys	Teclas
+Row	Fila
+Value	Valor
+Property	Propiedad
+Comparison	Comparación
+Expected value	Valor esperado
+Case-sensitive	Distinguir mayúsculas
+Longest wait (ms)	Espera máxima (ms)
+Text while waiting	Texto mientras espera
+New value	Valor nuevo
+Message	Mensaje
+Additional information	Información adicional
+Error message	Mensaje de error
+Stop only this test	Parar solo este test
+Folder	Carpeta
+In the folder	En la carpeta
+Picture	Imagen
+From	Desde
+To	Hasta
+Step	Paso
+Value that it returns	Valor que devuelve
+What has to be met	Tienen que cumplirse
+Table	Tabla
+Program	Programa
+Times	Veces
+Open it even if it is open already	Abrir aunque ya lo esté
+Compared	Se compara
+With	Con
+yes/no	sí/no
+expression	expresión
+code	código
+parameter	parámetro
+last result	último resultado
+it is not a keyword test	no es un keyword test
+that step is no longer there	ese paso ya no está
+it has other steps inside, and that kind cannot have them: take them out first	tiene otros pasos dentro, y ese tipo no puede tenerlos: sácalos antes
+an "Else" cannot be separated from its "If": choose both	un «Else» no se puede separar de su «If»: elige los dos
+that step is not a group	ese paso no es un grupo
+step without data	paso sin datos
+that step cannot be changed for the other one	ese paso no se puede cambiar por el otro
+what was copied are not steps	lo copiado no son pasos
+a step cannot be moved inside itself	un paso no se puede mover dentro de sí mismo
+it has to be a whole number, in milliseconds, or nothing	tiene que ser un número entero, en milisegundos, o nada
+unknown check	comprobación desconocida
+this step has no condition	este paso no tiene condición
+the condition needs at least one comparison	la condición necesita al menos una comparación
+condition with an unknown form	condición con una forma desconocida
+the name can only have letters, numbers and _, and cannot begin with a number	el nombre solo puede tener letras, números y _, y no empezar por un número
+there is already a variable called {name}	ya hay una variable que se llama {name}
+test without parameters	test sin parámetros
+that variable is no longer there	esa variable ya no está
+that parameter is no longer there	ese parámetro ya no está
+there is already a parameter called {name}	ya hay un parámetro que se llama {name}
+it is no longer there	ya no está
+it has an unknown form	tiene una forma desconocida
+there is already {} called {name}	ya hay {} que se llama {name}
+a variable	una variable
+a parameter	un parámetro
+variable with an unknown form	variable con una forma desconocida
+parameter with an unknown form	parámetro con una forma desconocida
+the key {} is misspelled and is not sent: it is [{name}]	la tecla {} está mal escrita y no se envía: es [{name}]
+this value always comes from the same place	este valor siempre sale del mismo sitio
+this value cannot be changed yet	este valor no se puede cambiar todavía
+it has to be a whole number	tiene que ser un número entero
+it has to be a number; decimals, with {name}	tiene que ser un número; los decimales, con {name}
+it has to be True or False	tiene que ser True o False
+the name is missing	falta el nombre
+this value cannot be written	este valor no se puede escribir
+password	contraseña
+that item is no longer there	ese elemento ya no está
+project without a list of tests	proyecto sin lista de tests
+a group cannot be moved inside itself	un grupo no se puede mover dentro de sí mismo
+list with an unknown form	lista con una forma desconocida
+suite with an unknown form	suite con una forma desconocida
+that project is no longer there	ese proyecto ya no está
+the name of the {what} can only have letters without accents, numbers and _, and cannot begin with a number	{what}: el nombre solo puede tener letras sin acentos, números y _, y no empezar por un número
+map with an unknown form	mapa con una forma desconocida
+the map does not have the program {program}	el mapa no tiene el programa {program}
+the map has no alias for the program {program}	el mapa no tiene un alias para el programa {program}
+that control has no name: choose the one that contains it	ese control no tiene nombre: elige el que lo contiene
+map without nodes	mapa sin nodos
+map without aliases	mapa sin alias
+it has to be a whole number, 0 or more	tiene que ser un número entero, 0 o más
+it is not one of the options	no es una de las opciones
+list of pictures with an unknown form	lista de imágenes con una forma desconocida
+line 	línea 
+'{n}' belongs to {u}, which is not in "uses"	«{n}» es de {u}, que no está en «uses»
+'{n}' is not declared in {}	«{n}» no está declarado en {}
+it is too long	es demasiado larga
+On-screen action	Acción en pantalla
+Press a button	Pulsar un botón
+Type a text	Escribir un texto
+Press keys¦menu	Teclear
+Choose an item	Elegir un elemento
+ClickButton with state	ClickButton con estado
+Check a check box	Marcar una casilla
+Open a tab	Abrir una pestaña
+Click a cell	Pulsar una celda
+Double-click a cell	Pulsar dos veces una celda
+Click the title of a column	Pulsar el título de una columna
+Click at a point of an item	Pulsar en un punto de un elemento
+Select an item	Seleccionar un elemento
+Choose in the popup menu	Elegir en el menú emergente
+Click with the right button	Pulsar con el botón derecho
+Put the mouse over it	Poner el ratón encima
+Turn the wheel	Girar la rueda
+Set the focus	Poner el foco
+Remove the focus	Quitar el foco
+Check or uncheck	Marcar o desmarcar
+Activate the window	Activar la ventana
+Close the window	Cerrar la ventana
+Wait for a property	Esperar a una propiedad
+Open a program of the project	Abrir un programa del proyecto
+Check¦group	Comprobación
+Check a property	Comprobar una propiedad
+Compare with a table	Comparar con una tabla
+Compare with a picture	Comparar con una imagen
+If a condition is met	Si se cumple una condición
+If an object is visible	Si un objeto se ve
+If not	Si no
+While it is met	Mientras se cumpla
+Repeat counting	Repetir contando
+Stop the test	Parar el test
+End and return a value	Terminar y devolver un valor
+Data and waits	Datos y esperas
+Store in a variable	Guardar en una variable
+Wait for some time	Esperar un tiempo
+Run code	Ejecutar código
+Notes and log	Notas y registro
+Group	Grupo
+Write in the log¦menu	Anotar en el registro
+Write an event	Anotar un evento
+Give a warning	Dar un aviso
+Give an error	Dar un error
+Open a log folder	Abrir una carpeta del registro
+Do something in a control: click, type, choose…	Hacer algo en un control: pulsar, escribir, elegir…
+Do another test	Hacer otro test
+Run a script routine	Ejecutar una rutina de script
+Write a message, an event, a warning or an error	Anotar un mensaje, un evento, un aviso o un error
+unknown step	paso desconocido
+a variable has to be added to the test first	primero hay que añadir una variable al test
+the project has no tables	el proyecto no tiene tablas
+the project has no pictures in Regions	el proyecto no tiene imágenes en Regions
+the project has no programs in TestedApps	el proyecto no tiene programas en TestedApps
+that step has no {name}	ese paso no tiene {name}
+malformed step	paso mal formado
+line {start}: unclosed comment	línea {start}: comentario sin cerrar
+line {line}: unclosed text	línea {line}: texto sin cerrar
+line {line}: number	línea {line}: número
+line {line}: unexpected symbol '{c}'	línea {line}: símbolo inesperado '{c}'
+{t} is left over at the end of the expression	sobra {t} al final de la expresión
+line {}: {what} was expected and there is {}	línea {}: se esperaba {what} y hay {}
+a name	un nombre
+a declaration	una declaración
+' or '	' o '
+a member	un miembro
+old table that is not understood	tabla antigua que no se entiende
+it is not a table	no es una tabla
+table with an unknown form	tabla con una forma desconocida
+that cell is no longer there	esa celda ya no está
+that column is no longer there	esa columna ya no está
+a table has from 1 to 200 columns and from 1 to 1000 rows	una tabla tiene de 1 a 200 columnas y de 1 a 1000 filas
+the row has {} cells and the table, {columns} columns	la fila tiene {} celdas y la tabla, {columns} columnas
+that row is no longer there	esa fila ya no está
+a table needs at least one row	una tabla necesita al menos una fila
+a table needs at least one column	una tabla necesita al menos una columna
+the cell at row {r}, column {c}, has a character that cannot be stored in a table	la celda de la fila {r}, columna {c}, tiene un carácter que no se puede guardar en una tabla
+the control has no rows	el control no tiene filas
+the rows of the control do not all have the same columns	las filas del control no tienen todas las mismas columnas
+the control does not have the column '{}' now	el control no tiene ahora la columna «{}»
+the control has {} columns and the table looks up to {width}	el control tiene {} columnas y la tabla mira hasta la {width}
+table without rows	tabla sin filas
+{}: it is not in UTF-8	{}: no está en UTF-8
+{}: it is empty	{}: está vacío
+{}: it has two byte order marks (BOM), and TestComplete does not read it	{}: tiene dos marcas de inicio de archivo (BOM), y TestComplete no lo lee
+Open a suite or a project	Abrir una suite o un proyecto
+TestComplete suites and projects (*.pjs, *.mds)\0*.pjs;*.mds\0	Suites y proyectos de TestComplete (*.pjs, *.mds)\0*.pjs;*.mds\0
+Choose a program	Elegir un programa
+Programs (*.exe, *.bat, *.cmd)\0*.exe;*.bat;*.cmd\0All\0*.*\0	Programas (*.exe, *.bat, *.cmd)\0*.exe;*.bat;*.cmd\0Todos\0*.*\0
+Pictures (*.png)\0*.png\0	Imágenes (*.png)\0*.png\0
+Open the log of a run	Abrir el registro de una ejecución
+Logs (junit.xml, Description.tcLog)\0junit.xml;*.tcLog\0All\0*.*\0	Registros (junit.xml, Description.tcLog)\0junit.xml;*.tcLog\0Todos\0*.*\0
+Everything that can be added\0{all}\0	Todo lo que se puede añadir\0{all}\0
+graphics: '{other}' is not auto, opengl, directx or software	graphics: «{other}» no es auto, opengl, directx ni software
+there is no DirectX 12	no hay DirectX 12
+. It only fails if the condition that contains it is met	. Solo falla si se cumple la condición en la que está
+This "Else" does not have an "If" just before	Este «Si no» no tiene un «Si» justo antes
+The project {} does not have the test {name}	El proyecto {} no tiene el test {name}
+The project does not have the table {name}	El proyecto no tiene la tabla {name}
+The project does not have the picture {name}	El proyecto no tiene la imagen {name}
+The project does not have the file {name}	El proyecto no tiene el archivo {name}
+The project does not have the program {name}	El proyecto no tiene el programa {name}
+The project does not have the script {unit}, with the routine {routine}	El proyecto no tiene el script {unit}, con la rutina {routine}
+The project does not have the routine {unit}.{routine}	El proyecto no tiene la rutina {unit}.{routine}
+Too many parameters: {unit}.{routine} has {}, and the step gives it {}	Sobran parámetros: {unit}.{routine} tiene {}, y el paso le da {}
+The test does not have the parameter {}	El test no tiene el parámetro {}
+The project does not have the variable {}	El proyecto no tiene la variable {}
+The test does not have the variable {}	El test no tiene la variable {}
+{alias} is not in the name mapping	{alias} no está en el mapa de nombres
+The test {name} does not have the parameter {}	El test {name} no tiene el parámetro {}
+It has items with the same key as {}, and TestComplete does not open a suite like that: {}	Tiene elementos con la misma clave que {}, y TestComplete no abre una suite así: {}
+{}: the script {} does not have the routine {r}	{}: el script {} no tiene la rutina {r}
+{}: what it runs is no longer in the project	{}: lo que ejecuta ya no está en el proyecto
+It cannot be read	No se puede leer
+It will fail: {}	Fallará {}
+No step that runs uses it	No la usa ningún paso que se ejecute
+The file of the picture {} is missing. {used}	Falta el archivo de la imagen {}. {used}
+{} does not exist	no existe {}
+the runner cannot be opened: {e}	no se puede abrir el ejecutor: {e}
+the application or the runner has been closed	la aplicación o el ejecutor se han cerrado
+The window of the editor cannot be opened.\n\n{e}	No se puede abrir la ventana del editor.\n\n{e}
+Without parameters	Sin parámetros
+Windows does not let the process {id} be stopped: {}	Windows no deja detener el proceso {id}: {}
+the process {id} is no longer there	el proceso {id} ya no está
+the process {id} does not finish closing	el proceso {id} no acaba de cerrarse
+the project {} is disabled in the suite	el proyecto {} está desactivado en la suite
+the runner is not in {}	no está el ejecutor en {}
+{} is running	se está ejecutando {}
+without output	sin salida
+for an unknown reason	no se sabe por qué
+Open¦state	Abierto
+{} cannot be read: {e}	no se puede leer {}: {e}
+{} is not a .png picture that can be read	{} no es una imagen .png que se pueda leer
+one step	un paso
+{n} steps	{n} pasos
+{} and {} more	{} y {} más
+that test no longer exists	ese test ya no existe
+that value is no longer there	ese valor ya no está
+it is a password, and it cannot be left in view	es una contraseña, y no puede quedar a la vista
+it has to be 1 or more	tiene que ser 1 o más
+that file is no longer there	ese archivo ya no está
+that setting is no longer there	ese ajuste ya no está
+{} is read-only	{} es de solo lectura
+that file is not open	ese archivo no está abierto
+the variable {name} is used in {}	la variable {name} se usa en {}
+the variable {name} is used in {o}	la variable {name} se usa en {o}
+the parameter {name} is used in {}	el parámetro {name} se usa en {}
+{} gives a value to the parameter {name}	{} le da un valor al parámetro {name}
+{old} is used in the code of {o}: change it there first	{old} se usa en el código de {o}: cámbialo allí antes
+that test is no longer open	ese test ya no está abierto
+it is a password: remove it and add another variable	es una contraseña: quítala y añade otra variable
+that script no longer exists	ese script ya no existe
+that table no longer exists	esa tabla ya no existe
+that table is not open	esa tabla no está abierta
+choose the file of the program	elige el archivo del programa
+the project {} already has a name mapping	el proyecto {} ya tiene mapa de nombres
+the picture could not be copied: {e}	no se ha podido copiar la imagen: {e}
+that picture has no file	esa imagen no tiene archivo
+the picture could not be written: {e}	no se ha podido escribir la imagen: {e}
+that list is no longer there	esa lista ya no está
+that picture is no longer there	esa imagen ya no está
+that picture cannot be changed	esa imagen no se puede cambiar
+there is already a picture called {new}	ya hay una imagen que se llama {new}
+the script {} names {old}: change it there first	el script {} nombra {old}: cámbialo antes ahí
+{} uses it and belongs to several projects ({}): in the others it would still be called {old}	{} la usa y es de varios proyectos ({}): en los demás se seguiría llamando {old}
+{} names {old} in a parameter or in code: change it there first	{} nombra {old} en un parámetro o en código: cámbialo antes ahí
+the name of the group is missing	falta el nombre del grupo
+the project {} has no list of keyword tests	el proyecto {} no tiene lista de keyword tests
+the project already has a test called {name}	el proyecto ya tiene un test que se llama {name}
+{} already exists	ya existe {}
+the folder {} does not exist	no existe la carpeta {}
+no suite is open	no hay ninguna suite abierta
+the project already has another test called {}: {}	el proyecto ya tiene otro test que se llama {}: {}
+that test cannot be read	ese test no se puede leer
+that test is no longer there	ese test ya no está
+{} is in the execution plan: remove it from there first	{} está en la lista de ejecución: quítalo antes de ella
+{} uses the test {}	{} usa el test {}
+the suite already has that project	la suite ya tiene ese proyecto
+{} and {} have items with the same key, and TestComplete does not open a suite like that: {}	{} y {} tienen elementos con la misma clave, y TestComplete no abre una suite así: {}
+that file is not in any project	ese archivo no está en ningún proyecto
+only the case of the name changes: for Windows it is the same	el nombre solo cambia en las mayúsculas: Windows lo da por igual
+the project {} already has {} {new}	el proyecto {} ya tiene {} {new}
+a table called	una tabla que se llama
+another one called	otro que se llama
+a test cannot be read	un test no se puede leer
+{} uses it, and is also in the project {}, where {old} is another file	{} lo usa, y también está en el proyecto {}, donde {old} es otro archivo
+the script {name} has a variable or a parameter also called {old}: change it first	el script {name} tiene una variable o un parámetro que también se llama {old}: cámbialo antes
+the project already has {} called {name}	el proyecto ya tiene {} que se llama {name}
+a table	una tabla
+a script	un script
+the project {} has no list of scripts	el proyecto {} no tiene lista de scripts
+the project already has {name}	el proyecto ya tiene {name}
+the project already has another one called {name}: {}	el proyecto ya tiene otro que se llama {name}: {}
+{} cannot be read	{} no se puede leer
+{} uses {old}, and is also in the project {}: changing it here would break it there	{} usa {old}, y también está en el proyecto {}: cambiarlo aquí lo rompería allí
+type the whole folder, with its drive	escribe la carpeta entera, con su unidad
+{} uses {}	{} usa {}
+the script {} uses {}	el script {} usa {}
+the project {} has no name mapping	el proyecto {} no tiene mapa de nombres
+the project has no name mapping	el proyecto no tiene mapa de nombres
+in {name} it was not possible: {e}	en {name} no se ha podido: {e}
+in {name} it would be called {}	en {name} se llamaría {}
+{} is not recognised by its class and its name	{} no se reconoce por su clase y su nombre
+{a} has another name in the application	{a} se llama de otra forma en la aplicación
+the name mapping cannot be read	el mapa de nombres no se puede leer
+it is not known which program is tested: add it in TestedApps	no se sabe qué programa se prueba: añádelo en TestedApps
+it is a name: open it and change it with F2	es un nombre: ábrelo y cámbialo con F2
+it cannot be read¦reason	no se puede leer
+it is no longer there: search again	ya no está: busca otra vez
+Description of {}	Descripción de {}
+Value of {}	Valor de {}
+it is a table of version 14: it cannot be changed	es una tabla de la versión 14: no se puede cambiar
+Name in the plan	Nombre en el plan
+the project does not have the script {unit}	el proyecto no tiene el script {unit}
+the script {unit} does not have, and will not have, the routine {routine}	el script {unit} no tiene ni tendrá la rutina {routine}
+in the project any variable	en el proyecto ninguna variable
+in the test any variable	en el test ninguna variable
+in the test any parameter	en el test ningún parámetro
+in the project any table	en el proyecto ninguna tabla
+there is not {what} called {new}	no hay {what} que se llame {new}
+a program cannot be left without that value	un programa no puede quedarse sin ese valor
+it would stay the same	se quedaría igual
+it is what the step does, which is not changed here	es lo que hace el paso, que aquí no se cambia
+it is in the description or in a value with a name, which are not changed here	está en la descripción o en un valor con nombre, que aquí no se cambian
+it has changed since it was searched	ha cambiado desde que se buscó
+the script {} does not change, because it could no longer be read: {e}	el script {} no cambia, porque dejaría de poder leerse: {e}
+unknown option {a}	no se conoce la opción {a}
+there is nowhere to keep the settings	no hay dónde guardar los ajustes
+{} cannot be written: {e}	No se puede escribir en {}: {e}
+The log, in the format of TestComplete	El registro, con el formato de TestComplete
+A report in HTML	Un informe en HTML
+JUnit, for Jenkins and others	JUnit, para Jenkins y otros
+A text with the same as the console	Un texto con lo mismo que la consola
+The .tclogx of TestExecute	El .tclogx de TestExecute
+The .htmlx of TestExecute	El .htmlx de TestExecute
+{}: this log of TestComplete cannot be read	{}: no se puede leer este registro de TestComplete
+Note or log	Nota o registro
+● not saved	● sin guardar
+unused	sin usar
+There is a value that is not valid: {e}. Correct it, or press Esc to leave the one that there was	Hay un valor que no es válido: {e}. Corrígelo, o pulsa Esc para dejar el que había
+Name changed also in {}: plans and tests that give it a value	Nombre cambiado también en {}: planes y tests que le dan valor
+more file	archivo más
+more files	archivos más
+There was nothing to save	No había nada que guardar
+{n} files saved	Guardados {n} archivos
+Not saved: {e}	No se ha guardado: {e}
+{} in {name}	{} en {name}
+The suite does not have the project {project}	La suite no tiene el proyecto {project}
+The suite has no test called {name}	La suite no tiene ningún test que se llame {name}
+The project has no test called {name}	El proyecto no tiene ningún test que se llame {name}
+Read-only	Solo lectura
+The file of the suite is marked as read-only in its Windows properties	El archivo de la suite tiene puesto «Solo lectura» en sus propiedades de Windows
+TestComplete suites, without TestComplete	Las suites de TestComplete, sin TestComplete
+Open a suite or a project…	Abrir una suite o un proyecto…
+New suite…	Suite nueva…
+Recent	Recientes
+Near the recent ones	Cerca de las recientes
+Search for a test, script or table	Buscar un test, script o tabla
+No test is called that	Ningún test se llama así
+It does not run with the suite\n{}	No se ejecuta con la suite\n{}
+Logs of the suite	Registros de la suite
+Runs of this suite and of its projects	Ejecuciones de esta suite y de sus proyectos
+{} {}\n{}, {} with errors\n{}	{} {}\n{}, {} con errores\n{}
+Logs of {name}	Registros de {name}
+Runs of {name}	Ejecuciones de {name}
+with errors	con errores
+It has something that will not work: it is in red when it is opened, and in the problems	Tiene algo que no funcionará: sale en rojo al abrirlo, y en «Problemas»
+It has something that may not work: it is in amber when it is opened, and in the problems	Tiene algo que puede no funcionar: sale en ámbar al abrirlo, y en «Problemas»
+It is not in the plan of the project: other tests call it	No está en el plan del proyecto: lo llaman otros tests
+In the plan, disabled: {}	En el plan, desactivado: {}
+In the plan: {}	En el plan: {}
+Name mapping\n{}	Mapa de nombres\n{}
+files are missing	faltan archivos
+Tables, pictures and files to compare with	Tablas, imágenes y archivos con los que se compara
+Runs a script routine	Ejecuta una rutina de script
+not found	no se encuentra
+The test that it runs was not found	No se encuentra el test que ejecuta
+1 step	1 paso
+{total} steps	{total} pasos
+Shared by {} projects	Compartido por {} proyectos
+A change affects all of them:\n{}	Un cambio les afecta a todos:\n{}
+Name that it has in the execution plan	Nombre que tiene en el plan de ejecución
+This test has no steps	Este test no tiene pasos
+No step has that text	Ningún paso contiene ese texto
+Choose a test to see its steps	Elige un test para ver sus pasos
+It could not be opened	No se ha podido abrir
+Click a project to see what it runs. The other tests, scripts and tables are in the tree	Pulsa un proyecto para ver lo que ejecuta. Los demás tests, scripts y tablas están en el árbol
+The values of what is chosen appear here	Aquí aparecen los valores de lo que elijas
+Disabled: it does not run	Desactivado: no se ejecuta
+Several steps are chosen: this is the last one that was clicked	Hay varios pasos elegidos: aquí se ve el último que has pulsado
+In the plan of {}	En el plan de {}
+Enabled	Activado
+Name in the list	Nombre en la lista
+Values with which it runs	Valores con los que se ejecuta
+See in the inspector	Ver en el inspector
+How it is recognised and where it is used	Cómo se reconoce y dónde se usa
+Search	Buscar
+Choose an object of the name mapping	Elegir un objeto del mapa de nombres
+all the comparisons	todas las comparaciones
+at least one	al menos una
+To type a value, choose where it comes from with the button on the right	Para escribir un valor, elige de dónde sale en el botón de la derecha
+This kind of value cannot be changed here	Este tipo de valor no se puede cambiar aquí
+leaving	de salir
+closing the suite	de cerrar la suite
+opening another suite	de abrir otra suite
+Something is half typed. Save it before {before}?	Hay algo a medio escribir. ¿Guardarlo antes {before}?
+A file has changed. Save it before {before}?	Un archivo ha cambiado. ¿Guardarlo antes {before}?
+{n} files have changed. Save them before {before}?	{n} archivos han cambiado. ¿Guardarlos antes {before}?
+There are unsaved changes	Hay cambios sin guardar
+A value is not valid: {e}	Un valor no es válido: {e}
+Discard the changes	Descartar los cambios
+They are lost: they cannot be recovered	Se pierden: no se pueden recuperar
+Save	Guardar
+Cancel	Cancelar
+Another program has changed it, and here it has unsaved changes. If yours is kept, saving asks again.	Lo ha cambiado otro programa, y aquí tiene cambios sin guardar. Si sigues con el tuyo, al guardar se vuelve a preguntar.
+The file has changed on the disk	El archivo ha cambiado en el disco
+Read it again	Leerlo otra vez
+The changes made here are lost	Se pierden los cambios hechos aquí
+Go on with mine	Seguir con el mío
+Another program changed it after it was opened here. It has not been saved.	Lo ha cambiado otro programa después de abrirlo aquí. No se ha guardado.
+Save mine	Guardar el mío
+The changes of the other program are lost	Se pierden los cambios del otro programa
+It is not certain that the error is of this step: there are other similar ones	No es seguro que el error sea de este paso: hay otros parecidos
+What it expects comes from {}: it has to be changed there	Lo que espera sale de {}: hay que cambiarlo allí
+The step no longer expects the same as in that run	El paso ya no espera lo mismo que en esa ejecución
+It was empty in the run. Accepting it would leave the check without effect: any text contains it	En la ejecución estaba vacío. Aceptarlo dejaría la comprobación sin efecto: cualquier texto lo contiene
+It was empty in the run	En la ejecución estaba vacío
+In the run it was '{v}'	En la ejecución era «{v}»
+In the run, the control had {}	En la ejecución, el control tenía {}
+Accept the new value	Aceptar el valor nuevo
+The test will expect what there was in the run	El test esperará lo que había en la ejecución
+Update the table with that	Actualizar la tabla con eso
+Puts in the table what the control had when it failed	Pone en la tabla lo que tenía el control al fallar
+The test is read-only	El test es de solo lectura
+. {users} projects use this test	. Este test lo usan {users} proyectos
+It now expects '{value}', and before, '{before}'{shared}. It has to be saved	Ahora espera «{value}», y antes «{before}»{shared}. Falta guardarlo
+When it failed, the control had {}	Al fallar, el control tenía {}
+Put all those rows	Poner todas esas filas
+Also those that the table does not look at. Removes the ones that the control did not have	También las que la tabla no mira. Quita las que el control no tenía
+Choose by dragging	Elegir arrastrando
+Drag it to a control of the open application and release	Arrástralo hasta un control de la aplicación abierta y suelta
+The application cannot be read	No se puede leer la aplicación
+Hold the target and drag it to a control of the application	Mantén pulsada la mira y arrástrala hasta un control de la aplicación
+There is no control of the application there	Ahí no hay ningún control de la aplicación
+that step is no longer being seen	ya no se está viendo ese paso
+. But the test is in more projects and {}	. Pero el test está en más proyectos y {}
+, added to the name mapping	, añadido al mapa de nombres
+There is another control next to it with the same name and class, and they could not be told apart	Al lado tiene otro control con el mismo nombre y clase, y no se podrían distinguir
+The name mapping of the project does not have {}	El mapa de nombres del proyecto no tiene {}
+{alias} belongs to {p}, and only the controls of {tested}, the tested program, are looked at	{alias} es de {p}, y solo se miran los controles de {tested}, que es el programa que se prueba
+Looking for the control in the application…	Buscando el control en la aplicación…
+{} is not seen in the application now: open its window or its tab and try again	{} no se ve ahora en la aplicación: abre su ventana o su pestaña y vuelve a intentarlo
+{} was not added to the name mapping: {e}	{} no se ha añadido al mapa de nombres: {e}
+there are {} with that name	hay {} que se llaman así
+there it would be called {would}. Choose it with the target to use that name	allí se llamaría {would}. Elígelo con la mira para usar ese nombre
+{would} added to the name mapping{}	{would} añadido al mapa de nombres{}
+. But {}	. Pero {}
+Point out where it is on the screen, with the application open	Señala en la pantalla dónde está, con la aplicación abierta
+. There are {} like it: this is the first one	. Hay {} iguales: es el primero
+, which is what is found of {}	, que es lo que se encuentra de {}
+Name	Nombre
+What tests and scripts call it: TestedApps.Name	Como lo llaman los tests y los scripts: TestedApps.Nombre
+The .exe or .bat to be opened, with its folder. It can have variables, such as that of the folder of the tests: %Variable%	El .exe o .bat que se abre, con su carpeta. Puede llevar variables, como la de la carpeta de los tests: %Variable%
+Parameters	Parámetros
+What is written after the program. For example, its configuration file	Lo que se escribe detrás del programa. Por ejemplo, su archivo de configuración
+Working folder	Carpeta de trabajo
+Empty, that of the program	Vacía, la del programa
+Add a program…	Añadir un programa…
+Duplicate the program	Duplicar el programa
+Remove the program	Quitar el programa
+This project has no programs	Este proyecto no tiene programas
+Unused: no step or script of this project names it\n{path}	Sin usar: ningún paso ni script de este proyecto lo nombra\n{path}
+It is on this computer	Está en este equipo
+It is not on this computer	No está en este equipo
+Looking for it	Buscándolo
+Run¦button	Ejecutar
+Runs the application	Ejecuta la aplicación
+Remove…	Eliminar…
+Removes it from TestedApps. Its file is not touched	Lo quita de TestedApps. Su archivo no se toca
+It has no window in view	No tiene ninguna ventana a la vista
+Close¦button	Cerrar
+As with the cross of its window: the program may ask first	Como con el aspa de su ventana: el programa puede preguntar antes
+{} ({}) has been asked to close	Se ha pedido a {} ({}) que se cierre
+Ends it now, without letting it save anything	Lo termina ya, sin dejarle guardar nada
+Ends it and opens it again as said above	Lo termina y lo vuelve a abrir como dice arriba
+See its folder	Ver su carpeta
+The process {}{window} is ended right now: what has not been saved in it is lost.	El proceso {}{window} se termina ahora mismo: lo que no se haya guardado en él se pierde.
+ It is not the program of the project, but {}.	 No es el programa del proyecto, sino {}.
+ There is a run in progress, which may need it.	 Hay una ejecución en marcha, que puede necesitarlo.
+it could not be stopped	no se ha podido detener
+{} stopped: opening it again…	{} detenido: se vuelve a abrir…
+Who uses it	Quién lo usa
+Nobody in this project: no step or script names it	Nadie en este proyecto: ningún paso ni script lo nombra
+   line {}	   línea {}
+steps	pasos
+Go there	Ir allí
+Remove {name}	Eliminar {name}
+It is removed from TestedApps in {project}. Its file is not touched, and Ctrl+Z brings it back.	Se quita de TestedApps en {project}. Su archivo no se toca, y con Ctrl+Z vuelve a estar.
+ and {} more	 y {} más
+It is used in {} without it: {list}{more}	Se usa en {} sin él: {list}{more}
+place, which will fail	sitio, que fallará
+places, which will fail	sitios, que fallarán
+Remove	Eliminar
+{name} removed from TestedApps. It has to be saved	{name} eliminado de TestedApps. Falta guardarlo
+Save the changes first: what is on the disk is opened	Guarda antes los cambios: se abre lo que hay en el disco
+Not opened: {why}	No se ha abierto: {why}
+Not opened: the runner did not answer	No se ha abierto: el ejecutor no ha contestado
+Settings read again	Ajustes leídos otra vez
+Read-only: everything can be seen, but not changed. It is marked in the Windows properties of the file	Solo lectura: puedes verlo todo, pero no cambiarlo. Está puesto en las propiedades del archivo, en Windows
+Windows	Ventanas
+Open since	Abierto desde
+{}{} in total	{}{} en total
+{} MB · maximum {} MB	{} MB · máximo {} MB
+GDI and USER objects	Objetos GDI y USER
+{} and {}, of {} of each kind	{} y {}, de {} de cada tipo
+Part of the whole computer that it uses now	Parte de todo el equipo que usa ahora
+Physical memory that it takes now	Memoria física que ocupa ahora
+Files, events and other things of Windows that it has open (handles)	Archivos, eventos y otras cosas de Windows que tiene abiertas (handles)
+Drawing objects. Windows allows 10,000 per process	Objetos de dibujo. Windows deja 10.000 por proceso
+Windows and menus. Windows allows 10,000 per process	Ventanas y menús. Windows deja 10.000 por proceso
+Whether it is open is only known when it is an .exe	Solo se puede saber si está abierto cuando es un .exe
+It is not open	No está abierto
+It does not answer	No responde
+Window or parameters	Ventana o parámetros
+The title of its window or, without any in view, the parameters with which it was opened	El título de su ventana o, sin ninguna a la vista, con qué parámetros se abrió
+Without a window	Sin ventana
+Copy the process number	Copiar el número de proceso
+Copy the command line	Copiar la orden
+Copy the path	Copiar la ruta
+{} is not the program above, but another one with its name: {path}	El {} no es el programa de arriba, sino otro con su nombre: {path}
+Unused	Sin usar
+Open	Abrir
+A suite or a project · Ctrl+O	Una suite o un proyecto · Ctrl+O
+Close the suite	Cerrar la suite
+Save the {changed} files	Guardar los {changed} archivos
+Undo	Deshacer
+Redo	Rehacer
+The controls of the open application: what they are, their properties and their methods	Los controles de la aplicación abierta: qué son, sus propiedades y sus métodos
+The inspector in a small window, always in view	El inspector en una ventana pequeña, siempre a la vista
+Near this one	Cerca de esta
+No suite of its folder has the project {}: open a suite and add it	Ninguna suite de su carpeta tiene el proyecto {}: abre una suite y añádelo
+Open {}	Abrir {}
+It is in {} suites. From which one should it be opened?	Está en {} suites. ¿Desde cuál lo abres?
+the project	el proyecto
+the test	el test
+the whole suite	toda la suite
+Pause: it stops at the next step	Pausa: se para en el paso siguiente
+Stop	Parar
+Shift+F5. Stops the run and closes the application of the tests	Mayús+F5. Para la ejecución y cierra la aplicación de las pruebas
+Run the last thing opened	Ejecutar lo último abierto
+Run {what}{} · F5	Ejecutar {what}{} · F5
+What to run and how	Qué ejecutar y cómo
+{} of {}	{} de {}
+Application in use: {} · {} of {}	Aplicación en uso: {} · {} de {}
+Show or hide the run	Ver u ocultar la ejecución
+Dark theme	Tema oscuro
+Light theme	Tema claro
+Run¦noun	Ejecución
+Run: follow the one in progress	Ejecución: seguir la que esté en marcha
+Problems: none in what the suite runs	Problemas: ninguno en lo que ejecuta la suite
+{} in what the suite runs	{} en lo que ejecuta la suite
+Problems of the suite	Problemas de la suite
+Go to	Ir a
+Go to a project, test, script, table, routine or object · Ctrl+P	Ir a un proyecto, test, script, tabla, rutina u objeto · Ctrl+P
+Go to a test, script, object…	Ir a un test, script, objeto…
+Operation	Operación
+Description	Descripción
+Several projects that run in order	Varios proyectos que se ejecutan en orden
+A project, with its plan, its name mapping and its programs	Un proyecto, con su plan, su mapa de nombres y sus programas
+A test made of steps, which are added, dragged or recorded	Un test hecho con pasos, que se añaden, se arrastran o se graban
+A script with routines, in DelphiScript	Un script con rutinas, en DelphiScript
+A table with what there has to be in a grid or a list	Una tabla con lo que tiene que haber en una rejilla o una lista
+A program that the tests open: the tested one, or another one that is needed	Un programa que abren los tests: el que se prueba, o uno que haga falta
+A .png picture to compare the screen with	Una imagen .png con la que se compara la pantalla
+The name mapping: how the controls that the tests use are recognised	El mapa de nombres: cómo se reconocen los controles que usan los tests
+Open or create a suite	Abrir o crear una suite
+Add to {}	Añadir a {}
+Add to the suite	Añadir a la suite
+New¦fem	Nueva
+New	Nuevo
+Existing	Ya existe
+Create	Crear
+Add	Añadir
+Add ({n})	Añadir ({n})
+A suite does not go inside another one: it is opened or created in the File menu	Una suite no va dentro de otra: se abre o se crea en el menú Archivo
+A suite has to be opened or created first: the project goes inside it	Hay que abrir o crear antes una suite: el proyecto va dentro de ella
+A project is added to the open suite, with its "+" in the tree	Un proyecto se añade a la suite que está abierta, con su «+» en el árbol
+A project does not go inside another one: it is added with the "+" of the suite	Un proyecto no va dentro de otro: se añade con el «+» de la suite
+There can only be one name mapping in each project, and {} already has its own	Solo puede haber un mapa de nombres en cada proyecto, y {} ya tiene el suyo
+Only {} can be added here. To add {what}, use the "+" of {}	Aquí solo se puede añadir {}. Para añadir {what}, usa el «+» de {}
+A suite with a project has to be opened or created first: {what} goes inside it	Hay que abrir o crear antes una suite con un proyecto: {what} va dentro de él
+A project has to be added first: {what} goes inside it	Hay que añadir antes un proyecto: {what} va dentro de él
+To add {what}, use the "+" of the project where it goes	Para añadir {what}, usa el «+» del proyecto en el que va
+Search by name or folder, or paste a path	Buscar por el nombre o la carpeta, o pegar una ruta
+Choose from disk…	Elegir del disco…
+recent, and those nearby	recientes, y las que hay cerca
+in {} that the suite does not have	que hay en {} y la suite no tiene
+that other projects of {} have and this one does not	que tienen otros proyectos de {} y este no
+There is none nearby. Choose it from disk	No hay ninguno cerca. Elígelo del disco
+{} of {}, {what}	{} de {}, {what}
+Add them to the execution plan too	Añadirlos también a la lista de ejecución
+If not checked, only other tests can use them	Sin marcar, solo los pueden usar otros tests
+Add a picture	Añadir una imagen
+Projects	Proyectos
+DelphiScript scripts	Scripts de DelphiScript
+Tables	Tablas
+Name mappings	Mapas de nombres
+Add a test below…	Añadir debajo un test…
+Add {}…	Añadir {}…
+Add…	Añadir…
+New group…	Grupo nuevo…
+it cannot be added here	aquí no se puede añadir
+{n} of {} added. 	Añadidos {n} de {}. 
+{} added	{} añadido
+{} items added	{} elementos añadidos
+a suite	una suite
+a project	un proyecto
+a test	un test
+a program	un programa
+a picture	una imagen
+a name mapping	un mapa de nombres
+Choose a step or a line of a script first	Elige antes un paso o una línea de un script
+Go on	Seguir
+Next step, without going into what it calls	Paso siguiente, sin entrar en lo que llama
+Next step, going into the test or routine that it calls	Paso siguiente, entrando en el test o la rutina que llama
+Until this test or routine ends	Hasta salir de este test o esta rutina
+Shift+F11	Mayús+F11
+Call stack	Pila de llamadas
+   step {}	   paso {}
+   line {n}	   línea {n}
+Type¦kind	Tipo
+Of the project	Del proyecto
+Stop watching it	Dejar de vigilarla
+{}\nClick to change it	{}\nPulsa para cambiarlo
+Evaluate an expression or run code · Ctrl+F12	Evaluar una expresión o ejecutar código · Ctrl+F12
+See its value at each stop	Ver su valor en cada parada
+Steps	Pasos
+Parameters ({})	Parámetros ({})
+Execution plan	Plan de ejecución
+Properties	Propiedades
+It is not written as TestComplete 15 does, and cannot be read. Type it again to be able to run the tests that use it	No está escrita como las guarda TestComplete 15, y no se puede leer. Escríbela otra vez para poder ejecutar los tests que la usan
+To change it, type the new one and Enter. It cannot be seen. It is stored in the project as TestComplete does	Para cambiarla, escribe la nueva e Intro. No se puede ver. Se guarda en el proyecto igual que lo hace TestComplete
+Add variable	Añadir variable
+Add parameter	Añadir parámetro
+Up	Subir
+Down	Bajar
+Remove the variable	Quitar la variable
+Remove the parameter	Quitar el parámetro
+Values that all the tests of the project share	Valores que comparten todos los tests del proyecto
+Values that change while the test runs	Valores que cambian mientras se ejecuta el test
+What the test receives from whoever calls it, or from the plan of the project	Lo que recibe el test de quien lo llama, o del plan del proyecto
+Default value	Valor de serie
+Used in	Se usa en
+Initial value	Valor inicial
+This project has no variables	Este proyecto no tiene variables
+This test has no variables	Este test no tiene variables
+This test has no parameters	Este test no tiene parámetros
+Whoever calls the test may not give it a value: it uses the default one	Quien llama al test puede no darle valor: usa el de serie
+See where	Ver dónde
+Not removed: {e}	No se ha quitado: {e}
+Changed. {} {} a value to {name}: check that it is still valid ({names})	Cambiado. {} le {} valor a {name}: comprueba que siga valiendo ({names})
+{} files {many}	{} archivos {many}
+has changed on the disk: read again	ha cambiado en el disco: leído otra vez
+have changed on the disk: read again	han cambiado en el disco: leídos otra vez
+is no longer on the disk	ya no está en el disco
+are no longer on the disk	ya no están en el disco
+Go to…	Ir a…
+Projects, tests, scripts, tables, routines and objects of the suite. ↑ ↓ to move, Enter to go	Proyectos, tests, scripts, tablas, rutinas y objetos de la suite. ↑ ↓ para moverse, Intro para ir
+Part of the name: several words, in any order	Parte del nombre: varias palabras, en cualquier orden
+ · reading routines and objects…	 · leyendo rutinas y objetos…
+step {n}	paso {n}
+line {n}¦place	línea {n}
+execution plan¦place	lista de ejecución
+{} and {n} more	{} y {n} más
+Nothing that the suite runs has problems	Nada de lo que ejecuta la suite tiene problemas
+{} and {}	{} y {}
+Warnings	Avisos
+They may work, such as the objects that are not in the name mapping	Puede que funcionen, como los objetos que no están en el mapa de nombres
+Also what does not run ({idle})	También lo que no se ejecuta ({idle})
+Disabled tests and projects, or those that nothing of the execution plan reaches	Tests y proyectos desactivados, o a los que no llega nada de la lista de ejecución
+Close the problems	Cerrar los problemas
+F4 to go to the next one	F4 para ir al siguiente
+Those that there are, are hidden by the check boxes above	Los que hay están ocultos por las casillas de arriba
+No test, table, routine, variable, program or window of the name mapping is missing	No falta ningún test, tabla, rutina, variable, programa ni ventana del mapa de nombres
+ · it does not run	 · no se ejecuta
+the application does not answer	la aplicación no responde
+The application was released for the run. When it ends, connect again	Se ha soltado la aplicación para la ejecución. Al acabar, vuelve a conectar
+The project has no name mapping	El proyecto no tiene mapa de nombres
+That object is not in the name mapping	Ese objeto no está en el mapa de nombres
+There is a run in progress: the inspector has to wait until it ends	Hay una ejecución en marcha: el inspector tiene que esperar a que termine
+The project has no map that says which program is tested	El proyecto no tiene un mapa que diga qué programa se prueba
+{program} is not open: open it, or run the project that opens it	{program} no está abierto: ábrelo, o ejecuta el proyecto que lo abre
+{program} is open several times: leave only one	{program} está abierto varias veces: deja solo uno
+The application is busy: trying again…	La aplicación está ocupada: se vuelve a intentar…
+Object inspector	Inspector de objetos
+{} objects of {}	{} objetos de {}
+Connected with {}	Conectado con {}
+the application	la aplicación
+Not connected	Sin conexión
+Read again	Leer otra vez
+Also the programs opened afterwards	También los programas que se hayan abierto después
+Hidden	Ocultos
+Those that are not visible are read when each control is unfolded. The search only looks at those already read	Los que no se ven se leen al desplegar cada control. La búsqueda solo mira los ya leídos
+Move the mouse over the application and press Ctrl to take the control	Pasa el ratón por la aplicación y pulsa Ctrl para quedarte con el control
+Open application	Aplicación abierta
+The controls that there are now on the screen, with their values	Los controles que hay ahora en la pantalla, con sus valores
+Name mapping	Mapa de nombres
+The names by which the tests know the controls. They are in a file of the project, and the application is not needed	Los nombres con los que los tests conocen los controles. Están en un archivo del proyecto, y no hace falta la aplicación
+Remove {n} objects from the name mapping	Quitar {n} objetos del mapa de nombres
+No test, script, table or plan of any project in the folder of the suites names them, not only of this one. The map goes from {all} objects to {}. If a script builds the name of an object on the fly, it is not noticed here. It can be undone, and the file does not change until it is saved.	No los nombra ningún test, script, tabla ni plan de ningún proyecto de la carpeta de las suites, no solo de esta. El mapa pasa de {all} objetos a {}. Si un script forma el nombre de un objeto sobre la marcha, aquí no se nota. Se puede deshacer, y el archivo no cambia hasta que guardes.
+{} from the name mapping. It has to be saved	{} del mapa de nombres. Falta guardarlo
+object removed	objeto quitado
+objects removed	objetos quitados
+Other programs ({})	Otros programas ({})
+No project of the suite opens them, and no test or script names them: {}	No los abre ningún proyecto de la suite, ni los nombra ningún test ni script: {}
+Those that do not appear in any test, script or table of the folder of the suites	Los que no aparecen en ningún test, script ni tabla de la carpeta de las suites
+Only the unused ones	Solo los que no se usan
+Remove them from the map…	Quitarlos del mapa…
+The map is read-only	El mapa es de solo lectura
+   the tested program	   el programa que se prueba
+   in TestedApps	   en TestedApps
+   another program	   otro programa
+(without a name)	(sin nombre)
+Search for an object	Buscar un objeto
+Not connected to the application	Sin conexión con la aplicación
+Reading the controls…	Leyendo los controles…
+No object	Ningún objeto
+not mapped	sin mapear
+Choose an object	Elige un objeto
+ · not visible	 · no se ve
+{} · {}×{} at {}, {}{state}	{} · {}×{} en {}, {}{state}
+Copy	Copiar
+It is not in the name mapping: it is added by itself when a step is created with it	No está en el mapa de nombres: se añade solo al crear un paso con él
+Add it now	Añadirlo ya
+Added to the name mapping. It has to be saved	Añadido al mapa de nombres. Falta guardarlo
+It is not in the name mapping: {e}	No está en el mapa de nombres: {e}
+It belongs to {p}, and the tested program is {tested}: the inspector only looks at that one. If no test uses it, it has no influence	Es de {p}, y el programa que se prueba es {tested}: el inspector solo mira ese. Si ningún test lo usa, no influye en nada
+that control is no longer there	ese control ya no está
+there is another control next to it with the same name and class, and they could not be told apart	al lado tiene otro control con el mismo nombre y clase, y no se podrían distinguir
+looking at it…	mirando cómo es…
+the suite has no projects	la suite no tiene proyectos
+the name mapping is read-only	el mapa de nombres es de solo lectura
+Added to the map, but this test is in more projects and {}	Añadido al mapa, pero este test está en más proyectos y {}
+Create a table with what it has	Crear tabla con lo que tiene
+Stores its rows in a new table, to compare with it	Guarda sus filas en una tabla nueva, para comparar con ella
+Add a step with it	Añadir paso con él
+In {t}, below the chosen step	En {t}, debajo del paso elegido
+Open first a test that can be changed	Abre antes un test que se pueda modificar
+in {t}	en {t}
+See the test	Ver el test
+See where it is used	Ver dónde se usa
+Step added to {}{}	Paso añadido a {}{}
+, and the control to the name mapping	, y el control al mapa de nombres
+No keyword test uses it. Scripts are not looked at	No lo usa ningún keyword test. Los scripts no se miran
+In {} of {}, counting what it has inside	En {} de {}, contando lo que tiene dentro
+{name} is not in this suite	{name} no está en esta suite
+In {}	En {}
+In the suite	En la suite
+Add a project…	Añadir un proyecto…
+Open the folder	Abrir la carpeta
+Run this project	Ejecutar este proyecto
+Run this group	Ejecutar este grupo
+Run this test	Ejecutar este test
+Read-only: it cannot be changed	Solo lectura: no se puede cambiar
+New project like this one…	Proyecto nuevo como este…
+Disable in the suite	Desactivar en la suite
+Enable in the suite	Activar en la suite
+Remove from the suite	Quitar de la suite
+New test with the same steps…	Test nuevo con los mismos pasos…
+Repeat in the list	Repetir en la lista
+Enable	Activar
+Remove from the list	Quitar de la lista
+Rename…	Cambiar el nombre…
+New table like this one…	Tabla nueva como esta…
+New script like this one…	Script nuevo como este…
+Remove from the project	Quitar del proyecto
+Add to the execution plan	Añadir a la lista de ejecución
+Nothing to change here	Nada que cambiar aquí
+from the project {}	del proyecto {}
+from the suite	de la suite
+Remove {}	Quitar {}
+It is removed {from}. Its file stays on the disk, and Ctrl+Z brings it back.	Se quita {from}. Su archivo sigue en el disco, y con Ctrl+Z vuelve a estar.
+Remove¦button	Quitar
+choose a project first	elige antes un proyecto
+this cannot be renamed	esto no se puede renombrar
+Removed from the project. Its file stays on the disk	Quitado del proyecto. Su archivo sigue en el disco
+it is always a file that already exists	siempre es un archivo que ya existe
+this project has no scripts	este proyecto no tiene scripts
+the project already has it	el proyecto ya lo tiene
+Added, but the project has no list of scripts: some of its steps are in red	Añadido, pero el proyecto no tiene lista de scripts: algunos de sus pasos salen en rojo
+Added with what it uses: {}	Añadido con lo que usa: {}
+New test	Test nuevo
+New group	Grupo nuevo
+Rename {}	Cambiar el nombre {}
+the test¦rename	del test
+the script¦rename	del script
+the table¦rename	de la tabla
+New project	Proyecto nuevo
+New suite	Suite nueva
+New name mapping	Mapa de nombres nuevo
+New table	Tabla nueva
+New script	Script nuevo
+With the steps of {}	Con los pasos de {}
+Like {}	Como {}
+It is now called {}	Ahora se llama {}
+Rename	Cambiar el nombre
+Start from	Partir de
+Empty	Vacío
+Folder where that of the project is created	Carpeta en la que se crea la del proyecto
+It will have its settings, its name mapping, its programs and its scripts, without tests or tables. Its folder is created on the disk now; that it is in the suite, when saving	Tendrá sus ajustes, su mapa de nombres, sus programas y sus scripts, sin tests ni tablas. Su carpeta se crea ya en el disco; que está en la suite, al guardar
+The tested program is added later, in its TestedApps. Its folder is created on the disk now; that it is in the suite, when saving	El programa que se prueba se añade después, en su TestedApps. Su carpeta se crea ya en el disco; que está en la suite, al guardar
+Folder where that of the suite is created	Carpeta en la que se crea la de la suite
+Projects of this suite that it will have too	Proyectos de esta suite que también tendrá
+It is created on the disk now, and opened	Se crea ya en el disco y se abre
+It begins with an empty project, with the same name. It is created on the disk now, and opened. The tested program is added later, in its TestedApps	Empieza con un proyecto vacío, que se llama igual. Se crea ya en el disco y se abre. El programa que se prueba se añade después, en su TestedApps
+It also changes in all the projects that have it and in the steps and scripts that use it. Everything is saved and undone together	Cambia también en todos los proyectos que lo tienen y en los pasos y scripts que lo usan. Se guarda y se deshace todo junto
+Control to compare with	Control con el que se compara
+Rows	Filas
+Folder of the file	Carpeta del archivo
+Choose…	Elegir…
+Add it to the execution plan	Añadirlo a la lista de ejecución
+If not checked, only other tests can use it	Sin marcar, solo lo pueden usar otros tests
+Project created. The suite has to be saved	Proyecto creado. Falta guardar la suite
+Suite created. Add the tested program in TestedApps	Suite creada. Añade en TestedApps el programa que se prueba
+It was already called that	Ya se llamaba así
+It is called {}. It changes in {}. It has to be saved	Se llama {}. Cambia en {}. Falta guardarlo
+the project has no folder of tests	el proyecto no tiene carpeta de tests
+checkpoint	comprobación
+{}: these are not the results of a run	{}: no son los resultados de una ejecución
+Nothing	Nada
+What was found in all the tests	Lo encontrado en todos los tests
+the first {MOST}	los primeros {MOST}
+Errors	Errores
+Without errors	Sin errores
+   it fails when repeated too	   falla también al repetirlo
+not run	sin ejecutar
+This log is of {suite}: open that suite to go to the step	Este registro es de {suite}: abre esa suite para ir al paso
+Summary	Resumen
+Details	Detalles
+Open the folder of the results	Abrir la carpeta de los resultados
+Open the report to share it	Abrir el informe para compartir
+Go to the error:	Ir al error:
+Previous error	Error anterior
+Shift+F8	Mayús+F8
+Next error	Error siguiente
+Unfold everything	Desplegar todo
+Fold everything	Plegar todo
+It went well when repeated: it is unstable	Ha ido bien al repetirlo: es inestable
+It failed when repeated too	Ha fallado también al repetirlo
+See the repetition	Ver la repetición
+Search in this test	Buscar en este test
+Search in all the tests	Buscar en todos los tests
+See the whole log	Ver todo el registro
+Double click: only this	Doble clic: solo esto
+Only those with errors	Solo los que tienen errores
+\nUnstable: it went well when repeated	\nInestable: ha ido bien al repetirlo
+\nIt failed when repeated too	\nHa fallado también al repetirlo
+   with picture	   con imagen
+Not run: another test failed before	No se ejecutó: falló otro test antes
+This test left nothing in the log	Este test no ha dejado nada en el registro
+Nothing of this test is like that	Nada de este test es así
+Time	Hora
+Without knowing when the test began, the seconds since then	Sin saber cuándo empezó el test, los segundos que llevaba
+Seconds since the previous message	Segundos desde el mensaje anterior
+Whole message	Mensaje completo
+Close the detail	Cerrar el detalle
+Copy the picture	Copiar la imagen
+Copy the message	Copiar el mensaje
+Enlarge the picture	Ampliar la imagen
+Go to the step	Ir al paso
+Also with a double click on the error	También con doble clic en el error
+The test will expect what there was in the application. It can be undone	El test esperará lo que había en la aplicación. Se puede deshacer
+Click to enlarge it	Pulsa para ampliarla
+Its picture is no longer there	Su imagen ya no está
+With errors	Con errores
+With warnings	Con avisos
+Not run	Sin ejecutar
+Summary of the run	Resumen de la ejecución
+Tests run	Tests ejecutados
+Duration:	Duración:
+General	General
+Made with	Hecho con
+Began	Empezó
+not known	no se sabe
+Ended	Acabó
+general log	log general
+Run¦count	Ejecutados
+Project	Proyecto
+Duration	Duración
+Update with the open application	Actualizar con la aplicación abierta
+Compares the map with what is seen now in the application. Open in it first the windows and tabs of interest	Compara el mapa con lo que se ve ahora en la aplicación. Abre antes en ella las ventanas y pestañas que te interesen
+The map is read-only, or the application is being read	El mapa es de solo lectura, o se está leyendo la aplicación
+The map is up to date with what is seen now in the application	El mapa está al día con lo que se ve ahora en la aplicación
+Reading what is hidden. Left: {}	Leyendo lo que está oculto. Falta: {}
+Reading the controls of the application…	Leyendo los controles de la aplicación…
+Update the name mapping	Actualizar el mapa de nombres
+{} that the map does not have	{} que el mapa no tiene
+ and {} class	 y {} de clase
+has changed	ha cambiado
+have changed	han cambiado
+. {} left out: they have another one next to them with the same name and class	. {} fuera: tienen al lado otro con el mismo nombre y clase
+The hidden ones, and labels, shapes and images, are not checked at first. Nothing is removed from the map	Vienen sin marcar los ocultos, y las etiquetas, formas e imágenes. No se quita nada del mapa
+Only what is visible now is looked at. What is not visible is not removed from the map. Labels, shapes and images are not checked at first	Solo se mira lo que se ve ahora. Lo que no se ve no se quita del mapa. Etiquetas, formas e imágenes vienen sin marcar
+None	Ninguno
+All	Todos
+Search what is hidden too	Buscar también lo oculto
+Other tabs and panels of the open windows. In a big window it takes some seconds	Otras pestañas y paneles de las ventanas que están abiertas. En una ventana grande tarda unos segundos
+Search in the list	Buscar en la lista
+(window without a name)	(ventana sin nombre)
+new, hidden	nuevo, oculto
+Map updated: {}. It has to be saved	Mapa actualizado: {}. Falta guardarlo
+Point	Señalar
+Move the mouse over the application and press Ctrl on the control	Pasa el ratón por la aplicación y pulsa Ctrl sobre el control
+{}×{}, as it is seen now	{}×{}, como se ve ahora
+What it is called	Cómo se llama
+Actions of the tests	Acciones de los tests
+Methods of {}	Métodos de {}
+Values for the tests	Valores para los tests
+Properties with an index	Propiedades con índice
+Inside {title}	Dentro de {title}
+Methods	Métodos
+All¦members	Todo
+Also what is hardly ever needed in a test: everything that its classes declare	También lo que casi nunca hace falta en un test: todo lo que declaran sus clases
+Search for a method	Buscar un método
+Search for a property or a value	Buscar una propiedad o un valor
+Without properties	Sin propiedades
+Nothing with that name	Nada con ese nombre
+Method	Método
+Declared in	Declarado en
+The one that it has now	El que tiene ahora
+Copy the value	Copiar el valor
+→ object	→ objeto
+Copy the name	Copiar el nombre
+Copy with the object in front	Copiar con el objeto delante
+Check this value in the test	Comprobar este valor en el test
+The runner adds it, as TestComplete	Lo añade el ejecutor, como TestComplete
+Declared in {}, read-only	Declarado en {}, solo lectura
+Declared in {}	Declarado en {}
+This is the name mapping	Estás viendo el mapa de nombres
+Go back to the open application	Volver a la aplicación abierta
+See in the tree	Ver en el árbol
+In the main window	En la ventana principal
+Save all	Guardar todo
+Rename a test, script or table	Cambiar el nombre de un test, script o tabla
+Close the tab	Cerrar la pestaña
+Go to a test, script, table, routine or object	Ir a un test, script, tabla, rutina u objeto
+Search in the steps or in the script	Buscar en los pasos o en el script
+Ctrl+Shift+F	Ctrl+Mayús+F
+Search in the whole suite	Buscar en toda la suite
+Ctrl+Shift+H	Ctrl+Mayús+H
+Replace in the whole suite	Reemplazar en toda la suite
+F4  Shift+F4	F4  Mayús+F4
+Next or previous result or problem	Resultado o problema siguiente o anterior
+F8  Shift+F8	F8  Mayús+F8
+Next or previous error of a log	Error siguiente o anterior de un registro
+Next tab	Pestaña siguiente
+Ctrl+Shift+Tab	Ctrl+Mayús+Tab
+Previous tab	Pestaña anterior
+Back	Atrás
+Previous or next step, or message of a log	Paso, o mensaje de un registro, anterior o siguiente
+Add below	Añadir debajo
+Duplicate	Duplicar
+Enable or disable	Activar o desactivar
+Delete	Borrar
+Move up or down	Subir o bajar
+Put inside the one above	Meter en el de arriba
+Ctrl+Shift+G	Ctrl+Mayús+G
+Undo the group	Deshacer el grupo
+Shift+click	Mayús+clic
+Choose several in a row	Elegir varios seguidos
+Edit	Editar
+Cut	Cortar
+Paste	Pegar
+Script: comment or uncomment the lines	Script: comentar o descomentar las líneas
+Tab  Shift+Tab	Tab  Mayús+Tab
+Script: indent or unindent the lines	Script: sangrar o quitar sangría a las líneas
+Script: go to a line	Script: ir a una línea
+Running and viewing	Ejecutar y ver
+Run the last thing opened: test, project or suite	Ejecutar lo último abierto: test, proyecto o suite
+Run from the chosen step	Ejecutar desde el paso elegido
+Run only the chosen steps	Ejecutar solo los pasos elegidos
+Shift+F5	Mayús+F5
+Set or remove a breakpoint	Poner o quitar un punto de parada
+Run step by step; when paused, go into what it calls	Ejecutar paso a paso; en una pausa, entrar en lo que llama
+When paused: next step	En una pausa: paso siguiente
+When paused: leave the test or routine	En una pausa: salir del test o la rutina
+When paused: up to the chosen step or line	En una pausa: hasta el paso o la línea elegida
+When paused: evaluate an expression	En una pausa: evaluar una expresión
+Ctrl and +	Ctrl y +
+Zoom in	Aumentar
+Ctrl and -	Ctrl y -
+Zoom out	Reducir
+Normal size	Tamaño normal
+View	Ver
+Help	Ayuda
+Exit	Salir
+Add a step…	Añadir un paso…
+Duplicate the step	Duplicar el paso
+Group the steps	Agrupar los pasos
+Delete the step	Borrar el paso
+Enable the step	Activar el paso
+Disable the step	Desactivar el paso
+Move the step up	Subir el paso
+Move the step down	Bajar el paso
+Search in the script	Buscar en el script
+Search in the log	Buscar en el registro
+Search in the steps	Buscar en los pasos
+Next problem	Problema siguiente
+Next result	Resultado siguiente
+Previous problem	Problema anterior
+Previous result	Resultado anterior
+Shift+F4	Mayús+F4
+Go to a test, script, table, routine or object…	Ir a un test, script, tabla, rutina u objeto…
+Colours	Colores
+Dark	Oscuros
+Light	Claros
+Values panel	Panel de valores
+Steps in columns	Pasos en columnas
+Unfold all the steps	Desplegar todos los pasos
+Fold all the steps	Plegar todos los pasos
+The chosen test	El test elegido
+Pause	Pausa
+Next step	Paso siguiente
+Next step, going into what it calls	Paso siguiente, entrando en lo que llama
+Run step by step	Ejecutar paso a paso
+Until this test or routine ends¦menu	Hasta salir de este test o rutina
+Up to the chosen step or line	Hasta el paso o la línea elegida
+Remove all the breakpoints	Quitar todos los puntos de parada
+If a test fails	Si falla un test
+Keep pictures	Guardar capturas
+With the real mouse and keyboard	Con el ratón y el teclado de verdad
+More run settings…	Más ajustes de ejecución…
+See the last log	Ver el último registro
+Open a log…	Abrir un registro…
+Open the last report	Abrir el último informe
+Keyboard shortcuts	Atajos de teclado
+User guide	Guía de uso
+Licence	Licencia
+About OpenGUITest Studio	Acerca de OpenGUITest Studio
+During the run the computer cannot be touched: moving the mouse, or the Pause key, stops it	Al ejecutar no se puede tocar el equipo: mover el ratón, o la tecla Pausa, para la ejecución
+GNU General Public License, version 3	GNU General Public License, versión 3
+Version {}	Versión {}
+Opens, edits and records TestComplete suites, without TestComplete.	Abre, edita y graba suites de TestComplete, sin TestComplete.
+Open in the browser	Abrir en el navegador
+GNU GPL, version 3	GNU GPL, versión 3
+Runner	Ejecutor
+See runner.exe in its folder\n{place}	Ver runner.exe en su carpeta\n{place}
+It is not in {}	No está en {}
+Personal project, not related to SmartBear Software. TestComplete is a trademark of SmartBear Software.	Proyecto personal, sin relación con SmartBear Software. TestComplete es una marca de SmartBear Software.
+Size of the interface	Tamaño de la interfaz
+Also with Ctrl and + or -.	También con Ctrl y + o -.
+Steps of a test	Pasos de un test
+In columns, as in TestComplete	En columnas, como en TestComplete
+In sentences	En frases
+Values panel on the right	Panel de valores a la derecha
+Those of the chosen step.	Los del paso elegido.
+Operations bar	Barra de operaciones
+Next to the steps, to drag them to the test.	Junto a los pasos, para arrastrarlas al test.
+Status window of a run	Ventana de estado de una ejecución
+Says which test is running and how many errors it has. With Ctrl pressed it is dragged to another place.	Dice qué test va y cuántos errores lleva. Con Ctrl pulsado se arrastra a otro sitio.
+Top right	Arriba a la derecha
+Top left	Arriba a la izquierda
+Bottom right	Abajo a la derecha
+Bottom left	Abajo a la izquierda
+Do not show it	No enseñarla
+Open at the start	Al arrancar, abrir
+A suite or a project.	Una suite o un proyecto.
+The last thing that was open	Lo último que tenías abierto
+Show the spaces and line breaks of the scripts	Ver los espacios y los saltos de línea de los scripts
+Program that the inspector looks at	Programa que mira el inspector
+Hardly ever needed: it is the one that TestedApps opens and is in the name mapping.	Casi nunca hace falta: es el que abre TestedApps y está en el mapa de nombres.
+That of TestedApps	El de TestedApps
+They count when running from here and from the console.	Valen al ejecutar desde aquí y desde la consola.
+Pauses and windows in the way	Pausas y ventanas que estorban
+With what each project says, it acts as TestComplete. With what the runner says there are no pauses and no window is closed.	Con lo de cada proyecto se actúa como TestComplete. Con lo del ejecutor no hay pausas ni se cierra ninguna ventana.
+What each project says	Lo que diga cada proyecto
+What the runner says	Lo del ejecutor
+What is chosen here goes before what each project says.	Lo que se elija aquí va por delante de lo que diga cada proyecto.
+Close the windows that a failed test leaves open	Cerrar las ventanas que deje abiertas un test que falla
+So they are not in the way of the next one. If the whole run stops, they stay as they are.	Así no estorban al siguiente. Si se para toda la ejecución, se quedan como estén.
+Run again at the end the tests that fail	Repetir al final los tests que fallen
+Those that go well the second time are marked as unstable.	Los que van bien a la segunda salen como inestables.
+Add to the name mapping the controls that are missing	Añadir al mapa de nombres los controles que falten
+When each project ends, those that its tests have used and were not there.	Al acabar cada proyecto, los que han usado sus tests y no estaban.
+The computer cannot be touched meanwhile: moving the mouse, or the Pause key, stops the run. It is turned off by itself when Studio is closed.	No se puede tocar el equipo mientras: mover el ratón, o la tecla Pausa, para la ejecución. Se quita solo al cerrar Studio.
+A test that goes well does not take longer with higher values.	Un test que va bien no tarda más por subirlas.
+Longest wait for a control	Lo más que se espera a un control
+Only in the projects that do not say it in their properties.	Solo en los proyectos que no lo dicen en sus propiedades.
+By how much the waits are multiplied on a slow computer, such as a Jenkins node: 2 or 3.	Por cuánto se multiplican las esperas en un equipo lento, como un nodo de Jenkins: 2 o 3.
+Time limit of each test	Tiempo máximo de cada test
+After it, the test fails and the next one runs. With 0 there is no limit.	Al pasarse, falla y sigue el siguiente. Con 0 no hay límite.
+Time limit of the whole run	Tiempo máximo de toda la ejecución
+After it, the test in progress fails and nothing else runs. With 0 there is no limit.	Al pasarse, falla el test en marcha y no se ejecuta nada más. Con 0 no hay límite.
+Results	Resultados
+In each step, everything that the test did is seen, but it takes longer and more space.	En cada paso se ve todo lo que hizo el test, pero tarda más y ocupa más.
+What a run leaves	Qué deja una ejecución
+From Studio, the log and JUnit are always kept, because it needs them to show the run.	Desde Studio se guardan siempre el registro y JUnit, porque los necesita para enseñarla.
+To leave alone the computer of whoever runs the tests. With programs that are not made with Delphi, the first two have no effect.	Para no tocar el equipo de quien ejecuta los tests. Con programas que no son de Delphi, las dos primeras no tienen efecto.
+Print only on	Imprimir solo en
+The names, separated by commas. What the program sends to another printer goes to the last one.	Los nombres, separados por comas. Lo que el programa mande a otra impresora va a la última.
+Do not open documents or pages	No abrir documentos ni páginas
+Those that the program opens with others are written in the log. A test that waits for the browser will fail.	Los que el programa abra con otros se anotan en el registro. Un test que espere al navegador fallará.
+Leave in another folder what the tests write	Dejar en otra carpeta lo que escriban los tests
+What is out of the folder of the program.	Lo que quede fuera de la carpeta del programa.
+Where each test says	Donde diga cada test
+Do not leave this computer	No salir de este equipo
+The tests do not reach databases or services of others. What the program does by itself is not prevented.	Los tests no llegan a bases de datos ni servicios de otros. Lo que haga el programa por su cuenta no se impide.
+Folder of the runner	Carpeta del ejecutor
+Where runner.exe is, with its settings.	Donde está runner.exe, con sus ajustes.
+The same as Studio	La misma de Studio
+Folder of the suites	Carpeta de las suites
+Only for the console, when a suite is given by its name. It can have variables, such as %Work%.	Solo para la consola, al dar una suite por su nombre. Puede llevar variables, como %Desarrollo%.
+Around where it is run	Alrededor de donde se ejecute
+How the window is drawn	Cómo se dibuja la ventana
+It is noticed when Studio is opened again.	Se nota al volver a abrir Studio.
+Automatic	Automático
+DirectX 12, without a graphics card	DirectX 12, sin tarjeta gráfica
+It has to be a{} number between {from} and {to}	Tiene que ser un número{} entre {from} y {to}
+It has to be the whole path of a folder	Tiene que ser la ruta completa de una carpeta
+That file is not there	Ese archivo no está
+Search for a setting	Buscar un ajuste
+Properties of the project…	Propiedades del proyecto…
+What this project says: it is stored in it, for everybody who uses it	Lo que dice este proyecto: se guarda en él, para todos los que lo usen
+No setting is called that	Ningún ajuste se llama así
+Reset {} to the default?	¿Dejar como de serie {}?
+Reset everything…	Restablecer todo…
+In Studio and in the runner	En Studio y en el ejecutor
+Reset	Restablecer
+Back to the default	Como de serie
+Where it was left ({now})	Donde se dejó ({now})
+Fixed when Studio was opened, with --{}={now}	Fijado al abrir Studio, con --{}={now}
+The files	Los archivos
+Open OpenGUITestStudio.ini	Abrir OpenGUITestStudio.ini
+Open runner.ini	Abrir runner.ini
+They explain each setting. What is changed here is written in them, without touching the rest.	Explican cada ajuste. Lo que se cambia aquí se escribe en ellos, sin tocar lo demás.
+{does}\nDrag it to its place in the test, or double-click to put it below the chosen step	{does}\nArrástralo a su sitio en el test, o doble clic para ponerlo debajo del paso elegido
+Nothing is called that	Nada se llama así
+Choose the object	Elegir el objeto
+The one that the step works with	Con el que trabaja el paso
+Drag the target to the control in the open application, and release	Arrastra la mira hasta el control en la aplicación abierta, y suelta
+Highlight on the screen	Resaltar en la pantalla
+Search in the name mapping: several words, in any order	Buscar en el mapa de nombres: varias palabras, en cualquier orden
+Previous picture	Imagen anterior
+Next picture	Imagen siguiente
+Open it with another program	Abrirla con otro programa
+Whole in the window (0)	Entera en la ventana (0)
+At its size (1)	A su tamaño (1)
+Point out the control	Señalar el control
+without tests in its plan	sin tests en su plan
+{on} of {all} tests	{on} de {all} tests
+{} · {on} run	{} · {on} se ejecutan
+They run in this order. Drag one to move it	Se ejecutan en este orden. Arrastra uno para moverlo
+Runs	Se ejecuta
+Enabled: it runs with the suite	Enabled: se ejecuta con la suite
+Stop on failure	Parar si falla
+Stop on error: if it fails, the projects below do not run	Stop on error: si falla, no se ejecutan los proyectos de debajo
+Location	Ubicación
+The suite has no projects	La suite no tiene proyectos
+{on} of {all} run	{on} de {all} se ejecutan
+All its keyword tests are here	Todos sus keyword tests están aquí
+It also has {}: others call them, and they are in KeywordTests	Además tiene {}: los llaman otros, y están en KeywordTests
+Disabled in the suite	Desactivado en la suite
+A group that is not checked does not run what it has inside either	Un grupo sin marcar tampoco ejecuta lo que tiene dentro
+What it runs	Qué ejecuta
+Execution entity: the keyword test or the routine	Execution entity: el keyword test o la rutina
+The values that it receives: they are changed on the right	Los valores que recibe: se cambian a la derecha
+This project has no tests	Este proyecto no tiene tests
+This project runs nothing by itself. It has {}, which others use	Este proyecto no ejecuta nada por sí mismo. Tiene {}, que usan otros
+Run what is chosen	Ejecutar lo elegido
+Run the project	Ejecutar el proyecto
+Double-click to open a test	Doble clic para abrir un test
+The test that {} runs was not found	No se encuentra el test que ejecuta {}
+It cannot be changed here	Aquí no se puede cambiar
+Events that can be answered with a routine. The file does not say that any has one	Eventos a los que se puede responder con una rutina. El archivo no dice que ninguno tenga una
+Files to compare others with	Archivos con los que se comparan otros
+There is nothing	No hay nada
+It runs with the suite	Se ejecuta con la suite
+   of them, auxiliary	   de ellos, auxiliares
+unused keyword test	keyword test sin usar
+unused keyword tests	keyword tests sin usar
+unused script	script sin usar
+unused scripts	scripts sin usar
+unused table	tabla sin usar
+unused tables	tablas sin usar
+They are not in its plan and no other test or script of it uses them. Click to see them in the tree	No están en su plan ni los usa ningún otro test ni script suyo. Pulsa para verlos en el árbol
+Click a test of the list to see and change the values with which it runs	Pulsa un test de la lista para ver y cambiar los valores con los que se ejecuta
+Nobody uses it in {project}: no step of its tests or other script names it{}	Nadie lo usa en {project}: no lo nombra ningún paso de sus tests ni otro de sus scripts{}
+. {1} {0} it too	. También lo {0} {1}
+Nobody uses it in {project}: it is not in its plan, and no other test or script calls it{}	Nadie lo usa en {project}: no está en su plan, ni lo llama ningún otro test ni script{}
+It is auxiliary: it does not run by itself, other tests call it	Es auxiliar: no se ejecuta solo, lo llaman otros tests
+See it in the plan, with the values with which it runs	Verlo en el plan, con los valores con los que se ejecuta
+Longest wait	Espera máxima
+The longest wait for a window or a control to appear	Lo más que se espera a que aparezca una ventana o un control
+Pause between actions	Pausa entre acciones
+The wait after each click, key or change of a window	Lo que se espera después de cada clic, tecla o cambio de una ventana
+When a step fails	Al fallar un paso
+What is done with the rest of the test and of the project	Qué se hace con el resto del test y del proyecto
+When an object is not found	Al no encontrar un objeto
+The same, if an object does not appear. For now, what "When a step fails" says is done	Lo mismo, si no aparece un objeto. Hoy se hace lo que diga «Al fallar un paso»
+Ignore an unexpected window	No hacer caso de una ventana inesperada
+If not checked, when a modal window prevents an action it is an error and, if the run does not have to stop, it is closed	Sin marcar, si una ventana modal no deja actuar es un error y, si no hay que parar, se cierra
+Stop if an unexpected window appears	Parar si sale una ventana inesperada
+Stops running instead of going on after closing it	Deja de ejecutar en vez de seguir después de cerrarla
+Ignore a window that covers another one	No hacer caso de una ventana que tapa a otra
+If not checked, when something covers the place to be clicked it is an error and the run stops	Sin marcar, si algo tapa el sitio en el que hay que pulsar es un error y se deja de ejecutar
+During the run	Mientras se ejecuta
+If something fails	Si algo falla
+Unexpected windows	Ventanas inesperadas
+Windows that cover others	Ventanas que tapan a otras
+How this project runs	Cómo se ejecuta este proyecto
+This project has no settings	Este proyecto no tiene ajustes
+Open first the test to record in	Abre antes el test en el que se graba
+This test is read-only	Este test es de solo lectura
+No step was recorded{}	No se ha grabado ningún paso{}
+It was not possible to record {m}	No se ha podido grabar {m}
+A step could not be recorded: {e}	No se ha podido grabar un paso: {e}
+It could not be removed: {e}	No se ha podido quitar: {e}
+it is no longer recording	ya no se está grabando
+it is not known in which control it was	no se sabe en qué control ha sido
+it is not known what was chosen in the menu	no se sabe qué se ha elegido en el menú
+The comment could not be added: {e}	No se ha podido poner el comentario: {e}
+Recording	Grabando
+OpenGUITest · Recording	OpenGUITest · Grabando
+Record	Grabar
+Go on recording	Seguir grabando
+What is done meanwhile is not recorded	Lo que hagas mientras tanto no se graba
+End the recording	Acabar la grabación
+Check¦button	Comprobar
+The next click does not reach the program: it adds a check of what there is now in that control	El siguiente clic no llega al programa: añade una comprobación de lo que hay ahora en ese control
+Write a comment in the test	Escribir un comentario en el test
+Comment. Enter adds it, and Shift+Enter goes to another line	Comentario. Intro lo añade, y Mayús+Intro pasa a otra línea
+Inside	Dentro de
+Click what has to be checked	Pulsa en lo que quieras comprobar
+Paused	En pausa
+Use the program: everything done will be a step	Usa el programa: cada cosa que hagas será un paso
+ · the last {SEEN}:	 · los {SEEN} últimos:
+step recorded	paso grabado
+steps recorded	pasos grabados
+Remove the step {}	Quitar el paso {}
+pictures	imágenes
+Pictures to compare the screen with	Imágenes con las que se compara la pantalla
+{gone} without their file	{gone} sin su archivo
+Add a picture…	Añadir una imagen…
+Copies a .png next to the others and puts it in the list	Copia un .png junto a los demás y lo pone en la lista
+Replace the picture…	Sustituir la imagen…
+Remove the picture…	Quitar la imagen…
+This project has no pictures	Este proyecto no tiene imágenes
+Open the picture	Abrir la imagen
+See the folder	Ver la carpeta
+Looking for it…	Buscándola…
+The file of this picture is missing	Falta el archivo de esta imagen
+The file is there, but it is not a .png picture that can be read	El archivo está, pero no es una imagen .png que se pueda leer
+What the steps call it. Changing it changes it in them too. The file keeps its name	Como la llaman los pasos. Al cambiarlo, cambia también en ellos. El archivo se sigue llamando igual
+Size	Tamaño
+{w} × {h} pixels, of {bits} bits	{w} × {h} píxeles, de {bits} bits
+Who uses it¦picture	Quién la usa
+Nobody in this project: no step or script names {name}	Nadie en este proyecto: ningún paso ni script nombra {name}
+{name} added. The list has to be saved	{name} añadida. Falta guardar la lista
+New picture for {}	Imagen nueva para {}
+Remove {name}¦picture	Quitar {name}
+It is removed from the list of the project. Its file is not deleted, and Ctrl+Z brings it back.	Se quita de la lista del proyecto. Su archivo no se borra, y con Ctrl+Z vuelve a estar.
+Replace the picture of {name}	Sustituir la imagen de {name}
+{} is written with {}. The change is immediate and cannot be undone with Ctrl+Z.	{} se escribe con {}. El cambio es inmediato y no se puede deshacer con Ctrl+Z.
+It is used in {} without it	Se usa en {} sin ella
+{name} removed. The list has to be saved	{name} quitada. Falta guardar la lista
+{name} has the new picture	{name} tiene la imagen nueva
+Update: TestComplete takes the picture again instead of comparing it. OpenGUITest does not change it: it always compares	Update: TestComplete vuelve a tomar la imagen en vez de compararla. OpenGUITest no la cambia: siempre compara
+In pixels	En píxeles
+When the file was changed	Cuándo se cambió el archivo
+None is called that	Ninguna se llama así
+the file is missing	falta el archivo
+The file {} is missing	Falta el archivo {}
+{hint}\nUnused: no step or script of this project names it	{hint}\nSin usar: ningún paso ni script de este proyecto la nombra
+Choose first a test, a project or the suite	Elige antes un test, un proyecto o la suite
+Stop the whole run	Parar toda la ejecución
+Do not run the rest of its project	No ejecutar el resto de su proyecto
+Leave that test and go on with the others	Dejar ese test y seguir con los demás
+Go on with everything	Seguir con todo
+From the chosen step	Desde el paso elegido
+Only the chosen steps	Solo los pasos elegidos
+In each step	En cada paso
+In what is logged: checks, messages and warnings	En lo que se apunta: comprobaciones, mensajes y avisos
+Only in the errors	Solo en los errores
+Open a suite first	Abre antes una suite
+There is already a run in progress: stop it first	Ya hay una ejecución en marcha: párala antes
+Only {}	Solo {}
+It is disabled: enable it to run it	Está desactivado: actívalo para ejecutarlo
+The whole suite	Toda la suite
+The project {name}	El proyecto {name}
+It is an auxiliary test: it is not in the plan. Run one that uses it	Es un test auxiliar: no está en el plan. Ejecuta uno que lo use
+open a test first	abre antes un test
+choose a step first	elige antes un paso
+It is an auxiliary test: it is not in the plan. Do it from one that uses it	Es un test auxiliar: no está en el plan. Hazlo desde uno que lo use
+It is inside a loop: begin at the loop	Está dentro de un bucle: empieza por el bucle
+It is inside a disabled step	Está dentro de un paso desactivado
+That step is disabled	Ese paso está desactivado
+{program} is not open: open it and leave it where that step begins	{program} no está abierto: ábrelo y déjalo donde empieza ese paso
+Only the step {n} of {test}	Solo el paso {n} de {test}
+{k} steps of {test}, from {n}	{k} pasos de {test}, desde el {n}
+{test} from step {n}	{test} desde el paso {n}
+Note: {} with the initial value. Steps that were skipped filled it	Ojo: {} con su valor inicial. Lo rellenaban pasos que se han saltado
+The project {}	El proyecto {}
+Save the changes first: what is on the disk is run	Guarda antes los cambios: se ejecuta lo que hay en el disco
+Not run: {e}	No se ha ejecutado: {e}
+Checking that there is no other run…	Comprobando que no hay otra ejecución…
+Another run in progress · 	Otra ejecución en marcha · 
+{r}, line {n}	{r}, línea {n}
+Paused at {at}	En pausa en {at}
+{who}{} · test {} of {}{} · {}	{who}{} · test {} de {}{} · {}
+ · {} with errors	 · {} con errores
+{}: everything right, {}	{}: todo correcto, {}
+, {skipped} not run	, {skipped} sin ejecutar
+{}: {bad} of {} tests with errors{left}	{}: {bad} de {} tests con errores{left}
+Not launched: {why}. Nothing was touched	No se ha lanzado: {why}. No se ha tocado nada
+It could not be run: {why}	No se ha podido ejecutar: {why}
+There is no run in progress	No hay ninguna ejecución en marcha
+See the log	Ver el registro
+   not run¦row	   sin ejecutar
+   running	   en marcha
+Click an error to go to its step	Pulsa un error para ir a su paso
+that error is no longer there	ese error ya no está
+those errors are of another suite	esos errores son de otra suite
+the project is no longer in the suite	el proyecto ya no está en la suite
+the test is no longer in the project	el test ya no está en el proyecto
+It is not known which step it is: {text}	No se sabe qué paso es: {text}
+It is one of {n} similar steps, this is the first one: {text}	Es uno de {n} pasos parecidos, este es el primero: {text}
+The project does not have the script {unit}	El proyecto no tiene el script {unit}
+{unit} does not have the routine {routine}	{unit} no tiene la rutina {routine}
+{} lines · {}	{} líneas · {}
+{users} projects use it	Lo usan {users} proyectos
+Of this suite, and maybe others: a change affects all of them	De esta suite, y puede que otros: un cambio les afecta a todos
+Undo in the script	Deshacer en el script
+Redo in the script	Rehacer en el script
+Comment or uncomment the lines	Comentar o descomentar las líneas
+Indent the lines	Sangrar las líneas
+Unindent the lines	Quitar sangría a las líneas
+Shift+Tab	Mayús+Tab
+Fold all the routines	Plegar todas las rutinas
+Show spaces, tabs and line breaks	Ver espacios, tabuladores y saltos de línea
+Ctrl+F. Enter, the next one; Shift+Enter, the previous one	Ctrl+F. Intro, el siguiente; Mayús+Intro, el anterior
+Previous	Anterior
+Shift+Enter	Mayús+Intro
+Next	Siguiente
+{} of {n}	{} de {n}
+{n} times	{n} veces
+Ln {}, col {}	Lín. {}, col. {}
+Go to line	Ir a línea
+Each line of the file ends in LF, as in Unix. It is respected when saving	Cada línea del archivo acaba en LF, como en Unix. Se respeta al guardar
+Each line of the file ends in CR LF, as in Windows. It is respected when saving	Cada línea del archivo acaba en CR LF, como en Windows. Se respeta al guardar
+Select all	Seleccionar todo
+Line {}: {}	Línea {}: {}
+Breakpoint · F9	Punto de parada · F9
+line¦count	línea
+lines	líneas
+Who uses {name}	Quién usa {name}
+Nobody uses {name}	Nadie usa {name}
+{name}: {count} uses in {} places	{name}: {count} usos en {} sitios
+   {} steps	   {} pasos
+{} is not in this suite	{} no está en esta suite
+execution plan	plan de ejecución
+row {r}, column {c}	fila {r}, columna {c}
+   and {}	   y {}
+more value	valor más
+more values	valores más
+Something has changed since it was searched: look again at what is going to be replaced	Algo ha cambiado desde que se buscó: mira otra vez lo que se va a reemplazar
+Nothing was replaced: {e}	No se ha reemplazado nada: {e}
+Replaced in {} of {}. It has to be saved; Ctrl+Z undoes everything together	Reemplazado en {} de {}. Falta guardar; Ctrl+Z lo deshace todo junto
+{said}. {} not changed: {f}	{said}. {} sin cambiar: {f}
+Only search	Solo buscar
+Replace…	Reemplazar…
+Case and accents	Mayúsculas y acentos
+Close the search	Cerrar la búsqueda
+'{}' is not in the suite	«{}» no está en la suite
+{} in {}	{} en {}
+, and there are more	, y hay más
+ · {} not read	 · {} sin leer
+Replace with (empty, to remove it)	Reemplazar por (vacío, para quitarlo)
+Replace in {}	Reemplazar en {}
+The suite is read-only	La suite es de solo lectura
+Search for that text first	Busca antes ese texto
+There are scripts that other suites use too: what those have is not looked at	Hay scripts que también usan otras suites: lo que haya en ellas no se mira
+If the name of a routine is changed, the tests of projects that are not in this suite will go on calling it by the old one	Si cambias el nombre de una rutina, los tests de los proyectos que no están en esta suite la seguirán llamando por el viejo
+{} cannot be changed here: the reason is next to each one	{} no se pueden cambiar aquí: al lado dice por qué
+Try with fewer letters, or without "Whole word"	Prueba con menos letras, o sin «Palabra completa»
+Searches in the steps, scripts, tables, plans and programs of all the projects of the suite	Busca en los pasos, los scripts, las tablas, los planes y los programas de todos los proyectos de la suite
+, {outside} out of this suite	, {outside} fuera de esta suite
+   shared by {all} projects{far}	   compartido por {all} proyectos{far}
+{} is no longer there: search again	{} ya no está: busca otra vez
+Points out where the control is, with the application open	Señala dónde está el control, con la aplicación abierta
+Copy the full name	Copiar el nombre completo
+See in the name mapping	Ver en el mapa de nombres
+See in the open application	Ver en la aplicación abierta
+Its properties and methods, with the values of now	Sus propiedades y métodos, con los valores de ahora
+The run stops before this step	La ejecución se para antes de este paso
+Add below…	Añadir debajo…
+Run {}	Ejecutar {}
+With the application already open and at the right point	Con la aplicación ya abierta y en el punto que toque
+Paste below	Pegar debajo
+Put inside the step above	Meter en el paso de arriba
+that step has no object	ese paso no tiene objeto
+the step above cannot have others inside	el paso de arriba no puede tener otros dentro
+control added to the name mapping	control añadido al mapa de nombres
+controls added to the name mapping	controles añadidos al mapa de nombres
+Not added to the name mapping: {}	Sin añadir al mapa de nombres: {}
+{more}. Not added: {}	{more}. Sin añadir: {}
+The controls were not added to the name mapping: {e}	Los controles no se han añadido al mapa de nombres: {e}
+It is not in the name mapping: it is looked for by its name	No está en el mapa de nombres: se busca por su nombre
+Add it	Añadirlo
+From the map of another project or, if not, from the open application	Desde el mapa de otro proyecto o, si no, desde la aplicación abierta
+{code} added to the name mapping	{code} añadido al mapa de nombres
+Stop recording	Parar de grabar
+What is done with the open application is added as steps, below the chosen one	Lo que hagas con la aplicación abierta se añade como pasos, debajo del elegido
+Add step	Añadir paso
+Insert. It goes below the chosen one	Insertar. Va debajo del elegido
+Alt+↑, or drag	Alt+↑, o arrastrar
+Alt+↓, or drag	Alt+↓, o arrastrar
+Ctrl+G. With several chosen, all of them	Ctrl+G. Con varios elegidos, todos
+The bar with the operations, to drag them to the test	La barra con las operaciones, para arrastrarlas al test
+The bar with the operations does not fit: make the window wider	La barra con las operaciones no cabe: ensancha la ventana
+See the steps in columns	Ver los pasos en columnas
+See the steps in sentences	Ver los pasos en frases
+Add a step	Añadir un paso
+↑ ↓ to move, Enter to choose, Esc to leave	↑ ↓ para moverse, Intro para elegir, Esc para salir
+Search: several words, in any order	Buscar: varias palabras, en cualquier orden
+a test cannot call itself	un test no se puede llamar a sí mismo
+Kind of action	Tipo de acción
+Wait for the object	Espera al objeto
+that of the project	la del proyecto
+Condition	Condición
+Values	Valores
+It is a whole number: the decimals on the screen do not count. For them to count, change it to a decimal	Es un entero: los decimales de la pantalla no cuentan. Para que cuenten, cámbialo a decimal
+Add comparison	Añadir comparación
+Remove number {}	Quitar la {}.ª
+Other	Otro
+Give a value to {method}	Dar valor a {method}
+It is met if the object	Se cumple si el objeto
+is visible¦option	se ve
+is not visible¦option	no se ve
+is enabled¦option	está habilitado
+something else	otra cosa
+Open that test	Abrir ese test
+Choose another…	Elegir otro…
+Open the routine	Abrir la rutina
+Choose another…¦fem	Elegir otra…
+See the program	Ver el programa
+See the picture	Ver la imagen
+Open the table	Abrir la tabla
+Where the value comes from	De dónde sale el valor
+It is {}. Click to change where it comes from	Es {}. Pulsa para cambiar de dónde sale
+the test has no parameters: add one in the "Parameters" tab	el test no tiene parámetros: añade uno en la pestaña «Parámetros»
+the test has no variables: add one in the "Variables" tab	el test no tiene variables: añade una en la pestaña «Variables»
+param.	parám.
+last	últ.
+empty	vacío
+ · the control can have more rows	 · el control puede tener más filas
+It is in an old format that cannot be read here	Está en un formato antiguo que no se puede leer aquí
+Add row	Añadir fila
+Duplicate row	Duplicar fila
+Move row up	Subir fila
+Move row down	Bajar fila
+Remove row	Quitar fila
+{} · key	{} · clave
+the table has no rows	la tabla no tiene filas
+The control can have more rows	El control puede tener más filas
+Only the first ones are compared, as many as the table has	Solo se comparan las primeras, tantas como tiene la tabla
+It is a key	Es clave
+Rows are matched by what the key columns have, and not by their order	Las filas se emparejan por lo que tienen las columnas clave, y no por su orden
+Remove column	Quitar columna
+Cell of row {r}	Celda de la fila {r}
+decimal, with a point	decimal, con punto
+date, such as 2026-12-31	fecha, como 2026-12-31
+Type: {kind}	Tipo: {kind}
+This cell is not compared	Esta celda no se compara
+No keyword test. Scripts are not looked at	Ningún keyword test. Los scripts no se miran
+{} steps¦usage	{} pasos
+Close all	Cerrar todas
+Everything that is open	Todo lo que está abierto
+Close · Ctrl+W	Cerrar · Ctrl+W
+Close the others	Cerrar las demás
+Keep open	Dejar abierta
+The controls that there are now in the application	Los controles que hay ahora en la aplicación
+{}\nIn italics: the next thing opened takes its place. Double-click to keep it open	{}\nEn cursiva: lo siguiente que mires ocupará su sitio. Doble clic para dejarla abierta
+The control is missing, or the application is being read	Falta el control, o se está leyendo la aplicación
+It is read-only	Es de solo lectura
+Puts what the control has now in the rows that the table already looks at. Open first the window of the control in the application	Pone lo que tiene ahora el control en las filas que la tabla ya mira. Abre antes en la aplicación la ventana del control
+Puts what the control has now. Open first the window of the control in the application	Pone lo que tiene ahora el control. Abre antes en la aplicación la ventana del control
+Update from the application	Actualizar desde la aplicación
+Bring all the rows	Traer todas las filas
+Also those that the table does not look at. Removes the ones that the control no longer has	También las que la tabla no mira. Quita las que el control ya no tiene
+The name mapping of the project does not have {alias}	El mapa de nombres del proyecto no tiene {alias}
+{alias} is not seen in the application now: open its window or its tab and try again	{alias} no se ve ahora en la aplicación: abre su ventana o su pestaña y vuelve a intentarlo
+{alias} fits several of the controls that are seen now: leave only its own open	{alias} vale para varios controles de los que se ven ahora: deja abierto solo el suyo
+cell changes	celda cambia
+cells change	celdas cambian
+row comes in	fila entra
+rows come in	filas entran
+row goes	fila se va
+rows go	filas se van
+row is not in the control and stays as it was	fila no está en el control y se queda como estaba
+rows are not in the control and stay as they were	filas no están en el control y se quedan como estaban
+The table already has the same as the control	La tabla ya tiene lo mismo que el control
+The control has no rows now	El control no tiene filas ahora
+The project {} has no tables in Stores	El proyecto {} no tiene tablas en Stores
+{} · project {name}	{} · proyecto {name}
+of {}	de {}
+Only these first ones will be compared: the control can have more	Solo se compararán estas primeras: el control podrá tener más
+Add to {} the step that compares it	Añadir a {} el paso que la compara
+Below the chosen step	Debajo del paso elegido
+Table created	Tabla creada
+, with its control in the name mapping	, con su control en el mapa de nombres
+, but its control did not enter the name mapping: {e}	, pero su control no ha entrado en el mapa de nombres: {e}
+, and its step in {}	, y su paso en {}
+, but not its step: {e}	, pero no su paso: {e}
+Comment	Comentario
+Column	Columna
+State	Estado
+Milliseconds	Milisegundos
+Priority	Prioridad
+Format	Formato
+whole number	entero
+text	texto
+a point	punto
+a comma	coma
+other	otro
+Drag	Arrastrar
+Empty it	Vaciar
+Bring to the front	Traer al frente
+Events	Eventos
+File	Archivo
+picture	imagen
+table	tabla
+Routine	Rutina
+Call	Llamada
+Saved	Guardado
+Undone	Deshecho
+Redone	Rehecho
+auxiliary	auxiliar
+disabled	desactivado
+none	ninguno
+   disabled	   desactivado
+\nDefault: {d}	\nDe serie: {d}
+row	fila
+rows	filas
+Highlight	Resaltar
+program	programa
+programs	programas
+Opening…	Abriendo…
+Stop…¦process	Detener…
+Restart…	Reiniciar…
+Restart	Reiniciar
+Stop¦process	Detener
+{} ({}) stopped	{} ({}) detenido
+step	paso
+Process	Proceso
+Command	Orden
+CPU	Procesador
+Memory	Memoria
+Threads	Hilos
+Handles	Identificadores
+Handles¦short	Identif.
+ · {} processes	 · {} procesos
+Inspector in its window	Inspector aparte
+Starting…	Empezando…
+failure	fallo
+failures	fallos
+Problems: looking…	Problemas: buscando…
+problem	problema
+problems	problemas
+Problems	Problemas
+Evaluate	Evaluar
+Watch	Vigilar
+done	hecho
+Optional	Opcional
+file	archivo
+files	archivos
+gives	da
+give	dan
+project	proyecto
+routine	rutina
+object	objeto
+result	resultado
+results	resultados
+Looking for problems…	Buscando problemas…
+warning	aviso
+warnings	avisos
+Connect	Conectar
+Remove them	Quitarlos
+ · disabled	 · deshabilitado
+Disable	Desactivar
+{}_copy	{}_copia
+tables	tablas
+Columns	Columnas
+Created. It has to be saved	Creado. Falta guardarlo
+Suite created	Suite creada
+errors	errores
+checkpoints	comprobaciones
+event	evento
+events	eventos
+folder	carpeta
+folders	carpetas
+message	mensaje
+messages	mensajes
+   unstable	   inestable
+Diff. (s)	Dif. (s)
+Passed	Correctos
+Unstable	Inestables
+   unstable: it went well when repeated	   inestable: bien al repetirlo
+window	ventana
+windows	ventanas
+controls	controles
+is	queda
+are	quedan
+Update {}	Actualizar {}
+new	nuevo
+before, {old}	antes {old}
+Fields	Campos
+Back to the control	Volver al control
+Reading…	Leyendo…
+Returns	Devuelve
+Settings	Ajustes
+Moving around	Moverse
+Forward	Adelante
+Insert	Insertar
+Del	Supr
+Take out	Sacar
+Group¦verb	Agrupar
+These shortcuts	Estos atajos
+Settings…	Ajustes…
+Debug	Depurar
+Read it	Leerla
+Appearance	Apariencia
+Waits	Esperas
+seconds	segundos
+Patience	Paciencia
+times	veces
+minutes	minutos
+Isolation	Aislamiento
+Any printer	Cualquier impresora
+Advanced	Avanzado
+ whole	 entero
+setting	ajuste
+settings	ajustes
+OK	Aceptar
+Fit	Ajustar
+Zoom in¦picture	Acercar
+Zoom out¦picture	Alejar
+projects	proyectos
+auxiliary test	test auxiliar
+auxiliary tests	tests auxiliares
+have	tienen
+has	tiene
+Recorded: {}	Grabado: {}
+Replace¦picture	Sustituir
+Update	Actualizar
+Date	Fecha
+{}: stopped	{}: parado
+1 routine	1 rutina
+{} routines	{} rutinas
+Enter	Intro
+1 time	1 vez
+Problems ({})	Problemas ({})
+Routines ({})	Rutinas ({})
+name	nombre
+entry	entrada
+place	sitio
+places	sitios
+Whole word	Palabra completa
+Copied: {code}	Copiado: {code}
+Operations	Operaciones
+exists	existe
+property	propiedad
+column	columna
+{} (any)	{} (cualquiera)
+Column {}	Columna {}
+Anything will do	Vale cualquier cosa
+Double click	Doble clic
+. It has to be saved	. Falta guardarlo
+columns	columnas
+Language	Idioma
+That of Windows	El de Windows
+Those of Windows	Los de Windows
+That of the windows and the messages of Studio. What a run writes in its log is in English.	El de las ventanas y los mensajes de Studio. Lo que una tanda escribe en su registro está en inglés.
+, column 	, columna 
+contains	contiene
+'{}'	«{}»
+'{}': {}	«{}»: {}
+ ('{}')	 («{}»)
+   '{}'	   «{}»
+GitHub answered {}	GitHub ha contestado {}
+it was not possible to connect (error {})	no se ha podido conectar (error {})
+the answer is not understood	no se entiende la respuesta
+Asking…	Preguntando…
+Check for updates	Buscar actualizaciones
+Asks GitHub which one is the last version. Nothing is downloaded	Pregunta a GitHub cuál es la última versión. No se descarga nada
+This is the last version	Es la última versión
+No version has been published yet	Todavía no hay ninguna versión publicada
+Not known: {}	No se sabe: {}
+Check again	Comprobar otra vez
+Version {} is available	Hay una versión nueva: {}
+See it in the browser	Verla en el navegador
+Updates	Versiones
+Say when there is a later version	Avisar cuando haya una versión nueva
+When Studio is opened, once a day at most, it asks GitHub. Nothing is said of this computer or of the suites, and nothing is downloaded.	Al abrir Studio, como mucho una vez al día, se pregunta a GitHub. No se dice nada de este equipo ni de las suites, y no se descarga nada.
+# runner
+nothing: Windows does not let the mouse and the keyboard be seen	nada: Windows no deja ver el ratón ni el teclado
+the check: there is no control there that is recognised	la comprobación: ahí no hay ningún control que se reconozca
+the check: it is a password	la comprobación: es una contraseña
+the check: that control says nothing to be checked	la comprobación: ese control no dice nada que comprobar
+a password: type it in the step	una contraseña: hay que escribirla en el paso
+a menu item: its window is not recognised	una opción del menú: no se reconoce su ventana
+yes or no	sí o no
+number	decimal
+date	fecha
+list	lista
+Another run is in progress.	Hay otra tanda en marcha.

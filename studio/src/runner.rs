@@ -1,0 +1,375 @@
+//! Running tests with the runner and following them through its local API.
+//!
+//! Only one run fits in the computer, whoever started it.
+
+use crate::settings::Settings;
+use crate::suite::Suite;
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const PORT: u16 = 11437;
+const NO_WINDOW: u32 = 0x0800_0000;
+
+/// What to run of a suite.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Scope {
+    Suite,
+    /// Position of the project.
+    Project(usize),
+    /// Position of the project and names of the groups and the test.
+    Test(usize, Vec<String>),
+    /// Steps of a test, in the program that is already open: its project and names, the first one and the last one, and the
+    /// number of the process.
+    Part { project: usize, names: Vec<String>, from: Vec<usize>, to: Option<Vec<usize>>, process: u32 },
+}
+
+impl Scope {
+    /// Whole tests, and not something else.
+    pub fn of_tests(&self) -> bool {
+        !matches!(self, Scope::Part { .. })
+    }
+}
+
+/// Options of the runner for a part of a suite.
+pub fn options(suite: &Suite, scope: &Scope) -> Result<Vec<String>, String> {
+    if let Scope::Part { project, names, from, to, process } = scope {
+        let project = suite.projects.get(*project).ok_or(t!("that project is no longer there"))?;
+        let at = |p: &[usize]| p.iter().map(usize::to_string).collect::<Vec<_>>().join("/");
+        let mut out = vec!["--project".into(), project.name.clone(), "--exact".into(), names.join(" / "), "--attach".into(), process.to_string(), "--from".into(), at(from)];
+        if let Some(to) = to {
+            out.extend(["--to".into(), at(to)]);
+        }
+        return Ok(out);
+    }
+    let (Scope::Project(i) | Scope::Test(i, _)) = scope else { return Ok(vec![]) };
+    let chosen = suite.projects.get(*i).ok_or(t!("that project is no longer there"))?;
+    if !chosen.enabled {
+        return Err(tf!("the project {} is disabled in the suite", chosen.name));
+    }
+    let mut out = vec!["--project".into(), chosen.name.clone()];
+    if let Scope::Test(_, names) = scope {
+        out.extend(["--exact".into(), names.join(" / ")]);
+    }
+    Ok(out)
+}
+
+/// A place of the stack of a run that is stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Here {
+    /// Test and position of its step, from 0.
+    Step(String, Vec<usize>),
+    /// `Unit.Routine` and its line, from 1.
+    Line(String, u32),
+}
+
+/// A value of a run that is stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shown {
+    /// `parameter`, `variable`, `project`, `local`, `last` or `watch`.
+    pub scope: String,
+    pub name: String,
+    pub kind: String,
+    pub value: String,
+}
+
+/// A run that is stopped between two steps.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Halt {
+    pub turn: u64,
+    /// The last one is where it is.
+    pub stack: Vec<Here>,
+    pub values: Vec<Shown>,
+    /// What was asked for, its answer and whether it is an error.
+    pub answer: Option<(String, String, bool)>,
+}
+
+fn halt(v: &Value) -> Option<Halt> {
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+    let here = |h: &Value| match h["step"].as_array() {
+        Some(p) => Here::Step(text(h, "test"), p.iter().map(|n| n.as_u64().unwrap_or(0) as usize).collect()),
+        None => Here::Line(text(h, "routine"), h["line"].as_u64().unwrap_or(0) as u32),
+    };
+    let shown = |s: &Value| Shown { scope: text(s, "scope"), name: text(s, "name"), kind: text(s, "type"), value: text(s, "value") };
+    let list = |k: &str| v[k].as_array().map(Vec::as_slice).unwrap_or_default();
+    v.is_object().then(|| Halt {
+        turn: v["turn"].as_u64().unwrap_or(0), stack: list("stack").iter().map(here).collect(), values: list("values").iter().map(shown).collect(),
+        answer: v["answer"].is_object().then(|| (text(&v["answer"], "asked"), text(&v["answer"], "said"), v["answer"]["error"].as_bool().unwrap_or(false))),
+    })
+}
+
+/// A run in progress, as the runner tells it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Status {
+    pub ended: bool,
+    pub suite: String,
+    pub test: String,
+    pub action: String,
+    pub action_seconds: f64,
+    pub total_seconds: f64,
+    pub number: usize,
+    pub total: usize,
+    pub passed: usize,
+    pub failed: usize,
+    /// Tests that have finished: name, errors and seconds.
+    pub finished: Vec<(String, usize, f64)>,
+    pub recent: Vec<String>,
+    /// How it is, when it is stopped between two steps.
+    pub paused: Option<Halt>,
+}
+
+fn get(port: u16, path: &str) -> Option<Vec<u8>> {
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut c = TcpStream::connect_timeout(&address, Duration::from_millis(400)).ok()?;
+    c.set_read_timeout(Some(Duration::from_secs(4))).ok()?;
+    // All at once: in pieces, whoever answers to the first one closes before getting the others.
+    c.write_all(format!("GET {path} HTTP/1.1\r\nHost: localhost:{port}\r\nConnection: close\r\n\r\n").as_bytes()).ok()?;
+    let mut all = Vec::new();
+    c.read_to_end(&mut all).ok()?;
+    let body = all.windows(4).position(|w| w == b"\r\n\r\n")? + 4;
+    all.starts_with(b"HTTP/1.1 200").then(|| all.split_off(body))
+}
+
+/// What is running now, whoever started it.
+pub fn status(port: u16) -> Option<Status> {
+    let v: Value = serde_json::from_slice(&get(port, "/status")?).ok()?;
+    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
+    let count = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
+    let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
+    v.is_object().then(|| Status {
+        ended: v["ended"].as_bool().unwrap_or(false), suite: text(&v, "suite"), test: text(&v, "test"), action: text(&v, "action"),
+        action_seconds: v["action_seconds"].as_f64().unwrap_or(0.0), total_seconds: v["total_seconds"].as_f64().unwrap_or(0.0),
+        number: count("number"), total: count("total"), passed: count("passed"), failed: count("failed"),
+        finished: list("finished").iter().map(|f| (text(f, "test"), f["errors"].as_u64().unwrap_or(0) as usize, f["seconds"].as_f64().unwrap_or(0.0))).collect(),
+        paused: halt(&v["paused"]),
+        recent: list("recent").iter().filter_map(|l| l.as_str().map(Into::into)).collect(),
+    })
+}
+
+/// Width, height and RGBA pixels.
+pub type Picture = (usize, usize, Vec<u8>);
+
+/// How the program looks now.
+pub fn picture(port: u16) -> Option<Picture> {
+    decode(&get(port, "/picture")?)
+}
+
+pub fn decode(png: &[u8]) -> Option<Picture> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().ok()?;
+    let mut pixels = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut pixels).ok()?;
+    pixels.truncate(info.buffer_size());
+    let pixels = match info.color_type {
+        png::ColorType::Rgba => pixels,
+        png::ColorType::GrayscaleAlpha => pixels.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        _ => return None,
+    };
+    Some((info.width as usize, info.height as usize, pixels))
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum End {
+    /// Whether every test went well.
+    Done(bool),
+    /// There was another run, and nothing was touched.
+    Busy(String),
+    Failed(String),
+    Stopped,
+}
+
+/// A run started from here.
+pub struct Run {
+    /// `None` when there was another run.
+    child: Option<Child>,
+    /// Where it takes orders.
+    orders: Option<std::process::ChildStdin>,
+    pub results: PathBuf,
+    output: Arc<Mutex<Vec<String>>>,
+    reader: Option<std::thread::JoinHandle<()>>,
+    /// When it ended.
+    gone: Option<Instant>,
+    stopped: bool,
+    pub end: Option<End>,
+}
+
+/// Name of a folder for a run, as those of TestComplete.
+fn stamp() -> String {
+    let mut t = unsafe { std::mem::zeroed() };
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
+    format!("{:02}_{:02}_{:04}_{}_{:02}_{:02}_{}", t.wDay, t.wMonth, t.wYear, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds)
+}
+
+fn collect(from: impl std::io::Read, lines: &Mutex<Vec<String>>) {
+    let mut from = BufReader::new(from);
+    let mut line = Vec::new();
+    while from.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
+        lines.lock().unwrap().push(String::from_utf8_lossy(&line).trim_end().to_string());
+        line.clear();
+    }
+}
+
+/// The runner of a folder, or a script with its name that does the same.
+fn program(folder: &Path) -> Result<Command, String> {
+    let file = |extension: &str| Some(folder.join(format!("runner.{extension}"))).filter(|f| f.is_file());
+    if let Some(exe) = file("exe") {
+        return Ok(Command::new(exe));
+    }
+    let script = file("ps1").ok_or_else(|| tf!("the runner is not in {}", folder.display()))?;
+    let mut c = Command::new("powershell.exe");
+    c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script);
+    Ok(c)
+}
+
+impl Run {
+    /// Starts a run. The runner gives up, without touching anything, when there is another one. `calm` is how
+    /// many seconds it has to be free, and `first`, its first orders: it does not begin without them.
+    pub fn start(settings: &Settings, suite: &Path, options: &[String], results: &Path, port: u16, calm: u32, first: &[String]) -> Result<Run, String> {
+        let mut command = program(&settings.runner_folder())?;
+        let results = results.join(stamp());
+        std::fs::create_dir_all(&results).map_err(|e| format!("{}: {e}", results.display()))?;
+        let output = Arc::new(Mutex::new(Vec::new()));
+        if let Some(s) = status(port).filter(|s| !s.ended) {
+            return Ok(Run { child: None, orders: None, results, output, reader: None, gone: None, stopped: false, end: Some(End::Busy(tf!("{} is running", s.suite))) });
+        }
+        command.arg("run").arg(suite);
+        let mut child = command.arg("--results").arg(&results).args(["--debug", "--no-wait", "--calm", &calm.to_string()]).args(options)
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW)
+            .spawn().map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
+        let (lines, out) = (output.clone(), child.stdout.take().ok_or(t!("without output"))?);
+        // Why it could not run is told apart.
+        let (said, errors) = (output.clone(), child.stderr.take().ok_or(t!("without output"))?);
+        let errors = std::thread::spawn(move || collect(errors, &said));
+        let reader = std::thread::spawn(move || {
+            collect(out, &lines);
+            let _ = errors.join();
+        });
+        let orders = child.stdin.take();
+        let mut run = Run { child: Some(child), orders, results, output, reader: Some(reader), gone: None, stopped: false, end: None };
+        first.iter().for_each(|o| run.tell(o));
+        Ok(run)
+    }
+
+    /// Gives it an order. When it has already ended, nothing happens.
+    pub fn tell(&mut self, order: &str) {
+        if let Some(o) = &mut self.orders {
+            let _ = o.write_all(format!("{order}\n").as_bytes()).and_then(|_| o.flush());
+        }
+    }
+
+    pub fn output(&self) -> Vec<String> {
+        self.output.lock().unwrap().clone()
+    }
+
+    /// Whether the launcher has found the way clear and begun.
+    pub fn begun(&self) -> bool {
+        self.output.lock().unwrap().iter().any(|l| l.starts_with("── "))
+    }
+
+    /// Looks whether it has ended.
+    pub fn poll(&mut self) -> Option<&End> {
+        if self.end.is_none() {
+            if let Some(Ok(Some(code))) = self.child.as_mut().map(Child::try_wait) {
+                let gone = *self.gone.get_or_insert_with(Instant::now);
+                if let Some(r) = self.reader.take_if(|r| r.is_finished()) {
+                    let _ = r.join();
+                } else if self.reader.is_some() && gone.elapsed() < Duration::from_millis(700) {
+                    // Its last lines are on the way. Not for ever: what the tests have opened
+                    // keeps its output open too.
+                    return None;
+                }
+                let last = || self.output().into_iter().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim_end_matches('.').to_string());
+                self.end = Some(match code.code() {
+                    _ if self.stopped => End::Stopped,
+                    Some(0) => End::Done(true),
+                    Some(1) => End::Done(false),
+                    Some(3) => End::Busy(last().unwrap_or_default()),
+                    _ => End::Failed(last().unwrap_or(t!("for an unknown reason").into())),
+                });
+            }
+        }
+        self.end.as_ref()
+    }
+
+    /// Stops the runner. What the tests have opened stays as it is.
+    pub fn stop(&mut self) {
+        self.stopped = true;
+        if let Some(c) = &mut self.child {
+            let _ = c.kill();
+        }
+    }
+}
+
+/// Asks the runner to open a program of a project. The answer is what it says at the end: it comes later, and
+/// is an error when it has not been opened.
+pub fn open_program(settings: &Settings, project: &Path, name: &str) -> Result<std::sync::mpsc::Receiver<Result<String, String>>, String> {
+    let mut command = program(&settings.runner_folder())?;
+    command.arg("open").arg(project).arg(name);
+    command.stdin(Stdio::null()).creation_flags(NO_WINDOW);
+    let (send, answer) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("open".into()).spawn(move || {
+        let last = |said: &[u8]| String::from_utf8_lossy(said).lines().rev().map(str::trim).find(|l| !l.is_empty()).map(String::from);
+        let _ = send.send(match command.output() {
+            Ok(o) if o.status.success() => Ok(last(&o.stdout).unwrap_or(t!("Open¦state").into())),
+            Ok(o) => Err(last(&o.stderr).unwrap_or(t!("for an unknown reason").into())),
+            Err(e) => Err(tf!("the runner cannot be opened: {e}"; e = e)),
+        });
+    }).map_err(|e| e.to_string())?;
+    Ok(answer)
+}
+
+/// Numbers of the processes of a program, with its extension or without it.
+pub fn processes_of(name: &str) -> Vec<u32> {
+    let plain = |n: &str| n.to_lowercase().trim_end_matches(".exe").to_string();
+    processes().into_iter().filter(|p| plain(&p.1) == plain(name)).map(|p| p.0).collect()
+}
+
+/// Every process: number and name.
+fn processes() -> Vec<(u32, String)> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+    let mut out = Vec::new();
+    unsafe {
+        let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if all == INVALID_HANDLE_VALUE {
+            return out;
+        }
+        let mut p: PROCESSENTRY32W = std::mem::zeroed();
+        p.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(all, &mut p);
+        while more != 0 {
+            let end = p.szExeFile.iter().position(|c| *c == 0).unwrap_or(p.szExeFile.len());
+            out.push((p.th32ProcessID, String::from_utf16_lossy(&p.szExeFile[..end])));
+            more = Process32NextW(all, &mut p);
+        }
+        CloseHandle(all);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::suite::Project;
+
+    #[test]
+    fn only_what_is_chosen_runs() {
+        let project = |name: &str, enabled| Project::load(Path::new(&format!("{name}.mds")), enabled);
+        let suite = Suite {
+            path: "s.pjs".into(), name: "s".into(), listings: Default::default(), owners: Default::default(),
+            projects: vec![project("Open-A", false), project("Open-B", true), project("One", true)],
+        };
+        assert!(options(&suite, &Scope::Suite).unwrap().is_empty());
+        assert_eq!(options(&suite, &Scope::Project(2)).unwrap(), ["--project", "One"]);
+        assert_eq!(options(&suite, &Scope::Test(2, vec!["G".into(), "T".into()])).unwrap(), ["--project", "One", "--exact", "G / T"]);
+        assert!(options(&suite, &Scope::Project(0)).is_err());
+        let part = Scope::Part { project: 2, names: vec!["G".into(), "T".into()], from: vec![4, 1], to: Some(vec![6]), process: 12 };
+        assert_eq!(options(&suite, &part).unwrap(), ["--project", "One", "--exact", "G / T", "--attach", "12", "--from", "4/1", "--to", "6"]);
+    }
+}

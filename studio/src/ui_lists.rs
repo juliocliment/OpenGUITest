@@ -1,0 +1,1022 @@
+//! Creating and arranging tests, groups and projects in the tree.
+
+use super::*;
+use super::create_ui::{New, Side};
+use super::taking_ui::Taken;
+use eframe::egui::{Rect, Stroke, pos2, vec2};
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Change {
+    /// Runs it. It changes nothing.
+    Run,
+    NewTest,
+    /// A new test with the steps of this one.
+    CopyTest,
+    NewGroup,
+    /// The same test again in the list.
+    Repeat,
+    Up,
+    Down,
+    Toggle,
+    /// Out of the list, or out of the project or the suite.
+    Remove,
+    /// Another name for a file, everywhere.
+    Rename,
+    /// A new script or table in the project.
+    NewPart(ListKind),
+    /// The same, with what this one has.
+    CopyPart,
+    NewProject,
+    /// The window that adds things, with what can be in this place, or with all that its project can have.
+    New,
+    NewAny,
+    /// The same, with what already exists.
+    Existing,
+}
+
+/// What is needed to create something.
+pub(super) enum Asking {
+    Test { project: usize, copy_of: Option<PathBuf>, name: String, folder: usize, folders: Vec<PathBuf>, listed: bool, at: (Vec<usize>, usize), fresh: bool, error: Option<String> },
+    Group { project: usize, name: String, at: (Vec<usize>, usize), fresh: bool, error: Option<String> },
+    Rename { project: usize, kind: ListKind, file: PathBuf, name: String, fresh: bool, error: Option<String> },
+    Part { project: usize, kind: ListKind, copy_of: Option<PathBuf>, name: String, folder: usize, folders: Vec<PathBuf>, object: String, size: (usize, usize), taken: Option<Taken>, fresh: bool, error: Option<String> },
+    /// A project like another one of the suite, or empty.
+    Project { like: Option<usize>, home: String, name: String, fresh: bool, error: Option<String> },
+    /// A suite with some of the projects of this one, or with an empty one.
+    Suite { name: String, home: String, projects: Vec<bool>, fresh: bool, error: Option<String> },
+    /// The map of names of a project that has none.
+    Map { project: usize, name: String, fresh: bool, error: Option<String> },
+}
+
+impl Asking {
+    /// What is wrong is said, and the name can be typed again.
+    pub(super) fn fail(&mut self, why: String) {
+        let (Asking::Test { error, fresh, .. } | Asking::Group { error, fresh, .. } | Asking::Rename { error, fresh, .. } | Asking::Part { error, fresh, .. } | Asking::Project { error, fresh, .. } | Asking::Suite { error, fresh, .. } | Asking::Map { error, fresh, .. }) = self;
+        (*error, *fresh) = (Some(why), true);
+    }
+
+    /// Its box takes the focus again.
+    pub(super) fn refresh(&mut self) {
+        let (Asking::Test { fresh, .. } | Asking::Group { fresh, .. } | Asking::Rename { fresh, .. } | Asking::Part { fresh, .. } | Asking::Project { fresh, .. } | Asking::Suite { fresh, .. } | Asking::Map { fresh, .. }) = self;
+        *fresh = true;
+    }
+
+    /// Whether it is made from another one: its name comes from it.
+    pub(super) fn is_copy(&self) -> bool {
+        matches!(self, Asking::Test { copy_of: Some(_), .. } | Asking::Part { copy_of: Some(_), .. })
+    }
+
+    pub fn name(&self) -> &str {
+        let (Asking::Test { name, .. } | Asking::Group { name, .. } | Asking::Rename { name, .. } | Asking::Part { name, .. } | Asking::Project { name, .. } | Asking::Suite { name, .. } | Asking::Map { name, .. }) = self;
+        name
+    }
+}
+
+/// Who is who in the tree, whatever their positions.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(super) enum Identity {
+    Suite,
+    Project(PathBuf),
+    Item(PathBuf, String),
+    Tests(PathBuf),
+    Folder(PathBuf, Vec<String>),
+    Stores(PathBuf),
+    Map(PathBuf),
+    Extra(PathBuf, PathBuf),
+    Keyword(PathBuf, PathBuf),
+    Parts(PathBuf, ListKind),
+    Part(PathBuf, ListKind, PathBuf),
+    Logs,
+    LogsOf(String),
+    Log(PathBuf),
+    Live,
+}
+
+pub(super) struct Memory {
+    open: Vec<Identity>,
+    chosen: Option<Identity>,
+    project: Option<PathBuf>,
+}
+
+impl Studio {
+    pub(super) fn projects(&self) -> &[Project] {
+        self.session.suite.as_ref().map_or(&[], |s| &s.projects)
+    }
+
+    fn identity(&self, node: &Node) -> Option<Identity> {
+        let project = |p: &usize| self.projects().get(*p);
+        Some(match node {
+            Node::Project(p) => Identity::Project(file_id(&project(p)?.path)),
+            Node::Suite => Identity::Suite,
+            Node::Logs => Identity::Logs,
+            Node::LogsOf(p) => Identity::LogsOf(p.clone()),
+            Node::Live => Identity::Live,
+            Node::Log(f) => Identity::Log(f.clone()),
+            Node::Tests(p) => Identity::Tests(file_id(&project(p)?.path)),
+            Node::Folder(p, f) => Identity::Folder(file_id(&project(p)?.path), f.clone()),
+            Node::Stores(p) => Identity::Stores(file_id(&project(p)?.path)),
+            Node::Map(p) => Identity::Map(file_id(&project(p)?.path)),
+            Node::Extra(p, e) => Identity::Extra(file_id(&project(p)?.path), file_id(&project(p)?.extras.get(*e)?.path)),
+            Node::Item(p, path) => Identity::Item(file_id(&project(p)?.path), project(p)?.item(path)?.key.clone()),
+            Node::Parts(p, k) => Identity::Parts(file_id(&project(p)?.path), *k),
+            Node::Part(p, k, i) => Identity::Part(file_id(&project(p)?.path), *k, file_id(&project(p)?.files(*k).get(*i)?.path)),
+            Node::Keyword(p, i) => Identity::Keyword(file_id(&project(p)?.path), file_id(&project(p)?.keywords.get(*i)?.path)),
+        })
+    }
+
+    fn node(&self, identity: &Identity) -> Option<Node> {
+        let position = |path: &PathBuf| self.projects().iter().position(|p| file_id(&p.path) == *path);
+        fn find(items: &[TestItem], key: &str) -> Option<Vec<usize>> {
+            items.iter().enumerate().find_map(|(i, item)| {
+                if item.key == key { Some(vec![i]) } else { find(&item.children, key).map(|r| [&[i], &r[..]].concat()) }
+            })
+        }
+        Some(match identity {
+            Identity::Project(f) => Node::Project(position(f)?),
+            Identity::Suite => Node::Suite,
+            Identity::Logs => Node::Logs,
+            Identity::LogsOf(p) => Node::LogsOf(p.clone()),
+            Identity::Live => Node::Live,
+            Identity::Log(f) => Node::Log(f.clone()),
+            Identity::Tests(f) => Node::Tests(position(f)?),
+            Identity::Folder(f, x) => Node::Folder(position(f)?, x.clone()),
+            Identity::Stores(f) => Node::Stores(position(f)?),
+            Identity::Map(f) => Node::Map(position(f)?),
+            Identity::Extra(f, file) => {
+                let p = position(f)?;
+                Node::Extra(p, self.projects()[p].extras.iter().position(|e| file_id(&e.path) == *file)?)
+            }
+            Identity::Parts(f, k) => Node::Parts(position(f)?, *k),
+            Identity::Part(f, k, file) => {
+                let p = position(f)?;
+                Node::Part(p, *k, self.projects()[p].files(*k).iter().position(|l| file_id(&l.path) == *file)?)
+            }
+            Identity::Item(f, key) => {
+                let p = position(f)?;
+                Node::Item(p, find(&self.projects()[p].items, key)?)
+            }
+            Identity::Keyword(f, test) => {
+                let p = position(f)?;
+                Node::Keyword(p, self.projects()[p].keywords.iter().position(|k| file_id(&k.path) == *test)?)
+            }
+        })
+    }
+
+    pub(super) fn chosen_identity(&self) -> Option<Identity> {
+        self.identity(&match self.chosen.as_ref()? {
+            Chosen::Suite => Node::Suite,
+            Chosen::Project(p) => Node::Project(*p),
+            Chosen::Item(p, path) => Node::Item(*p, path.clone()),
+            Chosen::Keyword(p, i) => Node::Keyword(*p, *i),
+            Chosen::Part(p, k, i) => Node::Part(*p, *k, *i),
+            Chosen::Extra(p, e) => Node::Extra(*p, *e),
+            Chosen::Log(f) => Node::Log(f.clone()),
+            Chosen::Map(p) => Node::Map(*p),
+            Chosen::Live => Node::Live,
+        })
+    }
+
+    pub(super) fn chosen_at(&self, identity: &Identity) -> Option<Chosen> {
+        match self.node(identity)? {
+            Node::Suite => Some(Chosen::Suite),
+            Node::Project(p) => Some(Chosen::Project(p)),
+            Node::Extra(p, e) => Some(Chosen::Extra(p, e)),
+            Node::Item(p, path) => Some(Chosen::Item(p, path)),
+            Node::Keyword(p, i) => Some(Chosen::Keyword(p, i)),
+            Node::Part(p, k, i) => Some(Chosen::Part(p, k, i)),
+            Node::Log(f) => Some(Chosen::Log(f)),
+            Node::Map(p) => Some(Chosen::Map(p)),
+            Node::Live => Some(Chosen::Live),
+            _ => None,
+        }
+    }
+
+    /// What is open and chosen, before the positions change.
+    pub(super) fn remember(&self) -> Memory {
+        Memory {
+            open: self.open_nodes.iter().filter_map(|n| self.identity(n)).collect(),
+            chosen: self.chosen_identity(),
+            project: self.test.as_ref().and_then(|t| self.projects().get(t.1)).map(|p| file_id(&p.path)),
+        }
+    }
+
+    pub(super) fn recall(&mut self, m: Memory) {
+        self.open_nodes = m.open.iter().filter_map(|i| self.node(i)).collect();
+        self.chosen = m.chosen.and_then(|i| self.chosen_at(&i));
+        let project = m.project.and_then(|f| self.projects().iter().position(|p| file_id(&p.path) == f));
+        self.test = self.test.take().and_then(|(f, _)| Some((f, project?))).filter(|(f, _)| self.session.test(f).is_some());
+        if self.test.is_none() {
+            self.step = None;
+            self.anchor = None;
+        }
+        self.prune_tabs();
+    }
+
+    /// Changes the lists and keeps open and chosen what was.
+    pub(super) fn rearrange<T>(&mut self, change: impl FnOnce(&mut Studio) -> Result<T, String>) -> Result<T, String> {
+        let memory = self.remember();
+        let done = change(self);
+        self.recall(memory);
+        done
+    }
+
+    /// The node on which the button of the tree acts: the one chosen, or the last project.
+    fn current_node(&self) -> Option<Node> {
+        match &self.chosen {
+            Some(Chosen::Item(p, path)) => Some(Node::Item(*p, path.clone())),
+            // Below the first place where it runs.
+            Some(Chosen::Keyword(p, i)) => {
+                let project = self.projects().get(*p)?;
+                Some(project.entries_of(project.keywords.get(*i)?).into_iter().next().map_or(Node::Project(*p), |path| Node::Item(*p, path)))
+            }
+            Some(Chosen::Project(p) | Chosen::Part(p, ..) | Chosen::Extra(p, _) | Chosen::Map(p)) => Some(Node::Project(*p)),
+            Some(Chosen::Suite | Chosen::Log(_) | Chosen::Live) | None => None,
+        }
+    }
+
+    pub(super) fn list_menu(&mut self, ui: &mut Ui) {
+        let node = self.current_node();
+        let mut change = None;
+        let text = (theme::symbol(icon::ADD, 13.0, look().text), t!("Add"));
+        match node.as_ref().and_then(|n| Some((n, self.projects().get(project_of(n)?)?))) {
+            Some((n, p)) => {
+                ui.menu_button(text, |ui| {
+                    ui.label(RichText::new(tf!("In {}", p.name)).small().color(look().dim));
+                    change = self.add_menu(ui, n, true);
+                    ui.separator();
+                    ui.label(RichText::new(t!("In the suite")).small().color(look().dim));
+                    if ui.add(Button::new((theme::symbol(icon::PROJECT, 13.0, look().text), t!("Add a project…")))).clicked() {
+                        change = Some(Change::New);
+                        ui.close();
+                    }
+                });
+            }
+            // In the suite there is only one thing to add.
+            None => change = ui.button(text).clicked().then_some(Change::New),
+        }
+        if let Some(c) = change.filter(|_| self.commit()) {
+            // A project goes to the suite, whatever is being seen.
+            let node = if c == Change::New { None } else { node };
+            self.change_list(&node.unwrap_or(Node::Suite), c);
+        }
+    }
+
+    pub(super) fn node_menu(&self, ui: &mut Ui, node: &Node) -> Option<(Node, Change)> {
+        if let Node::Logs | Node::LogsOf(_) | Node::Log(_) = node {
+            let folder = if let Node::Log(f) = node { f.clone() } else { self.run_setup().2 };
+            if ui.button(t!("Open the folder")).clicked() {
+                run_ui::open_outside(&folder);
+                ui.close();
+            }
+            return None;
+        }
+        let mut out = None;
+        let run = match node {
+            Node::Project(_) => Some(t!("Run this project")),
+            Node::Item(p, path) => self.projects().get(*p)?.item(path).map(|i| if i.group { t!("Run this group") } else { t!("Run this test") }),
+            Node::Keyword(p, i) => {
+                let project = self.projects().get(*p)?;
+                // One that only helps others is not run.
+                project.keywords.get(*i).filter(|k| !project.entries_of(k).is_empty()).map(|_| t!("Run this test"))
+            }
+            _ => None,
+        };
+        if let Some(name) = run {
+            if ui.add_enabled(!self.busy(), Button::new((theme::symbol(icon::PLAY, 13.0, look().good), name)).shortcut_text("F5")).clicked() {
+                out = Some((node.clone(), Change::Run));
+                ui.close();
+            }
+            ui.separator();
+        }
+        let file = match project_of(node).and_then(|p| self.projects().get(p)) {
+            Some(p) => Some(p.path.clone()),
+            None => self.session.suite.as_ref().map(|s| s.path.clone()),
+        };
+        if file.is_some_and(|f| self.session.locked(&f)) {
+            ui.label(RichText::new(t!("Read-only: it cannot be changed")).small().color(look().dim));
+            return out;
+        }
+        if !self.new_in(node).is_empty() {
+            if let Some(c) = self.add_menu(ui, node, false) {
+                out = Some((node.clone(), c));
+            }
+        }
+        if *node == Node::Suite {
+            return out;
+        }
+        let project = self.projects().get(project_of(node)?)?;
+        let mut list: Vec<(&str, Change)> = Vec::new();
+        match node {
+            Node::Tests(_) | Node::Project(_) => {
+                if matches!(node, Node::Project(_)) {
+                    list.extend([(t!("Up"), Change::Up), (t!("Down"), Change::Down), (t!("New project like this one…"), Change::NewProject), (if project.enabled { t!("Disable in the suite") } else { t!("Enable in the suite") }, Change::Toggle), (t!("Remove from the suite"), Change::Remove)]);
+                }
+            }
+            Node::Item(_, path) => {
+                let item = project.item(path)?;
+                if matches!(project.target(item), Some(Target::Keyword(_))) {
+                    list.push((t!("New test with the same steps…"), Change::CopyTest));
+                }
+                list.extend([
+                    (t!("Repeat in the list"), Change::Repeat), (t!("Up"), Change::Up), (t!("Down"), Change::Down),
+                    (if item.is_enabled() { t!("Disable") } else { t!("Enable") }, Change::Toggle), (t!("Remove from the list"), Change::Remove),
+                ]);
+            }
+            Node::Parts(..) | Node::Stores(_) => {}
+            Node::Part(_, kind, _) => list.extend([
+                (t!("Rename…"), Change::Rename), (if *kind == ListKind::Tables { t!("New table like this one…") } else { t!("New script like this one…") }, Change::CopyPart), (t!("Remove from the project"), Change::Remove),
+            ]),
+            Node::Suite | Node::Logs | Node::LogsOf(_) | Node::Live | Node::Log(_) | Node::Folder(..) | Node::Map(_) | Node::Extra(..) => {}
+            Node::Keyword(..) => list.extend([(t!("Rename…"), Change::Rename), (t!("Add to the execution plan"), Change::Repeat), (t!("New test with the same steps…"), Change::CopyTest), (t!("Remove from the project"), Change::Remove)]),
+        }
+        if list.is_empty() && self.new_in(node).is_empty() {
+            ui.label(RichText::new(t!("Nothing to change here")).color(look().dim));
+        }
+        for (name, c) in list {
+            if ui.button(name).clicked() {
+                out = Some((node.clone(), c));
+                ui.close();
+            }
+        }
+        out
+    }
+
+    /// Where something new goes: below an entry, or inside when it is an open group; at the end of a project.
+    pub(super) fn below_node(&self, node: &Node) -> (Vec<usize>, usize) {
+        match node {
+            Node::Item(p, path) => {
+                let group = self.projects().get(*p).and_then(|q| q.item(path)).is_some_and(|i| i.group);
+                if group && self.open_nodes.contains(node) {
+                    return (path.clone(), 0);
+                }
+                let (last, parent) = path.split_last().unwrap();
+                (parent.to_vec(), last + 1)
+            }
+            other => (vec![], project_of(other).and_then(|p| self.projects().get(p)).map_or(0, |p| p.items.len())),
+        }
+    }
+
+    /// Before taking out what was clicked in the tree, with the keyboard. What is used is not, and it is said.
+    pub(super) fn ask_to_remove(&mut self, node: Node) {
+        if !matches!(node, Node::Keyword(..) | Node::Part(..) | Node::Project(_)) || !self.commit() {
+            return;
+        }
+        if let Node::Keyword(p, i) = node {
+            if let Err(e) = self.session.free_test(p, i) {
+                self.message = Some((false, e));
+                return;
+            }
+        }
+        self.removing = Some(node);
+    }
+
+    pub(super) fn remove_window(&mut self, ctx: &egui::Context) {
+        let Some(node) = self.removing.clone() else { return };
+        let Some(project) = project_of(&node).and_then(|p| self.projects().get(p)) else {
+            self.removing = None;
+            return;
+        };
+        let (name, from) = match &node {
+            Node::Keyword(_, i) => (project.keywords.get(*i).map(|k| k.name.clone()), tf!("from the project {}", project.name)),
+            Node::Part(_, kind, i) => (project.files(*kind).get(*i).map(|k| k.name.clone()), tf!("from the project {}", project.name)),
+            _ => (Some(project.name.clone()), t!("from the suite").into()),
+        };
+        let title = tf!("Remove {}", name.unwrap_or_default());
+        let about = tf!("It is removed {from}. Its file stays on the disk, and Ctrl+Z brings it back."; from = from);
+        let mut yes = None;
+        let (_, leave) = dialog_ui::dialog(ctx, "take out", 460.0, dialog_ui::Head { icon: icon::DELETE, shade: look().warn, title: &title, about: &about }, |ui| {
+            dialog_ui::foot(ui, |_| {}, |ui| {
+                if ui.add(dialog_ui::main(t!("Remove¦button"))).clicked() {
+                    yes = Some(true);
+                }
+                if ui.add(Button::new(t!("Cancel")).min_size(egui::vec2(96.0, 32.0))).clicked() {
+                    yes = Some(false);
+                }
+            });
+        });
+        if yes.is_some() || leave {
+            self.removing = None;
+        }
+        if yes == Some(true) {
+            self.change_list(&node, Change::Remove);
+        }
+    }
+
+    pub(super) fn change_list(&mut self, node: &Node, change: Change) {
+        self.message = None;
+        if let Err(e) = self.try_change(node, change) {
+            self.message = Some((false, e));
+        }
+    }
+
+    fn try_change(&mut self, node: &Node, change: Change) -> Result<(), String> {
+        if change == Change::Run {
+            let chosen = match node {
+                Node::Project(p) => Chosen::Project(*p),
+                Node::Item(p, path) => Chosen::Item(*p, path.clone()),
+                Node::Keyword(p, i) => Chosen::Keyword(*p, *i),
+                _ => return Ok(()),
+            };
+            self.run_this(&chosen);
+            return Ok(());
+        }
+        // The window with its kinds, unless something is made from what there is.
+        let kind = match change {
+            Change::New | Change::NewAny | Change::Existing => {
+                self.add_in(node, change == Change::NewAny, (change == Change::Existing).then_some(Side::Old));
+                return Ok(());
+            }
+            Change::NewProject => Some((New::Project, vec![New::Project])),
+            Change::NewTest => Some((New::Test, vec![])),
+            Change::NewPart(ListKind::Tables) => Some((New::Table, vec![])),
+            Change::NewPart(_) => Some((New::Script, vec![])),
+            _ => None,
+        };
+        if let Some((kind, mut kinds)) = kind {
+            if kinds.is_empty() {
+                kinds = self.new_in(node);
+            }
+            self.add(node.clone(), kinds, kind, Some(Side::New));
+            return Ok(());
+        }
+        let p = project_of(node).ok_or(t!("choose a project first"))?;
+        let at = self.below_node(node);
+        match change {
+            Change::NewGroup => {
+                self.asking = Some(Asking::Group { project: p, name: String::new(), at, fresh: true, error: None });
+                return Ok(());
+            }
+            Change::Rename => {
+                let (kind, file) = self.file_of_node(node).ok_or(t!("this cannot be renamed"))?;
+                self.asking = Some(Asking::Rename { project: p, kind, name: name_of(&file), file, fresh: true, error: None });
+                return Ok(());
+            }
+            Change::CopyPart => {
+                let (kind, of) = self.file_of_node(node).ok_or(t!("it is no longer there"))?;
+                let asking = self.ask_for_part(p, kind, Some(of))?;
+                self.add_copy(node, if kind == ListKind::Tables { New::Table } else { New::Script }, asking);
+                return Ok(());
+            }
+            Change::CopyTest => {
+                let asking = self.ask_for_test(node, p, true)?;
+                self.add_copy(node, New::Test, asking);
+                return Ok(());
+            }
+            _ => {}
+        }
+        match node {
+            Node::Project(p) => {
+                let (p, count) = (*p, self.projects().len());
+                match change {
+                    Change::Up if p > 0 => self.rearrange(|s| s.session.move_project(p, p - 1)),
+                    Change::Down if p + 1 < count => self.rearrange(|s| s.session.move_project(p, p + 2)),
+                    Change::Toggle => {
+                        let value = if self.projects()[p].enabled { "False" } else { "True" };
+                        self.session.set(&Place::ProjectEnabled(p), value)
+                    }
+                    Change::Remove => self.rearrange(|s| s.session.remove_project(p)),
+                    _ => Ok(()),
+                }
+            }
+            Node::Item(p, path) => {
+                let (p, one) = (*p, Steps::one(path).ok_or(t!("that item is no longer there"))?);
+                let (last, parent) = path.split_last().unwrap();
+                let count = if parent.is_empty() { self.projects()[p].items.len() } else { self.projects()[p].item(parent).map_or(0, |i| i.children.len()) };
+                match change {
+                    Change::Up if *last > 0 => self.rearrange(|s| s.session.move_items(p, &one, parent, last - 1)).map(drop),
+                    Change::Down if last + 1 < count => self.rearrange(|s| s.session.move_items(p, &one, parent, last + 2)).map(drop),
+                    Change::Toggle => {
+                        let on = self.projects()[p].item(path).is_some_and(|i| i.is_enabled());
+                        self.session.set(&Place::ItemEnabled(p, path.clone()), if on { "False" } else { "True" })
+                    }
+                    Change::Repeat => self.rearrange(|s| s.session.repeat_items(p, &one)).map(|now| self.choose_item(p, now.parent, now.range.start)),
+                    Change::Remove => self.rearrange(|s| s.session.remove_items(p, &one)),
+                    _ => Ok(()),
+                }
+            }
+            Node::Keyword(p, i) => {
+                let (p, i) = (*p, *i);
+                match change {
+                    Change::Remove => self.rearrange(|s| s.session.remove_test(p, i)),
+                    Change::Repeat => {
+                        let test = self.projects()[p].keywords[i].path.clone();
+                        self.list_test(p, &test, Some(at))
+                    }
+                    _ => Ok(()),
+                }
+            }
+            Node::Part(p, kind, i) if change == Change::Remove => {
+                let (p, kind, i) = (*p, *kind, *i);
+                self.rearrange(|s| s.session.remove_part(p, kind, i))?;
+                self.catalog = None;
+                if self.chosen.is_none() {
+                    self.choose(Chosen::Project(p));
+                }
+                self.message = Some((true, t!("Removed from the project. Its file stays on the disk").into()));
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Kind and file of what can have another name.
+    fn file_of_node(&self, node: &Node) -> Option<(ListKind, PathBuf)> {
+        let project = |p: &usize| self.projects().get(*p);
+        match node {
+            Node::Keyword(p, i) => Some((ListKind::Keywords, project(p)?.keywords.get(*i)?.path.clone())),
+            Node::Part(p, kind, i) => Some((*kind, project(p)?.files(*kind).get(*i)?.path.clone())),
+            _ => None,
+        }
+    }
+
+    pub(super) fn ask_for_new_suite(&mut self) {
+        self.add(Node::Suite, vec![New::Suite], New::Suite, Some(Side::New));
+    }
+
+    /// To open one or, if it is not there, to make it.
+    pub(super) fn choose_suite(&mut self) {
+        self.add(Node::Suite, vec![New::Suite], New::Suite, Some(Side::Old));
+    }
+
+    /// Where the suites are: next to the one that is open, or to the last ones.
+    pub(super) fn home_of_suites(&self) -> String {
+        let near = |s: &Path| Some(s.parent()?.parent()?.to_path_buf());
+        let own = || std::env::var_os("USERPROFILE").map(|u| Path::new(&u).join("Documents"));
+        self.session.suite.as_ref().and_then(|s| near(&s.path)).or_else(|| near(self.recent.suites.first()?)).or_else(own).unwrap_or_default().display().to_string()
+    }
+
+    /// What is asked for to create something in a place of the tree.
+    pub(super) fn lists_asking(&self, node: &Node, kind: New, name: String) -> Result<Asking, String> {
+        let p = project_of(node).ok_or(t!("choose a project first"));
+        let (home, fresh, error) = (self.home_of_suites(), true, None);
+        let mut out = match kind {
+            New::Suite => Asking::Suite { name: String::new(), home, projects: self.projects().iter().map(|_| false).collect(), fresh, error },
+            New::Project => Asking::Project { like: project_of(node), home, name: String::new(), fresh, error },
+            New::Test => self.ask_for_test(node, p?, false)?,
+            New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
+            New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
+            New::App | New::Region => return Err(t!("it is always a file that already exists").into()),
+            New::Map => Asking::Map { project: p?, name: String::new(), fresh, error },
+        };
+        let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. }) = &mut out;
+        *n = name;
+        Ok(out)
+    }
+
+    /// A script or a table, that may be made from another one.
+    fn ask_for_part(&self, p: usize, kind: ListKind, of: Option<PathBuf>) -> Result<Asking, String> {
+        let folders = self.session.folders_of(p, kind);
+        if folders.is_empty() {
+            return Err(t!("this project has no scripts").into());
+        }
+        let folder = of.as_ref().and_then(|f| folders.iter().position(|x| Some(file_id(x)) == f.parent().map(file_id))).unwrap_or(0);
+        let name = of.as_ref().map(|f| tf!("{}_copy", name_of(f))).unwrap_or_default();
+        Ok(Asking::Part { project: p, kind, copy_of: of, name, folder, folders, object: String::new(), size: (2, 1), taken: None, fresh: true, error: None })
+    }
+
+    /// A test, below a place of the tree. With the steps of the one that is there, for a copy.
+    fn ask_for_test(&self, node: &Node, p: usize, copy: bool) -> Result<Asking, String> {
+        let project = self.projects().get(p).ok_or(t!("that project is no longer there"))?;
+        let of = match node {
+            Node::Item(_, path) => project.item(path).and_then(|i| match project.target(i) {
+                Some(Target::Keyword(k)) => Some(k.clone()),
+                _ => None,
+            }),
+            Node::Keyword(_, i) => project.keywords.get(*i).cloned(),
+            _ => None,
+        };
+        let listed = !matches!(node, Node::Keyword(..));
+        let folders = self.session.test_folders(p);
+        // Next to the test it is made from.
+        let folder = of.as_ref().and_then(|k| folders.iter().position(|f| Some(file_id(f)) == k.path.parent().map(file_id))).unwrap_or(0);
+        let copy_of = of.filter(|_| copy);
+        let name = copy_of.as_ref().map(|k| tf!("{}_copy", k.name)).unwrap_or_default();
+        Ok(Asking::Test { project: p, copy_of: copy_of.map(|k| k.path), name, folder, folders, listed, at: self.below_node(node), fresh: true, error: None })
+    }
+
+    /// Asks for another name for what is being seen.
+    pub(super) fn rename_chosen(&mut self) {
+        let node = match &self.chosen {
+            Some(Chosen::Keyword(p, i)) => Node::Keyword(*p, *i),
+            Some(Chosen::Part(p, k, i)) => Node::Part(*p, *k, *i),
+            _ => return,
+        };
+        if self.commit() {
+            match self.session.suite.as_ref().map(|s| s.path.clone()).filter(|s| self.session.locked(s)) {
+                Some(f) => self.message = Some((false, tf!("{} is read-only", f.display()))),
+                None => self.change_list(&node, Change::Rename),
+            }
+        }
+    }
+
+    fn choose_item(&mut self, p: usize, parent: Vec<usize>, index: usize) {
+        self.choose(Chosen::Item(p, [&parent[..], &[index]].concat()));
+    }
+
+    /// Puts an existing test in a project, and in its list when it has a place, and says what else has had to be added.
+    pub(super) fn list_test(&mut self, p: usize, test: &Path, at: Option<(Vec<usize>, usize)>) -> Result<(), String> {
+        if at.is_none() && self.projects().get(p).is_some_and(|x| x.keywords.iter().any(|k| file_id(&k.path) == file_id(test))) {
+            return Err(t!("the project already has it").into());
+        }
+        let added = self.rearrange(|s| s.session.add_test(p, test, at.as_ref().map(|a| (&a.0[..], a.1))))?;
+        // Their names may be needed by the steps.
+        self.catalog = None;
+        match at {
+            Some(at) => self.choose_item(p, at.0, at.1),
+            None => if let Some(i) = self.projects()[p].keywords.iter().position(|k| file_id(&k.path) == file_id(test)) {
+                self.choose(Chosen::Keyword(p, i));
+            }
+        }
+        let names = |l: &[suite::Listed]| l.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", ");
+        let with: Vec<String> = [("tests", names(added.tests.get(1..).unwrap_or_default())), ("scripts", names(&added.scripts)), (t!("tables"), names(&added.tables))]
+            .into_iter().filter(|(_, n)| !n.is_empty()).map(|(what, n)| format!("{what} {n}")).collect();
+        if added.without_place {
+            self.message = Some((false, t!("Added, but the project has no list of scripts: some of its steps are in red").into()));
+        } else if !with.is_empty() {
+            self.message = Some((true, tf!("Added with what it uses: {}", with.join("; "))));
+        }
+        let files: Vec<PathBuf> = std::iter::once(test.to_path_buf()).chain(added.tests.iter().chain(&added.scripts).map(|l| l.path.clone())).collect();
+        let come = self.session.bring_names_of(p, &files);
+        self.names_came(come);
+        Ok(())
+    }
+
+    /// Shows where the entry or the project would go and takes it there when the button is released.
+    pub(super) fn drag_node(&mut self, ui: &mut Ui, visible: &[(Node, Rect)]) {
+        let (pointer, down) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down()));
+        let (Some(at), Some(moving)) = (pointer, self.moving.clone()) else {
+            self.moving = None;
+            return;
+        };
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let area = ui.clip_rect();
+        let push = if at.y < area.top() + ROW { ROW / 2.0 } else if at.y > area.bottom() - ROW { -ROW / 2.0 } else { 0.0 };
+        if push != 0.0 {
+            ui.scroll_with_delta(vec2(0.0, push));
+            ui.ctx().request_repaint();
+        }
+        let row = visible.iter().find(|(_, r)| at.y >= r.top() && at.y < r.bottom());
+        let half = row.is_some_and(|(_, r)| at.y < r.center().y);
+        let line = |r: &Rect, top: bool, depth: usize| {
+            let y = if top { r.top() } else { r.bottom() };
+            Rect::from_min_max(pos2(r.left() + 34.0 + depth as f32 * 16.0, y), pos2(r.right(), y))
+        };
+        // Place, and what to paint.
+        let target: Option<((Vec<usize>, usize), Rect, bool)> = match (&moving, row) {
+            (Node::Project(_), Some((over, r))) => {
+                let p = project_of(over).unwrap_or(0);
+                let top = matches!(over, Node::Project(_)) && half;
+                Some(((vec![], if top { p } else { p + 1 }), line(r, top, 0), false))
+            }
+            (Node::Item(p, own), Some((Node::Item(q, path), r))) if p == q => {
+                let (last, parent) = path.split_last().unwrap();
+                let group = self.projects().get(*p).and_then(|x| x.item(path)).is_some_and(|i| i.group);
+                let part = (at.y - r.top()) / r.height();
+                let place = if group && part > 0.3 { (path.clone(), 0) } else if half { (parent.to_vec(), *last) } else { (parent.to_vec(), last + 1) };
+                let inside = group && part > 0.3;
+                let mark = if inside { Rect::from_min_max(pos2(r.left() + 34.0 + path.len() as f32 * 16.0, r.top()), r.right_bottom()) } else { line(r, half, path.len() - 1) };
+                Some((place, mark, inside)).filter(|(to, ..)| !to.0.starts_with(own))
+            }
+            _ => None,
+        };
+        if let Some((_, mark, inside)) = &target {
+            let stroke = Stroke::new(2.0, look().accent);
+            if *inside { ui.painter().rect_stroke(*mark, 4.0, stroke, egui::StrokeKind::Inside) } else { ui.painter().line_segment([mark.left_top(), mark.right_top()], stroke) };
+        }
+        if down {
+            return;
+        }
+        self.moving = None;
+        let Some(((parent, index), ..)) = target.filter(|_| self.commit()) else { return };
+        self.message = None;
+        let done = match moving {
+            Node::Project(p) => self.rearrange(|s| s.session.move_project(p, index)),
+            Node::Item(p, path) => {
+                let one = Steps::one(&path).unwrap();
+                let done = self.rearrange(|s| s.session.move_items(p, &one, &parent, index)).map(drop);
+                self.open_nodes.insert(Node::Item(p, parent));
+                done
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = done {
+            self.message = Some((false, e));
+        }
+    }
+
+    /// Window that asks for what a new test or a new group needs.
+    pub(super) fn asked(&mut self, ctx: &egui::Context) {
+        use dialog_ui::{Head, dialog, foot, main, other};
+        if let Some(a) = self.creating.take() {
+            let asking = self.asking.take();
+            return self.adding_window(ctx, a, asking);
+        }
+        let Some(mut asking) = self.asking.take() else { return };
+        let (mut accept, mut cancel) = (false, false);
+        let title = match &asking {
+            Asking::Test { copy_of: Some(_), .. } | Asking::Test { .. } => t!("New test").into(),
+            Asking::Group { .. } => t!("New group").into(),
+            Asking::Rename { kind, .. } => tf!("Rename {}", match kind { ListKind::Keywords => t!("the test¦rename"), ListKind::Scripts => t!("the script¦rename"), ListKind::Tables => t!("the table¦rename") }),
+            Asking::Project { .. } => t!("New project").into(),
+            Asking::Suite { .. } => t!("New suite").into(),
+            Asking::Map { .. } => t!("New name mapping").into(),
+            Asking::Part { kind, .. } => String::from(if *kind == ListKind::Tables { t!("New table") } else { t!("New script") }),
+        };
+        let about = match &asking {
+            Asking::Test { copy_of: Some(f), .. } => tf!("With the steps of {}", name_of(f)),
+            Asking::Part { copy_of: Some(f), .. } => tf!("Like {}", name_of(f)),
+            Asking::Rename { file, .. } => tf!("It is now called {}", name_of(file)),
+            _ => String::new(),
+        };
+        let (symbol, shade) = match &asking {
+            Asking::Test { .. } | Asking::Rename { kind: ListKind::Keywords, .. } => (icon::TEST, look().accent),
+            Asking::Group { .. } => (icon::FOLDER, look().accent),
+            Asking::Project { .. } => (icon::PROJECT, look().warn),
+            Asking::Suite { .. } => (icon::SUITE, look().accent),
+            Asking::Map { .. } => (icon::CONTROL, look().accent),
+            Asking::Part { kind: ListKind::Tables, .. } | Asking::Rename { kind: ListKind::Tables, .. } => (icon::TABLE, look().good),
+            Asking::Part { .. } | Asking::Rename { .. } => (icon::CODE, look().violet),
+        };
+        let (_, leave) = dialog(ctx, "new", 560.0, Head { icon: symbol, shade, title: &title, about: &about }, |ui| {
+            accept |= self.form(ui, &mut asking, None);
+            foot(ui, |_| {}, |ui| {
+                accept |= ui.add(main(if matches!(asking, Asking::Rename { .. }) { t!("Rename") } else { t!("Create") })).clicked();
+                cancel |= ui.add(other(t!("Cancel"))).clicked();
+            });
+        });
+        if accept {
+            match self.create_asked(&asking) {
+                Ok(said) => return self.message = Some((true, said)),
+                Err(e) => asking.fail(e),
+            }
+        }
+        if !cancel && !leave {
+            self.asking = Some(asking);
+        }
+    }
+
+    /// The boxes of what is asked for. `given` is the name that the window gave, when it is the one that adds things. Whether `Intro` has been
+    /// pressed in the name.
+    pub(super) fn form(&self, ui: &mut Ui, asking: &mut Asking, given: Option<&mut String>) -> bool {
+        use dialog_ui::{label, note};
+        let (name, fresh, error) = match &mut *asking {
+            Asking::Test { name, fresh, error, .. } | Asking::Group { name, fresh, error, .. } | Asking::Rename { name, fresh, error, .. } | Asking::Part { name, fresh, error, .. } | Asking::Project { name, fresh, error, .. } | Asking::Suite { name, fresh, error, .. } | Asking::Map { name, fresh, error, .. } => (name, fresh, error),
+        };
+        ui.label(RichText::new(t!("Name")).small().color(look().dim));
+        let r = ui.add(TextEdit::singleline(name).margin(Margin::symmetric(8, 7)).desired_width(f32::INFINITY));
+        if std::mem::take(fresh) {
+            r.request_focus();
+            // The whole name, to write another one over it.
+            if error.is_none() {
+                let mut state = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
+                state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(name.chars().count()))));
+                state.store(ui.ctx(), r.id);
+            }
+        }
+        if r.changed() {
+            *error = None;
+        }
+        let accept = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        if let Some(e) = error {
+            ui.label(RichText::new(&*e).color(look().bad));
+        }
+        if let Some(given) = given {
+            self.start_from(ui, asking, given);
+        }
+        if let Asking::Project { like, home, .. } = &mut *asking {
+            label(ui, t!("Start from"));
+            let names: Vec<&str> = self.projects().iter().map(|p| p.name.as_str()).collect();
+            let none = t!("Empty");
+            ComboBox::from_id_salt("like").width(ui.available_width()).selected_text(like.and_then(|l| names.get(l).copied()).unwrap_or(none)).show_ui(ui, |ui| {
+                ui.selectable_value(like, None, none);
+                for (i, n) in names.iter().enumerate() {
+                    ui.selectable_value(like, Some(i), *n);
+                }
+            });
+            label(ui, t!("Folder"));
+            let near = PathBuf::from(&*home);
+            with_button(ui, home, || files::choose_folder(t!("Folder where that of the project is created"), Some(&near)));
+            note(ui, if like.is_some() {
+                t!("It will have its settings, its name mapping, its programs and its scripts, without tests or tables. Its folder is created on the disk now; that it is in the suite, when saving")
+            } else {
+                t!("The tested program is added later, in its TestedApps. Its folder is created on the disk now; that it is in the suite, when saving")
+            });
+        }
+        if let Asking::Suite { projects, home, .. } = &mut *asking {
+            label(ui, t!("Folder"));
+            let near = PathBuf::from(&*home);
+            with_button(ui, home, || files::choose_folder(t!("Folder where that of the suite is created"), Some(&near)));
+            if !projects.is_empty() {
+                label(ui, t!("Projects of this suite that it will have too"));
+                ScrollArea::vertical().id_salt("suite projects").max_height(260.0).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    for (p, on) in self.projects().iter().zip(projects.iter_mut()) {
+                        ui.checkbox(on, &p.name);
+                    }
+                });
+            }
+            note(ui, if projects.contains(&true) { t!("It is created on the disk now, and opened") } else { t!("It begins with an empty project, with the same name. It is created on the disk now, and opened. The tested program is added later, in its TestedApps") });
+        }
+        if let Asking::Rename { .. } = &*asking {
+            note(ui, t!("It also changes in all the projects that have it and in the steps and scripts that use it. Everything is saved and undone together"));
+        }
+        if let Asking::Part { project, object, size, taken: Some(t), .. } = &mut *asking {
+            self.taken_choices(ui, *project, object, size, t);
+        } else if let Asking::Part { kind: ListKind::Tables, copy_of: None, object, size, .. } = &mut *asking {
+            label(ui, t!("Control to compare with"));
+            ui.add(TextEdit::singleline(object).margin(Margin::symmetric(8, 7)).hint_text("Aliases.…").font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.label(t!("Columns"));
+                ui.add(egui::DragValue::new(&mut size.0).range(1..=200));
+                ui.add_space(12.0);
+                ui.label(t!("Rows"));
+                ui.add(egui::DragValue::new(&mut size.1).range(1..=1000));
+            });
+        }
+        if let Asking::Test { folder, folders, .. } | Asking::Part { folder, folders, .. } = &mut *asking {
+            label(ui, t!("Folder of the file"));
+            // Seen from the folder of the suites.
+            let home = self.session.home().unwrap_or_default();
+            let short = |f: &PathBuf| f.strip_prefix(&home).unwrap_or(f).display().to_string();
+            ui.horizontal(|ui| {
+                ComboBox::from_id_salt("folder").width(ui.available_width() - 70.0).truncate().selected_text(folders.get(*folder).map(short).unwrap_or_default()).show_ui(ui, |ui| {
+                    for (i, f) in folders.iter().enumerate() {
+                        ui.selectable_value(folder, i, short(f));
+                    }
+                });
+                // Another one, besides those that already have something.
+                if ui.button(t!("Choose…")).clicked() {
+                    if let Some(f) = files::choose_folder(t!("Folder of the file"), folders.get(*folder).map(PathBuf::as_path)) {
+                        *folder = folders.iter().position(|x| file_id(x) == file_id(&f)).unwrap_or(folders.len());
+                        if *folder == folders.len() {
+                            folders.push(f);
+                        }
+                    }
+                }
+            });
+        }
+        if let Asking::Test { listed, .. } = &mut *asking {
+            ui.add_space(10.0);
+            ui.checkbox(listed, t!("Add it to the execution plan")).on_hover_text(t!("If not checked, only other tests can use it"));
+        }
+        accept
+    }
+
+    /// Empty, or as another one of the project.
+    fn start_from(&self, ui: &mut Ui, asking: &mut Asking, given: &mut String) {
+        let (project, kind, copy_of, name, folder, folders) = match asking {
+            Asking::Test { project, copy_of, name, folder, folders, .. } => (*project, ListKind::Keywords, copy_of, name, folder, folders),
+            Asking::Part { project, kind, copy_of, name, folder, folders, taken: None, .. } => (*project, *kind, copy_of, name, folder, folders),
+            _ => return,
+        };
+        let Some(project) = self.projects().get(project) else { return };
+        let mut all: Vec<&suite::Listed> = project.files(kind).iter().collect();
+        all.sort_by_key(|l| l.name.to_lowercase());
+        dialog_ui::label(ui, t!("Start from"));
+        let now = copy_of.as_ref().map_or(t!("Empty").to_string(), |f| name_of(f));
+        let mut chosen = None;
+        ComboBox::from_id_salt("from").width(ui.available_width()).height(320.0).selected_text(now).show_ui(ui, |ui| {
+            if ui.selectable_label(copy_of.is_none(), t!("Empty")).clicked() {
+                chosen = Some(None);
+            }
+            for l in all {
+                if ui.selectable_label(copy_of.as_ref() == Some(&l.path), &l.name).clicked() {
+                    chosen = Some(Some(l.path.clone()));
+                }
+            }
+        });
+        if let Some(from) = chosen {
+            // The name follows what it is made from, until another one is typed.
+            let fresh = from.as_ref().map(|f| tf!("{}_copy", name_of(f)));
+            if let (true, Some(fresh)) = (*name == *given, fresh) {
+                (*name, *given) = (fresh.clone(), fresh);
+            }
+            if let Some(i) = from.as_ref().and_then(|f| folders.iter().position(|x| Some(file_id(x)) == f.parent().map(file_id))) {
+                *folder = i;
+            }
+            *copy_of = from;
+        }
+    }
+
+    /// Makes what has been asked for, and says it.
+    pub(super) fn create_asked(&mut self, asking: &Asking) -> Result<String, String> {
+        let mut said = t!("Created. It has to be saved").to_string();
+        let done = match asking {
+            Asking::Project { like, home, name, .. } => {
+                let like = *like;
+                self.rearrange(|s| s.session.create_project(Some(Path::new(home.trim())), name, like)).map(|file| {
+                    if let Some(p) = self.projects().iter().position(|x| file_id(&x.path) == file_id(&file)) {
+                        self.choose(Chosen::Project(p));
+                    }
+                    said = t!("Project created. The suite has to be saved").into();
+                })
+            }
+            Asking::Suite { name, home, projects, .. } => {
+                let chosen: Vec<usize> = (0..projects.len()).filter(|p| projects[*p]).collect();
+                self.session.create_suite(Some(Path::new(home.trim())), name, &chosen).map(|file| {
+                    self.request(Next::Open(file));
+                    said = if chosen.is_empty() { t!("Suite created. Add the tested program in TestedApps") } else { t!("Suite created") }.into();
+                })
+            }
+            Asking::Map { project, name, .. } => {
+                let p = *project;
+                self.rearrange(|s| s.session.create_map(p, name)).map(|_| {
+                    self.catalog = None;
+                    self.choose(Chosen::Map(p));
+                })
+            }
+            Asking::Rename { project, kind, file, name, .. } => {
+                let (p, kind, seen) = (*project, *kind, self.chosen.clone());
+                let was = matches!(&seen, Some(Chosen::Keyword(..) | Chosen::Part(..))) && self.other_file().or(self.test.as_ref().map(|t| t.0.clone())).is_some_and(|f| file_id(&f) == file_id(file));
+                self.rearrange(|s| {
+                    let (new, others) = s.session.rename_file(kind, file, name)?;
+                    if new != *file {
+                        s.move_tab(file, &new);
+                    }
+                    Ok((new, others))
+                }).map(|(new, others)| {
+                    self.catalog = None;
+                    said = match others {
+                        0 => t!("It was already called that").into(),
+                        n => tf!("It is called {}. It changes in {}. It has to be saved", name_of(&new), plan_ui::count(n, t!("more file"), t!("more files"))),
+                    };
+                    if was {
+                        let project = &self.projects()[p];
+                        let i = project.files(kind).iter().position(|l| file_id(&l.path) == file_id(&new));
+                        if let Some(i) = i {
+                            // It is the same thing: there is nowhere to go back to.
+                            self.put(if kind == ListKind::Keywords { Chosen::Keyword(p, i) } else { Chosen::Part(p, kind, i) });
+                            self.arrive(None);
+                        }
+                    }
+                })
+            }
+            Asking::Part { project, name, folder, folders, object, size, taken: Some(t), .. } => {
+                let folder = folders.get(*folder).cloned().unwrap_or_default();
+                self.keep_taken(*project, name, &folder, object, size.1, t).map(|s| said = s)
+            }
+            Asking::Part { project, kind, copy_of, name, folder, folders, object, size, .. } => {
+                let (p, kind) = (*project, *kind);
+                let folder = folders.get(*folder).cloned().unwrap_or_default();
+                self.rearrange(|s| match kind {
+                    ListKind::Tables => s.session.create_table(p, name, &folder, copy_of.as_deref(), object, *size),
+                    _ => s.session.create_script(p, name, &folder, copy_of.as_deref()),
+                }).map(|file| {
+                    self.catalog = None;
+                    if let Some(i) = self.projects()[p].files(kind).iter().position(|l| file_id(&l.path) == file_id(&file)) {
+                        self.choose(Chosen::Part(p, kind, i));
+                        self.fix_tab();
+                    }
+                })
+            }
+            Asking::Group { project, name, at, .. } => {
+                let (p, at) = (*project, at.clone());
+                self.rearrange(|s| s.session.add_group(p, &at.0, at.1, name)).map(|_| {
+                    self.open_nodes.insert(Node::Item(p, [&at.0[..], &[at.1]].concat()));
+                    self.choose_item(p, at.0, at.1);
+                })
+            }
+            Asking::Test { project, copy_of, name, folder, folders, listed, at, .. } => {
+                let (p, at) = (*project, at.clone());
+                let place = listed.then_some((&at.0[..], at.1));
+                let done = match folders.get(*folder) {
+                    Some(f) => self.rearrange(|s| s.session.create_test(p, name, f, copy_of.as_deref(), place)),
+                    None => Err(t!("the project has no folder of tests").into()),
+                };
+                done.map(|file| {
+                    if copy_of.is_some() {
+                        self.message = None;
+                        let come = self.session.bring_names_of(p, std::slice::from_ref(&file));
+                        self.names_came(come);
+                    }
+                    // To fill it.
+                    if let Some(i) = self.projects()[p].keywords.iter().position(|k| file_id(&k.path) == file_id(&file)) {
+                        self.choose(Chosen::Keyword(p, i));
+                    }
+                })
+            }
+        };
+        done.map(|_| said)
+    }
+}
+
+/// A box with a button that chooses what goes in it.
+fn with_button(ui: &mut Ui, text: &mut String, choose: impl FnOnce() -> Option<PathBuf>) -> egui::Response {
+    ui.horizontal(|ui| {
+        let r = ui.add(TextEdit::singleline(text).margin(Margin::symmetric(8, 7)).desired_width(ui.available_width() - 70.0));
+        if ui.button(t!("Choose…")).clicked() {
+            if let Some(f) = choose() {
+                *text = f.display().to_string();
+            }
+        }
+        r
+    }).inner
+}
+
+pub(super) fn project_of(node: &Node) -> Option<usize> {
+    match node {
+        Node::Suite | Node::Logs | Node::LogsOf(_) | Node::Live | Node::Log(_) => None,
+        Node::Project(p) | Node::Tests(p) | Node::Folder(p, _) | Node::Item(p, _) | Node::Keyword(p, _) | Node::Parts(p, _) | Node::Part(p, ..) | Node::Stores(p) | Node::Map(p) | Node::Extra(p, _) => Some(*p),
+    }
+}

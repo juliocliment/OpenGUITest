@@ -1,0 +1,679 @@
+//! Running tests from the window: what to run, how it goes and what went wrong.
+
+use super::*;
+use openguitest_studio::settings::{Choices, formats};
+use openguitest_studio::runner::{self, End, Picture, Run, Scope, Status};
+use openguitest_studio::trace::{self, TestResult};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::time::Duration;
+
+/// What the thread that asks the runner finds out.
+struct News {
+    status: Option<Status>,
+    picture: Option<Picture>,
+}
+
+/// Error of a finished run.
+struct Failure {
+    test: usize,
+    line: usize,
+}
+
+#[derive(Default)]
+pub(super) struct Running {
+    pub shown: bool,
+    /// With the real mouse and keyboard. It is not remembered: nobody can use the computer meanwhile.
+    pub physical: bool,
+    run: Option<Run>,
+    /// Suite of the run, and what was asked for.
+    suite: PathBuf,
+    title: String,
+    pub(super) status: Option<Status>,
+    picture: Option<egui::TextureHandle>,
+    results: Vec<TestResult>,
+    failures: Vec<Failure>,
+    news: Option<Receiver<News>>,
+    /// Shared with the thread: whether it goes on, and whether the panel is open. When it is not, it asks less.
+    alive: Arc<AtomicBool>,
+    looking: Arc<AtomicBool>,
+    /// It may stop, or it is stopped: it is asked more often.
+    quick: Arc<AtomicBool>,
+    /// The next one stops at its first step.
+    pub(super) stopped: bool,
+    /// It has been told to stop once: it may do it again.
+    pausing: bool,
+    /// Port of the runner and seconds that it has to be free; the tests use their own.
+    #[cfg(test)]
+    pub test_setup: Option<(u16, u32, PathBuf)>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.alive.store(false, Ordering::Relaxed);
+    }
+}
+
+const NOTHING_TO_RUN: &str = n!("Choose first a test, a project or the suite");
+
+/// What the runner can do when a test fails, and how it is said. Without choosing, the first one: it is not said to the runner.
+pub(super) const ON_ERROR: [(&str, &str); 5] = [
+    ("", n!("What each project says")), ("suite", n!("Stop the whole run")), ("project", n!("Do not run the rest of its project")), ("test", n!("Leave that test and go on with the others")),
+    ("continue", n!("Go on with everything")),
+];
+
+/// What can be done with the chosen step: its name, its keys and whether it stops there.
+pub(super) const PARTS: [(&str, &str, bool); 2] = [(n!("From the chosen step"), "Ctrl+F5", false), (n!("Only the chosen steps"), "F10", true)];
+
+/// When there are pictures of the program in the log, as the runner calls it, and how it is said.
+pub(super) const PICTURES: [(&str, &str); 3] = [("steps", n!("In each step")), ("log", n!("In what is logged: checks, messages and warnings")), ("errors", n!("Only in the errors"))];
+
+pub(super) fn time(seconds: f64) -> String {
+    let s = seconds.max(0.0).round() as u64;
+    if s < 60 { format!("{s} s") } else { format!("{} min {:02} s", s / 60, s % 60) }
+}
+
+pub(super) fn open_outside(path: &Path) {
+    let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
+}
+
+/// The folder of a file, with it chosen.
+pub(super) fn show_in_folder(path: &Path) {
+    use std::os::windows::process::CommandExt;
+    // Explorer has its own idea of the quotes.
+    let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
+}
+
+/// What it is doing now, and its last messages: one line each.
+fn run_log(ui: &mut Ui, s: &Status) {
+    let slow = s.action_seconds > 20.0;
+    ui.horizontal(|ui| {
+        ui.label(theme::symbol(icon::POINTER, 13.0, if slow { look().warn } else { look().accent }));
+        ui.add(egui::Label::new(RichText::new(format!("{} ({})", s.action, time(s.action_seconds))).color(if slow { look().warn } else { look().text })).truncate());
+    });
+    ScrollArea::vertical().id_salt("run log").auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        for l in &s.recent {
+            // `15.2 Message Wait for the object`: seconds, kind and text.
+            let mut parts = l.splitn(3, ' ');
+            let (at, kind, text) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next());
+            let shade = match kind {
+                "Error" => look().bad,
+                "Warning" => look().warn,
+                "Folder" => look().text,
+                _ => look().dim,
+            };
+            let mut line = Line::default();
+            line.small(&format!("{at:>6}  "), look().faint).small(text.unwrap_or(l), shade);
+            ui.add(egui::Label::new(line.0).truncate()).on_hover_text(text.unwrap_or(l));
+        }
+    });
+}
+
+/// Variables of the test that steps before the first one fill, and that those that run use.
+fn lost_variables(steps: &[Step], from: &[usize], to: Option<&Vec<usize>>) -> Vec<String> {
+    fn walk<'a>(steps: &'a [Step], at: &[usize], out: &mut Vec<(Vec<usize>, &'a Step)>) {
+        for (i, s) in steps.iter().enumerate().filter(|(_, s)| !s.disabled) {
+            let path = [at, &[i]].concat();
+            out.push((path.clone(), s));
+            walk(&s.children, &path, out);
+        }
+    }
+    let mut all = Vec::new();
+    walk(steps, &[], &mut all);
+    let runs = |p: &Vec<usize>| p[..] >= *from && to.is_none_or(|t| p <= t || p.starts_with(t));
+    let mut out: Vec<String> = Vec::new();
+    for (path, s) in all.iter().filter(|(p, _)| p[..] < *from) {
+        let Kind::SetVariable(name) = &s.kind else { continue };
+        if s.fields.first().is_some_and(|f| f.of_project) || from.starts_with(path) {
+            continue;
+        }
+        let written = format!(".variables.{}", name.to_lowercase());
+        let uses = |s: &Step| s.fields.iter().enumerate().any(|(i, f)| match f.format {
+            Format::Variable => !f.of_project && f.value.eq_ignore_ascii_case(name) && !(i == 0 && matches!(s.kind, Kind::SetVariable(_))),
+            Format::Code | Format::Snippet => f.value.to_lowercase().contains(&written),
+            _ => false,
+        });
+        // The first thing that is done with it tells whether its old value matters.
+        let first = all.iter().filter(|(p, _)| runs(p)).find(|(_, s)| uses(s) || matches!(&s.kind, Kind::SetVariable(n) if n.eq_ignore_ascii_case(name)));
+        if first.is_some_and(|(_, s)| uses(s)) && !out.iter().any(|o| o.eq_ignore_ascii_case(name)) {
+            out.push(name.clone());
+        }
+    }
+    out
+}
+
+/// What was said when the editor was opened, that the runner does not know. A part of a test runs without what is only for whole ones.
+fn run_orders(choices: &Choices, whole: bool) -> Vec<String> {
+    let mut out = vec![];
+    for (key, option) in [("pictures", "--pictures"), ("settings", "--settings"), ("on_error", "--on-error"), ("max_test", "--max-test")] {
+        if let Some(v) = choices.get(key).filter(|v| choices.given(key) && !v.is_empty() && (whole || key != "max_test")) {
+            out.extend([option.to_string(), v]);
+        }
+    }
+    for (key, on, off) in [("close_windows", "--close-windows", "--keep-windows"), ("retry", "--retry", "--no-retry"), ("fill_map", "--fill-map", "--keep-map")] {
+        let yes = choices.is(key, "yes");
+        if !whole && key != "fill_map" {
+            out.extend(yes.then(|| off.to_string()));
+        } else if choices.given(key) {
+            out.push(if yes { on } else { off }.to_string());
+        }
+    }
+    if !whole {
+        out.extend(["max_test", "max_run"].into_iter().filter(|k| choices.get(k).is_some_and(|v| v != "0")).flat_map(|k| [format!("--{}", k.replace('_', "-")), "0".into()]));
+    }
+    out
+}
+
+impl Studio {
+    /// Port, seconds of calm and folder of the runs: next to the suite, as TestComplete.
+    pub(super) fn run_setup(&self) -> (u16, u32, PathBuf) {
+        #[cfg(test)]
+        if let Some(s) = &self.running.test_setup {
+            return s.clone();
+        }
+        let beside = self.session.suite.as_ref().map(|s| s.path.with_file_name("Log"));
+        (runner::PORT, 3, beside.unwrap_or_else(|| "Log".into()))
+    }
+
+    /// Names of the groups and of the test chosen in the tree.
+    fn chosen_names(&self) -> Option<(usize, Vec<String>, bool)> {
+        self.names_of(self.chosen.as_ref()?)
+    }
+
+    /// Names of the groups and of the test, and whether it is enabled.
+    pub(super) fn names_of(&self, chosen: &Chosen) -> Option<(usize, Vec<String>, bool)> {
+        let suite = self.session.suite.as_ref()?;
+        let (p, path) = match chosen {
+            Chosen::Item(p, path) => (p, path.clone()),
+            // Where it runs, better one that is enabled.
+            Chosen::Keyword(p, i) => {
+                let project = suite.projects.get(*p)?;
+                let places = project.entries_of(project.keywords.get(*i)?);
+                let on = |path: &Vec<usize>| (1..=path.len()).all(|n| project.item(&path[..n]).is_some_and(|i| i.is_enabled()));
+                (p, places.iter().find(|x| on(x)).or(places.first())?.clone())
+            }
+            _ => return None,
+        };
+        let path = &path;
+        let project = suite.projects.get(*p)?;
+        let items: Vec<&TestItem> = (1..=path.len()).filter_map(|n| project.item(&path[..n])).collect();
+        Some((*p, items.iter().map(|i| i.name.clone()).collect(), items.iter().all(|i| i.is_enabled())))
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.running.run.as_ref().is_some_and(|r| r.end.is_none())
+    }
+
+    #[cfg(all(test, feature = "own"))]
+    pub(super) fn chosen_names_for_tests(&self) -> Scope {
+        let (p, names, _) = self.chosen_names().unwrap();
+        Scope::Test(p, names)
+    }
+
+    #[cfg(test)]
+    pub(super) fn last_status(&mut self, s: Status) {
+        self.running.status = Some(s);
+    }
+
+    #[cfg(test)]
+    pub(super) fn running_end(&self) -> Option<End> {
+        self.running.run.as_ref()?.end.clone()
+    }
+
+    pub(super) fn tell_run(&mut self, order: &str) {
+        if let Some(r) = self.running.run.as_mut().filter(|r| r.end.is_none()) {
+            r.tell(order);
+        }
+    }
+
+    /// Stops it at its next step, to go on afterwards.
+    pub(super) fn pause_run(&mut self) {
+        self.running.pausing = true;
+        self.tell_run("pause");
+    }
+
+    pub(super) fn stop_run(&mut self) {
+        if let Some(r) = self.running.run.as_mut().filter(|r| r.end.is_none()) {
+            r.stop();
+        }
+    }
+
+    /// Runs what the button of the bar says.
+    pub(super) fn run_target(&mut self) {
+        match self.target() {
+            Some(c) => self.run_this(&c),
+            None => self.message = Some((false, t!("Open a suite first").into())),
+        }
+    }
+
+    /// Runs the test or the project that is being seen.
+    pub(super) fn run_chosen(&mut self) {
+        match self.chosen.clone() {
+            Some(c) => self.run_this(&c),
+            None => self.message = Some((false, t!(NOTHING_TO_RUN).into())),
+        }
+    }
+
+    pub(super) fn run_this(&mut self, chosen: &Chosen) {
+        if self.busy() {
+            self.message = Some((false, t!("There is already a run in progress: stop it first").into()));
+            return;
+        }
+        match self.names_of(chosen) {
+            Some((p, names, true)) => {
+                let title = tf!("Only {}", names.last().map_or("", |n| n));
+                self.start_run(Scope::Test(p, names), title);
+            }
+            Some(_) => self.message = Some((false, t!("It is disabled: enable it to run it").into())),
+            None if *chosen == Chosen::Suite => self.start_run(Scope::Suite, t!("The whole suite").into()),
+            None if matches!(chosen, Chosen::Project(_)) => {
+                let Chosen::Project(p) = chosen else { return };
+                let name = self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).map(|p| p.name.clone()).unwrap_or_default();
+                self.start_run(Scope::Project(*p), tf!("The project {name}"; name = name));
+            }
+            None if matches!(chosen, Chosen::Keyword(..)) => self.message = Some((false, t!("It is an auxiliary test: it is not in the plan. Run one that uses it").into())),
+            None => self.message = Some((false, t!(NOTHING_TO_RUN).into())),
+        }
+    }
+
+    pub(super) fn run_part_or_say(&mut self, only: bool) {
+        self.message = None;
+        if let Err(e) = self.run_part(only) {
+            self.message = Some((false, e));
+        }
+    }
+
+    /// Runs the test from the chosen step, or only the chosen ones, in the program that is already open.
+    pub(super) fn run_part(&mut self, only: bool) -> Result<(), String> {
+        if self.busy() {
+            return Err(t!("There is already a run in progress: stop it first").into());
+        }
+        let ((file, _), steps) = (self.test.clone().ok_or(t!("open a test first"))?, self.selection().ok_or(t!("choose a step first"))?);
+        let (project, names, _) = self.chosen_names().ok_or(t!("It is an auxiliary test: it is not in the plan. Do it from one that uses it"))?;
+        let test = self.session.test(&file).ok_or(t!("that test is no longer there"))?;
+        let at = |i: usize| [&steps.parent[..], &[i]].concat();
+        let (from, last) = (at(steps.range.start), at(steps.range.end - 1));
+        let above = (1..from.len()).filter_map(|n| test.step(&from[..n]));
+        for s in above {
+            if matches!(s.kind, Kind::While | Kind::For) {
+                return Err(t!("It is inside a loop: begin at the loop").into());
+            }
+            if s.disabled {
+                return Err(t!("It is inside a disabled step").into());
+            }
+        }
+        if test.step(&from).is_some_and(|s| s.disabled) {
+            return Err(t!("That step is disabled").into());
+        }
+        let lost = lost_variables(&test.steps, &from, if only { Some(&last) } else { None });
+        let program = self.session.program(project).ok_or(t!("The project has no map that says which program is tested"))?;
+        let process = match runner::processes_of(&program)[..] {
+            [p] => p,
+            [] => return Err(tf!("{program} is not open: open it and leave it where that step begins"; program = program)),
+            _ => return Err(tf!("{program} is open several times: leave only one"; program = program)),
+        };
+        let n = self.step_rows().iter().find(|r| r.path == from).map_or(0, |r| r.number);
+        let test = names.last().cloned().unwrap_or_default();
+        let title = match (only, steps.range.len()) {
+            (true, 1) => tf!("Only the step {n} of {test}"; n = n, test = test),
+            (true, k) => tf!("{k} steps of {test}, from {n}"; k = k, test = test, n = n),
+            _ => tf!("{test} from step {n}"; test = test, n = n),
+        };
+        self.start_run(Scope::Part { project, names, from, to: only.then_some(last), process }, title);
+        if self.message.is_none() && !lost.is_empty() {
+            self.message = Some((false, tf!("Note: {} with the initial value. Steps that were skipped filled it", lost.join(", "))));
+        }
+        Ok(())
+    }
+
+    /// What can be run from here: with its name, and whether it is enabled.
+    pub(super) fn scopes(&self) -> Vec<(Scope, String, bool)> {
+        let Some(suite) = &self.session.suite else { return vec![] };
+        let chosen = self.chosen_names();
+        let test = chosen.as_ref().map(|(p, names, on)| (Scope::Test(*p, names.clone()), tf!("Only {}", names.last().map_or("", |n| n)), *on));
+        let project = chosen.as_ref().map(|c| c.0).or(self.test.as_ref().map(|t| t.1)).or(if let Some(Chosen::Project(p)) = self.chosen { Some(p) } else { None });
+        let project = project.and_then(|p| Some((Scope::Project(p), tf!("The project {}", suite.projects.get(p)?.name), true)));
+        [test, project, Some((Scope::Suite, t!("The whole suite").into(), true))].into_iter().flatten().collect()
+    }
+
+    /// What is done at the first error.
+    pub(super) fn on_error(&self) -> &'static str {
+        let now = self.run_choices().get("on_error").unwrap_or_default();
+        ON_ERROR.iter().find(|o| o.0.eq_ignore_ascii_case(&now)).unwrap_or(&ON_ERROR[0]).0
+    }
+
+    pub(super) fn pictures(&self) -> &'static str {
+        let now = self.run_choices().get("pictures").unwrap_or_default();
+        PICTURES.iter().find(|p| p.0.eq_ignore_ascii_case(&now)).map_or("errors", |p| p.0)
+    }
+
+    /// Folder of the last run made from here, when it has left something.
+    pub(super) fn last_log(&self) -> Option<PathBuf> {
+        self.running.run.as_ref().filter(|r| r.end.is_some()).map(|r| r.results.clone()).filter(|r| r.join(openguitest_studio::log::RESULTS).is_file())
+    }
+
+    /// Report of the last run made from here.
+    pub(super) fn last_report(&self) -> Option<PathBuf> {
+        self.running.run.as_ref().filter(|r| r.end.is_some()).map(|r| r.results.join("report.html")).filter(|r| r.is_file())
+    }
+
+    /// Opens the panel, also for the captures.
+    pub fn show_run(&mut self) {
+        self.running.shown = true;
+    }
+
+    pub(super) fn start_run(&mut self, scope: Scope, title: String) {
+        if !self.commit() {
+            return;
+        }
+        // What runs is what is on the disk.
+        if !self.session.modified().is_empty() {
+            self.message = Some((false, t!("Save the changes first: what is on the disk is run").into()));
+            return;
+        }
+        let Some(suite) = &self.session.suite else { return };
+        let (port, calm, mut results) = self.run_setup();
+        // What is run of a project goes with it.
+        if let Some(p) = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Part { project: p, .. } => suite.projects.get(*p) }.filter(|_| results == suite.path.with_file_name("Log")) {
+            results = p.path.with_file_name("Log");
+        }
+        let first: Vec<String> = [Some(self.stops_told()), self.running.stopped.then(|| "pause".into())].into_iter().flatten().collect();
+        // The agent of the program only listens to one at a time.
+        self.inspecting.leave();
+        let choices = self.run_choices();
+        let started = runner::options(suite, &scope)
+            .map(|mut o| {
+                // The rest is in the settings of the runner. The results are read from the junit and from the log, whatever they say.
+                let mut wanted = formats(&choices.get("formats").unwrap_or_else(|| "tclog,html,junit".into()));
+                wanted.extend(["tclog", "junit"].into_iter().filter(|f| !wanted.contains(f)).collect::<Vec<_>>());
+                o.extend(["--formats".into(), wanted.join(",")]);
+                o.extend(run_orders(&choices, scope.of_tests()));
+                if self.running.physical && scope.of_tests() {
+                    o.extend(["--input".into(), "physical".into()]);
+                }
+                o
+            })
+            .and_then(|o| Run::start(&self.session.settings, &suite.path, &o, &results, port, calm, &first));
+        match started {
+            Ok(run) => {
+                self.message = None;
+                self.running.suite = suite.path.clone();
+                self.running.title = title;
+                self.running.run = Some(run);
+                self.running.pausing = self.running.stopped;
+                self.running.shown = true;
+                self.running.status = None;
+                self.running.picture = None;
+                self.running.results.clear();
+                self.running.failures.clear();
+            }
+            Err(e) => self.message = Some((false, tf!("Not run: {e}"; e = e))),
+        }
+    }
+
+    /// Every frame: what the thread has found out, and whether the run has ended.
+    pub(super) fn follow_run(&mut self, ctx: &egui::Context) {
+        let port = self.run_setup().0;
+        // The tests only ask when they open the panel: someone may be running something.
+        let wanted = self.running.shown || !cfg!(test);
+        self.running.looking.store(self.running.shown, Ordering::Relaxed);
+        let quick = self.busy() && (self.has_stops() || self.running.pausing || self.halted().is_some());
+        self.running.quick.store(quick, Ordering::Relaxed);
+        if wanted && self.running.news.is_none() {
+            let (send, receive) = channel();
+            let alive = Arc::new(AtomicBool::new(true));
+            let (ctx, on, looking, quick) = (ctx.clone(), alive.clone(), self.running.looking.clone(), self.running.quick.clone());
+            std::thread::spawn(move || {
+                let mut last = None;
+                let mut taken = std::time::Instant::now();
+                while on.load(Ordering::Relaxed) {
+                    let status = runner::status(port);
+                    let look = looking.load(Ordering::Relaxed);
+                    let hurry = quick.load(Ordering::Relaxed);
+                    let due = !hurry || taken.elapsed() > Duration::from_secs(1) || status.as_ref().map(|s| &s.paused) != last.as_ref().map(|s: &Status| &s.paused);
+                    let picture = status.as_ref().filter(|s| look && !s.ended && due).and_then(|_| runner::picture(port));
+                    if picture.is_some() {
+                        taken = std::time::Instant::now();
+                    }
+                    let changed = status != last || picture.is_some();
+                    last.clone_from(&status);
+                    if changed {
+                        if send.send(News { status, picture }).is_err() {
+                            return;
+                        }
+                        ctx.request_repaint();
+                    }
+                    // The panel may be opened meanwhile.
+                    for _ in 0..if hurry { 1 } else if look { 8 } else { 32 } {
+                        std::thread::sleep(Duration::from_millis(125));
+                        if looking.load(Ordering::Relaxed) != look || quick.load(Ordering::Relaxed) != hurry || !on.load(Ordering::Relaxed) {
+                            break;
+                        }
+                    }
+                }
+            });
+            self.running.news = Some(receive);
+            self.running.alive = alive;
+        } else if !wanted && self.running.news.is_some() {
+            self.running.alive.store(false, Ordering::Relaxed);
+            self.running.news = None;
+        }
+        let news: Vec<News> = self.running.news.iter().flat_map(|n| n.try_iter()).collect();
+        for n in news {
+            // Between two tests it may not answer: what it said last stays, but only while it runs.
+            if n.status.is_some() || !self.busy() {
+                self.running.status = n.status;
+            }
+            if let Some((w, h, pixels)) = n.picture {
+                let image = egui::ColorImage::from_rgba_unmultiplied([w, h], &pixels);
+                match &mut self.running.picture {
+                    Some(t) => t.set(image, egui::TextureOptions::LINEAR),
+                    None => self.running.picture = Some(ctx.load_texture("app", image, egui::TextureOptions::LINEAR)),
+                }
+            }
+        }
+        if self.busy() {
+            ctx.request_repaint_after(Duration::from_millis(500));
+            let run = self.running.run.as_mut().unwrap();
+            if let Some(end) = run.poll() {
+                // The runner closes without a last word. When it did not begin, what is known is of the other run.
+                if !matches!(end, End::Busy(_)) {
+                    self.running.status = None;
+                }
+                let file = run.results.join("junit.xml");
+                self.running.results = if file.is_file() { trace::read(&file).unwrap_or_default() } else { vec![] };
+                self.running.failures = self.running.results.iter().enumerate()
+                    .flat_map(|(test, r)| r.errors().into_iter().map(move |line| Failure { test, line })).collect();
+                self.note_runs();
+                // The runner may have written in them.
+                if !self.run_choices().is("fill_map", "no") && self.session.forget_maps() {
+                    self.catalog = None;
+                }
+            }
+        }
+    }
+
+    pub(super) fn run_panel(&mut self, ui: &mut Ui) {
+        let mine = self.busy() && self.running.run.as_ref().is_some_and(|r| r.begun());
+        let live = self.running.status.clone().filter(|s| !s.ended);
+        let (state, shade) = match (&self.running.run, &live) {
+            (Some(r), _) if r.end.is_none() && !r.begun() && self.halted().is_none() => (t!("Checking that there is no other run…").to_string(), look().dim),
+            (Some(r), None) if r.end.is_none() => (t!("Starting…").into(), look().dim),
+            (_, Some(s)) => {
+                let who = if mine { String::new() } else { t!("Another run in progress · ").into() };
+                if let Some(h) = self.halted() {
+                    let at = match h.stack.last() { Some(runner::Here::Step(t, _)) => t.clone(), Some(runner::Here::Line(r, n)) => tf!("{r}, line {n}"; r = r, n = n), None => String::new() };
+                    (tf!("Paused at {at}"; at = at), look().warn)
+                } else {
+                (tf!("{who}{} · test {} of {}{} · {}", s.suite, s.number, s.total, if s.failed > 0 { tf!(" · {} with errors", s.failed) } else { String::new() }, time(s.total_seconds); who = who), if mine { look().strong } else { look().warn })
+                }
+            }
+            (Some(r), None) => match r.end.as_ref().unwrap() {
+                End::Done(true) => (tf!("{}: everything right, {}", self.running.title, plan_ui::count(self.running.results.len(), "test", "tests")), look().good),
+                End::Done(false) => {
+                    let bad = self.running.results.iter().filter(|r| !r.errors().is_empty()).count();
+                    let skipped = self.running.results.iter().filter(|r| r.skipped).count();
+                    let left = if skipped > 0 { tf!(", {skipped} not run"; skipped = skipped) } else { String::new() };
+                    (tf!("{}: {bad} of {} tests with errors{left}", self.running.title, self.running.results.len(); bad = bad, left = left), look().bad)
+                }
+                End::Busy(why) => (tf!("Not launched: {why}. Nothing was touched"; why = why), look().warn),
+                End::Failed(why) => (tf!("It could not be run: {why}"; why = why), look().bad),
+                End::Stopped => (tf!("{}: stopped", self.running.title), look().warn),
+            },
+            (None, None) => (t!("There is no run in progress").into(), look().dim),
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(state).font(FontId::new(15.0, theme::bold())).color(shade));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::tool(ui, icon::CLOSE, t!("Close¦button"), "", true) {
+                    self.running.shown = false;
+                }
+                if let Some(folder) = self.last_log() {
+                    if ui.add(theme::main_button(icon::REPORT, t!("See the log"))).clicked() {
+                        self.open_log(&folder);
+                    }
+                }
+            });
+        });
+        if let Some(s) = &live {
+            let part = s.finished.len() as f32 / s.total.max(1) as f32;
+            ui.add(egui::ProgressBar::new(part).desired_height(4.0).fill(if s.failed > 0 { look().bad } else { look().good }));
+        }
+        ui.add_space(4.0);
+        let room = ui.available_size();
+        ui.horizontal_top(|ui| {
+            let part = |ui: &mut Ui, width: f32, add: &mut dyn FnMut(&mut Ui)| {
+                ui.allocate_ui_with_layout(egui::vec2(width, room.y), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(width);
+                    add(ui);
+                });
+            };
+            let tests = room.x * 0.32;
+            let halted = self.halted().is_some();
+            part(ui, if halted { room.x * 0.22 } else { tests }, &mut |ui| if halted { self.halt_stack(ui) } else { self.run_tests(ui, live.as_ref()) });
+            ui.add_space(8.0);
+            let Some(s) = &live else {
+                let rest = ui.available_width();
+                return part(ui, rest, &mut |ui| self.run_errors(ui));
+            };
+            // The picture takes what its height lets it, and the messages the rest.
+            let picture = self.running.picture.as_ref().map(|t| (t.clone(), t.resolution_vec2()));
+            let wide = picture.as_ref().map_or(0.0, |(_, size)| (room.y * size.x / size.y.max(1.0)).min(room.x * 0.36));
+            let rest = ui.available_width() - wide - 14.0;
+            part(ui, rest, &mut |ui| if halted { self.halt_values(ui) } else { run_log(ui, s) });
+            if let Some((t, _)) = &picture {
+                ui.add(egui::Image::new(t).max_size(egui::vec2(wide, room.y)).maintain_aspect_ratio(true).corner_radius(4.0));
+            }
+        });
+    }
+
+    /// Tests that have finished, and the one running.
+    fn run_tests(&mut self, ui: &mut Ui, live: Option<&Status>) {
+        let done: Vec<(String, usize, f64, bool)> = match live {
+            Some(s) => s.finished.iter().map(|(n, e, t)| (n.clone(), *e, *t, false)).collect(),
+            None => self.running.results.iter().map(|r| (format!("{} · {}", r.project, r.name), r.errors().len(), r.seconds, r.skipped)).collect(),
+        };
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ScrollArea::vertical().id_salt("run tests").auto_shrink(false).stick_to_bottom(live.is_some()).show(ui, |ui| {
+            for (name, errors, seconds, skipped) in &done {
+                let mut line = Line::default();
+                if *skipped {
+                    line.plain(name, look().faint).small(t!("   not run¦row"), look().faint);
+                    theme::row(ui, Row::flat(icon::DISABLE, look().faint, line));
+                    continue;
+                }
+                line.plain(name, look().text);
+                if *errors > 0 {
+                    line.plain(&format!("   {errors} {}", if *errors == 1 { "error" } else { t!("errors") }), look().bad);
+                }
+                line.small(&format!("   {}", time(*seconds)), look().faint);
+                theme::row(ui, if *errors > 0 { Row::flat(icon::FAILED, look().bad, line) } else { Row::flat(icon::DONE, look().good, line) });
+            }
+            if let Some(s) = live {
+                let mut line = Line::default();
+                line.strong(&s.test, look().strong).small(t!("   running"), look().accent);
+                theme::row(ui, Row::flat(icon::PLAY, look().accent, line));
+            }
+        });
+    }
+
+    /// Errors of the run, each one leading to its step.
+    fn run_errors(&mut self, ui: &mut Ui) {
+        if self.running.failures.is_empty() {
+            return;
+        }
+        ui.label(RichText::new(t!("Click an error to go to its step")).small().color(look().dim));
+        let mut chosen = None;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ScrollArea::vertical().id_salt("run errors").auto_shrink(false).show(ui, |ui| {
+            for (i, f) in self.running.failures.iter().enumerate() {
+                let r = &self.running.results[f.test];
+                let mut line = Line::default();
+                line.plain(&r.log[f.line].text, look().text).small(&format!("   {}", r.name), look().faint);
+                let done = theme::row(ui, Row::flat(icon::ERROR, look().bad, line));
+                if done.response.clicked() {
+                    chosen = Some(i);
+                }
+                done.response.on_hover_ui_at_pointer(|ui| {
+                    ui.set_max_width(620.0);
+                    ui.label(RichText::new(format!("{} · {}", r.project, r.name)).small().color(look().dim));
+                    ui.label(&r.log[f.line].text);
+                });
+            }
+        });
+        if let Some(i) = chosen {
+            if let Err(e) = self.go_to_error(i) {
+                self.message = Some((false, e));
+            }
+        }
+    }
+
+    fn go_to_error(&mut self, i: usize) -> Result<(), String> {
+        let f = self.running.failures.get(i).ok_or(t!("that error is no longer there"))?;
+        let (result, line) = (self.running.results[f.test].clone(), f.line);
+        self.session.suite.as_ref().filter(|s| file_id(&s.path) == file_id(&self.running.suite)).ok_or(t!("those errors are of another suite"))?;
+        self.go_to_line(&result, line)
+    }
+
+    /// The step that a line of the log of a test is about.
+    pub(super) fn go_to_line(&mut self, result: &TestResult, line: usize) -> Result<(), String> {
+        let suite = self.session.suite.as_ref().ok_or(t!("no suite is open"))?;
+        let p = suite.projects.iter().position(|p| p.name == result.project).ok_or(t!("the project is no longer in the suite"))?;
+        let project = &suite.projects[p];
+        fn find(items: &[TestItem], names: &str) -> Option<Vec<usize>> {
+            items.iter().enumerate().find_map(|(i, item)| {
+                if item.name == names {
+                    return Some(vec![i]);
+                }
+                let rest = names.strip_prefix(&item.name)?.strip_prefix(" / ")?;
+                find(&item.children, rest).map(|r| [&[i], &r[..]].concat())
+            })
+        }
+        let path = find(&project.items, &result.name).ok_or(t!("the test is no longer in the project"))?;
+        let found = match project.item(&path).and_then(|i| project.target(i)) {
+            Some(Target::Keyword(k)) => trace::locate(project, &k.path, &result.log, line),
+            _ => None,
+        };
+        // It may have happened in another test, called by this one.
+        let own = found.as_ref().and_then(|f| project.target(project.item(&path)?).map(|t| matches!(t, Target::Keyword(k) if file_id(&k.path) == file_id(&f.file)))).unwrap_or(true);
+        let called = found.as_ref().filter(|_| !own).and_then(|f| project.keywords.iter().position(|k| file_id(&k.path) == file_id(&f.file)));
+        let text = result.log[line].text.clone();
+        match called {
+            Some(k) => {
+                self.choose(Chosen::Keyword(p, k));
+            }
+            None => self.open_item(p, &path),
+        }
+        let steps = found.map(|f| f.steps).unwrap_or_default();
+        self.step = steps.first().cloned();
+        self.follow = self.step.is_some();
+        self.message = Some((false, match steps.len() {
+            0 => tf!("It is not known which step it is: {text}"; text = text),
+            1 => text,
+            n => tf!("It is one of {n} similar steps, this is the first one: {text}"; n = n, text = text),
+        }));
+        self.offer_from(result, line, steps.len() == 1);
+        Ok(())
+    }
+}

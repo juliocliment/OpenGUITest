@@ -1,0 +1,590 @@
+<Steps>
+	<Step Id="click">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Clicks at point (%p1, %p2) of the &apos;%n&apos; object." Action="Click">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="ClientX" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="ClientY" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="double-click">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Double-clicks at point (%p1, %p2) of the &apos;%n&apos; object." Action="DblClick">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="ClientX" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="ClientY" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="button">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Clicks the &apos;%n&apos; button." Action="ClickButton">
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="write">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Enters the text %p1 in the &apos;%n&apos; text editor." Action="SetText">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Text" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="keys">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Enters %p1 in the &apos;%n&apos; object." Action="Keys">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Keys" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="choose">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Selects the %p1 item of the &apos;%n&apos; combo box." Action="ClickItem">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Item" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="check-box">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Sets the state of the &apos;%n&apos; check box to %p1." Action="ClickButton">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="State" DefVarType="12" ParamType="{2B146992-A675-4CF3-9B71-7EE4A1CA11B2}" Expression="cbChecked" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="tab">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Selects the %p1 tab of the &apos;%n&apos; tab control." Action="ClickTab">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Item" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="focus">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Sets focus to the specified Window object." Action="SetFocus">
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="clear">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Action="Clear">
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="cell">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Clicks the &apos;%n&apos; grid cell at row %p1, column %p2." Action="ClickCell">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Row" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Column" DefVarType="12" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="double-cell">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Double-clicks the &apos;%n&apos; grid cell at row %p1, column %p2." Action="DblClickCell">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Row" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Column" DefVarType="12" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="wait-property">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Delays the script execution until the specified property equals the specified value or until the specified time limit elapses." Action="WaitProperty">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="PropertyName" DefVarType="8" VarType="8" ValueType="6" ValueValue="Visible" />
+					<Parameter Name="PropertyValue" DefVarType="12" VarType="11" ValueType="7" ValueValue="True" />
+					<Parameter Name="WaitTime" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="10000" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="right-click">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Clicks the &apos;%n&apos; object with the right mouse button." Action="ClickR">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="ClientX" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="ClientY" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="hover">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Place mouse pointer over the specified control (relative position)." Action="HoverMouse">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="ClientX" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="ClientY" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="drag">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Simulates a left-button mouse drag in a window or control as specified (start position relative to client area, distance in pixels, shift keys)." Action="Drag">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="ClientX" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="ClientY" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="toX" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="toY" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="wheel">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Rotates the mouse wheel to %p1 over the &apos;%n&apos; object." Action="MouseWheel">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Delta" DefVarType="3" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="choose-at">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Clicks at point (%p2, %p3) of the %p1 item of the &apos;%n&apos; list box." Action="ClickItemXY">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Item" DefVarType="12" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="X" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Y" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="select">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Action="SelectItem">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="header">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Clicks the header of the %p1 column of the %n grid." Action="ClickColumnHeader">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Column" DefVarType="12" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Shift" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0">
+						<Values IsEnum="True">
+							<Value Type="1" Value="0" Text="skNoShift" />
+							<Value Type="1" Value="8192" Text="skShift" />
+							<Value Type="1" Value="32768" Text="skAlt" />
+							<Value Type="1" Value="16384" Text="skCtrl" />
+						</Values>
+					</Parameter>
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="set-checked">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Action="SetChecked">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter DefVarType="11" VarType="11" ValueType="7" ValueValue="True" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="unfocus">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Action="RemoveFocus">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter DefVarType="11" VarType="11" ValueType="7" ValueValue="False" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="front">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Action="BringToFront">
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="activate">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Activates the &apos;%n&apos; window." Action="Activate">
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="close">
+		<Operation Type="{575D0372-CCEB-4D0F-AFE8-D2004F108913}">
+			<Data Description="Closes the specified Window object." Action="Close">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="WaitTimeout" DefVarType="3" DefValueType="1" DefValueValue="2000" VarType="3" ValueType="1" ValueValue="2000" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="menu">
+		<Operation Type="{CE294ABA-E13B-4B94-AFC8-FA8F4249123D}">
+			<Data Description="Moves the mouse cursor to the menu item specified and then simulates a single click." Action="Click" MenuType="2" PreferredMenu="PopupMenu">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Item" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="check-property">
+		<Operation Type="{2F0A05A2-4ECD-47CE-A12B-9843A308F2DC}">
+			<Data Description="Checks whether the %p2 property of the %p1 object %p3 %p4.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Object" DefVarType="12" ParamType="{FC0DF733-E97F-46DD-8307-EA4DFF891298}" Expression="@object" />
+					<Parameter Name="Property" DefVarType="8" VarType="8" ValueType="6" ValueValue="wText" />
+					<Parameter Name="Condition" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Value" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="CaseSensitive" DefVarType="11" DefValueType="7" DefValueValue="True" VarType="11" ValueType="7" ValueValue="True" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="run-app">
+		<Operation Type="{66F32D5F-A5DB-420E-9CB4-3DB7CADE2692}">
+			<Data Description="Runs the &quot;@app&quot; tested application." TestedApp="@app">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Count" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+					<Parameter Name="IgnoreRunning" DefVarType="11" DefValueType="7" DefValueValue="False" VarType="11" ValueType="7" ValueValue="False" />
+					<Parameter Name="Timeout" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="check-table">
+		<Operation Type="{29FFF95E-2F7A-4F60-9DCD-35FFD1DD1716}">
+			<Data Description="Compares the %n Stores item with the contents of the control." Checkpoint="@name" />
+		</Operation>
+	</Step>
+	<Step Id="check-picture">
+		<Operation Type="{5006C6DA-7702-45C5-B4BB-DCBD0DC7B03E}">
+			<Data Description="Compares the %n Stores item with the image of the %p1 object." Checkpoint="@picture">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Picture" DefVarType="12" ParamType="{FC0DF733-E97F-46DD-8307-EA4DFF891298}" Expression="@object" />
+					<Parameter Name="Transparent" DefVarType="11" DefValueType="7" DefValueValue="False" VarType="11" ValueType="7" ValueValue="False" />
+					<Parameter Name="Mouse" DefVarType="11" DefValueType="7" DefValueValue="False" VarType="11" ValueType="7" ValueValue="False" />
+					<Parameter Name="PixelTolerance" DefVarType="3" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="ColorTolerance" DefVarType="3" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Mask" DefVarType="12" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="if">
+		<Operation Type="{EEDC9229-5F2A-4450-980E-7EB218C67090}">
+			<Data LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+				<Root Type="1" Operator="0">
+					<Left DefVarType="0" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" />
+					<Right DefVarType="0" VarType="11" ValueType="7" ValueValue="True" />
+				</Root>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="if-object">
+		<Operation Type="{A41774FA-ACCE-483C-B514-F3AA3A8769B3}">
+			<Data CheckMode="{C0FB15D7-53C7-4B48-9884-40E3E994D35A}">
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="else">
+		<Operation Type="{92F2155F-410E-4D93-B7B3-684BA934382B}">
+			<Data />
+		</Operation>
+	</Step>
+	<Step Id="while">
+		<Operation Type="{BE98E2BD-F90C-4DA4-8914-6D6246ED3CAC}">
+			<Data LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+				<Root Type="1" Operator="0">
+					<Left DefVarType="0" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" />
+					<Right DefVarType="0" VarType="11" ValueType="7" ValueValue="True" />
+				</Root>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="for">
+		<Operation Type="{60B8EBE8-9B0C-4A7B-A452-229144AEA05B}">
+			<Data>
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Loop Variable" DefVarType="0" ParamType="{83D6F80C-4323-4034-92E3-FD2A65D2E6FC}" VariableType="4" VariableName="@variable">
+						<Restrictions>
+							<PermittedType Key="{83D6F80C-4323-4034-92E3-FD2A65D2E6FC}" />
+						</Restrictions>
+					</Parameter>
+					<Parameter Name="Start Value" DefVarType="0" VarType="3" ValueType="1" ValueValue="1" />
+					<Parameter Name="End Value" DefVarType="0" VarType="3" ValueType="1" ValueValue="10" />
+					<Parameter Name="Step" DefVarType="0" VarType="3" ValueType="1" ValueValue="1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="set-variable">
+		<Operation Type="{6F20B0D8-E0CF-47FF-A68B-3E3672DD0CB0}">
+			<Data VariableType="4" VariableName="@variable">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="NewValue" DefVarType="0" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="delay">
+		<Operation Type="{6A1B4CEE-4FB8-46E2-BFBD-403C84342301}">
+			<Data Description="Delays the test execution for the specified time period.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="ms" DefVarType="3" VarType="3" ValueType="1" ValueValue="1000" />
+					<Parameter Name="Str" DefVarType="8" DefValueType="6" DefValueValue="" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="comment">
+		<Operation Type="{5B065688-A7F9-41DE-BA45-BF23B8116C41}">
+			<Data Comment="" />
+		</Operation>
+	</Step>
+	<Step Id="group">
+		<Operation Type="{D993D251-65A9-4BED-A2EC-C2AC83739BAD}">
+			<Data GroupName="" />
+		</Operation>
+	</Step>
+	<Step Id="message">
+		<Operation Type="{BFB3C418-1303-46B3-9B24-3624AB5EB529}">
+			<Data Description="Posts an information message to the test log." MessageType="0">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="MessageText" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="AdditionalInformation" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Priority" DefVarType="12" DefValueType="1" DefValueValue="300" VarType="3" ValueType="1" ValueValue="300">
+						<Values IsEnum="True">
+							<Value Type="1" Value="100" Text="pmLowest" />
+							<Value Type="1" Value="200" Text="pmLower" />
+							<Value Type="1" Value="300" Text="pmNormal" />
+							<Value Type="1" Value="400" Text="pmHigher" />
+							<Value Type="1" Value="500" Text="pmHighest" />
+						</Values>
+					</Parameter>
+					<Parameter Name="Attrib" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="Picture" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="FolderId" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="error">
+		<Operation Type="{BFB3C418-1303-46B3-9B24-3624AB5EB529}">
+			<Data Description="Posts an error to the test log." MessageType="1">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="MessageText" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="AdditionalInformation" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Priority" DefVarType="12" DefValueType="1" DefValueValue="300" VarType="3" ValueType="1" ValueValue="300">
+						<Values IsEnum="True">
+							<Value Type="1" Value="100" Text="pmLowest" />
+							<Value Type="1" Value="200" Text="pmLower" />
+							<Value Type="1" Value="300" Text="pmNormal" />
+							<Value Type="1" Value="400" Text="pmHigher" />
+							<Value Type="1" Value="500" Text="pmHighest" />
+						</Values>
+					</Parameter>
+					<Parameter Name="Attrib" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="Picture" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="FolderId" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="warning">
+		<Operation Type="{BFB3C418-1303-46B3-9B24-3624AB5EB529}">
+			<Data Description="Posts a warning to the test log." MessageType="2">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="MessageText" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="AdditionalInformation" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Priority" DefVarType="12" DefValueType="1" DefValueValue="300" VarType="3" ValueType="1" ValueValue="300">
+						<Values IsEnum="True">
+							<Value Type="1" Value="100" Text="pmLowest" />
+							<Value Type="1" Value="200" Text="pmLower" />
+							<Value Type="1" Value="300" Text="pmNormal" />
+							<Value Type="1" Value="400" Text="pmHigher" />
+							<Value Type="1" Value="500" Text="pmHighest" />
+						</Values>
+					</Parameter>
+					<Parameter Name="Attrib" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="Picture" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="FolderId" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="event">
+		<Operation Type="{BFB3C418-1303-46B3-9B24-3624AB5EB529}">
+			<Data Description="Posts an event to the test log." MessageType="3">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="MessageText" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="AdditionalInformation" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Priority" DefVarType="12" DefValueType="1" DefValueValue="300" VarType="3" ValueType="1" ValueValue="300">
+						<Values IsEnum="True">
+							<Value Type="1" Value="100" Text="pmLowest" />
+							<Value Type="1" Value="200" Text="pmLower" />
+							<Value Type="1" Value="300" Text="pmNormal" />
+							<Value Type="1" Value="400" Text="pmHigher" />
+							<Value Type="1" Value="500" Text="pmHighest" />
+						</Values>
+					</Parameter>
+					<Parameter Name="Attrib" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="Picture" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="FolderId" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="open-folder">
+		<Operation Type="{28D3E73B-A718-4E67-96A3-4C49D5D4B340}">
+			<Data Description="Creates a log folder and makes it the current folder to which messages will be posted. This folder can contain messages of different types as well as subfolders.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="MessageText" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="AdditionalInformation" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Priority" DefVarType="12" DefValueType="1" DefValueValue="300" VarType="3" ValueType="1" ValueValue="300">
+						<Values IsEnum="True">
+							<Value Type="1" Value="100" Text="pmLowest" />
+							<Value Type="1" Value="200" Text="pmLower" />
+							<Value Type="1" Value="300" Text="pmNormal" />
+							<Value Type="1" Value="400" Text="pmHigher" />
+							<Value Type="1" Value="500" Text="pmHighest" />
+						</Values>
+					</Parameter>
+					<Parameter Name="Attrib" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="OwnerFolderId" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="close-folder">
+		<Operation Type="{56B7409E-809F-4569-B55F-35534DDD66FF}">
+			<Data Description="Pops the folder that is currently at the top of the folder stack out of the stack. This makes the folder that will become the top of the stack the default folder of the test log." />
+		</Operation>
+	</Step>
+	<Step Id="code">
+		<Operation Type="{DCEB53DA-FEB9-4BC3-93B2-33BCD89569F5}">
+			<Data Description="Executes the specified code snippet." LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" CodeExpression="" />
+		</Operation>
+	</Step>
+	<Step Id="stop">
+		<Operation Type="{792A19F3-4764-463F-B326-ECE40D9596DB}">
+			<Data Description="Stops running the project tests and posts the specified error string to the log.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="CurrentTestOnly" DefVarType="0" DefValueType="7" DefValueValue="False" VarType="11" ValueType="7" ValueValue="True" />
+					<Parameter Name="ErrorMessage" DefVarType="0" DefValueType="6" DefValueValue="" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="return">
+		<Operation Type="{80DF6CF2-7793-4928-B7D9-A658325637B1}">
+			<Data>
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Return Value" DefVarType="0" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+</Steps>

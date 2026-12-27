@@ -1,0 +1,147 @@
+//! Settings of a project (`settings` of a `.mds`) that are worth changing. TestComplete keeps more than a hundred, and nearly
+//! all of them are the same in all the projects.
+
+use crate::edit::read;
+use crate::keyword::{Field, Format};
+use crate::xml::{Doc, Edit};
+use roxmltree::Node;
+
+type P<T> = Result<T, String>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Errors,
+    Runtime,
+    Unexpected,
+    Overlapping,
+}
+
+/// One of them: how it is called in the file and in TestComplete, and its place in its window.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Known {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub group: Group,
+    /// Another setting, of older versions, that says whether it stops: it always goes with this one.
+    also: Option<&'static str>,
+}
+
+const fn known(id: &'static str, name: &'static str, group: Group, also: Option<&'static str>) -> Known {
+    Known { id, name, group, also }
+}
+
+pub const AUTO_WAIT: &str = "Playback_Runtime_AutoWaitTimeout";
+
+pub const KNOWN: [Known; 7] = [
+    known(AUTO_WAIT, "Auto-wait timeout", Group::Runtime, None),
+    known("Playback_Runtime_DelayBetweenEvents", "Delay between events", Group::Runtime, None),
+    known("Playback_ErrHandling_OnError", "On error", Group::Errors, Some("Playback_StopOnError")),
+    known("Playback_ErrHandling_OnObjectRecognitionError", "On object recognition error", Group::Errors, Some("Playback_StopOnObjectRecognitionError")),
+    known("Playback_UnexpectedWndHandling_IgnoreUnexpectedWindow", "Ignore unexpected window", Group::Unexpected, None),
+    known("Playback_UnexpectedWndHandling_StopExecution", "Stop execution", Group::Unexpected, None),
+    known("Playback_OverlappingWindow_IgnoreOverlappingWindow", "Ignore overlapping window", Group::Overlapping, None),
+];
+
+#[derive(Debug, Clone)]
+pub struct Property {
+    pub known: &'static Known,
+    /// A number, `True` or `False`, or the position of one of its `choices`.
+    pub field: Field,
+}
+
+fn setting<'a, 'b>(root: Node<'a, 'b>, id: &str) -> Option<Node<'a, 'b>> {
+    root.children().find(|n| n.has_tag_name("settings"))?.children().find(|n| n.has_tag_name("setting") && n.attribute("name") == Some(id))
+}
+
+/// Those that a project has.
+pub fn all(doc: &Doc) -> Vec<Property> {
+    doc.read(|root, offset| {
+        KNOWN.iter().filter_map(|known| {
+            let n = setting(root, known.id)?;
+            let field = match n.attribute("type")? {
+                "1" => Field::attribute(n, offset, "value", known.id, Format::Bool)?,
+                "2" => Field::attribute(n, offset, "value", known.id, Format::Int)?,
+                "6" => {
+                    let rows = n.descendants().filter(|r| r.has_tag_name("row")).enumerate();
+                    let mut field = Field::attribute(n, offset, "rowIndex", known.id, Format::Int)?;
+                    field.choices = rows.map(|(i, r)| (i.to_string(), r.attribute("val0").unwrap_or("").to_string())).collect();
+                    field
+                }
+                _ => return None,
+            };
+            Some(Property { known, field })
+        }).collect()
+    })
+}
+
+/// Changes one, and what goes with it.
+pub fn set(doc: &Doc, property: &Property, value: &str) -> P<Vec<Edit>> {
+    let field = &property.field;
+    if field.format == Format::Int && value.trim().parse::<u32>().ok().filter(|n| *n <= i32::MAX as u32).is_none() {
+        return Err(t!("it has to be a whole number, 0 or more").into());
+    }
+    if !field.choices.is_empty() && !field.choices.iter().any(|(i, _)| i == value.trim()) {
+        return Err(t!("it is not one of the options").into());
+    }
+    let mut edits = field.set(value.trim())?;
+    if let Some(also) = property.known.also {
+        // The first choice of all of them is to go on.
+        let stops = if value.trim() == "0" { "False" } else { "True" };
+        edits.extend(read(doc, |root, lines| {
+            let a = setting(root, also).and_then(|n| n.attribute_node("value")).filter(|a| a.value() != stops);
+            Ok(a.map(|a| Edit { range: a.range_value().start + lines.offset..a.range_value().end + lines.offset, text: stops.into() }).into_iter().collect::<Vec<_>>())
+        })?);
+    }
+    Ok(edits)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROJECT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Root>
+	<settings key="{S}">
+		<setting name="Playback_ErrHandling_OnError" type="6" rowIndex="1" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+			</data>
+		</setting>
+		<setting name="Playback_OverlappingWindow_IgnoreOverlappingWindow" type="1" value="True" />
+		<setting name="Playback_Runtime_AutoWaitTimeout" type="2" value="5000" />
+		<setting name="Playback_StopOnError" type="1" value="True" />
+	</settings>
+</Root>
+"#;
+
+    fn doc() -> Doc {
+        let mut d = Doc::create(std::path::Path::new("P.mds"));
+        d.apply(vec![Edit { range: 0..0, text: PROJECT.into() }]).unwrap();
+        d
+    }
+
+    #[test]
+    fn the_settings_of_a_project_are_changed() {
+        let read = |d: &Doc| all(d).iter().map(|p| (p.known.name, p.field.value.clone())).collect::<Vec<_>>();
+        assert_eq!(read(&doc()), [("Auto-wait timeout", "5000".to_string()), ("On error", "1".into()), ("Ignore overlapping window", "True".into())]);
+        assert_eq!(all(&doc())[1].field.choices[1], ("1".to_string(), "Stop project".to_string()));
+        for (i, value, changes) in [
+            (0, "8000", &[("value=\"5000\"", "value=\"8000\"")][..]), (2, "False", &[("IgnoreOverlappingWindow\" type=\"1\" value=\"True\"", "IgnoreOverlappingWindow\" type=\"1\" value=\"False\"")]),
+            // Both at the same time, as TestComplete keeps them.
+            (1, "0", &[("rowIndex=\"1\"", "rowIndex=\"0\""), ("StopOnError\" type=\"1\" value=\"True\"", "StopOnError\" type=\"1\" value=\"False\"")]),
+        ] {
+            let mut d = doc();
+            let edits = set(&d, &all(&d)[i], value).unwrap();
+            d.apply(edits).unwrap();
+            assert_eq!(d.text(), changes.iter().fold(PROJECT.to_string(), |t, (a, b)| t.replace(a, b)));
+        }
+        let d = doc();
+        for (i, bad) in [(0, "-1"), (0, "5 s"), (0, ""), (1, "2"), (2, "quizá")] {
+            assert!(set(&d, &all(&d)[i], bad).is_err(), "{bad}");
+        }
+    }
+}

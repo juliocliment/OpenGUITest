@@ -1,0 +1,598 @@
+//! The window that adds something: new, or that already exists. It is always the same one, and what it offers, and what is chosen when it opens,
+//! depend on where it is asked for.
+
+use super::*;
+use eframe::egui::vec2;
+use lists_ui::{Asking, Change};
+use openguitest_studio::suite::ExtraKind;
+
+/// What can be created, as TestComplete calls it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum New {
+    Suite,
+    Project,
+    Test,
+    Script,
+    Table,
+    App,
+    Region,
+    Map,
+}
+
+impl New {
+    /// Its icon, its colour, its name, what it is, and how the first one is called.
+    pub fn about(self) -> (&'static str, Color32, &'static str, &'static str, &'static str) {
+        match self {
+            New::Suite => (icon::SUITE, look().accent, "Project Suite", t!("Several projects that run in order"), "Suite"),
+            New::Project => (icon::PROJECT, look().warn, "Project", t!("A project, with its plan, its name mapping and its programs"), "Project"),
+            New::Test => (icon::TEST, look().accent, "Keyword Test", t!("A test made of steps, which are added, dragged or recorded"), "Test"),
+            New::Script => (icon::CODE, look().violet, "Script Unit", t!("A script with routines, in DelphiScript"), "Unit"),
+            New::Table => (icon::TABLE, look().good, "Table", t!("A table with what there has to be in a grid or a list"), "Table"),
+            New::App => (icon::APPS, look().accent, "Tested Application", t!("A program that the tests open: the tested one, or another one that is needed"), ""),
+            New::Region => (icon::PICTURE, look().accent, "Region", t!("A .png picture to compare the screen with"), ""),
+            New::Map => (icon::CONTROL, look().accent, "Name Mapping", t!("The name mapping: how the controls that the tests use are recognised"), "NameMapping"),
+        }
+    }
+}
+
+/// The two sides of the window.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Side {
+    New,
+    Old,
+}
+
+/// The window, from where it has been opened, and what is chosen in it.
+pub(super) struct Adding {
+    node: Node,
+    pub kinds: Vec<New>,
+    pub now: New,
+    pub side: Side,
+    /// The name that it gave. Another one has been typed when it is not this one.
+    given: String,
+    /// Why nothing new of this kind can be made here.
+    refused: Option<String>,
+    /// What there is around of each kind, looked for when it is seen.
+    found: HashMap<New, Vec<(String, PathBuf)>>,
+    search: String,
+    at: usize,
+    fresh: bool,
+    pub marked: Vec<PathBuf>,
+    /// The row with the cursor: it is the one that is taken without any marked.
+    pointed: Option<PathBuf>,
+    /// The tests go to the plan too.
+    pub plan: bool,
+    error: Option<String>,
+}
+
+impl Studio {
+    /// What can be created in a place of the tree.
+    pub(super) fn new_in(&self, node: &Node) -> Vec<New> {
+        let Some(p) = lists_ui::project_of(node) else { return if *node == Node::Suite { vec![New::Project] } else { vec![] } };
+        let Some(project) = self.projects().get(p) else { return vec![] };
+        let kind = |e: &usize| project.extras.get(*e).map(|x| x.kind);
+        match node {
+            Node::Project(_) => self.new_in_project(p),
+            Node::Tests(_) | Node::Folder(..) | Node::Item(..) | Node::Keyword(..) => vec![New::Test],
+            Node::Parts(_, ListKind::Scripts) => vec![New::Script],
+            Node::Parts(..) => vec![New::Table],
+            Node::Stores(_) => vec![New::Table, New::Region],
+            Node::Extra(_, e) if kind(e) == Some(ExtraKind::Apps) => vec![New::App],
+            Node::Extra(_, e) if kind(e) == Some(ExtraKind::Regions) => vec![New::Region],
+            _ => vec![],
+        }
+    }
+
+    fn new_in_project(&self, p: usize) -> Vec<New> {
+        let Some(project) = self.projects().get(p) else { return vec![] };
+        let mut out = vec![New::Test, New::Script, New::Table, New::App, New::Region];
+        // Only what it does not have: there is one for the whole project.
+        if project.maps.is_empty() {
+            out.push(New::Map);
+        }
+        out
+    }
+
+    /// Opens the window for a place of the tree. With `all`, with everything that its project can have, and what is being seen chosen.
+    pub(super) fn add_in(&mut self, node: &Node, all: bool, side: Option<Side>) {
+        let kinds = self.kinds_in(node, all);
+        let seen = match &self.chosen {
+            Some(Chosen::Part(_, ListKind::Scripts, _)) => Some(New::Script),
+            Some(Chosen::Part(..)) => Some(New::Table),
+            Some(Chosen::Extra(p, e)) => match self.projects().get(*p).and_then(|p| p.extras.get(*e)).map(|x| x.kind) {
+                Some(ExtraKind::Apps) => Some(New::App),
+                Some(ExtraKind::Regions) => Some(New::Region),
+                _ => None,
+            },
+            _ => None,
+        };
+        let first = seen.filter(|k| all && kinds.contains(k)).or(kinds.first().copied());
+        if let Some(kind) = first {
+            self.add(node.clone(), kinds, kind, side);
+        }
+    }
+
+    /// The same, with one of the things chosen. Without a side, on the one that is usually wanted.
+    pub(super) fn add(&mut self, node: Node, kinds: Vec<New>, kind: New, side: Option<Side>) {
+        self.message = None;
+        let plan = matches!(node, Node::Project(_) | Node::Item(..));
+        let mut a = Adding { node, kinds, now: kind, side: Side::New, given: String::new(), refused: None, found: HashMap::new(), search: String::new(), at: 0, fresh: true, marked: vec![], pointed: None, plan, error: None };
+        self.asking = self.begin(&mut a, None);
+        a.side = side.unwrap_or(match kind {
+            // The projects are usually there already.
+            New::Project if !self.around(&mut a).is_empty() => Side::Old,
+            k if exists(k) => Side::Old,
+            _ => Side::New,
+        });
+        self.creating = Some(a);
+    }
+
+    /// The window with something that is made from another one.
+    pub(super) fn add_copy(&mut self, node: &Node, kind: New, asking: Asking) {
+        self.add(node.clone(), vec![kind], kind, Some(Side::New));
+        if let Some(a) = &mut self.creating {
+            a.given = asking.name().to_string();
+        }
+        self.asking = Some(asking);
+    }
+
+    /// What is asked for to make one of the chosen kind, with a name that has been typed or one that is free. A program is not made here.
+    fn begin(&self, a: &mut Adding, typed: Option<String>) -> Option<Asking> {
+        a.given = self.free_new_name(a.now, lists_ui::project_of(&a.node));
+        a.refused = None;
+        if exists(a.now) {
+            return None;
+        }
+        self.lists_asking(&a.node, a.now, typed.unwrap_or_else(|| a.given.clone())).map_err(|e| a.refused = Some(e)).ok()
+    }
+
+    /// What there is around of the chosen kind and is not here yet.
+    fn around<'a>(&self, a: &'a mut Adding) -> &'a [(String, PathBuf)] {
+        let p = lists_ui::project_of(&a.node);
+        a.found.entry(a.now).or_insert_with(|| match (a.now, p) {
+            (New::Suite, _) => {
+                let mut all = self.recent.suites.clone();
+                all.extend(self.session.suite.iter().flat_map(|s| suite::siblings(&s.path)).chain(self.offered.iter().cloned()));
+                // The one that is open is already here.
+                let mut seen: HashSet<PathBuf> = self.session.suite.iter().map(|s| file_id(&s.path)).collect();
+                all.retain(|f| seen.insert(file_id(f)));
+                all.into_iter().map(|f| (name_of(&f), f)).collect()
+            }
+            (New::Project, _) => self.session.projects_near().into_iter().map(|f| (name_of(&f), f)).collect(),
+            (New::App, Some(p)) => self.session.programs_near(p),
+            (New::Region, Some(p)) => self.session.pictures_near(p),
+            (New::Map, Some(_)) => self.session.maps_near(),
+            (kind, Some(p)) => list_of(kind).map(|k| self.session.parts_near(p, &[k]).into_iter().map(|x| (x.1, x.2)).collect()).unwrap_or_default(),
+            _ => vec![],
+        })
+    }
+
+    /// `Test1`, or the first one that is free.
+    fn free_new_name(&self, kind: New, p: Option<usize>) -> String {
+        let base = kind.about().4;
+        let project = p.and_then(|p| self.projects().get(p));
+        let of = |list: fn(&Project) -> Vec<&str>| project.map(list).unwrap_or_default();
+        let taken: Vec<&str> = match kind {
+            New::Suite | New::App | New::Region => vec![],
+            New::Map => return base.into(),
+            New::Project => self.projects().iter().map(|p| p.name.as_str()).collect(),
+            New::Test => of(|p| p.keywords.iter().map(|k| k.name.as_str()).collect()),
+            New::Script => of(|p| p.scripts.iter().map(|k| k.name.as_str()).collect()),
+            New::Table => of(|p| p.tables.iter().map(|k| k.name.as_str()).collect()),
+        };
+        if base.is_empty() { String::new() } else { (1..).map(|n| format!("{base}{n}")).find(|n| !taken.iter().any(|t| t.eq_ignore_ascii_case(n))).unwrap() }
+    }
+
+    pub(super) fn adding_window(&mut self, ctx: &egui::Context, mut a: Adding, mut asking: Option<Asking>) {
+        let suite = a.now == New::Suite;
+        let title = match lists_ui::project_of(&a.node).and_then(|p| self.projects().get(p)) {
+            _ if suite => t!("Open or create a suite").to_string(),
+            Some(p) => tf!("Add to {}", p.name),
+            None => t!("Add to the suite").into(),
+        };
+        let (symbol, shade, _, about, _) = a.now.about();
+        let high = (ctx.content_rect().height() - 250.0).clamp(250.0, 430.0);
+        let (mut accept, mut cancel, mut disk, mut one, mut kind, mut side) = (false, false, false, None, None, None);
+        let (_, leave) = dialog_ui::dialog(ctx, "new", 1000.0, dialog_ui::Head { icon: symbol, shade, title: &title, about }, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.allocate_ui_with_layout(vec2(190.0, high), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(190.0);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    kind = kinds_column(ui, &a, &|k| self.why_not(&a, k));
+                });
+                let line = ui.cursor().left() + 9.0;
+                ui.painter().vline(line, ui.cursor().top()..=ui.cursor().top() + high, egui::Stroke::new(1.0, look().line));
+                ui.add_space(20.0);
+                let width = ui.available_width();
+                ui.allocate_ui_with_layout(vec2(width, high), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(width);
+                    ui.set_min_height(high);
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    // A program and a picture are always one that exists.
+                    if !exists(a.now) {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 18.0;
+                            for (s, name) in [(Side::New, if suite { t!("New¦fem") } else { t!("New") }), (Side::Old, t!("Existing"))] {
+                                if theme::under_tab(ui, name, a.side == s) && a.side != s {
+                                    side = Some(s);
+                                }
+                            }
+                        });
+                        let y = ui.cursor().top();
+                        ui.painter().hline(ui.max_rect().x_range(), y, egui::Stroke::new(1.0, look().line));
+                        ui.add_space(12.0);
+                    }
+                    let left = high - (ui.cursor().top() - ui.min_rect().top());
+                    match (a.side, &mut asking) {
+                        (Side::New, Some(asking)) => {
+                            ScrollArea::vertical().id_salt("new form").max_height(left).auto_shrink([false, false]).show(ui, |ui| {
+                                ui.set_width(ui.available_width() - 4.0);
+                                let given = &mut a.given;
+                                accept |= self.form(ui, asking, Some(given));
+                            });
+                        }
+                        (Side::New, None) => {
+                            ui.label(RichText::new(a.refused.clone().unwrap_or_default()).color(look().warn));
+                        }
+                        (Side::Old, _) => (accept, one, disk) = self.old_side(ui, &mut a, left),
+                    }
+                });
+            });
+            dialog_ui::foot(ui, |_| {}, |ui| {
+                let (text, on) = match (a.side, a.marked.len()) {
+                    (Side::New, _) => (t!("Create").to_string(), asking.is_some()),
+                    (Side::Old, _) if suite => (t!("Open").into(), true),
+                    (Side::Old, 0) => (t!("Add").into(), true),
+                    (Side::Old, n) => (tf!("Add ({n})"; n = n), true),
+                };
+                accept |= ui.add_enabled(on, dialog_ui::main(&text)).clicked();
+                cancel |= ui.add(dialog_ui::other(t!("Cancel"))).clicked();
+            });
+        });
+        if let Some(s) = side {
+            (a.side, a.fresh, a.error) = (s, true, None);
+            if let Some(asking) = &mut asking {
+                asking.refresh();
+            }
+        }
+        if let Some(k) = kind {
+            let typed = asking.as_ref().map(|q| q.name().to_string()).filter(|n| *n != a.given && !n.is_empty() && !asking.as_ref().is_some_and(Asking::is_copy));
+            a.now = k;
+            if exists(k) {
+                a.side = Side::Old;
+            }
+            (a.search, a.at, a.fresh, a.error) = (String::new(), 0, true, None);
+            asking = self.begin(&mut a, typed);
+        }
+        if (accept || one.is_some()) && a.side == Side::New {
+            let done = asking.as_ref().map(|q| self.create_asked(q));
+            match done {
+                Some(Ok(said)) => return self.message = Some((true, said)),
+                Some(Err(e)) => asking.iter_mut().for_each(|q| q.fail(e.clone())),
+                None => {}
+            }
+        } else if accept || one.is_some() || disk {
+            let files = match one {
+                Some(f) => vec![f],
+                None if disk => self.from_disk(&a),
+                None if a.marked.is_empty() => a.pointed.iter().cloned().collect(),
+                None => a.marked.clone(),
+            };
+            if suite && !files.is_empty() {
+                return self.open_file(files[0].clone());
+            }
+            if !files.is_empty() {
+                match self.add_existing(&a.node, &files, a.plan) {
+                    Ok(()) => return,
+                    Err((n, e)) => {
+                        // What has entered is not there any more.
+                        a.marked.retain(|f| !files[..n].contains(f));
+                        a.found.clear();
+                        a.error = Some(e);
+                    }
+                }
+            }
+        }
+        if !cancel && !leave {
+            (self.creating, self.asking) = (Some(a), asking);
+        }
+    }
+
+    /// Why something cannot be added from where the window has been opened, and where it can.
+    pub(super) fn why_not(&self, a: &Adding, kind: New) -> String {
+        let own = lists_ui::project_of(&a.node).and_then(|p| self.projects().get(p));
+        let what = singular(kind);
+        match (kind, own) {
+            (New::Suite, _) => t!("A suite does not go inside another one: it is opened or created in the File menu").into(),
+            // From the window of the suites.
+            (New::Project, _) if a.now == New::Suite && self.session.suite.is_none() => t!("A suite has to be opened or created first: the project goes inside it").into(),
+            (New::Project, _) if a.now == New::Suite => t!("A project is added to the open suite, with its \"+\" in the tree").into(),
+            (New::Project, _) => t!("A project does not go inside another one: it is added with the \"+\" of the suite").into(),
+            (New::Map, Some(p)) if !p.maps.is_empty() => tf!("There can only be one name mapping in each project, and {} already has its own", p.name),
+            (_, Some(p)) => tf!("Only {} can be added here. To add {what}, use the \"+\" of {}", singular(a.now), p.name; what = what),
+            _ if self.session.suite.is_none() => tf!("A suite with a project has to be opened or created first: {what} goes inside it"; what = what),
+            _ if self.projects().is_empty() => tf!("A project has to be added first: {what} goes inside it"; what = what),
+            _ => tf!("To add {what}, use the \"+\" of the project where it goes"; what = what),
+        }
+    }
+
+    /// What there already is, to mark one or several. Whether it is accepted, one that is wanted alone, and whether it is in another place.
+    fn old_side(&self, ui: &mut Ui, a: &mut Adding, high: f32) -> (bool, Option<PathBuf>, bool) {
+        let (mut accept, mut one, mut disk) = (false, None, false);
+        let top = ui.cursor().top();
+        // Before the box, that would move its cursor.
+        let by = ui.input_mut(|i| i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown) as isize - i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp) as isize);
+        let r = ui.horizontal(|ui| {
+            let r = ui.add(TextEdit::singleline(&mut a.search).hint_text(t!("Search by name or folder, or paste a path")).margin(Margin::symmetric(8, 7)).desired_width(ui.available_width() - 156.0));
+            disk = ui.add(theme::button(icon::OPEN, t!("Choose from disk…"))).clicked();
+            r
+        }).inner;
+        if std::mem::take(&mut a.fresh) {
+            r.request_focus();
+        }
+        if r.changed() {
+            (a.at, a.error) = (0, None);
+        }
+        let home = self.session.home().unwrap_or_default();
+        let way = |f: &Path| f.strip_prefix(&home).unwrap_or(f).display().to_string();
+        let words: Vec<String> = folded(&a.search).split_whitespace().map(Into::into).collect();
+        // A whole path is that file, wherever it is.
+        let typed = PathBuf::from(a.search.trim().trim_matches('"'));
+        let whole = typed.is_absolute() && typed.is_file() && extensions(a.now).iter().any(|e| suite::has_extension(&typed, e));
+        let suite = a.now == New::Suite;
+        let all = self.around(a).to_vec();
+        let found: Vec<(String, PathBuf)> = if whole { vec![(name_of(&typed), typed)] } else {
+            all.iter().filter(|(name, f)| {
+                let t = folded(&format!("{name} {}", way(f)));
+                words.iter().all(|w| t.contains(w))
+            }).cloned().collect()
+        };
+        a.at = a.at.saturating_add_signed(by).min(found.len().saturating_sub(1));
+        ui.add_space(4.0);
+        let what = match a.now {
+            New::Suite => t!("recent, and those nearby").into(),
+            New::Project => tf!("in {} that the suite does not have", home.display()),
+            _ => tf!("that other projects of {} have and this one does not", home.display()),
+        };
+        ui.add(egui::Label::new(RichText::new(if found.is_empty() && all.is_empty() { t!("There is none nearby. Choose it from disk").into() } else { tf!("{} of {}, {what}", found.len(), all.len().max(found.len()); what = what) }).small().color(look().dim)).truncate());
+        let test = a.now == New::Test;
+        // Room for what goes below.
+        let below = if test { 34.0 } else { 0.0 } + if a.error.is_some() { 24.0 } else { 0.0 };
+        let left = (high - (ui.cursor().top() - top) - below).max(ROW * 3.0);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ScrollArea::vertical().id_salt("already there").max_height(left).auto_shrink([false, false]).show_rows(ui, ROW, found.len(), |ui, range| {
+                if by != 0 {
+                    theme::show_row(ui, a.at, range.start);
+                }
+                let (symbol, shade, ..) = a.now.about();
+                // The names have the room of the longest one, and the paths begin all in the same place.
+                let mut longest: Vec<&str> = all.iter().chain(&found).map(|x| x.0.as_str()).collect();
+                longest.sort_unstable_by_key(|n| std::cmp::Reverse(n.chars().count()));
+                let painter = ui.painter().clone();
+                let size = |t: &str, font: f32| painter.layout_no_wrap(t.to_string(), FontId::proportional(font), look().dim).size().x;
+                let names = longest.iter().take(20).map(|n| size(n, 14.0)).fold(120.0, f32::max);
+                let whole = ui.available_width();
+                let start = (names + if suite { 27.0 } else { 55.0 } + 16.0).min(whole * 0.65);
+                for (n, (name, file)) in found.iter().enumerate().skip(range.start).take(range.len()) {
+                    let mut line = Line::default();
+                    line.plain(name, look().text);
+                    let mut path = Line::default();
+                    // Its folder: the file is called as it is.
+                    let shown = file.parent().filter(|f| **f != home && file.file_stem().is_some_and(|s| s.eq_ignore_ascii_case(name.as_str()))).map_or_else(|| way(file), way);
+                    path.small(&plan_ui::end_of_path(&shown, |t| size(t, 12.0) <= whole - start - 14.0), look().dim);
+                    let on = a.marked.contains(file);
+                    let done = theme::row(ui, Row { check: (!suite).then_some(on), selected: n == a.at, cells: vec![(start, path)], ..Row::flat(symbol, shade, line) });
+                    if done.response.double_clicked() {
+                        one = Some(file.clone());
+                    } else if done.response.clicked() {
+                        a.at = n;
+                        if !suite {
+                            if on { a.marked.retain(|f| f != file) } else { a.marked.push(file.clone()) }
+                        }
+                    }
+                    done.response.on_hover_text(file.display().to_string());
+                }
+            });
+        });
+        if let Some(e) = &a.error {
+            ui.add(egui::Label::new(RichText::new(e).color(look().bad)).truncate()).on_hover_text(e);
+        }
+        if test {
+            ui.add_space(6.0);
+            ui.checkbox(&mut a.plan, t!("Add them to the execution plan too")).on_hover_text(t!("If not checked, only other tests can use them"));
+        }
+        accept |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        a.pointed = found.get(a.at).map(|f| f.1.clone());
+        (accept, one, disk)
+    }
+
+    /// Any other file, of the chosen kind.
+    fn from_disk(&self, a: &Adding) -> Vec<PathBuf> {
+        let p = lists_ui::project_of(&a.node);
+        let near = |f: Option<&Path>| f.and_then(Path::parent).map(Path::to_path_buf);
+        let folder = match (a.now, p) {
+            (New::Suite, _) => return files::choose_suite(near(self.session.suite.as_ref().map(|s| s.path.as_path()).or(self.recent.suites.first().map(PathBuf::as_path))).as_deref()).into_iter().collect(),
+            (New::App, _) => return files::choose_program(near(a.found.get(&New::App).and_then(|l| l.first()).map(|x| x.1.as_path())).as_deref()).into_iter().collect(),
+            (New::Region, _) => return files::choose_picture(t!("Add a picture"), self.session.home().as_deref()).into_iter().collect(),
+            (New::Script, Some(p)) => self.session.folders_of(p, ListKind::Scripts).into_iter().next(),
+            (New::Table, Some(p)) => self.session.folders_of(p, ListKind::Tables).into_iter().next(),
+            (_, Some(p)) => self.session.test_folders(p).into_iter().next(),
+            _ => self.session.home(),
+        };
+        let name = match a.now {
+            New::Project => t!("Projects"),
+            New::Test => "Keyword tests",
+            New::Script => t!("DelphiScript scripts"),
+            New::Table => t!("Tables"),
+            _ => t!("Name mappings"),
+        };
+        files::choose_existing(t!("Add"), &[(name, extensions(a.now)[0])], folder.filter(|f| f.is_dir()).as_deref())
+    }
+
+    /// The `+` at the end of a row of the tree. Whether it has been pressed.
+    pub(super) fn new_button(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> bool {
+        // Only where everything that there can be is offered.
+        let name = match node {
+            Node::Suite => t!("Add to the suite").to_string(),
+            Node::Project(p) => tf!("Add to {}", self.projects().get(*p).map_or("", |p| &p.name)),
+            _ => return false,
+        };
+        let locked = self.session.suite.as_ref().is_none_or(|s| self.session.locked(&s.path));
+        !locked && theme::end_tool(ui, row, icon::ADD, &name)
+    }
+
+    /// `Añadir`, in the menu of a place of the tree: what it is, when there is only one thing.
+    pub(super) fn add_menu(&self, ui: &mut Ui, node: &Node, all: bool) -> Option<Change> {
+        let mut out = None;
+        let mut entry = |ui: &mut Ui, symbol: &str, name: &str, c: Change| {
+            if ui.add(Button::new((theme::symbol(symbol, 13.0, look().text), name))).clicked() {
+                out = Some(c);
+                ui.close();
+            }
+        };
+        let name = match (&self.kinds_in(node, all)[..], node) {
+            ([], _) => None,
+            ([_], Node::Item(..)) => Some(t!("Add a test below…").to_string()),
+            ([one], _) => Some(tf!("Add {}…", singular(*one))),
+            _ => Some(t!("Add…").into()),
+        };
+        if let Some(name) = name {
+            entry(ui, icon::ADD, &name, if all { Change::NewAny } else { Change::New });
+        }
+        if all && lists_ui::project_of(node).is_some() || matches!(node, Node::Project(_) | Node::Tests(_) | Node::Item(..)) {
+            entry(ui, icon::FOLDER, t!("New group…"), Change::NewGroup);
+        }
+        out
+    }
+
+    /// What there can be in a place of the tree or, with `all`, in its project.
+    fn kinds_in(&self, node: &Node, all: bool) -> Vec<New> {
+        match lists_ui::project_of(node) {
+            Some(p) if all => self.new_in_project(p),
+            _ => self.new_in(node),
+        }
+    }
+
+    /// Files that already exist, each one by what it is. How many have entered, and why not the next one, when one cannot.
+    pub(super) fn add_existing(&mut self, node: &Node, files: &[PathBuf], plan: bool) -> Result<(), (usize, String)> {
+        self.message = None;
+        let p = lists_ui::project_of(node);
+        let mut at = self.below_node(node);
+        for (n, file) in files.iter().enumerate() {
+            let is = |extension: &str| suite::has_extension(file, extension);
+            let done = match p {
+                None if is("mds") => self.rearrange(|s| s.session.add_project(file)).map(|_| {
+                    if let Some(p) = self.projects().iter().position(|p| file_id(&p.path) == file_id(file)) {
+                        self.choose(Chosen::Project(p));
+                    }
+                }),
+                Some(p) if is("tcKDTest") => self.list_test(p, file, plan.then(|| at.clone())).map(|_| at.1 += 1),
+                Some(p) if is("sd") => self.add_part(p, ListKind::Scripts, file),
+                Some(p) if is("tcTbl") => self.add_part(p, ListKind::Tables, file),
+                Some(p) if is("tcNM") => self.rearrange(|s| s.session.add_map(p, file)).map(|_| {
+                    self.catalog = None;
+                    self.choose(Chosen::Map(p));
+                }),
+                Some(p) if extensions(New::App).iter().any(|e| is(e)) => self.rearrange(|s| s.session.add_program_to(p, file)).map(|list| {
+                    if let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(&list)) {
+                        self.app_row = self.projects()[p].extras[e].entries.len().saturating_sub(1);
+                        self.choose(Chosen::Extra(p, e));
+                    }
+                }),
+                Some(p) if is("png") => self.rearrange(|s| s.session.add_region(p, file)).map(|(list, _)| {
+                    if let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(&list)) {
+                        self.choose(Chosen::Extra(p, e));
+                        self.regions.choose(self.projects()[p].extras[e].entries.len().saturating_sub(1));
+                    }
+                }),
+                _ => Err(t!("it cannot be added here").into()),
+            };
+            if let Err(e) = done {
+                let before = if n > 0 { tf!("{n} of {} added. ", files.len(); n = n) } else { String::new() };
+                return Err((n, format!("{before}{}: {e}", name_of(file))));
+            }
+        }
+        if self.message.is_none() {
+            let what = if files.len() == 1 { tf!("{} added", name_of(&files[0])) } else { tf!("{} items added", files.len()) };
+            self.message = Some((true, format!("{what}. Falta guardarlo")));
+        }
+        Ok(())
+    }
+
+    fn add_part(&mut self, p: usize, kind: ListKind, file: &Path) -> Result<(), String> {
+        self.rearrange(|s| s.session.add_part(p, kind, file))?;
+        self.catalog = None;
+        if let Some(i) = self.projects()[p].files(kind).iter().position(|l| file_id(&l.path) == file_id(file)) {
+            self.choose(Chosen::Part(p, kind, i));
+        }
+        Ok(())
+    }
+}
+
+/// All the kinds, at the left, with how many are marked of each one. Those that cannot be added here are dimmed. The one that has been chosen, when it
+/// is another.
+fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Option<New> {
+    let mut out = None;
+    for kind in [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::Map] {
+        let (symbol, shade, name, about, _) = kind.about();
+        let (on, now) = (a.kinds.contains(&kind), kind == a.now);
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), if on { egui::Sense::click() } else { egui::Sense::hover() });
+        if now || on && r.hovered() {
+            ui.painter().rect_filled(rect, 5.0, if now { look().selected } else { look().hover });
+        }
+        theme::paint_symbol(ui.painter(), rect.left_center() + vec2(18.0, 0.0), symbol, 15.0, if on { shade } else { look().faint });
+        ui.painter().text(rect.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, name, FontId::proportional(14.0), if now { look().strong } else if on { look().text } else { look().faint });
+        let marked = a.marked.iter().filter(|f| on && extensions(kind).iter().any(|e| suite::has_extension(f, e))).count();
+        if marked > 0 {
+            ui.painter().text(rect.right_center() - vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, marked, FontId::new(12.0, theme::bold()), look().accent);
+        }
+        let why = if on { about.to_string() } else { why_not(kind) };
+        if r.on_hover_text(why).clicked() && !now {
+            out = Some(kind);
+        }
+    }
+    out
+}
+
+/// Whether it is always a file that is already there: it is not made here.
+fn exists(kind: New) -> bool {
+    matches!(kind, New::App | New::Region)
+}
+
+/// Extensions of the files of each kind.
+fn extensions(kind: New) -> &'static [&'static str] {
+    match kind {
+        New::Suite => &["pjs", "mds"],
+        New::Project => &["mds"],
+        New::Test => &["tcKDTest"],
+        New::Script => &["sd"],
+        New::Table => &["tcTbl"],
+        New::App => &["exe", "bat", "cmd"],
+        New::Region => &["png"],
+        New::Map => &["tcNM"],
+    }
+}
+
+fn list_of(kind: New) -> Option<ListKind> {
+    match kind {
+        New::Test => Some(ListKind::Keywords),
+        New::Script => Some(ListKind::Scripts),
+        New::Table => Some(ListKind::Tables),
+        _ => None,
+    }
+}
+
+fn singular(kind: New) -> &'static str {
+    match kind {
+        New::Suite => t!("a suite"),
+        New::Project => t!("a project"),
+        New::Test => t!("a test"),
+        New::Script => t!("a script"),
+        New::Table => t!("a table"),
+        New::App => t!("a program"),
+        New::Region => t!("a picture"),
+        New::Map => t!("a name mapping"),
+    }
+}

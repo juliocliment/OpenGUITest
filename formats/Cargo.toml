@@ -1,0 +1,12 @@
+[package]
+name = "openguitest-formats"
+version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+edition = "2024"
+description = "The files of TestComplete: suites, projects, tests, name maps, tables and scripts"
+
+[dependencies]
+flate2 = "1"
+roxmltree = "0.21"

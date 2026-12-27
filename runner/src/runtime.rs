@@ -1,0 +1,631 @@
+//! Interpreter state and execution of DelphiScript.
+
+use crate::agent::Agent;
+use crate::debug;
+use crate::host;
+use crate::project::Project;
+use crate::report::Log;
+use crate::settings::Settings;
+use crate::syntax::{Expr, Routine, Stmt, Unit};
+use crate::value::{Flow, Object, Res, Value, fail};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+pub struct Config {
+    /// How long an action waits for its object, like TestComplete's auto-wait.
+    pub auto_wait: Cell<Duration>,
+    /// The settings of the project, when they are followed.
+    pub playback: Option<crate::project::Playback>,
+    pub settings: Settings,
+}
+
+impl Config {
+    /// A waiting time in this computer, which may be slower than usual.
+    pub fn patient(&self, time: Duration) -> Duration {
+        time.mul_f64(self.settings.patience.max(1.0))
+    }
+}
+
+pub struct Runtime {
+    pub project: Project,
+    pub config: Config,
+    pub log: Log,
+    pub agent: RefCell<Option<Agent>>,
+    /// The controls of a program that is not of Delphi, once they have been looked for.
+    pub seen: RefCell<Option<crate::uia::Seen>>,
+    /// `Project.Variables`, shared by all the tests of the project.
+    pub variables: RefCell<HashMap<String, Value>>,
+    /// Parameters and variables of the keyword tests in progress.
+    pub keyword_frames: RefCell<Vec<KeywordFrame>>,
+    pub exception: RefCell<String>,
+    pub list_separator: RefCell<String>,
+    /// The one of `aqString.Quote`.
+    pub quote: RefCell<String>,
+    /// The ones of `aqPerformance`, and when they began.
+    pub counters: RefCell<HashMap<String, std::time::Instant>>,
+    /// The program was asked for something and nobody has waited for it to finish yet.
+    /// Item of an open menu whose submenu is where the next click goes.
+    pub submenu: Cell<Option<u32>>,
+    /// Where the real mouse was left, and its last click: place, button and when.
+    pub hand: Cell<Option<(i32, i32)>>,
+    pub clicked: Cell<Option<((i32, i32), u32, std::time::Instant)>>,
+    pub unsettled: Cell<bool>,
+    /// Controls of this project that were found without being in the map.
+    pub unmapped: RefCell<Vec<crate::filling::Found>>,
+    /// Clicks notified by buttons before the last one that was pressed.
+    pub pressed: Cell<Option<i64>>,
+    /// Who can stop it between two steps, with `--debug`.
+    pub debug: Option<std::sync::Arc<debug::Debugger>>,
+    /// Routines in progress, as `Unit.Routine`, and the line where each one is.
+    pub calls: RefCell<Vec<(String, u32)>>,
+    /// Sources of data that `DDT` has open, and how many there have been.
+    pub drivers: RefCell<Vec<std::rc::Rc<crate::data::Driver>>>,
+    pub drivers_made: Cell<u32>,
+    globals: RefCell<HashMap<String, Value>>,
+    depth: Cell<u32>,
+}
+
+pub struct KeywordFrame {
+    pub test: String,
+    pub params: HashMap<String, Value>,
+    pub variables: HashMap<String, Value>,
+    pub last: Value,
+}
+
+struct Frame<'a> {
+    routine: Option<&'a Routine>,
+    vars: HashMap<String, Value>,
+    result: Value,
+    with: Vec<Value>,
+}
+
+/// What a routine has when it stops at one of its lines.
+struct Inside<'a, 'b, 'c>(&'a Runtime, &'b mut Frame<'c>);
+
+impl debug::Scope for Inside<'_, '_, '_> {
+    fn values(&self) -> Vec<debug::Shown> {
+        let Inside(rt, f) = self;
+        let mut out = Vec::new();
+        if let Some(r) = f.routine {
+            // As they are written, and in their order.
+            for n in r.params.iter().map(|p| &p.name).chain(r.locals.iter().map(|d| &d.name)) {
+                out.extend(f.vars.get(&n.to_lowercase()).map(|v| debug::shown("local", n, v)));
+            }
+        }
+        out.push(debug::shown("local", "Result", &f.result));
+        out.extend(rt.project_values());
+        out
+    }
+
+    fn set(&mut self, scope: &str, name: &str, text: &str) -> Result<(), String> {
+        let Inside(rt, f) = self;
+        if scope != "local" {
+            return rt.set_shown(scope, name, text);
+        }
+        let key = name.to_lowercase();
+        let place = if key == "result" { &mut f.result } else { f.vars.get_mut(&key).ok_or("that variable is no longer there")? };
+        *place = debug::typed(place, text)?;
+        Ok(())
+    }
+
+    fn eval(&mut self, code: &str) -> Res<Value> {
+        // Something to calculate, or something to do.
+        if let Ok(e) = crate::syntax::parse_expression(code) {
+            return self.0.expr(&e, self.1);
+        }
+        let all = crate::syntax::parse_snippet(code).map_err(Flow::Error)?;
+        self.0.block(&all, self.1).map(|_| Value::Empty)
+    }
+}
+
+impl Runtime {
+    /// Variables of the project, for a pause.
+    pub fn project_values(&self) -> Vec<debug::Shown> {
+        let now = self.variables.borrow();
+        self.project.variables.iter().filter_map(|(n, _)| Some(debug::shown("project", n, now.get(&n.to_lowercase())?))).collect()
+    }
+
+    /// Another value for what `project_values` and those of the test in progress show.
+    pub fn set_shown(&self, scope: &str, name: &str, text: &str) -> Result<(), String> {
+        let key = name.to_lowercase();
+        let change = |all: &mut HashMap<String, Value>| {
+            let v = all.get_mut(&key).ok_or("that variable is no longer there")?;
+            *v = debug::typed(v, text)?;
+            Ok(())
+        };
+        match scope {
+            "project" => change(&mut self.variables.borrow_mut()),
+            "variable" | "parameter" => {
+                let mut frames = self.keyword_frames.borrow_mut();
+                let f = frames.last_mut().ok_or("no test is running")?;
+                change(if scope == "variable" { &mut f.variables } else { &mut f.params })
+            }
+            _ => Err("that cannot be changed".into()),
+        }
+    }
+
+    pub fn new(project: Project, config: Config, log: Log) -> Runtime {
+        let variables = project.variables.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
+        Runtime {
+            variables: RefCell::new(variables),
+            project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), keyword_frames: Default::default(),
+            exception: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), globals: Default::default(), depth: Cell::new(0),
+        }
+    }
+
+    /// Evaluates an expression outside any routine (keyword tests).
+    pub fn eval(&self, e: &Expr) -> Res<Value> {
+        let mut f = Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![] };
+        self.expr(e, &mut f)
+    }
+
+    /// Runs the code of a keyword test. Its value is that of a single expression.
+    pub fn run_snippet(&self, code: &[Stmt]) -> Res<Value> {
+        if let [Stmt::Expr(e, _)] = code {
+            return self.eval(e);
+        }
+        let mut f = Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![] };
+        self.block(code, &mut f).map(|_| f.result)
+    }
+
+    pub fn find_routine(&self, unit: Option<&str>, name: &str) -> Option<Rc<Routine>> {
+        let within = |u: &Unit| u.routines.iter().find(|r| r.name.eq_ignore_ascii_case(name)).cloned();
+        match unit {
+            Some(u) => self.project.units.get(&u.to_lowercase()).and_then(|u| within(u)),
+            None => self.project.units.values().find_map(|u| within(u)),
+        }
+    }
+
+    /// Visible from a unit: its own routines first and then those of the units it uses.
+    fn visible_routine(&self, from: Option<&Routine>, name: &str) -> Option<Rc<Routine>> {
+        let Some(from) = from else { return self.find_routine(None, name) };
+        self.find_routine(Some(&from.unit), name).or_else(|| {
+            let unit = self.project.units.get(&from.unit.to_lowercase())?;
+            unit.uses.iter().find_map(|u| self.find_routine(Some(u), name))
+        })
+    }
+
+    pub fn call(&self, routine: &Routine, args: Vec<Value>) -> Res<Value> {
+        self.call_ref(routine, args).map(|(v, _)| v)
+    }
+
+    /// Returns the result and the final value of the parameters, for the `var` ones.
+    fn call_ref(&self, routine: &Routine, args: Vec<Value>) -> Res<(Value, Vec<Value>)> {
+        if args.len() > routine.params.len() {
+            return fail(format!("{}: too many parameters ({} of {})", routine.name, args.len(), routine.params.len()));
+        }
+        if self.depth.get() > 200 {
+            return fail(format!("{}: demasiadas llamadas anidadas", routine.name));
+        }
+        let mut f = Frame { routine: Some(routine), vars: HashMap::new(), result: Value::Empty, with: vec![] };
+        let mut args = args.into_iter();
+        for p in &routine.params {
+            let value = match (args.next(), &p.default) {
+                (Some(v), _) => v,
+                (None, Some(d)) => self.expr(d, &mut f)?,
+                (None, None) => return fail(format!("{}: the parameter {} is missing", routine.name, p.name)),
+            };
+            f.vars.insert(p.name.to_lowercase(), value);
+        }
+        for d in &routine.locals {
+            let value = d.value.as_ref().map(|e| self.expr(e, &mut f)).transpose()?.unwrap_or(Value::Empty);
+            f.vars.insert(d.name.to_lowercase(), value);
+        }
+        self.depth.set(self.depth.get() + 1);
+        self.calls.borrow_mut().push((format!("{}.{}", routine.unit, routine.name), 0));
+        let done = self.block(&routine.body, &mut f);
+        self.calls.borrow_mut().pop();
+        self.depth.set(self.depth.get() - 1);
+        match done {
+            Ok(()) | Err(Flow::Exit) => {}
+            Err(e) => return Err(e),
+        }
+        let refs = routine.params.iter().map(|p| f.vars.remove(&p.name.to_lowercase()).unwrap_or(Value::Empty)).collect();
+        Ok((f.result, refs))
+    }
+
+    fn block(&self, body: &[Stmt], f: &mut Frame) -> Res<()> {
+        body.iter().try_for_each(|s| self.stmt(s, f))
+    }
+
+    fn stmt(&self, s: &Stmt, f: &mut Frame) -> Res<()> {
+        let located = |line: u32, r: Res<()>, f: &Frame| match (r, f.routine) {
+            (Err(Flow::Error(m)), Some(r)) if !m.contains(" [") => Err(Flow::Error(format!("{m} [{}.{}:{line}]", r.unit, r.name))),
+            (r, _) => r,
+        };
+        if self.log.ends() {
+            return Err(Flow::Stop { all: false });
+        }
+        if let (Stmt::Expr(_, line) | Stmt::Assign(_, _, line) | Stmt::At(line, _), Some(r)) = (s, f.routine) {
+            if let Some(last) = self.calls.borrow_mut().last_mut() {
+                last.1 = *line;
+            }
+            debug::before(self, || debug::Place::Line(r.unit.to_lowercase(), *line), false, &mut Inside(self, f))?;
+        }
+        match s {
+            Stmt::Empty => Ok(()),
+            Stmt::At(_, s) => self.stmt(s, f),
+            Stmt::Expr(e, line) => {
+                let r = self.expr(e, f).map(|_| ());
+                located(*line, r, f)
+            }
+            Stmt::Assign(target, e, line) => {
+                let r = self.expr(e, f).and_then(|v| self.assign(target, v, f));
+                located(*line, r, f)
+            }
+            Stmt::Block(b) => self.block(b, f),
+            Stmt::If(c, yes, no) => {
+                if self.expr(c, f)?.truthy()? {
+                    self.stmt(yes, f)
+                } else {
+                    no.as_ref().map_or(Ok(()), |n| self.stmt(n, f))
+                }
+            }
+            Stmt::While(c, body) => {
+                while self.expr(c, f)?.truthy()? {
+                    if self.iteration(body, f)? {
+                        break;
+                    }
+                }
+                Ok(())
+            }
+            Stmt::Repeat(body, until) => {
+                loop {
+                    match self.block(body, f) {
+                        Err(Flow::Break) => return Ok(()),
+                        Ok(()) | Err(Flow::Continue) => {}
+                        Err(e) => return Err(e),
+                    }
+                    if self.expr(until, f)?.truthy()? {
+                        return Ok(());
+                    }
+                }
+            }
+            Stmt::For { var, from, to, down, body } => {
+                let (mut i, end) = (self.expr(from, f)?.to_int()?, self.expr(to, f)?.to_int()?);
+                while if *down { i >= end } else { i <= end } {
+                    f.vars.insert(var.to_lowercase(), Value::Int(i));
+                    if self.iteration(body, f)? {
+                        break;
+                    }
+                    i += if *down { -1 } else { 1 };
+                }
+                Ok(())
+            }
+            Stmt::Case(subject, arms, other) => {
+                let v = self.expr(subject, f)?;
+                for (labels, body) in arms {
+                    for (from, to) in labels {
+                        let from = self.expr(from, f)?;
+                        let hit = match to {
+                            None => v.same(&from),
+                            Some(to) => v.compare(&from)?.is_ge() && v.compare(&self.expr(to, f)?)?.is_le(),
+                        };
+                        if hit {
+                            return self.stmt(body, f);
+                        }
+                    }
+                }
+                other.as_ref().map_or(Ok(()), |o| self.block(o, f))
+            }
+            Stmt::TryExcept(body, handler) => match self.block(body, f) {
+                Err(Flow::Error(m)) => {
+                    let previous = self.exception.replace(m);
+                    let r = self.block(handler, f);
+                    self.exception.replace(previous);
+                    r
+                }
+                other => other,
+            },
+            Stmt::TryFinally(body, last) => {
+                let r = self.block(body, f);
+                self.block(last, f)?;
+                r
+            }
+            Stmt::With(e, body) => {
+                let v = self.expr(e, f)?;
+                f.with.push(v);
+                let r = self.stmt(body, f);
+                f.with.pop();
+                r
+            }
+            Stmt::Raise(e) => {
+                let m = match e {
+                    Some(e) => self.expr(e, f)?.text(),
+                    None => self.exception.borrow().clone(),
+                };
+                fail(m)
+            }
+            Stmt::Break => Err(Flow::Break),
+            Stmt::Continue => Err(Flow::Continue),
+            Stmt::Exit => Err(Flow::Exit),
+        }
+    }
+
+    /// One turn of a loop: true when it must end.
+    fn iteration(&self, body: &Stmt, f: &mut Frame) -> Res<bool> {
+        match self.stmt(body, f) {
+            Err(Flow::Break) => Ok(true),
+            Ok(()) | Err(Flow::Continue) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn assign(&self, target: &Expr, v: Value, f: &mut Frame) -> Res<()> {
+        match target {
+            Expr::Name(n) => {
+                let key = n.to_lowercase();
+                if f.vars.contains_key(&key) {
+                    f.vars.insert(key, v);
+                } else if key == "result" || f.routine.is_some_and(|r| r.name.eq_ignore_ascii_case(n)) {
+                    f.result = v;
+                } else if let Some(w) = f.with.iter().rev().find_map(|w| with_member(w, n)) {
+                    return w.assign(self, n, &[], v);
+                } else if let Some(global) = self.global_key(f.routine, n) {
+                    self.globals.borrow_mut().insert(global, v);
+                } else {
+                    // Undeclared: DelphiScript would reject it, but some units rely on it.
+                    f.vars.insert(key, v);
+                }
+                Ok(())
+            }
+            Expr::Member(o, name) => match self.expr(o, f)? {
+                Value::Obj(o) => o.assign(self, name, &[], v),
+                other => fail(format!("{other:?} is not an object (assigning '{name}')")),
+            },
+            Expr::Call(callee, args) => {
+                let args = self.args(args, f)?;
+                match &**callee {
+                    Expr::Member(o, name) => match self.expr(o, f)? {
+                        Value::Obj(o) => o.assign(self, name, &args, v),
+                        other => fail(format!("{other:?} is not an object (assigning '{name}')")),
+                    },
+                    e => match self.expr(e, f)? {
+                        Value::Obj(o) => o.assign(self, "Item", &args, v),
+                        _ => fail("assignment with an index on something that is not an object"),
+                    },
+                }
+            }
+            _ => fail("that expression cannot be assigned"),
+        }
+    }
+
+    fn args(&self, list: &[Expr], f: &mut Frame) -> Res<Vec<Value>> {
+        list.iter().map(|a| self.expr(a, f)).collect()
+    }
+
+    /// Unit-level variables and constants, evaluated the first time they are used.
+    fn global_key(&self, from: Option<&Routine>, name: &str) -> Option<String> {
+        let units: Vec<String> = match from {
+            Some(r) => {
+                let used = self.project.units.get(&r.unit.to_lowercase()).map(|u| u.uses.clone()).unwrap_or_default();
+                std::iter::once(r.unit.clone()).chain(used).collect()
+            }
+            None => self.project.units.keys().cloned().collect(),
+        };
+        units.iter().find_map(|u| {
+            let unit = self.project.units.get(&u.to_lowercase())?;
+            let decl = unit.globals.iter().any(|d| d.name.eq_ignore_ascii_case(name));
+            decl.then(|| format!("{}.{}", u.to_lowercase(), name.to_lowercase()))
+        })
+    }
+
+    fn global(&self, key: &str, f: &mut Frame) -> Res<Value> {
+        if let Some(v) = self.globals.borrow().get(key) {
+            return Ok(v.clone());
+        }
+        let (unit, name) = key.split_once('.').unwrap();
+        let unit = self.project.units[unit].clone();
+        let decl = unit.globals.iter().find(|d| d.name.eq_ignore_ascii_case(name)).unwrap();
+        let v = decl.value.as_ref().map(|e| self.expr(e, f)).transpose()?.unwrap_or(Value::Empty);
+        self.globals.borrow_mut().insert(key.into(), v.clone());
+        Ok(v)
+    }
+
+    fn run_routine(&self, r: &Routine, exprs: &[Expr], f: &mut Frame) -> Res<Value> {
+        let args = self.args(exprs, f)?;
+        let (result, refs) = self.call_ref(r, args)?;
+        for ((p, e), v) in r.params.iter().zip(exprs).zip(refs) {
+            if p.by_ref && matches!(e, Expr::Name(_) | Expr::Member(..)) {
+                self.assign(e, v, f)?;
+            }
+        }
+        Ok(result)
+    }
+
+    fn name(&self, n: &str, args: Option<&[Expr]>, f: &mut Frame) -> Res<Value> {
+        let key = n.to_lowercase();
+        if let Some(v) = f.vars.get(&key).cloned() {
+            return match args {
+                Some(a) => self.index(v, a, f),
+                None => Ok(v),
+            };
+        }
+        if key == "result" && args.is_none() {
+            return Ok(f.result.clone());
+        }
+        if let Some(w) = f.with.iter().rev().find_map(|w| with_member(w, n)) {
+            let args = self.args(args.unwrap_or(&[]), f)?;
+            return w.invoke(self, n, &args);
+        }
+        if let Some(r) = self.visible_routine(f.routine, n) {
+            return self.run_routine(&r, args.unwrap_or(&[]), f);
+        }
+        if let Some(g) = self.global_key(f.routine, n) {
+            let v = self.global(&g, f)?;
+            return match args {
+                Some(a) => self.index(v, a, f),
+                None => Ok(v),
+            };
+        }
+        // Inc and Dec write on their argument.
+        if let (Some([target, step @ ..]), "inc" | "dec") = (args, key.as_str()) {
+            let step = step.first().map(|s| self.expr(s, f)?.to_int()).transpose()?.unwrap_or(1);
+            let now = self.expr(target, f)?.to_int()?;
+            self.assign(target, Value::Int(if key == "inc" { now + step } else { now - step }), f)?;
+            return Ok(Value::Empty);
+        }
+        let values = self.args(args.unwrap_or(&[]), f)?;
+        if let Some(r) = host::function(self, &key, &values) {
+            return r;
+        }
+        if let Some(v) = host::constant(&key).or_else(|| host::global(&key)) {
+            return match (v, args) {
+                (Value::Obj(o), Some(_)) => o.invoke(self, "Item", &values),
+                (v, _) => Ok(v),
+            };
+        }
+        fail(format!("'{n}' does not exist"))
+    }
+
+    fn index(&self, v: Value, args: &[Expr], f: &mut Frame) -> Res<Value> {
+        let args = self.args(args, f)?;
+        match v {
+            Value::Obj(o) if args.is_empty() => Ok(Value::Obj(o)),
+            Value::Obj(o) => o.invoke(self, "Item", &args),
+            Value::List(l) => {
+                let i = args.first().map(|a| a.to_int()).transpose()?.unwrap_or(0);
+                l.get(i as usize).cloned().ok_or_else(|| Flow::Error(format!("the index {i} is not in the list")))
+            }
+            // Strings are 1-based.
+            Value::Str(s) if !args.is_empty() => {
+                let i = args[0].to_int()?;
+                s.chars().nth((i - 1).max(0) as usize).map(|c| Value::str(c.to_string())).ok_or_else(|| Flow::Error("the position is not in the text".into()))
+            }
+            other => Ok(other),
+        }
+    }
+
+    fn member(&self, object: &Expr, name: &str, args: &[Expr], f: &mut Frame) -> Res<Value> {
+        // Unit.Routine
+        if let Expr::Name(unit) = object {
+            if !f.vars.contains_key(&unit.to_lowercase()) && self.project.units.contains_key(&unit.to_lowercase()) {
+                if let Some(r) = self.find_routine(Some(unit), name) {
+                    return self.run_routine(&r, args, f);
+                }
+                let key = format!("{}.{}", unit.to_lowercase(), name.to_lowercase());
+                let known = self.project.units[&unit.to_lowercase()].globals.iter().any(|d| d.name.eq_ignore_ascii_case(name));
+                if known {
+                    return self.global(&key, f);
+                }
+            }
+        }
+        let o = self.expr(object, f)?;
+        let args = self.args(args, f)?;
+        match o {
+            Value::Obj(o) => o.invoke(self, name, &args),
+            Value::Empty | Value::Null => fail(format!("'{name}' is used on an empty object")),
+            v => host::value_member(&v, name).ok_or_else(|| Flow::Error(format!("{v:?} has no '{name}'"))),
+        }
+    }
+
+    fn expr(&self, e: &Expr, f: &mut Frame) -> Res<Value> {
+        match e {
+            Expr::Lit(v) => Ok(v.into()),
+            Expr::Name(n) => self.name(n, None, f),
+            Expr::Member(o, n) => self.member(o, n, &[], f),
+            Expr::Call(callee, args) => match &**callee {
+                Expr::Name(n) => self.name(n, Some(args), f),
+                Expr::Member(o, n) => self.member(o, n, args, f),
+                other => {
+                    let v = self.expr(other, f)?;
+                    self.index(v, args, f)
+                }
+            },
+            Expr::Set(items) => Ok(Value::List(Rc::new(self.args(items, f)?))),
+            Expr::Unary(op, e) => {
+                let v = self.expr(e, f)?;
+                match (*op, &v) {
+                    ("not", Value::Int(i)) => Ok(Value::Int(!i)),
+                    ("not", _) => Ok(Value::Bool(!v.truthy()?)),
+                    (_, Value::Int(i)) => Ok(Value::Int(-i)),
+                    _ => Ok(Value::Float(-v.to_float()?)),
+                }
+            }
+            Expr::Binary(op, a, b) => {
+                let a = self.expr(a, f)?;
+                if let (Value::Bool(known), "and" | "or") = (&a, *op) {
+                    if *known == (*op == "or") {
+                        return Ok(a);
+                    }
+                }
+                let b = self.expr(b, f)?;
+                binary(op, &a, &b)
+            }
+        }
+    }
+}
+
+fn with_member(w: &Value, name: &str) -> Option<Rc<dyn Object>> {
+    match w {
+        Value::Obj(o) if o.has(name) => Some(o.clone()),
+        _ => None,
+    }
+}
+
+pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
+    let ints = match (a, b) {
+        (Value::Int(x), Value::Int(y)) => Some((*x, *y)),
+        _ => None,
+    };
+    Ok(match op {
+        "=" => Value::Bool(a.same(b)),
+        "<>" => Value::Bool(!a.same(b)),
+        "<" => Value::Bool(a.compare(b)?.is_lt()),
+        ">" => Value::Bool(a.compare(b)?.is_gt()),
+        "<=" => Value::Bool(a.compare(b)?.is_le()),
+        ">=" => Value::Bool(a.compare(b)?.is_ge()),
+        "in" => match b {
+            Value::List(l) => Value::Bool(l.iter().any(|v| v.same(a))),
+            _ => return fail("'in' needs a set"),
+        },
+        // With a number on one side it is done bit by bit, and `true` is -1: `time < 5000 and not found`
+        // is `time < (5000 and (not found))`, a way to stop waiting that the scripts use.
+        "and" | "or" | "xor" => match (ints.or(match (a, b) {
+            (Value::Int(x), Value::Bool(y)) => Some((*x, -i64::from(*y))),
+            (Value::Bool(x), Value::Int(y)) => Some((-i64::from(*x), *y)),
+            _ => None,
+        }), op) {
+            (Some((x, y)), "and") => Value::Int(x & y),
+            (Some((x, y)), "or") => Value::Int(x | y),
+            (Some((x, y)), _) => Value::Int(x ^ y),
+            (None, _) => {
+                let (x, y) = (a.truthy()?, b.truthy()?);
+                Value::Bool(match op { "and" => x && y, "or" => x || y, _ => x != y })
+            }
+        },
+        "+" => match (a, b) {
+            // Text wins: 'n' + 1 is 'n1', as in variants with a non-numeric side.
+            (Value::Str(_), _) | (_, Value::Str(_)) => match (a.is_text() && b.is_text(), a.number(), b.number()) {
+                (false, Some(x), Some(y)) if !a.is_empty() && !b.is_empty() => number(x + y),
+                _ => Value::str(a.text() + &b.text()),
+            },
+            (Value::Date(d), n) | (n, Value::Date(d)) => Value::Date(d + n.to_float()?),
+            _ => ints.map_or_else(|| Ok(Value::Float(a.to_float()? + b.to_float()?)), |(x, y)| Ok(Value::Int(x + y)))?,
+        },
+        "-" => match (a, b, ints) {
+            (_, _, Some((x, y))) => Value::Int(x - y),
+            (Value::Date(x), Value::Date(y), _) => Value::Float(x - y),
+            (Value::Date(x), n, _) => Value::Date(x - n.to_float()?),
+            _ => number(a.to_float()? - b.to_float()?),
+        },
+        "*" => ints.map_or_else(|| Ok(number(a.to_float()? * b.to_float()?)), |(x, y)| Ok(Value::Int(x * y)))?,
+        "/" => match b.to_float()? {
+            0.0 => return fail("division by zero"),
+            y => Value::Float(a.to_float()? / y),
+        },
+        "div" | "mod" => match (a.to_int()?, b.to_int()?) {
+            (_, 0) => return fail("division by zero"),
+            (x, y) => Value::Int(if op == "div" { x / y } else { x % y }),
+        },
+        "shl" => Value::Int(a.to_int()? << (b.to_int()? & 63)),
+        "shr" => Value::Int(a.to_int()? >> (b.to_int()? & 63)),
+        _ => return fail(format!("operador '{op}' desconocido")),
+    })
+}
+
+fn number(f: f64) -> Value {
+    if f.fract() == 0.0 && f.abs() < 9e15 { Value::Int(f as i64) } else { Value::Float(f) }
+}

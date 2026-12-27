@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root>
+	<Nodes Name="NameMapping">
+		<Children>
+			<Child Name="Sys" Key="{0}">
+				<Children>
+					<Child Name="APP" Key="{1}">
+						<Properties>
+							<Property Name="ProcessName">
+								<Value Value="APP" />
+							</Property>
+						</Properties>
+						<Children>
+							<Child Name="FormA" Key="{2}">
+								<Properties>
+									<Property Name="NativeDelphiObject.Name">
+										<Value Value="FormA" />
+									</Property>
+								</Properties>
+								<Children>
+									<Child Name="Panel" Key="{3}">
+										<Properties>
+											<Property Name="ObjectIdentifier">
+												<Value Value="Panel1" />
+											</Property>
+										</Properties>
+										<Children>
+											<Child Name="btn" Key="{4}">
+												<Properties>
+													<Property Name="ObjectIdentifier">
+														<Value Value="btnOk" />
+													</Property>
+												</Properties>
+											</Child>
+										</Children>
+									</Child>
+								</Children>
+							</Child>
+							<Child Name="FormB" Key="{5}">
+								<Properties>
+									<Property Name="ObjectIdentifier">
+										<Value Value="FormB" />
+									</Property>
+								</Properties>
+								<Children>
+									<Child Name="btn" Key="{6}">
+										<Properties>
+											<Property Name="ObjectIdentifier">
+												<Value Value="btnOk" />
+											</Property>
+										</Properties>
+									</Child>
+								</Children>
+							</Child>
+						</Children>
+					</Child>
+				</Children>
+			</Child>
+		</Children>
+	</Nodes>
+	<LogicalNodes Name="Aliases">
+		<Child Name="APP" Owner="{1}">
+			<Child Name="FormA" Owner="{2}">
+				<Child Name="Accept" Owner="{4}" />
+			</Child>
+			<Child Name="FormB" Owner="{5}">
+				<Child Name="btn" Owner="{6}" />
+			</Child>
+		</Child>
+	</LogicalNodes>
+</Root>

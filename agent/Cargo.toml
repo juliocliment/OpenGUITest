@@ -1,0 +1,17 @@
+[package]
+name = "openguitest-agent"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "openguitest_agent"
+crate-type = ["cdylib"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+
+[workspace]

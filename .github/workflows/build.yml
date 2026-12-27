@@ -1,0 +1,88 @@
+# Builds and tests every change of develop, where the work is done, and of main. What arrives to main is also published, with its zip, as a new
+# version: tools/version.ps1 says which one.
+name: Build
+
+on:
+  push:
+    branches: [main, develop]
+    paths-ignore: ['**.md', 'images/**']
+  pull_request:
+    paths-ignore: ['**.md', 'images/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the last change of each branch. What is being published ends.
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build:
+    # What comes from a branch of here has already been built when it was pushed.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.zip.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # The libraries are most of the work, and hardly ever change.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
+
+      # MinGW, with its windres, comes with the machine; the toolchain is in rust-toolchain.toml.
+      - name: Tools and libraries
+        run: |
+          rustup show
+          if ($LASTEXITCODE) { exit 1 }
+          windres --version | Select-Object -First 1
+          cargo fetch --locked
+          if ($LASTEXITCODE) { exit 1 }
+
+      - name: Build
+        run: .\build.ps1
+
+      - name: Test
+        run: cargo test --locked --profile testing
+
+      - name: Zip
+        id: zip
+        run: |
+          $version = (Get-Content dist\version.txt).Split(' ')[-1]
+          $name = "OpenGUITest-$version-windows-x64"
+          Move-Item dist $name
+          Compress-Archive $name "$name.zip"
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.zip.outputs.name }}
+          path: ${{ steps.zip.outputs.name }}.zip
+          if-no-files-found: error
+
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        # It makes the tag too. When it is there already, it has been built again.
+        run: |
+          gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" && exit 0
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --generate-notes OpenGUITest-*/*.zip

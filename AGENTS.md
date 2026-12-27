@@ -1,0 +1,75 @@
+# AGENTS.md
+
+Guide for coding agents, and for anybody who changes this code. What the programs do is in [README.md](README.md) and in [docs](docs).
+
+## What this is
+
+OpenGUITest edits and runs TestComplete projects without TestComplete. Windows only, written in Rust.
+
+| Folder | What it is |
+|---|---|
+| `formats` | Library that both programs share: reads and changes the files of TestComplete, and parses DelphiScript |
+| `runner` | `runner.exe`, 64-bit: runs suites from the command line |
+| `studio` | `OpenGUITestStudio.exe`, 64-bit: the editor, made with `egui`. It runs tests by calling `runner.exe` |
+| `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace |
+| `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, and `java` is an experimental agent for Java applications that nothing uses yet |
+| `lang` | Languages of the editor, one file each |
+| `docs` | Guides of both programs and the comparison with TestComplete |
+
+## Commands
+
+```powershell
+cargo fetch                                      # once: the scripts work offline
+.\build.ps1                                      # everything, in dist\
+cargo test --profile testing                     # all the tests; some minutes the first time
+cargo test --profile testing -p openguitest-runner
+.\dist\runner.exe check <suite.pjs>              # reads a suite and says what is not supported, without running it
+```
+
+- `windres`, from MinGW-w64, has to be in the `PATH`. The toolchain comes from `rust-toolchain.toml`.
+- The agent is built before the rest, and only by `build.ps1`. Without it the programs compile, but Delphi applications cannot be tested.
+- Tests with `#[ignore]` say what they need: the sample application of `runner/sample/sample.ps1`, or a program that is open.
+- The version is only in `[workspace.package]` of the root `Cargo.toml`.
+
+## Rules
+
+- **Never write an XML file from a tree.** Every change is a list of `Edit`: pieces of the original text that are replaced. What is not touched stays the same, byte by byte.
+- **What is written has to be as TestComplete writes it.** Look at real files before writing something new. New steps come from `formats/src/templates.xml`.
+- **What is not understood is shown and kept,** never dropped. If the runner cannot do something, it says so: a test must never look right when a step did nothing.
+- **The programs only do what the tests say.** They do not open, close, reset or simulate anything by themselves. What protects the computer is an option, off by default.
+- **No workarounds for one test or one application.** When a test fails, find out what TestComplete does in general and do the same. The code does not name any tested application.
+- **Nothing depends on the speed of the computer.** Wait for the application while it works; do not add fixed pauses.
+- **One run at a time** in each computer (`runner/src/turn.rs`). The tests of the editor use a false runner.
+- **Do not run other people's suites without asking.** They close programs, change files and reach databases.
+
+## Conventions
+
+- Code, comments, options, settings files, messages, documentation and commits are in English. The texts of the editor go through `t!`, `tf!` or `n!` (`formats/src/lang.rs`), with their Spanish in `lang/es.tsv`: a test fails when one is missing.
+- Comments say why, or what cannot be seen in the code.
+- Commits: `Type - Description`, with `Feat`, `Fix`, `Doc`, `Test`, `Refactor` or `Chore`.
+- The work goes to `develop`; what arrives to `main` is published. Versions come from the tags of Git (`tools/version.ps1`): the second number goes up with each one of `main`, and the third with each commit of the other branches, with `-dev`, also in the zip.
+- Add a test with each change. The tests of the window (`studio/src/ui_tests.rs`) click and type without a screen.
+
+## Common changes
+
+**A setting.** The command line goes first, then `conf\<program>.ini`, then the default; without the file everything has to work.
+
+1. Read it in `runner/src/settings.rs`, or in `studio/src/settings.rs` when it is only of the editor. How tests run belongs to the runner.
+2. Explain it, commented out and with its default, in `runner/runner.ini` or `studio/OpenGUITestStudio.ini`.
+3. Add it to `PAGES` in `studio/src/ui_options.rs`. A test fails if it is missing.
+
+**A kind of step.** Recognise it in `formats/src/keyword.rs`, say it in `describe.rs`, turn it into an operation in `runner/src/project.rs` and run it in `runner/src/keyword.rs`. To create it from the editor, `steps.rs` and `templates.xml`.
+
+**A script function.** The `aq…` objects are in `runner/src/aq.rs`, with their members in `MEMBERS`, which `check` uses. The other objects are in `host.rs`.
+
+**The protocol of the agent.** `agent/src/protocol.rs` and the beginning of `runner/src/agent.rs` have to match.
+
+**Something supported or no longer supported.** Update [docs/comparison.md](docs/comparison.md), also its summary.
+
+## Good to know
+
+- Applications that are not 32-bit Delphi go through UI Automation (`runner/src/uia.rs` and `runner/src/app/seen.rs`). The runner decides by looking at the `.exe`.
+- By default, clicks and keys are sent as messages and the real mouse does not move. `--input physical` uses the real one, and nobody can touch the computer meanwhile.
+- `.ini` files are changed with `formats/src/ini.rs`, which respects their comments.
+- `formats/tests/fixture` must keep its line endings: the tests compare every byte.
+- When the session of Windows is locked, OpenGL does not draw. For pictures of the editor, open it with `--graphics=directx`.

@@ -1,0 +1,538 @@
+//! Test log, printed while running and saved as HTML (for people) and JUnit XML (for CI).
+
+use crate::settings::Pictures;
+use crate::shots::Shots;
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::time::Instant;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Level {
+    Message,
+    Event,
+    Checkpoint,
+    Warning,
+    Error,
+    Folder,
+}
+
+#[derive(Clone)]
+pub struct Entry {
+    pub level: Level,
+    pub text: String,
+    /// How TestComplete says it, for its log.
+    pub said: Option<String>,
+    pub detail: String,
+    pub depth: usize,
+    pub at: f64,
+    /// Keyword tests in progress, the outermost first, and the position of the step in each one:
+    /// an index per level, from 0. Only for errors.
+    pub steps: Vec<(String, Vec<usize>)>,
+    /// File with a picture of the program, from the folder of the results.
+    pub picture: Option<String>,
+    /// Where it was done, in the picture.
+    pub mark: Option<Mark>,
+    /// What a control had when it was not as its stored table, in JSON.
+    pub table: Option<String>,
+}
+
+/// A control and the place where it is clicked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mark {
+    /// Left, top, right and bottom.
+    pub area: [i32; 4],
+    pub point: Option<(i32, i32)>,
+}
+
+/// Something that is going to be done in the program.
+#[derive(Default)]
+pub struct Action {
+    pub text: String,
+    /// How it is done, and to what.
+    pub detail: String,
+    /// In the screen.
+    pub mark: Option<Mark>,
+    /// How TestComplete says it.
+    pub said: Option<String>,
+}
+
+/// What a test is in its project, as TestComplete names it.
+#[derive(Clone, Default)]
+pub struct Source {
+    pub project: String,
+    /// `KDT\{key}`, or `{key}Routine`.
+    pub test: String,
+    /// `KeywordTests - Name`, or `Script\Unit - Routine`.
+    pub label: String,
+}
+
+/// Folder with the pictures.
+pub const PICTURES: &str = "pictures";
+
+/// Errors with a picture in each test: the first ones explain the rest.
+const FIRST: usize = 3;
+
+/// Pictures of a test at most: one that goes round without end must not fill the disk.
+const MOST: usize = 1000;
+
+#[derive(Clone)]
+pub struct TestResult {
+    pub project: String,
+    pub name: String,
+    pub source: Source,
+    /// When it began, as an OLE date.
+    pub begun: f64,
+    pub seconds: f64,
+    pub entries: Vec<Entry>,
+}
+
+impl TestResult {
+    pub fn count(&self, level: Level) -> usize {
+        self.entries.iter().filter(|e| e.level == level).count()
+    }
+}
+
+pub struct Log {
+    pub results: RefCell<Vec<TestResult>>,
+    depth: Cell<usize>,
+    started: Cell<Instant>,
+    pub enabled: Cell<bool>,
+    /// Where the run is, as in `Entry::steps`.
+    pub steps: RefCell<Vec<(String, Vec<usize>)>>,
+    /// Where an error happened that is on its way out of the test, to be written down there.
+    failed: RefCell<Option<Vec<(String, Vec<usize>)>>>,
+    /// How TestComplete says what is going to be written next.
+    said: RefCell<Option<String>>,
+    /// A test ends at its first error.
+    pub stops: Cell<bool>,
+    stopping: Cell<bool>,
+    /// When the test in progress has to end.
+    pub until: Cell<Option<Instant>>,
+    /// When the whole run has to end, and whether it has been said.
+    pub limit: Cell<Option<Instant>>,
+    over: Cell<bool>,
+    /// Project and test of those that did not run because another one failed.
+    pub skipped: RefCell<Vec<(String, String)>>,
+    pub formats: Cell<crate::settings::Formats>,
+    /// Where it is written as TestComplete does.
+    pub keeper: RefCell<Option<crate::tclog::Keeper>>,
+    pictures: Cell<Pictures>,
+    /// Without them, there is nowhere to leave the pictures.
+    shots: RefCell<Option<Shots>>,
+    /// How they are run, when it is not as usual: with the real mouse, in a slow computer.
+    pub how: RefCell<String>,
+    quiet: bool,
+}
+
+impl Log {
+    pub fn new(quiet: bool) -> Log {
+        Log { results: Default::default(), depth: Cell::new(0), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), quiet }
+    }
+
+    /// When there are pictures, and the folder of the results.
+    pub fn keep_pictures(&self, when: Pictures, folder: &Path) {
+        self.pictures.set(when);
+        *self.shots.borrow_mut() = Some(Shots::new(folder));
+    }
+
+    /// Removes the pictures of this run, and nothing else that there may be in their folder.
+    pub fn drop_pictures(&self, folder: &Path) {
+        for p in self.results.borrow().iter().flat_map(|r| &r.entries).filter_map(|e| e.picture.as_ref()) {
+            let _ = std::fs::remove_file(folder.join(p));
+        }
+        let _ = std::fs::remove_dir(folder.join(PICTURES));
+    }
+
+    /// How TestComplete says what comes next, when its log is written.
+    pub fn as_testcomplete(&self, said: impl FnOnce() -> Option<String>) {
+        *self.said.borrow_mut() = if self.keeper.borrow().is_some() { said() } else { None };
+    }
+
+    /// Something that is going to be done in the program. It has its picture only when each step has it.
+    pub fn action(&self, said: impl FnOnce() -> Action) {
+        if self.enabled.get() {
+            let said = said();
+            self.as_testcomplete(|| said.said.clone());
+            self.write(Level::Event, said.text, said.detail, said.mark, self.pictures.get() == Pictures::Steps);
+        }
+        if let Some(s) = &mut *self.shots.borrow_mut() {
+            s.stale();
+        }
+    }
+
+    /// The picture for the entry that is going to be the number `at` of the test in progress.
+    fn picture(&self, level: Level, test: usize, r: &TestResult) -> Option<(String, (i32, i32))> {
+        let wanted = match self.pictures.get() {
+            _ if level == Level::Folder => false,
+            Pictures::Errors => level == Level::Error && r.count(Level::Error) < FIRST,
+            _ => level == Level::Error && r.count(Level::Error) < FIRST || r.entries.iter().filter(|e| e.picture.is_some()).count() < MOST,
+        };
+        let mut shots = self.shots.borrow_mut();
+        let shots = shots.as_mut().filter(|_| wanted)?;
+        let pid = crate::status::with(|s| s.pid).filter(|p| *p != 0)?;
+        shots.take(format!("{PICTURES}/{test}-{}.png", r.entries.len()), level == Level::Error, || crate::screen::capture(pid)).zip(shots.origin())
+    }
+
+    #[cfg(test)]
+    pub fn start(&self, project: &str, name: &str) {
+        self.start_from(project, name, Source::default());
+    }
+
+    pub fn start_from(&self, project: &str, name: &str, source: Source) {
+        self.depth.set(0);
+        self.started.set(Instant::now());
+        self.enabled.set(true);
+        self.steps.borrow_mut().clear();
+        self.failed.take();
+        self.stopping.set(false);
+        self.results.borrow_mut().push(TestResult { project: project.into(), name: name.into(), source, begun: crate::dates::now(), seconds: 0.0, entries: vec![] });
+    }
+
+    /// Closes the test in progress and returns its number of errors.
+    pub fn finish(&self) -> usize {
+        let mut all = self.results.borrow_mut();
+        let Some(r) = all.last_mut() else { return 0 };
+        r.seconds = self.started.get().elapsed().as_secs_f64();
+        r.count(Level::Error)
+    }
+
+    pub fn add(&self, level: Level, text: impl Into<String>, detail: impl Into<String>) {
+        self.write(level, text.into(), detail.into(), None, true);
+    }
+
+    fn write(&self, level: Level, text: String, detail: String, mark: Option<Mark>, seen: bool) {
+        let said = self.said.take();
+        if !self.enabled.get() {
+            return;
+        }
+        let entry = Entry { level, text, said, detail, depth: self.depth.get(), at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None,
+            steps: if level == Level::Error { self.failed.take().unwrap_or_else(|| self.steps.borrow().clone()) } else { vec![] } };
+        crate::status::log(&format!("{:.1} {:?} {}", entry.at, level, entry.text));
+        if level == Level::Error {
+            crate::status::error();
+        }
+        if level == Level::Error && self.stops.get() {
+            self.stopping.set(true);
+        }
+        if !self.quiet {
+            println!("{}", line(&entry));
+        }
+        let mut results = self.results.borrow_mut();
+        let test = results.len().saturating_sub(1);
+        if let Some(r) = results.last_mut() {
+            let seen = seen.then(|| self.picture(level, test, r)).flatten();
+            let mark = mark.zip(seen.as_ref()).map(|(m, (_, (x, y)))| Mark { area: [m.area[0] - x, m.area[1] - y, m.area[2] - x, m.area[3] - y], point: m.point.map(|p| (p.0 - x, p.1 - y)) });
+            r.entries.push(Entry { picture: seen.map(|s| s.0), mark, ..entry });
+        }
+    }
+
+    /// An error of a table, with what the control had when it is known.
+    pub fn add_table(&self, text: String, table: Option<String>) {
+        self.add(Level::Error, text, "");
+        if self.enabled.get() && let Some(e) = self.results.borrow_mut().last_mut().and_then(|r| r.entries.last_mut()) {
+            e.table = table;
+        }
+    }
+
+    /// A message with a picture that the test gives. It is kept whatever pictures there are of the run. Says where its file is, or nothing when
+    /// this run keeps none.
+    pub fn add_picture(&self, text: String, detail: String, picture: &crate::screen::Picture) -> String {
+        if !self.enabled.get() {
+            return String::new();
+        }
+        let name = {
+            let all = self.results.borrow();
+            all.last().map(|r| format!("{PICTURES}/{}-{}.png", all.len() - 1, r.entries.len()))
+        };
+        let copy = || crate::screen::Picture { rgb: picture.rgb.clone(), ..*picture };
+        let file = name.as_ref().and_then(|n| self.shots.borrow().as_ref()?.keep(n, copy()));
+        self.write(Level::Message, if text.is_empty() { "Picture".into() } else { text }, detail, None, false);
+        if file.is_some() && let Some(e) = self.results.borrow_mut().last_mut().and_then(|r| r.entries.last_mut()) {
+            e.picture = name;
+        }
+        file.map(|f| f.display().to_string()).unwrap_or_default()
+    }
+
+    /// Whether the test in progress, or the whole run, has gone over its longest time.
+    pub fn late(&self) -> bool {
+        self.until.get().is_some_and(|t| Instant::now() > t) || self.expired()
+    }
+
+    /// Whether the whole run has gone over its longest time.
+    pub fn expired(&self) -> bool {
+        self.limit.get().is_some_and(|t| Instant::now() > t)
+    }
+
+    /// Whether the test has to end now. Only once: what it does to clean up afterwards still runs.
+    pub fn ends(&self) -> bool {
+        if self.expired() && !self.over.replace(true) {
+            self.until.set(None);
+            self.add(Level::Error, "the run went over its longest time: it is cut here, and nothing else is run", "");
+            self.stopping.set(false);
+            return true;
+        }
+        if self.until.get().is_some_and(|t| Instant::now() > t) {
+            self.until.set(None);
+            self.add(Level::Error, "the test went over its longest time and is cut here", "");
+            self.stopping.set(false);
+            return true;
+        }
+        self.stopping.replace(false)
+    }
+
+    /// Into a list of steps, one level deeper.
+    pub fn enter(&self) {
+        if let Some((_, at)) = self.steps.borrow_mut().last_mut() {
+            at.push(0);
+        }
+    }
+
+    pub fn step(&self, i: usize) {
+        self.failed.take();
+        if let Some(last) = self.steps.borrow_mut().last_mut().and_then(|(_, at)| at.last_mut()) {
+            *last = i;
+        }
+    }
+
+    pub fn leave(&self, by_error: bool) {
+        if by_error && self.failed.borrow().is_none() {
+            *self.failed.borrow_mut() = Some(self.steps.borrow().clone());
+        }
+        if let Some((_, at)) = self.steps.borrow_mut().last_mut() {
+            at.pop();
+        }
+    }
+
+    pub fn push_folder(&self, name: &str) {
+        self.add(Level::Folder, name, "");
+        self.depth.set(self.depth.get() + 1);
+    }
+
+    pub fn pop_folder(&self) {
+        self.depth.set(self.depth.get().saturating_sub(1));
+    }
+
+    pub fn save(&self, folder: &Path, title: &str) -> std::io::Result<()> {
+        std::fs::create_dir_all(folder)?;
+        let (results, formats) = (self.results.borrow(), self.formats.get());
+        if let Some(s) = &*self.shots.borrow() {
+            s.wait();
+        }
+        for (t, r) in results.iter().enumerate().filter(|_| formats.junit) {
+            for (i, table) in r.entries.iter().enumerate().filter_map(|(i, e)| Some((i, e.table.as_ref()?))) {
+                std::fs::create_dir_all(folder.join("tables"))?;
+                std::fs::write(folder.join(table_path(t, i)), table)?;
+            }
+        }
+        let skipped = self.skipped.borrow();
+        if formats.log {
+            std::fs::write(folder.join("log.txt"), plain(&results, &skipped))?;
+        }
+        if formats.html {
+            std::fs::write(folder.join("report.html"), html(&results, &skipped, title, &self.how.borrow()))?;
+        }
+        if formats.junit {
+            std::fs::write(folder.join("junit.xml"), junit(&results, &skipped, title, folder))?;
+        }
+        if let Some(k) = &mut *self.keeper.borrow_mut() {
+            // The run does not depend on it.
+            if let Err(e) = k.write(&results, &skipped, folder) {
+                eprintln!("warning: the log cannot be kept in {}: {e}", k.folder().display());
+            }
+        }
+        Ok(())
+    }
+}
+
+fn line(e: &Entry) -> String {
+    let mark = match e.level {
+        Level::Message => " ",
+        Level::Event => "·",
+        Level::Checkpoint => "✓",
+        Level::Warning => "!",
+        Level::Error => "✗",
+        Level::Folder => "▸",
+    };
+    format!("{:8.2}  {}{mark} {}", e.at, "  ".repeat(e.depth), e.text)
+}
+
+/// The same as on the console.
+fn plain(results: &[TestResult], skipped: &[(String, String)]) -> String {
+    let mut out = String::new();
+    for r in results {
+        let errors = r.count(Level::Error);
+        out += &format!("── {} · {}\n", r.project, r.name);
+        r.entries.iter().for_each(|e| out += &(line(e) + "\n"));
+        out += &(if errors == 0 { "── right\n\n".to_string() } else { format!("── {errors} errors\n\n") });
+    }
+    for (project, name) in skipped {
+        out += &format!("── {project} · {name}\n── not run: another test failed before\n\n");
+    }
+    out
+}
+
+/// The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
+pub fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> Vec<(String, Vec<u8>)> {
+    // The same one may be in several places.
+    let files: std::collections::BTreeSet<&String> = results.iter().flat_map(|r| &r.entries).filter_map(|e| e.picture.as_ref()).collect();
+    let pictures = files.into_iter().filter_map(|f| Some((f.clone(), std::fs::read(folder.join(f)).ok()?)));
+    std::iter::once(("index.htm".to_string(), html(results, skipped, title, "").into_bytes())).chain(pictures).collect()
+}
+
+/// Escaped for HTML and XML. Control characters are not valid XML.
+pub fn esc(s: &str) -> String {
+    let clean: String = s.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
+    clean.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// First line and not too long, for lists of failures.
+fn summary(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("");
+    let short: String = line.chars().take(200).collect();
+    if short.len() < text.len() { short + "…" } else { short }
+}
+
+/// `Outer 2/0 > Inner 4`: for programs, from 0 and with "/"; for people, from 1 and with ".".
+fn steps(list: &[(String, Vec<usize>)], first: usize, level: &str, then: &str) -> String {
+    let one = |(test, at): &(String, Vec<usize>)| format!("{test} {}", at.iter().map(|i| (i + first).to_string()).collect::<Vec<_>>().join(level));
+    list.iter().map(one).collect::<Vec<_>>().join(then)
+}
+
+fn table_path(test: usize, entry: usize) -> String {
+    format!("tables/{test}-{entry}.json")
+}
+
+/// JUnit as Jenkins and GitLab read it: every error of the test, its log, and the pictures as
+/// attachments (Jenkins, with the "JUnit Attachments" plugin).
+fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> String {
+    let failed = results.iter().filter(|r| r.count(Level::Error) > 0).count();
+    let time: f64 = results.iter().map(|r| r.seconds).sum();
+    let begun = |date: f64| format!(" timestamp=\"{}\"", crate::dates::iso(date));
+    // To know what it was of without reading all of it.
+    let mut projects: Vec<&str> = Vec::new();
+    for p in results.iter().map(|r| r.project.as_str()).chain(skipped.iter().map(|s| s.0.as_str())) {
+        if !projects.contains(&p) {
+            projects.push(p);
+        }
+    }
+    let mut out = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"{0}\" tests=\"{1}\" failures=\"{failed}\" errors=\"0\" skipped=\"{2}\" time=\"{time:.2}\"{3} projects=\"{4}\">\n",
+        esc(title), results.len() + skipped.len(), skipped.len(), results.first().map(|r| begun(r.begun)).unwrap_or_default(), esc(&projects.join("|"))
+    );
+    for (t, r) in results.iter().enumerate() {
+        out += &format!("  <testcase classname=\"{}.{}\" name=\"{}\" time=\"{:.2}\"{}>\n", esc(title), esc(&r.project), esc(&r.name), r.seconds, begun(r.begun));
+        let errors: Vec<_> = r.entries.iter().enumerate().filter(|(_, e)| e.level == Level::Error).collect();
+        if let Some((_, first)) = errors.first() {
+            out += "    <properties>\n";
+            for (i, (at, e)) in errors.iter().enumerate() {
+                if !e.steps.is_empty() {
+                    out += &format!("      <property name=\"error.{i}.steps\" value=\"{}\"/>\n", esc(&steps(&e.steps, 0, "/", " > ")));
+                }
+                if e.table.is_some() {
+                    out += &format!("      <property name=\"error.{i}.table\" value=\"{}\"/>\n", table_path(t, *at));
+                }
+            }
+            out += "    </properties>\n";
+            let all: Vec<_> = errors.iter().map(|(_, e)| esc(&e.text)).collect();
+            out += &format!("    <failure message=\"{}\">{}</failure>\n", esc(&summary(&first.text)), all.join("\n"));
+        }
+        let mut log = String::new();
+        for e in &r.entries {
+            log += &format!("{:8.2}  {}{:?}: {}\n", e.at, "  ".repeat(e.depth), e.level, e.text);
+            if let Some(p) = &e.picture {
+                log += &format!("[[ATTACHMENT|{}]]\n", folder.join(p.replace('/', "\\")).display());
+            }
+        }
+        out += &format!("    <system-out>{}</system-out>\n  </testcase>\n", esc(&log));
+    }
+    for (project, name) in skipped {
+        out += &format!("  <testcase classname=\"{}.{}\" name=\"{}\" time=\"0\"><skipped message=\"not run because another one failed\"/></testcase>\n", esc(title), esc(project), esc(name));
+    }
+    out + "</testsuite>\n"
+}
+
+fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, how: &str) -> String {
+    let failed = results.iter().filter(|r| r.count(Level::Error) > 0).count();
+    let mut out = format!(
+        "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>{0}</title><style>\
+         body{{font:15px/1.5 'Segoe UI',sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#1d2433}}\
+         details{{border:1px solid #d5dae3;border-radius:6px;margin:.5rem 0;padding:.5rem .8rem}}summary{{cursor:pointer}}\
+         .e{{white-space:pre-wrap;font:13px/1.5 Consolas,monospace}}.Error{{color:#b3261e;font-weight:600}}.Warning{{color:#8a5a00}}\
+         .Checkpoint{{color:#1b6e3c}}.Folder{{font-weight:600}}.t{{color:#6b7488}}</style>\
+         <h1>{0}</h1><p>{1} tests, {2} with errors.{3}</p>",
+        esc(title), results.len(), failed, if how.is_empty() { String::new() } else { format!(" {}.", esc(how)) }
+    );
+    for r in results {
+        let errors = r.count(Level::Error);
+        let state = if errors > 0 { format!("<span class=\"Error\">✗ {errors} errors</span>") } else { "<span class=\"Checkpoint\">✓ right</span>".into() };
+        out += &format!("<details{}><summary>{state} · {} · <b>{}</b> <span class=\"t\">{:.1} s</span></summary>", if errors > 0 { " open" } else { "" }, esc(&r.project), esc(&r.name), r.seconds);
+        let mut before = None;
+        for e in &r.entries {
+            let title = if e.detail.is_empty() { String::new() } else { format!(" title=\"{}\"", esc(&e.detail)) };
+            out += &format!("<div class=\"e {:?}\" style=\"margin-left:{}em\"{title}><span class=\"t\">{:.2}</span> {}</div>", e.level, e.depth * 2, e.at, esc(&e.text));
+            if !e.steps.is_empty() {
+                out += &format!("<div class=\"e t\" style=\"margin-left:{}em\">in {}</div>", e.depth * 2 + 2, esc(&steps(&e.steps, 1, ".", " → ")));
+            }
+            // Once, when several entries see the same.
+            if let Some(p) = e.picture.as_ref().filter(|p| before != Some(*p)) {
+                before = Some(p);
+                out += &format!("<a href=\"{0}\"><img src=\"{0}\" loading=\"lazy\" alt=\"The application at that moment\" style=\"max-width:420px;margin:.4rem 2em;border:1px solid #d5dae3\"></a>", p);
+            }
+        }
+        out += "</details>";
+    }
+    if !skipped.is_empty() {
+        out += &format!("<h2>Not run: {}</h2><p>Because another test failed before.</p><ul>", skipped.len());
+        for (project, name) in skipped {
+            out += &format!("<li>{} · {}</li>", esc(project), esc(name));
+        }
+        out += "</ul>";
+    }
+    out + "</html>"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_table_that_differs_keeps_what_the_control_had() {
+        let log = Log::new(true);
+        log.start("p", "t");
+        log.add(Level::Message, "before", "");
+        log.add(Level::Error, "another", "");
+        log.add_table("differs".into(), Some("{}".into()));
+        log.formats.set("junit".parse().unwrap());
+        let folder = std::env::temp_dir().join(format!("openguitest-tables-{}", std::process::id()));
+        log.save(&folder, "s").unwrap();
+        let junit = std::fs::read_to_string(folder.join("junit.xml")).unwrap();
+        assert!(junit.contains("name=\"error.1.table\" value=\"tables/0-2.json\"") && !junit.contains("error.0.table"));
+        assert_eq!(std::fs::read_to_string(folder.join("tables/0-2.json")).unwrap(), "{}");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn errors_say_the_step_where_they_happened() {
+        let log = Log::new(true);
+        log.start("p", "t");
+        log.steps.borrow_mut().push(("Outer".into(), vec![]));
+        log.enter();
+        log.step(2);
+        log.enter();
+        log.step(3);
+        log.add(Level::Error, "here", "");
+        log.leave(true);
+        log.leave(true);
+        log.steps.borrow_mut().pop();
+        log.add(Level::Error, "on its way out", "");
+        let all = log.results.borrow();
+        assert!(all[0].entries.iter().all(|e| steps(&e.steps, 0, "/", " > ") == "Outer 2/3"));
+        assert!(junit(&all, &[("p".into(), "later".into())], "s", Path::new("x")).contains("name=\"error.1.steps\" value=\"Outer 2/3\""));
+        let page = html(&all, &[], "s", "With the real mouse");
+        assert!(page.contains("in Outer 3.4") && page.contains("with errors. With the real mouse."));
+        assert!(plain(&all, &[("p".into(), "later".into())]).contains("✗ here\n") && plain(&all, &[]).contains("── 2 errors"));
+        let when = crate::dates::iso(all[0].begun);
+        assert!(junit(&all, &[("q".into(), "later".into())], "s", Path::new("x")).contains(&format!("timestamp=\"{when}\" projects=\"p|q\">")));
+        assert!(junit(&all, &[("p".into(), "later".into())], "s", Path::new("x")).contains("tests=\"2\" failures=\"1\" errors=\"0\" skipped=\"1\""));
+    }
+}

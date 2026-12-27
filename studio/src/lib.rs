@@ -1,0 +1,20 @@
+//! The part of the editor that does not need a window. How the files are is in `openguitest_formats`.
+
+#[macro_use]
+extern crate openguitest_formats;
+
+pub mod frame;
+pub mod health;
+pub mod icons;
+pub mod inspect;
+pub mod log;
+pub mod processes;
+pub mod runner;
+pub mod search;
+pub mod session;
+pub mod settings;
+pub mod tclog;
+pub mod trace;
+pub mod updates;
+
+pub use openguitest_formats::{apps, around, create, describe, edit, keys, keyword, lang, lists, mapping, namemap, properties, regions, rename, script, steps, suite, syntax, table, xml};

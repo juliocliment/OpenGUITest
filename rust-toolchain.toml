@@ -1,0 +1,4 @@
+# GNU toolchain: links with the MinGW tools, no Visual Studio needed.
+[toolchain]
+channel = "stable-x86_64-pc-windows-gnu"
+targets = ["i686-pc-windows-msvc"]

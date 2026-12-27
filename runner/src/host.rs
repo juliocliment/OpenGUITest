@@ -1,0 +1,987 @@
+//! TestComplete's global objects and functions, limited to what the program suites use.
+
+use crate::spreadsheet::Sheet;
+use crate::app::{self, AliasRoot};
+use crate::com::{AdoDataset, ComObject};
+use crate::report::Level;
+use crate::runtime::Runtime;
+use crate::value::{Flow, Object, Res, Value, fail};
+use crate::{aq, dates, guard};
+use std::cell::{Cell, RefCell};
+use std::path::{Component, Prefix, Path, PathBuf};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+/// Objects reachable by name from any script.
+pub const GLOBALS: &[&str] = &[
+    "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
+    "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files",
+];
+
+pub struct Global(&'static str);
+
+pub fn global(key: &str) -> Option<Value> {
+    GLOBALS.iter().find(|g| **g == key).map(|g| if *g == "aliases" { Value::obj(AliasRoot) } else { Value::obj(Global(g)) })
+}
+
+pub fn constant(key: &str) -> Option<Value> {
+    let n = match key {
+        "cmpequal" => 0, "cmpnotequal" => 1, "cmpgreater" => 2, "cmpless" => 3, "cmpgreaterorequal" => 4, "cmplessorequal" => 5,
+        "cmpcontains" => 6, "cmpnotcontains" => 7, "cmpmatches" => 8, "cmpnotmatches" => 9,
+        "sknoshift" => 0, "skshift" => 0x2000, "skctrl" => 0x4000, "skalt" => 0x8000,
+        "cbunchecked" => 0, "cbchecked" => 1, "cbgrayed" => 2,
+        "lmnone" => 0, "lmmessage" => 1, "lmwarning" => 2, "lmerror" => 3,
+        "adcmdtext" => 1, "pmlowest" => 100, "pmlower" => 200, "pmnormal" => 300, "pmhigher" => 400, "pmhighest" => 500,
+        "exceptionmessage" => return None,
+        _ => return None,
+    };
+    Some(Value::Int(n))
+}
+
+pub fn arg(args: &[Value], i: usize) -> Value {
+    args.get(i).cloned().unwrap_or(Value::Empty)
+}
+
+pub fn text(args: &[Value], i: usize) -> String {
+    arg(args, i).text()
+}
+
+/// A pause of the test. It is cut when its time, or that of the run, is over.
+pub fn delay(rt: &Runtime, ms: i64) {
+    let end = Instant::now() + Duration::from_millis(ms.max(0) as u64);
+    while let Some(left) = end.checked_duration_since(Instant::now()).filter(|l| !l.is_zero()) {
+        if rt.log.late() {
+            break;
+        }
+        std::thread::sleep(left.min(Duration::from_millis(200)));
+    }
+}
+
+/// Functions called without an object.
+pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
+    Some(match key {
+        "exceptionmessage" => Ok(Value::str(&*rt.exception.borrow())),
+        "delay" => {
+            let ms = match arg(a, 0).to_int() { Ok(n) => n, Err(e) => return Some(Err(e)) };
+            delay(rt, ms);
+            Ok(Value::Empty)
+        }
+        "mkset" => Ok(Value::List(Rc::new(a.to_vec()))),
+        // An empty value is zero as a number and nothing as a text.
+        "inttostr" | "floattostr" if arg(a, 0).is_empty() => Ok(Value::str("0")),
+        "inttostr" | "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(text(a, 0))),
+        "strtoint" | "vartoint" => match arg(a, 0) {
+            Value::Str(s) if s.trim().is_empty() => fail("'' is not a whole number"),
+            v => v.to_int().map(Value::Int),
+        },
+        "strtofloat" => arg(a, 0).to_float().map(Value::Float),
+        "random" => {
+            // From 0 to the limit, not included; without a limit, a fraction.
+            let bits = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), std::time::Instant::now());
+            match a.first().map(Value::to_int) {
+                None => Ok(Value::Float((bits >> 11) as f64 / (1u64 << 53) as f64)),
+                Some(Ok(n)) => Ok(Value::Int((bits % n.max(1) as u64) as i64)),
+                Some(Err(e)) => Err(e),
+            }
+        }
+        "randomize" => Ok(Value::Empty),
+        "strtodatetime" | "strtodate" => date_of(&arg(a, 0)).map(Value::Date),
+        "trim" => Ok(Value::str(text(a, 0).trim())),
+        "lowercase" => Ok(Value::str(text(a, 0).to_lowercase())),
+        "uppercase" => Ok(Value::str(text(a, 0).to_uppercase())),
+        "length" => Ok(Value::Int(text(a, 0).chars().count() as i64)),
+        "copy" => slice(&text(a, 0), arg(a, 1).to_int().unwrap_or(1) - 1, arg(a, 2).to_int().unwrap_or(0)),
+        "pos" => Ok(Value::Int(find(&text(a, 1), &text(a, 0), 0, true) + 1)),
+        "sametext" => Ok(Value::Bool(text(a, 0).to_lowercase() == text(a, 1).to_lowercase())),
+        "quotedstr" => Ok(Value::str(format!("'{}'", text(a, 0).replace('\'', "''")))),
+        "getenvironmentvariable" => Ok(Value::str(environment(&text(a, 0)))),
+        "now" => Ok(Value::Date(dates::now())),
+        "date" => Ok(Value::Date(dates::now().floor())),
+        _ => return None,
+    })
+}
+
+/// Members of plain values: `Items(0).Text`.
+pub fn value_member(v: &Value, name: &str) -> Option<Value> {
+    match name.to_ascii_lowercase().as_str() {
+        "text" | "value" | "olevalue" => Some(v.clone()),
+        "length" => Some(Value::Int(v.text().chars().count() as i64)),
+        _ => None,
+    }
+}
+
+pub fn date_of(v: &Value) -> Res<f64> {
+    match v {
+        Value::Date(d) | Value::Float(d) => Ok(*d),
+        Value::Int(i) => Ok(*i as f64),
+        other => dates::parse(&other.text()).ok_or_else(|| Flow::Error(format!("'{}' is not a date", other.text()))),
+    }
+}
+
+fn slice(s: &str, start: i64, count: i64) -> Res<Value> {
+    Ok(Value::str(s.chars().skip(start.max(0) as usize).take(count.max(0) as usize).collect::<String>()))
+}
+
+/// 0-based position in characters, -1 when missing.
+fn find(s: &str, sub: &str, from: usize, case: bool) -> i64 {
+    let fold = |t: &str| -> Vec<char> { if case { t.chars().collect() } else { t.chars().flat_map(|c| c.to_lowercase()).collect() } };
+    let (s, sub) = (fold(s), fold(sub));
+    if sub.is_empty() || sub.len() > s.len() {
+        return -1;
+    }
+    (from..=s.len() - sub.len()).find(|&i| s[i..i + sub.len()] == sub[..]).map_or(-1, |i| i as i64)
+}
+
+fn environment(name: &str) -> String {
+    std::env::var(name).unwrap_or_default()
+}
+
+/// `%s`, `%d`, `%u`, `%i`, `%f` of `aqString.Format`.
+fn format(pattern: &str, args: &[Value]) -> Res<Value> {
+    let (mut out, mut args, mut it) = (String::new(), args.iter(), pattern.chars().peekable());
+    while let Some(c) = it.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        let mut spec = String::new();
+        while it.peek().is_some_and(|c| c.is_ascii_digit() || matches!(c, '.' | '-')) {
+            spec.push(it.next().unwrap());
+        }
+        match it.next() {
+            Some('%') => out.push('%'),
+            Some('f') => {
+                let digits = spec.split('.').nth(1).and_then(|d| d.parse().ok()).unwrap_or(6);
+                let v = args.next().unwrap_or(&Value::Empty).to_float()?;
+                out += &format!("{v:.digits$}").replace('.', ",");
+            }
+            Some('s' | 'd' | 'u' | 'i') => {
+                let v = args.next().unwrap_or(&Value::Empty).text();
+                match spec.strip_prefix('0').and_then(|w| w.parse().ok()) {
+                    Some(width) => out += &format!("{v:0>width$}"),
+                    None => out += &v,
+                }
+            }
+            other => return fail(format!("formato %{} no admitido", other.unwrap_or(' '))),
+        }
+    }
+    Ok(Value::str(out))
+}
+
+/// Where a script really writes or deletes: in that very place, unless a folder has been given for what the tests write.
+/// Then, what is out of the folder of the program goes there, under the same path.
+pub fn writable(rt: &Runtime, path: &str) -> Res<PathBuf> {
+    let Some(work) = &rt.config.settings.away.files else { return Ok(path.into()) };
+    let clean: PathBuf = PathBuf::from(path).components().fold(PathBuf::new(), |mut acc, c| {
+        match c {
+            Component::ParentDir => { acc.pop(); }
+            Component::CurDir => {}
+            c => acc.push(c),
+        }
+        acc
+    });
+    let inside = |folder: &Path| (clean.to_string_lossy().to_lowercase() + "\\").starts_with(&(folder.to_string_lossy().trim_end_matches('\\').to_lowercase() + "\\"));
+    if inside(work) || clean.is_absolute() && app::own_folders(rt).iter().any(|f| inside(f)) {
+        return Ok(clean);
+    }
+    let mut parts = clean.components();
+    match (parts.next(), parts.next()) {
+        (Some(Component::Prefix(p)), Some(Component::RootDir)) if matches!(p.kind(), Prefix::Disk(_)) => {
+            let to = work.join(p.as_os_str().to_string_lossy().trim_end_matches(':')).join(parts.as_path());
+            if let Some(folder) = to.parent() {
+                io(std::fs::create_dir_all(folder), path)?;
+            }
+            Ok(to)
+        }
+        _ => fail(format!("'{path}' is not changed: it cannot be taken to {}", work.display())),
+    }
+}
+
+/// Where a file is read from: what a test wrote before, or else the path given.
+pub fn readable(rt: &Runtime, path: &str) -> PathBuf {
+    writable(rt, path).ok().filter(|p| p.exists()).unwrap_or_else(|| path.into())
+}
+
+/// A file that the program is going to open: a copy in the work folder, because programs also write next to
+/// what they open.
+pub fn lent(rt: &Runtime, path: &str) -> Res<PathBuf> {
+    let from = readable(rt, path);
+    if rt.config.settings.away.files.is_none() {
+        return Ok(from);
+    }
+    let Ok(to) = writable(rt, path) else { return Ok(from) };
+    if from != to && from.is_file() {
+        io(std::fs::copy(&from, &to), path)?;
+        return Ok(to);
+    }
+    Ok(from)
+}
+
+/// "My Documents" and the like, as Windows says; with a folder for what the tests write, empty ones inside it.
+fn special_folder(rt: &Runtime, name: &str) -> Res<Value> {
+    if let Some(w) = &rt.config.settings.away.files {
+        io(std::fs::create_dir_all(w.join(name)), name)?;
+        return Ok(Value::str(w.join(name).to_string_lossy()));
+    }
+    let Value::Obj(folders) = ComObject::create("WScript.Shell")?.get("SpecialFolders", &[])? else { return fail("Windows does not say its folders") };
+    let found = folders.invoke(rt, "Item", &[Value::str(name)])?;
+    if found.text().is_empty() { fail(format!("unknown special folder '{name}'")) } else { Ok(found) }
+}
+
+fn wildcard(pattern: &str, name: &str) -> bool {
+    fn go(p: &[char], n: &[char]) -> bool {
+        match p.first() {
+            None => n.is_empty(),
+            Some('*') => (0..=n.len()).any(|i| go(&p[1..], &n[i..])),
+            Some('?') => !n.is_empty() && go(&p[1..], &n[1..]),
+            Some(c) => n.first() == Some(c) && go(&p[1..], &n[1..]),
+        }
+    }
+    let low = |s: &str| s.to_lowercase().chars().collect::<Vec<_>>();
+    go(&low(pattern), &low(name)) || pattern.strip_suffix(".*").is_some_and(|p| go(&low(p), &low(name)))
+}
+
+pub fn matches_pattern(pattern: &str, name: &str) -> bool {
+    match pattern.strip_prefix("regexp:") {
+        Some(r) => regex::RegexBuilder::new(&format!("^(?:{r})$")).case_insensitive(true).build().is_ok_and(|r| r.is_match(name)),
+        None => wildcard(pattern, name),
+    }
+}
+
+pub fn io<T>(r: std::io::Result<T>, what: &str) -> Res<T> {
+    r.map_err(|e| Flow::Error(format!("{what}: {e}")))
+}
+
+/// The value of the property in the type of the expected one, which is how TestComplete compares them:
+/// with 33, `33,06` is 33; with a date, `24/12/26` is that day.
+fn in_type_of(actual: &Value, expected: &Value) -> Option<Value> {
+    match (actual, expected) {
+        (Value::Str(t), Value::Date(_)) => crate::dates::parse(t).map(Value::Date),
+        (Value::Str(_) | Value::Float(_), Value::Int(_)) if !actual.text().is_empty() => actual.to_int().ok().map(Value::Int),
+        _ => None,
+    }
+}
+
+/// Comparison of `aqObject.CheckProperty` and of property checkpoints.
+pub fn check_condition(code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool> {
+    let whole = in_type_of(actual, expected).filter(|_| code <= 5);
+    let actual = whole.as_ref().unwrap_or(actual);
+    let fold = |v: &Value| if case { v.text() } else { v.text().to_lowercase() };
+    let equal = || if actual.is_text() && expected.is_text() { fold(actual) == fold(expected) } else { actual.same(expected) };
+    Ok(match code {
+        0 => equal(),
+        1 => !equal(),
+        2 => actual.compare(expected)?.is_gt(),
+        3 => actual.compare(expected)?.is_lt(),
+        4 => actual.compare(expected)?.is_ge(),
+        5 => actual.compare(expected)?.is_le(),
+        6 => fold(actual).contains(&fold(expected)),
+        7 => !fold(actual).contains(&fold(expected)),
+        8 => matches_pattern(&fold(expected), &fold(actual)),
+        9 => !matches_pattern(&fold(expected), &fold(actual)),
+        _ => return fail(format!("unknown condition {code}")),
+    })
+}
+
+pub fn condition_name(code: i64) -> &'static str {
+    ["equal to", "different from", "greater than", "less than", "greater than or equal to", "less than or equal to", "text that contains", "text that does not contain", "text that matches", "text that does not match"]
+        .get(code as usize).copied().unwrap_or("?")
+}
+
+impl Object for Global {
+    fn describe(&self) -> String {
+        self.0.into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn assign(&self, rt: &Runtime, name: &str, _args: &[Value], value: Value) -> Res<()> {
+        match (self.0, name.to_ascii_lowercase().as_str()) {
+            ("aqstring", "listseparator") => *rt.list_separator.borrow_mut() = value.text(),
+            ("aqstring", "quotesymbol") => *rt.quote.borrow_mut() = value.text(),
+            ("log", "enabled") => rt.log.enabled.set(value.truthy()?),
+            _ => return fail(format!("{}.{name} cannot be assigned", self.0)),
+        }
+        Ok(())
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        let low = name.to_ascii_lowercase();
+        let known = match self.0 {
+            "log" => log(rt, &low, a),
+            "aqstring" => string(rt, &low, a),
+            "aqconvert" => convert(&low, a),
+            "aqdatetime" => datetime(&low, a),
+            "aqenvironment" if low == "getenvironmentvariable" => Some(Ok(Value::str(environment(&text(a, 0))))),
+            "aqenvironment" | "aqperformance" | "aqtestcase" => aq::other(rt, self.0, &low, a),
+            "aqfile" => aq::file(rt, &low, a),
+            "aqfilesystem" => aq::file_system(rt, &low, a),
+            "aqobject" if low == "checkproperty" => Some(check_property(rt, a)),
+            "aqobject" if low == "compareproperty" => Some(compare_property(rt, a)),
+            "aqobject" => aq::object(rt, &low, a),
+            "namemapping" => rt.project.map.real(name).map(|i| Ok(Value::obj(app::Alias::real(rt, i)))),
+            "aqhttp" => match low.as_str() {
+                "createrequest" => Some(Ok(Value::obj(HttpRequest::new(text(a, 0), text(a, 1))))),
+                "createpostrequest" => Some(Ok(Value::obj(HttpRequest::new("POST".into(), text(a, 0))))),
+                "creategetrequest" => Some(Ok(Value::obj(HttpRequest::new("GET".into(), text(a, 0))))),
+                _ => None,
+            },
+            "aqutils" if aq::has("aqutils", &low) == Some(true) && low != "delay" => aq::other(rt, "aqutils", &low, a),
+            "utilities" | "builtin" | "aqutils" => match low.as_str() {
+                "stringreplace" => Some(Ok(Value::str(replace(&text(a, 0), &text(a, 1), &text(a, 2), &arg(a, 3))))),
+                "rfreplaceall" => Some(Ok(Value::Int(1))),
+                "rfignorecase" => Some(Ok(Value::Int(2))),
+                _ => function(rt, &low, a),
+            },
+            "sys" => app::sys(rt, &low, a),
+            "project" => match low.as_str() {
+                "path" => Some(Ok(Value::str(format!("{}\\", rt.project.dir.display())))),
+                "variables" => Some(Ok(Value::obj(ProjectVariables))),
+                "name" => Some(Ok(Value::str(&rt.project.name))),
+                _ => None,
+            },
+            "testedapps" => app::tested_app(rt, if low == "items" { text(a, 0) } else { name.into() }),
+            "keywordtests" => rt.project.keywords.get(&low).map(|k| Ok(Value::obj(KeywordObject(k.name.clone()))))
+                .map(|k| if a.is_empty() { k } else { crate::keyword::run(rt, name, a.iter().cloned().map(Some).collect()) }),
+            "storages" => (low == "ini").then(|| Ok(Value::obj(Ini { path: text(a, 0), section: None }))),
+            "ado" => match low.as_str() {
+                "createconnection" => Some(ComObject::create("ADODB.Connection").map(Value::obj)),
+                "createcommand" => Some(ComObject::create("ADODB.Command").map(Value::obj)),
+                "createrecordset" => Some(ComObject::create("ADODB.Recordset").map(Value::obj)),
+                "createadoquery" | "createadocommand" => Some(Ok(Value::obj(AdoDataset::new()))),
+                _ => None,
+            },
+            "runner" => (low == "stop").then(|| Err(Flow::Stop { all: !arg(a, 0).truthy().unwrap_or(false) })),
+            "javaclasses" => Some(crate::pdf::java(name)),
+            "pdf" if low == "converttotext" => Some(crate::pdf::convert(rt, &text(a, 0))),
+            "ddt" => crate::data::ddt(rt, &low, a),
+            "options" => Some(Ok(Value::obj(Options))),
+            "hisutils" => match low.as_str() {
+                "stopwatch" => Some(Ok(Value::obj(StopWatch(Cell::new(None))))),
+                "regexpr" => Some(Ok(Value::obj(RegExpr(Default::default())))),
+                _ => None,
+            },
+            "wshshell" => (low == "specialfolders").then(|| special_folder(rt, &text(a, 0))),
+            "tables" => crate::keyword::table_object(rt, name),
+            "files" => crate::keyword::files(rt, name, a),
+            "regions" if low == "createregioninfo" => Some((|| {
+                let Value::Obj(of) = arg(a, 0) else { return fail("CreateRegionInfo needs a control") };
+                let n = |i: usize| arg(a, i).to_int().map(|n| n as i32);
+                Ok(Value::obj(app::Region { of, x: n(1)?, y: n(2)?, width: n(3)?, height: n(4)? }))
+            })()),
+            _ => None,
+        };
+        known.unwrap_or_else(|| fail(format!("{}.{name} is not implemented", self.0)))
+    }
+}
+
+fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
+    let level = match name {
+        "message" => Level::Message,
+        "event" => Level::Event,
+        "warning" => Level::Warning,
+        "error" => Level::Error,
+        "checkpoint" => Level::Checkpoint,
+        "picture" => {
+            return Some(match app::log_picture(rt, &arg(a, 0), text(a, 1), text(a, 2)) {
+                // The script goes on: it was only to be looked at.
+                Err(Flow::Error(m)) => {
+                    rt.log.add(Level::Error, format!("the picture '{}' could not be kept: {m}", text(a, 1)), "");
+                    Ok(Value::str(""))
+                }
+                r => r,
+            });
+        }
+        "appendfolder" | "createfolder" => {
+            rt.log.push_folder(&text(a, 0));
+            return Some(Ok(Value::Int(0)));
+        }
+        "poplogfolder" => {
+            rt.log.pop_folder();
+            return Some(Ok(Value::Empty));
+        }
+        "enabled" => return Some(Ok(Value::Bool(rt.log.enabled.get()))),
+        _ => return None,
+    };
+    rt.log.add(level, text(a, 0), text(a, 1));
+    Some(Ok(Value::Empty))
+}
+
+fn replace(s: &str, from: &str, to: &str, flags: &Value) -> String {
+    let has = |n: i64| matches!(flags, Value::List(l) if l.iter().any(|v| v.same(&Value::Int(n))));
+    if from.is_empty() {
+        return s.into();
+    }
+    if has(2) {
+        let r = regex::RegexBuilder::new(&regex::escape(from)).case_insensitive(true).build().unwrap();
+        return r.replacen(s, if has(1) { 0 } else { 1 }, regex::NoExpand(to)).into();
+    }
+    if has(1) { s.replace(from, to) } else { s.replacen(from, to, 1) }
+}
+
+fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
+    let s = text(a, 0);
+    let int = |i: usize, default: i64| a.get(i).map_or(Ok(default), |v| v.to_int());
+    let case = |i: usize| a.get(i).map_or(Ok(true), |v| v.truthy());
+    let list = || -> Vec<String> { s.split(rt.list_separator.borrow().as_str()).map(String::from).collect() };
+    let run = || -> Res<Value> {
+        Ok(match name {
+            "getlength" => Value::Int(s.chars().count() as i64),
+            "find" => Value::Int(find(&s, &text(a, 1), int(2, 0)?.max(0) as usize, case(3)?)),
+            // aqString.Contains is case-insensitive unless told otherwise, and returns a position too.
+            "contains" => Value::Int(find(&s, &text(a, 1), int(2, 0)?.max(0) as usize, a.get(3).map_or(Ok(false), |v| v.truthy())?)),
+            "compare" => {
+                let (x, y) = if case(2)? { (s.clone(), text(a, 1)) } else { (s.to_lowercase(), text(a, 1).to_lowercase()) };
+                Value::Int(x.cmp(&y) as i64)
+            }
+            "trim" => match int(1, 2)? {
+                0 => Value::str(s.trim_start()),
+                1 => Value::str(s.trim_end()),
+                _ => Value::str(s.trim()),
+            },
+            "stleading" => Value::Int(0),
+            "sttrailing" => Value::Int(1),
+            "stall" => Value::Int(2),
+            "substring" => slice(&s, int(1, 0)?, int(2, i64::MAX)?)?,
+            "remove" => {
+                let (from, count) = (int(1, 0)?.max(0) as usize, int(2, 0)?.max(0) as usize);
+                Value::str(s.chars().enumerate().filter(|(i, _)| *i < from || *i >= from + count).map(|(_, c)| c).collect::<String>())
+            }
+            "replace" => Value::str(replace(&s, &text(a, 1), &text(a, 2), &Value::List(Rc::new(if case(3)? { vec![Value::Int(1)] } else { vec![Value::Int(1), Value::Int(2)] })))),
+            "concat" => Value::str(s.clone() + &text(a, 1)),
+            "format" => format(&s, a.get(1..).unwrap_or(&[]))?,
+            "toupper" => Value::str(s.to_uppercase()),
+            "tolower" => Value::str(s.to_lowercase()),
+            "listseparator" => Value::str(&*rt.list_separator.borrow()),
+            "addlistitem" | "changelistitem" | "deletelistitem" => {
+                let (mut all, change) = (if s.is_empty() { vec![] } else { list() }, name != "addlistitem");
+                let at = if name == "deletelistitem" { int(1, 0)? } else { int(2, -1)? };
+                let at = if !change && at == -1 { all.len() } else { at.max(0) as usize };
+                if at >= all.len() + usize::from(!change) {
+                    return fail("the position is not in the list");
+                }
+                match name {
+                    "addlistitem" => all.insert(at, text(a, 1)),
+                    "changelistitem" => all[at] = text(a, 1),
+                    _ => drop(all.remove(at)),
+                }
+                Value::str(all.join(&rt.list_separator.borrow()))
+            }
+            "findlast" => {
+                let (mut at, mut from) = (-1, 0);
+                while let n @ 0.. = find(&s, &text(a, 1), from, case(2)?) {
+                    (at, from) = (n, n as usize + 1);
+                }
+                Value::Int(at)
+            }
+            "getchar" => match s.chars().nth(int(1, 0)?.max(0) as usize) {
+                Some(c) => Value::str(c.to_string()),
+                None => return fail("aqString.GetChar: the position is not in the text"),
+            },
+            "insert" => {
+                let at = int(2, 0)?.max(0) as usize;
+                if at > s.chars().count() {
+                    return fail("aqString.Insert: the position is not in the text");
+                }
+                Value::str(s.chars().take(at).chain(text(a, 1).chars()).chain(s.chars().skip(at)).collect::<String>())
+            }
+            "quotesymbol" => Value::str(&*rt.quote.borrow()),
+            "quote" => Value::str(format!("{0}{s}{0}", rt.quote.borrow())),
+            "unquote" => {
+                let q = rt.quote.borrow();
+                Value::str(s.strip_prefix(q.as_str()).and_then(|t| t.strip_suffix(q.as_str())).unwrap_or(&s))
+            }
+            "strmatches" => match regex::Regex::new(&s) {
+                Ok(r) => Value::Bool(r.is_match(&text(a, 1))),
+                Err(_) => return fail(format!("aqString.StrMatches: '{s}' is not a regular expression that is understood")),
+            },
+            "getlistlength" => Value::Int(if s.is_empty() { 0 } else { list().len() as i64 }),
+            "getlistitem" => match list().get(int(1, 0)?.max(0) as usize) {
+                Some(x) => Value::str(x),
+                None => return fail("aqString.GetListItem: the position is not in the list"),
+            },
+            _ => return Err(Flow::Continue),
+        })
+    };
+    match run() {
+        Err(Flow::Continue) => None,
+        r => Some(r),
+    }
+}
+
+fn convert(name: &str, a: &[Value]) -> Option<Res<Value>> {
+    let v = arg(a, 0);
+    Some(match name {
+        "vartostr" | "inttostr" | "floattostr" | "datetimetostr" | "currencytostr" => Ok(Value::str(v.text())),
+        "vartoint" | "strtoint" | "strtoint64" => match &v {
+            Value::Str(s) if s.trim().is_empty() => Ok(Value::Int(0)),
+            v => v.to_int().map(Value::Int),
+        },
+        "vartofloat" | "strtofloat" | "strtocurrency" => v.to_float().map(Value::Float),
+        "vartobool" => v.truthy().map(Value::Bool),
+        "strtodatetime" | "strtodate" | "vartodatetime" => date_of(&v).map(Value::Date),
+        "strtotime" => {
+            let t = v.text().trim().to_lowercase();
+            let clean = t.trim_end_matches(['a', 'p', 'm', '.', ' ']);
+            let late = t[clean.len()..].trim_start().starts_with('p');
+            let n: Option<Vec<i64>> = clean.split(':').map(|p| p.trim().parse().ok()).collect();
+            match n.as_deref() {
+                Some([h, m, rest @ ..]) if rest.len() < 2 && (0..24).contains(h) && (0..60).contains(m) && rest.iter().all(|s| (0..60).contains(s)) => {
+                    let hour = if clean.len() < t.len() { h % 12 + if late { 12 } else { 0 } } else { *h };
+                    Ok(Value::Date((hour * 3600 + m * 60 + rest.first().unwrap_or(&0)) as f64 / 86400.0))
+                }
+                _ => fail(format!("'{}' is not a time", v.text())),
+            }
+        }
+        "timeintervaltostr" => date_of(&v).map(|d| {
+            let n = (d.abs() * 86400.0).round() as i64;
+            Value::str(format!("{}:{:02}:{:02}:{:02}", n / 86400, n / 3600 % 24, n / 60 % 60, n % 60))
+        }),
+        "currencytoformatstr" => (|| {
+            let (value, digits) = (v.to_float()?, arg(a, 1).to_int()?);
+            let said = format!("{:.*}", if digits < 0 { 2 } else { digits as usize }, value.abs());
+            let (whole, part) = said.split_once('.').unwrap_or((&said, ""));
+            let whole = if whole == "0" && !arg(a, 2).truthy()? && !part.is_empty() { "" } else { whole };
+            let mut grouped = String::new();
+            for (i, c) in whole.chars().enumerate() {
+                if i > 0 && (whole.len() - i) % 3 == 0 && arg(a, 4).truthy()? {
+                    grouped.push('.');
+                }
+                grouped.push(c);
+            }
+            let said = if part.is_empty() { grouped } else { format!("{grouped},{part}") };
+            Ok(Value::str(match (value < 0.0, arg(a, 3).truthy()?) { (false, _) => said, (_, true) => format!("({said})"), _ => format!("-{said}") }))
+        })(),
+        "datetimetoformatstr" => date_of(&v).map(|d| Value::str(dates::format(d, &text(a, 1)))),
+        _ => return None,
+    })
+}
+
+fn datetime(name: &str, a: &[Value]) -> Option<Res<Value>> {
+    let add = |unit: f64| date_of(&arg(a, 0)).and_then(|d| Ok(Value::Date(d + arg(a, 1).to_float()? * unit)));
+    let part = |f: fn(dates::Parts) -> i64| date_of(&arg(a, 0)).map(|d| Value::Int(f(dates::decode(d))));
+    Some(match name {
+        "now" => Ok(Value::Date(dates::now())),
+        "today" => Ok(Value::Date(dates::now().floor())),
+        "adddays" => add(1.0),
+        "addhours" => add(1.0 / 24.0),
+        "addminutes" => add(1.0 / 1440.0),
+        "addseconds" => add(1.0 / 86400.0),
+        "addmonths" => date_of(&arg(a, 0)).and_then(|d| Ok(Value::Date(dates::add_months(d, arg(a, 1).to_int()?)))),
+        "getyear" => part(|p| p.year),
+        "getmonth" => part(|p| p.month),
+        "getday" => part(|p| p.day),
+        "gethours" => part(|p| p.hour),
+        "getminutes" => part(|p| p.minute),
+        "getseconds" => part(|p| p.second),
+        // From 1, that is Sunday.
+        "getdayofweek" => date_of(&arg(a, 0)).map(|d| Value::Int((d.floor() as i64 - 1).rem_euclid(7) + 1)),
+        "getdayofyear" => date_of(&arg(a, 0)).map(|d| Value::Int((d.floor() - dates::encode(dates::Parts { month: 1, day: 1, hour: 0, minute: 0, second: 0, ..dates::decode(d) })) as i64 + 1)),
+        "isleapyear" => arg(a, 0).to_int().map(|y| Value::Bool(y % 4 == 0 && y % 100 != 0 || y % 400 == 0)),
+        "time" => Ok(Value::Date(dates::now().fract())),
+        "timeinterval" => date_of(&arg(a, 0)).and_then(|x| Ok(Value::Date((x - date_of(&arg(a, 1))?).abs()))),
+        // To the second: the rest is lost when they are written.
+        "compare" => date_of(&arg(a, 0)).and_then(|x| Ok(Value::Int(((x - date_of(&arg(a, 1))?) * 86400.0).round().partial_cmp(&0.0).map_or(0, |o| o as i64)))),
+        "addtime" => (|| {
+            let n = |i: usize| arg(a, i).to_int();
+            Ok(Value::Date(date_of(&arg(a, 0))? + n(1)? as f64 + (n(2)? * 3600 + n(3)? * 60 + n(4)?) as f64 / 86400.0))
+        })(),
+        "setdateelements" | "setdatetimeelements" | "settimeelements" => (|| {
+            let n: Vec<i64> = a.iter().map(Value::to_int).collect::<Res<_>>()?;
+            let at = |i: usize| n.get(i).copied().unwrap_or(0);
+            let (day, time) = match name { "settimeelements" => (None, 0), _ => (Some((at(0), at(1), at(2))), 3) };
+            let (hour, minute, second) = if name == "setdateelements" { (0, 0, 0) } else { (at(time), at(time + 1), at(time + 2)) };
+            if !(0..24).contains(&hour) || !(0..60).contains(&minute) || !(0..60).contains(&second) {
+                return fail("that time does not exist");
+            }
+            let Some((year, month, day)) = day else { return Ok(Value::Date((hour * 3600 + minute * 60 + second) as f64 / 86400.0)) };
+            let p = dates::Parts { year, month, day, hour, minute, second };
+            // The 31st of February would be another day.
+            if (1..=12).contains(&month) && dates::decode(dates::encode(p)) == p { Ok(Value::Date(dates::encode(p))) } else { fail("that date does not exist") }
+        })(),
+        _ => return None,
+    })
+}
+
+fn check_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
+    let Value::Obj(o) = arg(a, 0) else { return fail("CheckProperty on something that is not an object") };
+    let property = text(a, 1);
+    let actual = app::read_property(rt, &o, &property)?;
+    let (code, expected) = (arg(a, 2).to_int()?, arg(a, 3));
+    let case = a.get(4).map_or(Ok(true), |v| v.truthy())?;
+    let ok = check_condition(code, &actual, &expected, case)?;
+    rt.log.as_testcomplete(|| ok.then(|| crate::said::property(&property, code, &expected, case)).flatten());
+    report_check(rt, ok, &format!("{}.{property}", crate::app::shown(rt, &*o)), code, &actual, &expected, Level::Checkpoint);
+    Ok(Value::Bool(ok))
+}
+
+/// The same with a value. Unless it is said, one that is not as it had to be is only a warning.
+fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
+    let (actual, code, expected) = (arg(a, 0), arg(a, 1).to_int()?, arg(a, 2));
+    let ok = check_condition(code, &actual, &expected, a.get(3).map_or(Ok(true), |v| v.truthy())?)?;
+    let level = [Level::Message, Level::Message, Level::Warning, Level::Error].get(a.get(4).map_or(Ok(2), Value::to_int)? as usize).copied().unwrap_or(Level::Warning);
+    if ok {
+        report_check(rt, ok, "valor", code, &actual, &expected, Level::Message);
+    } else {
+        rt.log.add(level, format!("value is {actual:?} and should be {} {expected:?}", condition_name(code)), "");
+    }
+    Ok(Value::Bool(ok))
+}
+
+pub fn report_check(rt: &Runtime, ok: bool, what: &str, code: i64, actual: &Value, expected: &Value, good: Level) {
+    if ok {
+        // Right, but it is not what is seen on the screen.
+        let whole = in_type_of(actual, expected).filter(|w| code <= 5 && matches!(w, Value::Int(_)) && !w.same(actual)).map_or(String::new(), |_| format!(" (it is {actual:?}; compared as a whole number)"));
+        rt.log.add(good, format!("{what} {} {expected:?}{whole}", condition_name(code)), "");
+    } else {
+        rt.log.add(Level::Error, format!("{what} is {actual:?} and should be {} {expected:?}", condition_name(code)), "");
+    }
+}
+
+struct ProjectVariables;
+
+impl Object for ProjectVariables {
+    fn describe(&self) -> String {
+        "Project.Variables".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        let key = text(a, 0).to_lowercase();
+        let mut vars = rt.variables.borrow_mut();
+        match name.to_ascii_lowercase().as_str() {
+            "variableexists" => Ok(Value::Bool(vars.contains_key(&key))),
+            "removevariable" => Ok(Value::Bool(vars.remove(&key).is_some())),
+            "addvariable" => {
+                let empty = match text(a, 1).to_ascii_lowercase().as_str() {
+                    "table" => Value::obj(crate::data::TableVariable::default()),
+                    "password" => crate::secret::Password::given(&text(a, 0), String::new()),
+                    _ => Value::Empty,
+                };
+                vars.insert(key, empty);
+                Ok(Value::Empty)
+            }
+            "variablebyname" => vars.get(&key).cloned().ok_or_else(|| Flow::Error(format!("the project variable '{key}' does not exist"))),
+            other => vars.get(other).cloned().ok_or_else(|| Flow::Error(format!("the project variable '{name}' does not exist"))),
+        }
+    }
+    fn assign(&self, rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
+        let key = if name.eq_ignore_ascii_case("variablebyname") { text(a, 0) } else { name.into() };
+        crate::secret::put(&mut rt.variables.borrow_mut(), key.to_lowercase(), value);
+        Ok(())
+    }
+}
+
+/// `KeywordTests.X`: run it, or reach the parameters and variables of the one in progress.
+struct KeywordObject(String);
+
+impl Object for KeywordObject {
+    fn describe(&self) -> String {
+        format!("KeywordTests.{}", self.0)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        match name.to_ascii_lowercase().as_str() {
+            "run" | "item" => crate::keyword::run(rt, &self.0, a.iter().cloned().map(Some).collect()),
+            "parameters" => Ok(Value::obj(FrameValues { test: self.0.clone(), params: true })),
+            "variables" => Ok(Value::obj(FrameValues { test: self.0.clone(), params: false })),
+            _ => fail(format!("{} has no '{name}'", self.describe())),
+        }
+    }
+}
+
+struct FrameValues {
+    test: String,
+    params: bool,
+}
+
+impl Object for FrameValues {
+    fn describe(&self) -> String {
+        format!("KeywordTests.{}.{}", self.test, if self.params { "Parameters" } else { "Variables" })
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        let key = name.to_lowercase();
+        let frames = rt.keyword_frames.borrow();
+        let frame = frames.iter().rev().find(|f| f.test.eq_ignore_ascii_case(&self.test));
+        let found = frame.and_then(|f| if self.params { f.params.get(&key) } else { f.variables.get(&key) }).cloned();
+        // Outside its execution, a test only offers its default values.
+        found.or_else(|| {
+            let test = rt.project.keywords.get(&self.test.to_lowercase())?;
+            let list = if self.params { &test.params } else { &test.variables };
+            list.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.clone())
+        }).ok_or_else(|| Flow::Error(format!("{} has no '{name}'", self.describe())))
+    }
+    fn assign(&self, rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        let mut frames = rt.keyword_frames.borrow_mut();
+        let Some(f) = frames.iter_mut().rev().find(|f| f.test.eq_ignore_ascii_case(&self.test)) else {
+            return fail(format!("{} is not running", self.test));
+        };
+        crate::secret::put(if self.params { &mut f.params } else { &mut f.variables }, name.to_lowercase(), value);
+        Ok(())
+    }
+}
+
+struct Ini {
+    path: String,
+    section: Option<String>,
+}
+
+impl Object for Ini {
+    fn describe(&self) -> String {
+        format!("ini {}", self.path)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        match name.to_ascii_lowercase().as_str() {
+            "getsubsection" => Ok(Value::obj(Ini { path: self.path.clone(), section: Some(text(a, 0)) })),
+            "getoption" => {
+                let all = crate::project::read_text(Path::new(&self.path)).map_err(Flow::Error)?;
+                let mut inside = self.section.is_none();
+                for line in all.lines().map(str::trim) {
+                    if let Some(s) = line.strip_prefix('[').and_then(|l| l.split(']').next()) {
+                        inside = self.section.as_ref().is_some_and(|w| w.eq_ignore_ascii_case(s));
+                    } else if let (true, Some((k, v))) = (inside, line.split_once('=')) {
+                        if k.trim().eq_ignore_ascii_case(&text(a, 0)) {
+                            return Ok(Value::str(v.trim()));
+                        }
+                    }
+                }
+                Ok(arg(a, 1))
+            }
+            _ => fail(format!("an ini file has no '{name}'")),
+        }
+    }
+}
+
+struct StopWatch(Cell<Option<Instant>>);
+
+impl Object for StopWatch {
+    fn describe(&self) -> String {
+        "StopWatch".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        let elapsed = self.0.get().map_or(0, |s| s.elapsed().as_millis() as i64);
+        match name.to_ascii_lowercase().as_str() {
+            "start" => self.0.set(Some(Instant::now())),
+            "stop" | "reset" => self.0.set(None),
+            "split" => {}
+            "tostring" => return Ok(Value::str(format!("{} ms", elapsed))),
+            _ => return fail(format!("StopWatch has no '{name}'")),
+        }
+        Ok(Value::Int(elapsed))
+    }
+}
+
+struct RegExpr(RefCell<String>);
+
+impl Object for RegExpr {
+    fn describe(&self) -> String {
+        "RegExpr".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        let r = regex::Regex::new(&self.0.borrow()).map_err(|e| Flow::Error(e.to_string()))?;
+        match name.to_ascii_lowercase().as_str() {
+            "replace" => Ok(Value::str(r.replace_all(&text(a, 0), regex::NoExpand(&text(a, 1))))),
+            "exec" => Ok(Value::Bool(r.is_match(&text(a, 0)))),
+            _ => fail(format!("RegExpr has no '{name}'")),
+        }
+    }
+    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        if !name.eq_ignore_ascii_case("expression") {
+            return fail(format!("RegExpr.{name} cannot be assigned"));
+        }
+        *self.0.borrow_mut() = value.text();
+        Ok(())
+    }
+}
+
+/// `Options.Run.Timeout` is the longest wait for a control, in milliseconds. Other options are
+/// accepted without effect.
+struct Options;
+
+impl Object for Options {
+    fn describe(&self) -> String {
+        "Options".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        if name.eq_ignore_ascii_case("timeout") {
+            return Ok(Value::Int(rt.config.auto_wait.get().as_millis() as i64));
+        }
+        Ok(Value::obj(Options))
+    }
+    fn assign(&self, rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        if name.eq_ignore_ascii_case("timeout") {
+            rt.config.auto_wait.set(Duration::from_millis(value.to_int()?.max(0) as u64));
+        } else {
+            rt.log.add(Level::Warning, format!("Options.{name} := {value:?} is ignored"), "");
+        }
+        Ok(())
+    }
+}
+
+struct HttpRequest {
+    method: String,
+    url: String,
+    headers: RefCell<Vec<(String, String)>>,
+}
+
+impl HttpRequest {
+    fn new(method: String, url: String) -> HttpRequest {
+        HttpRequest { method, url, headers: Default::default() }
+    }
+
+    /// Through Windows, as any program.
+    fn send(&self, rt: &Runtime, body: &str) -> Res<HttpResponse> {
+        if rt.config.settings.away.network {
+            guard::check_url(&self.url).map_err(Flow::Error)?;
+        }
+        let request = ComObject::create("WinHttp.WinHttpRequest.5.1")?;
+        request.get("Open", &[Value::str(&self.method), Value::str(&self.url), Value::Bool(false)])?;
+        for (k, v) in self.headers.borrow().iter() {
+            request.get("SetRequestHeader", &[Value::str(k), Value::str(v)])?;
+        }
+        rt.log.as_testcomplete(|| Some(crate::said::request(&self.method, &self.url, None)));
+        rt.log.add(Level::Event, format!("request {} to {}", self.method, self.url), body);
+        request.get("Send", if body.is_empty() { vec![] } else { vec![Value::str(body)] }.as_slice()).map_err(|e| match e {
+            Flow::Error(m) => Flow::Error(format!("{}: {}", self.url, m.trim())),
+            other => other,
+        })?;
+        let response = HttpResponse { status: request.get("Status", &[])?.to_int()?, body: request.get("ResponseText", &[])?.text() };
+        rt.log.as_testcomplete(|| Some(crate::said::request(&self.method, &self.url, Some(response.status))));
+        rt.log.add(Level::Event, format!("answer {} from {}", response.status, self.url), &response.body);
+        Ok(response)
+    }
+}
+
+impl Object for HttpRequest {
+    fn describe(&self) -> String {
+        format!("{} {}", self.method, self.url)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        // Another program may answer differently from now on: this one ends first what it was doing.
+        app::finish(rt);
+        match name.to_ascii_lowercase().as_str() {
+            "setheader" => {
+                self.headers.borrow_mut().push((text(a, 0), text(a, 1)));
+                Ok(Value::Empty)
+            }
+            "send" => self.send(rt, &text(a, 0)).map(Value::obj),
+            _ => fail(format!("an HTTP request has no '{name}'")),
+        }
+    }
+}
+
+struct HttpResponse {
+    status: i64,
+    body: String,
+}
+
+impl Object for HttpResponse {
+    fn describe(&self) -> String {
+        format!("HTTP {}", self.status)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        match name.to_ascii_lowercase().as_str() {
+            "statuscode" => Ok(Value::Int(self.status)),
+            "text" => Ok(Value::str(&self.body)),
+            _ => fail(format!("an HTTP answer has no '{name}'")),
+        }
+    }
+}
+
+/// `Sys.OleObject`: any that this computer has.
+pub fn ole_object(rt: &Runtime, name: &str) -> Res<Value> {
+    app::finish(rt);
+    match ComObject::create(name) {
+        Err(_) if name.eq_ignore_ascii_case("Excel.Application") => {
+            rt.log.add(Level::Message, "Excel is not installed: the workbook is read without it, and cannot be saved", "");
+            Ok(Value::obj(Excel::Application))
+        }
+        made => made.map(Value::obj),
+    }
+}
+
+/// For when there is no Excel, what the scripts use of `Excel.Application`, to read files: `Workbooks.Open`, `Worksheets`,
+/// `UsedRange` and `Cells`. Nothing is written, and Excel does not take part.
+pub enum Excel {
+    Application,
+    Workbooks,
+    Book(Rc<Vec<Sheet>>),
+    Sheets(Rc<Vec<Sheet>>),
+    Sheet(Rc<Vec<Sheet>>, usize),
+    /// Rows and columns, and which of the two are counted.
+    Range(usize, usize, Option<bool>),
+    Cell(Value),
+}
+
+impl Object for Excel {
+    fn describe(&self) -> String {
+        "Excel".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        app::finish(rt);
+        let low = name.to_ascii_lowercase();
+        let position = |i: usize| arg(a, i).to_int().map(|n| n.max(0) as usize);
+        let sheet = |all: &Rc<Vec<Sheet>>| -> Res<Value> {
+            let found = match arg(a, 0) {
+                Value::Str(n) => all.iter().position(|s| s.name.eq_ignore_ascii_case(&n)),
+                _ => position(0)?.checked_sub(1).filter(|i| *i < all.len()),
+            };
+            found.map(|i| Value::obj(Excel::Sheet(all.clone(), i))).ok_or_else(|| Flow::Error(format!("the workbook has no sheet {}", arg(a, 0).text())))
+        };
+        Ok(match (self, low.as_str()) {
+            (Excel::Application, "workbooks") => Value::obj(Excel::Workbooks),
+            (Excel::Application, "quit") => Value::Empty,
+            (Excel::Workbooks, "open") => Value::obj(Excel::Book(Rc::new(crate::spreadsheet::read(&readable(rt, &text(a, 0))).map_err(Flow::Error)?))),
+            // Saved again only to recalculate its formulas, which here are read as they are.
+            (Excel::Book(_), "save" | "close") => Value::Empty,
+            (Excel::Book(all), "worksheets" | "sheets") if a.is_empty() => Value::obj(Excel::Sheets(all.clone())),
+            (Excel::Book(all), "worksheets" | "sheets") | (Excel::Sheets(all), "item") => sheet(all)?,
+            (Excel::Sheets(all), "count") => Value::Int(all.len() as i64),
+            (Excel::Sheet(all, i), "name") => Value::str(&all[*i].name),
+            (Excel::Sheet(all, i), "usedrange") => {
+                let (top, bottom, left, right) = all[*i].used();
+                Value::obj(Excel::Range(bottom - top + 1, right - left + 1, None))
+            }
+            (Excel::Sheet(all, i), "cells") => Value::obj(Excel::Cell(all[*i].value(position(0)?, position(1)?))),
+            (Excel::Range(r, c, _), "rows") => Value::obj(Excel::Range(*r, *c, Some(true))),
+            (Excel::Range(r, c, _), "columns") => Value::obj(Excel::Range(*r, *c, Some(false))),
+            (Excel::Range(r, c, by_rows), "count") => Value::Int(by_rows.map_or(r * c, |rows| if rows { *r } else { *c }) as i64),
+            (Excel::Cell(v), "value" | "value2") => v.clone(),
+            (Excel::Cell(v), "text") => Value::str(v.text()),
+            _ => return fail(format!("Excel.{name} is not implemented")),
+        })
+    }
+    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], _value: Value) -> Res<()> {
+        match (self, name.to_ascii_lowercase().as_str()) {
+            (Excel::Application, "displayalerts" | "visible") => Ok(()),
+            _ => fail(format!("Excel.{name} cannot be changed")),
+        }
+    }
+}

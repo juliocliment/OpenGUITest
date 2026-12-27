@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{F1D3EE30-C2A8-4AFF-801C-1D39E2C902F0}" version="15.0">
+	<Table Name="Prices">
+		<Source Object="Aliases.APP.FormA.Accept" />
+		<Columns>
+			<Column>[Unnamed column 0]</Column>
+			<Column>Price</Column>
+		</Columns>
+		<Rows SpecifedRowsCount="2">
+			<Row>
+				<Cell Type="String">Uno</Cell>
+				<Cell Type="Integer">10</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String"></Cell>
+				<Cell CompareStyle="NotToCompare" Type="String">x</Cell>
+			</Row>
+		</Rows>
+	</Table>
+</Root>

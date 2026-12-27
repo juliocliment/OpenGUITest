@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root>
+	<children>
+		<child name="First" key="{a}" path="First.tcKDTest" />
+	</children>
+</Root>
