@@ -39,10 +39,10 @@ jobs:
             target
           key: cargo-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
 
-      # MinGW, with its windres, comes with the machine; the toolchain is in rust-toolchain.toml.
+      # MinGW, with its windres, comes with the machine. The toolchain of rust-toolchain.toml has to be there: with that name, it is not installed alone.
       - name: Tools and libraries
         run: |
-          rustup show
+          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --target i686-pc-windows-msvc --no-self-update
           if ($LASTEXITCODE) { exit 1 }
           windres --version | Select-Object -First 1
           cargo fetch --locked

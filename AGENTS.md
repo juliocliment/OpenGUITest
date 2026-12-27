@@ -26,7 +26,7 @@ cargo test --profile testing -p openguitest-runner
 .\dist\runner.exe check <suite.pjs>              # reads a suite and says what is not supported, without running it
 ```
 
-- `windres`, from MinGW-w64, has to be in the `PATH`. The toolchain comes from `rust-toolchain.toml`.
+- `windres`, from MinGW-w64, has to be in the `PATH`. The toolchain, that of `rust-toolchain.toml`, is installed as the README says.
 - The agent is built before the rest, and only by `build.ps1`. Without it the programs compile, but Delphi applications cannot be tested.
 - Tests with `#[ignore]` say what they need: the sample application of `runner/sample/sample.ps1`, or a program that is open.
 - The version is only in `[workspace.package]` of the root `Cargo.toml`.

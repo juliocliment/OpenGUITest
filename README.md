@@ -41,9 +41,10 @@ the `conf` folder. The programs are not signed, so Windows may warn the first ti
 ## Build
 
 On Windows, with [Rust](https://rustup.rs) and [MinGW-w64](https://www.mingw-w64.org) in the `PATH`, for its `windres`. Visual Studio is not needed; the
-toolchain is in `rust-toolchain.toml`. The script builds the 32-bit agent and the two programs, and leaves everything in `dist`.
+toolchain, the one of `rust-toolchain.toml`, is installed once with the first line. The script builds the 32-bit agent and the two programs, and leaves everything in `dist`.
 
 ```powershell
+rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --target i686-pc-windows-msvc
 cargo fetch
 .\build.ps1
 cargo test --profile testing
