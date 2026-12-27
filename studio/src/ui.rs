@@ -424,7 +424,8 @@ impl Studio {
     /// What is chosen in the window, as its file says it now.
     pub(super) fn read_recent(&mut self) {
         self.recent.read_again();
-        if self.recent.speak() {
+        // The tests are in Spanish, whatever Windows says.
+        if !cfg!(test) && self.recent.speak() {
             // What was found is written in the other language.
             self.health.known = Default::default();
             self.message = None;

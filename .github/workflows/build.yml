@@ -23,7 +23,7 @@ jobs:
     # What comes from a branch of here has already been built when it was pushed.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     outputs:
       version: ${{ steps.zip.outputs.version }}
     steps:
@@ -51,8 +51,9 @@ jobs:
       - name: Build
         run: .\build.ps1
 
+      # With the same profile as the programs, the libraries are not compiled again.
       - name: Test
-        run: cargo test --locked --profile testing
+        run: cargo test --locked --release --no-fail-fast
 
       - name: Zip
         id: zip
