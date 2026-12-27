@@ -16,6 +16,8 @@ pub(super) enum New {
     Table,
     App,
     Region,
+    File,
+    Xml,
     Map,
 }
 
@@ -30,6 +32,8 @@ impl New {
             New::Table => (icon::TABLE, look().good, "Table", t!("A table with what there has to be in a grid or a list"), "Table"),
             New::App => (icon::APPS, look().accent, "Tested Application", t!("A program that the tests open: the tested one, or another one that is needed"), ""),
             New::Region => (icon::PICTURE, look().accent, "Region", t!("A .png picture to compare the screen with"), ""),
+            New::File => (icon::PAGE, look().accent, "File", t!("A file of any kind to compare others with"), ""),
+            New::Xml => (icon::CODE, look().accent, "XML", t!("An XML document to compare others with, node by node"), ""),
             New::Map => (icon::CONTROL, look().accent, "Name Mapping", t!("The name mapping: how the controls that the tests use are recognised"), "NameMapping"),
         }
     }
@@ -76,16 +80,18 @@ impl Studio {
             Node::Tests(_) | Node::Folder(..) | Node::Item(..) | Node::Keyword(..) => vec![New::Test],
             Node::Parts(_, ListKind::Scripts) => vec![New::Script],
             Node::Parts(..) => vec![New::Table],
-            Node::Stores(_) => vec![New::Table, New::Region],
+            Node::Stores(_) => vec![New::Table, New::Region, New::File, New::Xml],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Apps) => vec![New::App],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Regions) => vec![New::Region],
+            Node::Extra(_, e) if kind(e) == Some(ExtraKind::Files) => vec![New::File],
+            Node::Extra(_, e) if kind(e) == Some(ExtraKind::Xml) => vec![New::Xml],
             _ => vec![],
         }
     }
 
     fn new_in_project(&self, p: usize) -> Vec<New> {
         let Some(project) = self.projects().get(p) else { return vec![] };
-        let mut out = vec![New::Test, New::Script, New::Table, New::App, New::Region];
+        let mut out = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml];
         // Only what it does not have: there is one for the whole project.
         if project.maps.is_empty() {
             out.push(New::Map);
@@ -102,6 +108,8 @@ impl Studio {
             Some(Chosen::Extra(p, e)) => match self.projects().get(*p).and_then(|p| p.extras.get(*e)).map(|x| x.kind) {
                 Some(ExtraKind::Apps) => Some(New::App),
                 Some(ExtraKind::Regions) => Some(New::Region),
+                Some(ExtraKind::Files) => Some(New::File),
+                Some(ExtraKind::Xml) => Some(New::Xml),
                 _ => None,
             },
             _ => None,
@@ -173,7 +181,7 @@ impl Studio {
         let project = p.and_then(|p| self.projects().get(p));
         let of = |list: fn(&Project) -> Vec<&str>| project.map(list).unwrap_or_default();
         let taken: Vec<&str> = match kind {
-            New::Suite | New::App | New::Region => vec![],
+            New::Suite | New::App | New::Region | New::File | New::Xml => vec![],
             New::Map => return base.into(),
             New::Project => self.projects().iter().map(|p| p.name.as_str()).collect(),
             New::Test => of(|p| p.keywords.iter().map(|k| k.name.as_str()).collect()),
@@ -283,7 +291,12 @@ impl Studio {
                 return self.open_file(files[0].clone());
             }
             if !files.is_empty() {
-                match self.add_existing(&a.node, &files, a.plan) {
+                let as_file = matches!(a.now, New::File | New::Xml) && (disk || a.marked.is_empty());
+                let added = match lists_ui::project_of(&a.node).filter(|_| as_file) {
+                    Some(p) => self.add_file(p, &files[0], a.now == New::Xml).map_err(|e| (0, e)),
+                    None => self.add_existing(&a.node, &files, a.plan),
+                };
+                match added {
                     Ok(()) => return,
                     Err((n, e)) => {
                         // What has entered is not there any more.
@@ -339,7 +352,7 @@ impl Studio {
         let words: Vec<String> = folded(&a.search).split_whitespace().map(Into::into).collect();
         // A whole path is that file, wherever it is.
         let typed = PathBuf::from(a.search.trim().trim_matches('"'));
-        let whole = typed.is_absolute() && typed.is_file() && extensions(a.now).iter().any(|e| suite::has_extension(&typed, e));
+        let whole = typed.is_absolute() && typed.is_file() && (a.now == New::File || extensions(a.now).iter().any(|e| suite::has_extension(&typed, e)));
         let suite = a.now == New::Suite;
         let all = self.around(a).to_vec();
         let found: Vec<(String, PathBuf)> = if whole { vec![(name_of(&typed), typed)] } else {
@@ -415,6 +428,8 @@ impl Studio {
         let folder = match (a.now, p) {
             (New::Suite, _) => return files::choose_suite(near(self.session.suite.as_ref().map(|s| s.path.as_path()).or(self.recent.suites.first().map(PathBuf::as_path))).as_deref()).into_iter().collect(),
             (New::App, _) => return files::choose_program(near(a.found.get(&New::App).and_then(|l| l.first()).map(|x| x.1.as_path())).as_deref()).into_iter().collect(),
+            (New::File, _) => return files::choose_any(t!("Add a file"), self.session.home().as_deref()).into_iter().collect(),
+            (New::Xml, _) => return files::choose_existing(t!("Add an XML document"), &[("XML", "xml")], self.session.home().as_deref()).into_iter().take(1).collect(),
             (New::Region, _) => return files::choose_picture(t!("Add a picture"), self.session.home().as_deref()).into_iter().collect(),
             (New::Script, Some(p)) => self.session.folders_of(p, ListKind::Scripts).into_iter().next(),
             (New::Table, Some(p)) => self.session.folders_of(p, ListKind::Tables).into_iter().next(),
@@ -515,9 +530,19 @@ impl Studio {
             }
         }
         if self.message.is_none() {
-            let what = if files.len() == 1 { tf!("{} added", name_of(&files[0])) } else { tf!("{} items added", files.len()) };
-            self.message = Some((true, format!("{what}. Falta guardarlo")));
+            self.message = Some((true, if files.len() == 1 { tf!("{} added. It has to be saved", name_of(&files[0])) } else { tf!("{} items added. They have to be saved", files.len()) }));
         }
+        Ok(())
+    }
+
+    /// Any file, or an XML document, to compare others with it.
+    fn add_file(&mut self, p: usize, file: &Path, xml: bool) -> Result<(), String> {
+        self.message = None;
+        let (list, name) = self.rearrange(|s| if xml { s.session.add_xml(p, file) } else { s.session.add_file(p, file) })?;
+        if let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(&list)) {
+            self.choose(Chosen::Extra(p, e));
+        }
+        self.message = Some((true, tf!("{name} added. The list has to be saved"; name = name)));
         Ok(())
     }
 
@@ -535,7 +560,7 @@ impl Studio {
 /// is another.
 fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Option<New> {
     let mut out = None;
-    for kind in [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::Map] {
+    for kind in [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Map] {
         let (symbol, shade, name, about, _) = kind.about();
         let (on, now) = (a.kinds.contains(&kind), kind == a.now);
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), if on { egui::Sense::click() } else { egui::Sense::hover() });
@@ -558,7 +583,7 @@ fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Opt
 
 /// Whether it is always a file that is already there: it is not made here.
 fn exists(kind: New) -> bool {
-    matches!(kind, New::App | New::Region)
+    matches!(kind, New::App | New::Region | New::File | New::Xml)
 }
 
 /// Extensions of the files of each kind.
@@ -571,6 +596,9 @@ fn extensions(kind: New) -> &'static [&'static str] {
         New::Table => &["tcTbl"],
         New::App => &["exe", "bat", "cmd"],
         New::Region => &["png"],
+        // Any of them.
+        New::File => &[],
+        New::Xml => &["xml"],
         New::Map => &["tcNM"],
     }
 }
@@ -593,6 +621,8 @@ fn singular(kind: New) -> &'static str {
         New::Table => t!("a table"),
         New::App => t!("a program"),
         New::Region => t!("a picture"),
+        New::File => t!("a file"),
+        New::Xml => t!("an XML document"),
         New::Map => t!("a name mapping"),
     }
 }

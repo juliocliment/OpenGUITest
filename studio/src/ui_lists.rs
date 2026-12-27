@@ -555,7 +555,7 @@ impl Studio {
             New::Test => self.ask_for_test(node, p?, false)?,
             New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
             New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
-            New::App | New::Region => return Err(t!("it is always a file that already exists").into()),
+            New::App | New::Region | New::File | New::Xml => return Err(t!("it is always a file that already exists").into()),
             New::Map => Asking::Map { project: p?, name: String::new(), fresh, error },
         };
         let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. }) = &mut out;

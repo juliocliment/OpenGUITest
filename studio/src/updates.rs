@@ -9,7 +9,7 @@ pub const REPOSITORY: &str = "juliocliment/OpenGUITest";
 
 /// A long wait would leave the thread there when the network does not answer.
 const WAIT: i32 = 10_000;
-/// The answer has a few thousand bytes, with the notes of the version.
+/// The answer has a few thousand bytes, with the notes of each version.
 const MOST: usize = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -21,32 +21,60 @@ pub enum Answer {
     Failed(String),
 }
 
+/// The numbers of a version, also of one of develop, as `0.1.3-dev.1a2b3c4`: they count the changes since the last release, so `0.1.0-dev` is `0.1.0`.
+fn parts(version: &str) -> Option<Vec<u32>> {
+    let (numbers, more) = version.split_once('-').map_or((version, None), |(n, m)| (n, Some(m)));
+    let known = |m: &str| m == "dev" || m.strip_prefix("dev.").is_some_and(|c| !c.is_empty() && c.chars().all(|c| c.is_ascii_alphanumeric()));
+    let numbers = numbers.split('.').map(|n| n.parse().ok()).collect::<Option<Vec<u32>>>()?;
+    more.is_none_or(known).then_some(numbers)
+}
+
 /// Whether a version such as `0.10.0` goes after another one. What is not one goes before all.
 pub fn is_later(new: &str, now: &str) -> bool {
-    let parts = |v: &str| v.split('.').map(|n| n.parse::<u32>().ok()).collect::<Option<Vec<_>>>();
     parts(new).is_some_and(|n| parts(now).is_none_or(|o| n > o))
 }
 
-/// It waits for the network: never in the thread of the window.
-pub fn ask() -> Answer {
-    last_of(REPOSITORY)
+/// Whether it is one of develop, and not a release.
+pub fn is_of_develop(version: &str) -> bool {
+    version.contains('-')
 }
 
-fn last_of(repository: &str) -> Answer {
-    match get("api.github.com", &format!("/repos/{repository}/releases/latest")) {
-        Ok((200, body)) => read(&body),
+/// Page of a version.
+pub fn page(version: &str) -> String {
+    format!("https://github.com/{REPOSITORY}/releases/tag/v{version}")
+}
+
+/// The last release or, for who has one of develop, the last of all. It waits for the network: never in the thread of the window.
+pub fn ask(develop: bool) -> Answer {
+    last_of(REPOSITORY, develop)
+}
+
+fn last_of(repository: &str, develop: bool) -> Answer {
+    match get("api.github.com", &format!("/repos/{repository}/releases{}", if develop { "?per_page=30" } else { "/latest" })) {
+        Ok((200, body)) => if develop { read_all(&body) } else { read(&body) },
         Ok((404, _)) => Answer::Nothing,
         Ok((status, _)) => Answer::Failed(tf!("GitHub answered {}", status)),
         Err(code) => Answer::Failed(tf!("it was not possible to connect (error {})", code)),
     }
 }
 
+/// It is shown as it comes: only a version.
+fn version_of(release: &serde_json::Value) -> Option<String> {
+    release["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()).filter(|t| parts(t).is_some())
+}
+
 fn read(body: &[u8]) -> Answer {
-    let tag = serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()));
-    // It is shown as it comes: only a version.
-    match tag.filter(|t| is_later(t, "")) {
+    match serde_json::from_slice(body).ok().and_then(|v| version_of(&v)) {
         Some(t) => Answer::Version(t),
         None => Answer::Failed(t!("the answer is not understood").into()),
+    }
+}
+
+/// The latest one by its numbers: they may have been published in another order.
+fn read_all(body: &[u8]) -> Answer {
+    match serde_json::from_slice::<Vec<serde_json::Value>>(body) {
+        Ok(all) => all.iter().filter_map(version_of).max_by_key(|v| parts(v)).map_or(Answer::Nothing, Answer::Version),
+        Err(_) => Answer::Failed(t!("the answer is not understood").into()),
     }
 }
 
@@ -114,6 +142,22 @@ mod tests {
     }
 
     #[test]
+    fn those_of_develop_go_after_the_release_they_come_from() {
+        for (new, now) in [("0.1.3-dev.1a2b3c4", "0.1.0"), ("0.1.12-dev.b", "0.1.3-dev.a"), ("0.2.0", "0.1.40-dev.a")] {
+            assert!(is_later(new, now) && !is_later(now, new), "{new} {now}");
+        }
+        // The same commit, or nobody knows which one goes first.
+        assert!(!is_later("0.2.0", "0.2.0-dev.a") && !is_later("0.2.0-dev.a", "0.2.0"));
+        assert!(!is_later("0.1.3-dev.b", "0.1.3-dev.a") && !is_later("0.1.3-dev.a", "0.1.3-dev.b"));
+        assert!(!is_later("0.9.0-dev.a/b", "0.1.0") && !is_later("0.9.0-dev.", "0.1.0"));
+        let all = br#"[{"tag_name":"v0.1.2-dev.a"},{"tag_name":"v0.1.10-dev.b"},{"tag_name":"v0.1.0"},{"tag_name":"other"}]"#;
+        assert_eq!(read_all(all), Answer::Version("0.1.10-dev.b".into()));
+        assert_eq!(read_all(br#"[{"tag_name":"v0.1.10-dev.b"},{"tag_name":"v0.2.0"}]"#), Answer::Version("0.2.0".into()));
+        assert_eq!(read_all(b"[]"), Answer::Nothing);
+        assert!(matches!(read_all(b"{}"), Answer::Failed(_)));
+    }
+
+    #[test]
     fn the_answer_is_only_a_version() {
         assert_eq!(read(br#"{"tag_name":"v0.2.0","html_url":"x"}"#), Answer::Version("0.2.0".into()));
         for bad in [&br#"{"tag_name":"v2 <b>"}"#[..], b"{}", b"", b"<html>"] {
@@ -125,8 +169,9 @@ mod tests {
     #[test]
     #[ignore = "asks to GitHub"]
     fn github_answers() {
-        assert!(matches!(last_of("rust-lang/rust"), Answer::Version(v) if is_later(&v, "1.80.0")));
-        assert_eq!(last_of("rust-lang/there-is-no-such-project"), Answer::Nothing);
+        assert!(matches!(last_of("rust-lang/rust", false), Answer::Version(v) if is_later(&v, "1.80.0")));
+        assert!(matches!(last_of("rust-lang/rust", true), Answer::Version(v) if is_later(&v, "1.80.0")));
+        assert_eq!(last_of("rust-lang/there-is-no-such-project", false), Answer::Nothing);
         assert!(matches!(get("no-such-host.invalid", "/"), Err(12007)));
     }
 }

@@ -1,0 +1,55 @@
+# Studio, from the inside
+
+## The session
+
+`session.rs` is what is open and what has been changed, without the window: everything that the window does can be done, and tested, from it. It has the suite and the files that have been opened, each one as a `Doc`.
+
+- **A `Doc`** (`formats/src/xml.rs`) is the text of a file. It is never written again from a tree: a change is a list of `Edit`, a range and the text that takes its place, applied together or not at all. It keeps what is needed to undo each one.
+- **`Session::apply`** applies changes to several files as one. `done` and `undone` are lists of the files of each change, so undoing takes back all of them, in whatever file they are. `version` goes up each time: what was calculated before may be in another place.
+- **After a change**, `refresh` reads again only the file that changed, and updates the suite with it.
+- **A `Place`** is something that can be edited: a value of a step, the name of a variable, a cell. `field()` gives its value and how it is written, and `set()` changes it with whatever has to change with it. A box of the window only needs a `Place`.
+- **Saving** writes the files that changed. If another program has changed one meanwhile, it says so and asks.
+
+| File | What it does |
+|---|---|
+| `session_files.rs` | Creating, renaming and removing tests, scripts, tables and projects. A new name reaches everything that uses it, or nothing is changed and the reason is given |
+| `session_events.rs` | Events and what answers them |
+| `session_map.rs` | Adding controls to the name mapping |
+| `session_replace.rs` | Changing what a search has found |
+| `session_disk.rs` | What other programs change |
+| `health.rs` | Everything that would not work, without running it |
+| `search.rs` | Looking for a text in the whole suite |
+
+## The window
+
+`ui.rs` has `Studio`, the state of the window, and paints it in each frame; each of the other files, one of its parts. `egui` has no memory of what is painted, so a part is a function that reads the session and paints. What is slow is kept with the `version` for which it was
+calculated, and is calculated again when that changes.
+
+- **Changing something while painting:** the session is being read, so what was clicked is kept in a variable, and it is done after painting.
+- **`commit()`** ends what is being typed. It is called before anything that depends on it. If the value is not right it returns `false`, and what was going to be done is not done.
+- **What takes time** goes in another thread, that sends its result through a channel and asks for another frame.
+- **Small windows** use `ui_dialog.rs`. When one is open the keys of the main window do nothing: a new one has to be added to the list in `ui.rs`.
+
+| Files | Part |
+|---|---|
+| `ui.rs`, `ui_menu.rs`, `ui_bar.rs`, `ui_tabs.rs` | The frame: tree, menus, bar and tabs |
+| `ui_steps.rs`, `ui_columns.rs`, `ui_palette.rs`, `ui_declared.rs` | A test: its steps, the operations, its variables and parameters |
+| `ui_script.rs`, `ui_offers.rs`, `ui_table.rs` | Scripts, the names that are offered, and tables |
+| `ui_data.rs` | The window that asks where the rows of a variable come from, and the columns that can be chosen, kept until the file changes |
+| `ui_plan.rs`, `ui_properties.rs`, `ui_apps.rs`, `ui_regions.rs`, `ui_files.rs`, `ui_events.rs` | The rest of a project |
+| `ui_create.rs`, `ui_lists.rs` | Adding and arranging |
+| `ui_inspect.rs`, `ui_members.rs`, `ui_aim.rs`, `ui_mapping.rs`, `ui_taking.rs`, `ui_record.rs` | What needs the program open: the inspector, pointing, the map, tables and recording |
+| `ui_run.rs`, `ui_debug.rs`, `ui_log.rs`, `ui_log_summary.rs`, `ui_accept.rs`, `ui_picture.rs` | Running, stopping, and the log |
+| `ui_search.rs`, `ui_find.rs`, `ui_health.rs`, `ui_options.rs`, `ui_updates.rs`, `ui_disk.rs` | Searching, problems, settings, versions and changes from outside |
+
+## Using the runner
+
+`runner.rs` makes the command line and follows the run through its API. `trace.rs` and `tclog.rs` read the results, those of the runner and those of TestComplete, and go from an error to its step. `inspect.rs` talks to `runner inspect`: the questions have a number, nobody waits
+for the answers, and each one is taken when it arrives.
+
+## Testing the window
+
+`ui_tests.rs` has a `Screen`: a window that paints in memory. It knows every text that was painted and where, so a test clicks on what it says (`click("Save")`), types, and looks at the session or at the files. A button with only an icon is clicked by its name. The runner is a
+false one, a small script that answers as the real one.
+
+To see the window as it is, without taking the focus from anyone, there is `tools/window.ps1`, and the variables `OPENGUITEST_STUDIO_*` that open it in a given place.

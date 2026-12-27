@@ -1,0 +1,120 @@
+//! Files and XML documents that others are compared with: their names, where they are, who uses them and how they are compared.
+
+use super::*;
+use openguitest_studio::{regions, xmls};
+use openguitest_studio::session::Use;
+
+/// Who uses each file, as the session was then.
+#[derive(Default)]
+pub(super) struct StoredFiles {
+    uses: Option<(PathBuf, u64, Vec<Vec<Use>>)>,
+}
+
+impl Studio {
+    pub(super) fn files_view(&mut self, ui: &mut Ui, p: usize, e: usize) {
+        let Some(extra) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)?.extras.get(e)) else { return };
+        let (list, xml) = (extra.path.clone(), extra.kind == suite::ExtraKind::Xml);
+        let all: Vec<(String, PathBuf)> = extra.entries.iter().map(|x| (x.name.clone(), x.file.clone().map(|f| if xml { xmls::document(&f) } else { f }).unwrap_or_default())).collect();
+        let (locked, modified, version) = (self.session.locked(&list), self.session.is_modified(&list), self.session.version);
+        if self.stored.uses.as_ref().is_none_or(|u| u.0 != list || u.1 != version) {
+            self.stored.uses = Some((list.clone(), version, {
+                let names = all.iter().map(|x| x.0.as_str()).collect::<Vec<_>>();
+                if xml { self.session.uses_of_xmls(p, &names) } else { self.session.uses_of_files(p, &names) }
+            }));
+        }
+        let uses = self.stored.uses.as_ref().map(|u| u.2.clone()).unwrap_or_default();
+        heading(ui, if xml { icon::CODE } else { icon::PAGE }, look().accent, if xml { "XML" } else { "Files" }, modified, |ui| {
+            ui.label(RichText::new(plan_ui::count(all.len(), t!("file"), t!("files"))).color(look().dim)).on_hover_text(t!("Files to compare others with"));
+        });
+        let (mut add, mut remove, mut go, mut change) = (false, None, None, None);
+        if !locked {
+            add = ui.add(theme::button(icon::ADD, if xml { t!("Add an XML document…") } else { t!("Add a file…") })).on_hover_text(t!("Copies it next to the others and puts it in the list")).clicked();
+            ui.add_space(6.0);
+        }
+        ScrollArea::vertical().id_salt(("files", &list)).auto_shrink(false).show(ui, |ui| {
+            if all.is_empty() {
+                ui.label(RichText::new(t!("This project has no files")).color(look().dim));
+            }
+            for (i, (name, file)) in all.iter().enumerate() {
+                let there = file.is_file();
+                Frame::new().fill(look().panel).corner_radius(6.0).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(theme::symbol(if there { icon::PAGE } else { icon::WARNING }, 14.0, if there { look().accent } else { look().warn }));
+                        if xml {
+                            ui.label(RichText::new(name).font(FontId::new(14.0, theme::bold())).color(look().strong));
+                        } else {
+                            self.input(ui, &Place::App(list.clone(), i, regions::NAME), 320.0);
+                        }
+                        if theme::tool(ui, icon::OPEN, t!("Open the file"), "", there) {
+                            run_ui::open_outside(file);
+                        }
+                        if theme::tool(ui, icon::FOLDER, t!("See the folder"), "", there) {
+                            run_ui::show_in_folder(file);
+                        }
+                        if !locked && theme::tool(ui, icon::DELETE, t!("Remove it from the list"), "", true) {
+                            remove = Some(i);
+                        }
+                    });
+                    let path = file.display().to_string();
+                    ui.add(egui::Label::new(RichText::new(if there { path.clone() } else { tf!("The file {} is missing", path) }).monospace().small().color(if there { look().dim } else { look().warn })).truncate()).on_hover_text(&path);
+                    if xml {
+                        let checkpoint = file.with_extension("tcXmlCheckpoint");
+                        let options = self.session.xml_options(&checkpoint);
+                        ui.horizontal_wrapped(|ui| {
+                            // What makes the log longer is not followed here.
+                            for (n, text) in [t!("In any order"), t!("Without attributes"), t!("Without namespace declarations"), t!("Without prefixes"), t!("Only a part of the other one")].into_iter().enumerate() {
+                                let Some(o) = options.get(n) else { continue };
+                                let mut on = o.value == "True";
+                                if ui.add_enabled(o.editable() && !self.session.locked(&checkpoint), egui::Checkbox::new(&mut on, text)).changed() {
+                                    change = Some((checkpoint.clone(), n, on));
+                                }
+                            }
+                        });
+                    }
+                    let users = uses.get(i).map(Vec::as_slice).unwrap_or_default();
+                    if users.is_empty() {
+                        ui.label(RichText::new(tf!("Nobody in this project: no step or script names {name}"; name = name)).small().color(look().faint));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        for u in users {
+                            if ui.link(RichText::new(&u.name).small()).on_hover_text(t!("Go there")).clicked() {
+                                go = Some(u.clone());
+                            }
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+            }
+        });
+        if !(add || remove.is_some() || go.is_some() || change.is_some()) || !self.commit() {
+            return;
+        }
+        self.message = None;
+        let done = if let Some((checkpoint, option, on)) = change {
+            self.session.set_xml_option(&checkpoint, option, on)
+        } else if add && xml {
+            match files::choose_existing(t!("Add an XML document"), &[("XML", "xml")], self.session.home().as_deref()).into_iter().next() {
+                Some(f) => self.session.add_xml(p, &f).map(|(_, name)| self.message = Some((true, tf!("{name} added. The list has to be saved"; name = name)))),
+                None => Ok(()),
+            }
+        } else if add {
+            match files::choose_any(t!("Add a file"), self.session.home().as_deref()) {
+                Some(f) => self.session.add_file(p, &f).map(|(_, name)| self.message = Some((true, tf!("{name} added. The list has to be saved"; name = name)))),
+                None => Ok(()),
+            }
+        } else if let Some(i) = remove {
+            // One that is used stays: without it, those steps would fail.
+            match uses.get(i).and_then(|u| u.first()) {
+                Some(u) => Err(tf!("{} is used in {}: change it there first", all[i].0, u.name)),
+                None => self.session.remove_region(&list, i).map(|_| self.message = Some((true, tf!("{} removed from the list. Its file is still in its folder", all[i].0)))),
+            }
+        } else {
+            go.iter().for_each(|u| self.go_to_use(u));
+            Ok(())
+        };
+        if let Err(e) = done {
+            self.message = Some((false, e));
+        }
+    }
+}

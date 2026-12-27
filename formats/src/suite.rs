@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 pub struct Suite {
     pub path: PathBuf,
     pub name: String,
+    /// Those that its projects share.
+    pub variables: Vec<Declared>,
     pub projects: Vec<Project>,
     /// Projects that have each keyword test, among all those next to the suite, and the key of the test in each one.
     pub listings: BTreeMap<PathBuf, Vec<Listing>>,
@@ -59,6 +61,8 @@ pub enum ExtraKind {
     Events,
     Regions,
     Files,
+    /// XML documents to compare others with.
+    Xml,
 }
 
 /// A part of a project that is shown as it is.
@@ -72,8 +76,6 @@ pub struct Extra {
 #[derive(Clone)]
 pub struct Entry {
     pub name: String,
-    /// Names and values, without the empty ones.
-    pub details: Vec<(&'static str, String)>,
     /// Of a program or a picture: see `apps` and `regions`.
     pub fields: Vec<Field>,
     /// Of a program: its folder and its file, together.
@@ -109,6 +111,10 @@ pub struct TestItem {
     pub group: bool,
     /// Times that it runs.
     pub count: u32,
+    /// TestComplete takes it for a test case, unless it is told not to.
+    pub case: bool,
+    /// Its longest time, in minutes; 0, without it.
+    pub timeout: u64,
     /// Test it runs, as TestComplete writes it.
     pub moniker: String,
     pub label: Option<Field>,
@@ -179,20 +185,22 @@ fn extra(kind: ExtraKind, path: &Path) -> Result<Extra, String> {
 /// What there is in one of the parts that are not lists of files.
 pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
     let path = &doc.path;
+    if kind == ExtraKind::Events {
+        return crate::events::names(&crate::events::of(doc)).into_iter().map(|name| Entry { name, fields: vec![], whole: None, file: None }).collect();
+    }
     doc.read(|root, offset| {
         child(root, "children").into_iter().flat_map(|c| c.children()).filter(|n| n.has_tag_name("child")).filter_map(|n| match kind {
             ExtraKind::Apps => {
                 let fields = crate::apps::fields(n, offset)?;
-                Some(Entry { name: fields[crate::apps::NAME].value.clone(), details: vec![], whole: Some(crate::apps::whole(&fields)), fields, file: None })
+                Some(Entry { name: fields[crate::apps::NAME].value.clone(), whole: Some(crate::apps::whole(&fields)), fields, file: None })
             }
-            ExtraKind::Events => Some(Entry {
-                name: child(n, "config")?.attribute("nodeName")?.into(), fields: vec![], whole: None, file: None,
-                details: vec![(t!("Events"), child(n, "config")?.children().filter_map(|e| e.attribute("infoEventName")).collect::<Vec<_>>().join(", "))],
-            }),
+            // They are read below.
+            ExtraKind::Events => None,
+            ExtraKind::Xml => Some(Entry { name: n.attribute("name")?.into(), fields: vec![], whole: None, file: Some(resolve(path, n.attribute("path")?)) }),
             ExtraKind::Regions | ExtraKind::Files => {
                 let file = child(n, "data").and_then(|d| d.attribute("FileName")).map(|f| resolve(path, f));
-                let fields = if kind == ExtraKind::Regions { crate::regions::fields(n, offset).unwrap_or_default() } else { vec![] };
-                Some(Entry { name: n.attribute("name")?.into(), details: file.iter().map(|f| (t!("File"), f.display().to_string())).collect(), fields, whole: None, file })
+                let fields = crate::regions::fields(n, offset).unwrap_or_default();
+                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file })
             }
         }).collect()
     })
@@ -216,7 +224,7 @@ impl Suite {
     }
 
     pub fn load(path: &Path) -> Result<Suite, String> {
-        let mut suite = Suite { path: path.into(), name: stem(path), projects: vec![], listings: BTreeMap::new(), owners: BTreeMap::new() };
+        let mut suite = Suite { path: path.into(), name: stem(path), variables: vec![], projects: vec![], listings: BTreeMap::new(), owners: BTreeMap::new() };
         (suite.listings, suite.owners) = listings(path);
         suite.arrange(&Doc::open(path)?);
         Ok(suite)
@@ -224,9 +232,10 @@ impl Suite {
 
     /// Puts the projects as the file of the suite says now. Those already read are not read again.
     pub fn arrange(&mut self, doc: &Doc) {
+        self.variables = variables(doc);
         let order = order(doc);
         let mut known = std::mem::take(&mut self.projects);
-        for Placed { path: file, enabled: field, stops } in order {
+        for Placed { path: file, enabled: field, stops, .. } in order {
             let enabled = field.as_ref().is_some_and(|f| f.value == "True");
             let mut p = match known.iter().position(|p| file_id(&p.path) == file_id(&file)) {
                 Some(i) => known.swap_remove(i),
@@ -272,6 +281,13 @@ pub struct Placed {
     /// Where the file says whether it runs, and whether the suite stops when it fails.
     pub enabled: Option<Field>,
     pub stops: Option<Field>,
+    /// Its longest time, in minutes; 0, without it.
+    pub timeout: u64,
+}
+
+/// `timeout` of an entry: the longest that it can take.
+fn minutes(n: Node) -> u64 {
+    n.attribute("timeout").and_then(|t| t.parse().ok()).unwrap_or(0)
 }
 
 /// Projects of a suite in the order they run.
@@ -281,7 +297,7 @@ pub fn order(doc: &Doc) -> Vec<Placed> {
             .filter_map(|c| Some((c.attribute("key")?, resolve(&doc.path, c.attribute("path")?)))).collect();
         root.descendants().filter(|n| n.has_tag_name("testItem")).filter_map(|n| {
             let field = |name: &str| Field::attribute(n, offset, name, name, Format::Bool);
-            Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError") })
+            Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError"), timeout: minutes(n) })
         }).collect()
     })
 }
@@ -357,7 +373,7 @@ fn parts(project: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(listed(project)?.into_iter().map(|l| l.path).collect())
 }
 
-/// Variables of a project.
+/// Variables of a project or of a suite.
 pub fn variables(doc: &Doc) -> Vec<Declared> {
     doc.read(|root, offset| child(root, "variables").map(|v| keyword::variables(v, offset)).unwrap_or_default())
 }
@@ -376,6 +392,8 @@ fn test_items(parent: Node, offset: usize) -> Vec<TestItem> {
             key: n.attribute("key").unwrap_or("").into(),
             group: n.attribute("group") == Some("True"),
             count: n.attribute("count").and_then(|c| c.parse().ok()).unwrap_or(1),
+            timeout: minutes(n),
+            case: n.attribute("testCase") != Some("False"),
             moniker: n.attribute("testMoniker").unwrap_or("").into(),
             label: Field::attribute(n, offset, "name", "name", Format::Text),
             enabled: Field::attribute(n, offset, "enabled", "enabled", Format::Bool),
@@ -423,6 +441,8 @@ impl Project {
                         p.add_extra(ExtraKind::Regions, &l.path);
                     } else if has_extension(&l.path, "tcFiles") {
                         p.add_extra(ExtraKind::Files, &l.path);
+                    } else if has_extension(&l.path, "tcXmls") {
+                        p.add_extra(ExtraKind::Xml, &l.path);
                     }
                 }
                 p.lists.extend(stores.into_iter().filter(|l| has_extension(&l.path, "tcTbls")).map(|l| (ListKind::Tables, l.path)));
@@ -503,12 +523,17 @@ impl Project {
 
     /// What an entry runs: a keyword test, or a routine of a script.
     pub fn target<'a>(&'a self, item: &'a TestItem) -> Option<Target<'a>> {
-        let (start, end) = (item.moniker.find('{')?, item.moniker.find('}')?);
-        let key = item.moniker.get(start..=end)?.to_uppercase();
-        if item.moniker.starts_with("KDT\\") {
+        self.target_of(&item.moniker)
+    }
+
+    /// The same, as TestComplete writes it: also what answers an event.
+    pub fn target_of<'a>(&'a self, moniker: &'a str) -> Option<Target<'a>> {
+        let (start, end) = (moniker.find('{')?, moniker.find('}')?);
+        let key = moniker.get(start..=end)?.to_uppercase();
+        if moniker.starts_with("KDT\\") {
             return self.keywords.iter().find(|k| k.key == key).map(Target::Keyword);
         }
-        self.scripts.iter().find(|s| s.key == key).map(|s| Target::Routine(s, &item.moniker[end + 1..]))
+        self.scripts.iter().find(|s| s.key == key).map(|s| Target::Routine(s, &moniker[end + 1..]))
     }
 
     /// The entry at a path of positions.

@@ -2,7 +2,7 @@
 
 use super::*;
 use super::columns_ui::Fixed;
-use openguitest_studio::suite::{Extra, ExtraKind};
+use openguitest_studio::suite::ExtraKind;
 
 /// Room for the number of a row, and for each box.
 const NUMBER: f32 = 44.0;
@@ -18,6 +18,7 @@ pub(super) fn extra_name(kind: ExtraKind) -> (&'static str, &'static str) {
         ExtraKind::Events => ("Events", icon::ACT),
         ExtraKind::Regions => ("Regions", icon::PICTURE),
         ExtraKind::Files => ("Files", icon::PAGE),
+        ExtraKind::Xml => ("XML", icon::CODE),
     }
 }
 
@@ -257,54 +258,6 @@ impl Studio {
         }
     }
 
-    /// Applications, events and files, as they are in the project.
-    pub(super) fn extra_view(&mut self, ui: &mut Ui, p: usize, e: usize) {
-        let Some(extra) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)?.extras.get(e)) else { return };
-        let Extra { kind, entries, .. } = extra;
-        let (name, symbol) = extra_name(*kind);
-        heading(ui, symbol, look().accent, name, false, |ui| {
-            ui.label(RichText::new(t!("It cannot be changed here")).color(look().dim));
-        });
-        ui.label(RichText::new(match kind {
-            // They have their own.
-            ExtraKind::Apps | ExtraKind::Regions => "",
-            ExtraKind::Events => t!("Events that can be answered with a routine. The file does not say that any has one"),
-            ExtraKind::Files => t!("Files to compare others with"),
-        }).color(look().dim));
-        ui.add_space(8.0);
-        let mut open = None;
-        ScrollArea::vertical().id_salt("extra").auto_shrink(false).show(ui, |ui| {
-            if entries.is_empty() {
-                ui.label(RichText::new(t!("There is nothing")).color(look().dim));
-            }
-            for x in entries {
-                Frame::new().fill(look().panel).corner_radius(6.0).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(theme::symbol(symbol, 14.0, look().accent));
-                        ui.label(RichText::new(&x.name).font(FontId::new(14.0, theme::bold())).color(look().strong));
-                        if let Some(f) = x.file.as_ref().filter(|f| f.is_file()) {
-                            if ui.small_button(t!("Open")).clicked() {
-                                open = Some(f.clone());
-                            }
-                        }
-                    });
-                    egui::Grid::new(("details", &x.name)).num_columns(2).min_col_width(110.0).spacing([10.0, 3.0]).show(ui, |ui| {
-                        for (what, value) in &x.details {
-                            ui.label(RichText::new(*what).small().color(look().dim));
-                            ui.add(egui::Label::new(RichText::new(value).monospace()).truncate()).on_hover_text(value);
-                            ui.end_row();
-                        }
-                    });
-                });
-                ui.add_space(6.0);
-            }
-        });
-        if let Some(f) = open {
-            run_ui::open_outside(&f);
-        }
-    }
-
     /// At the right of a project: whether it runs, and what it has.
     pub(super) fn project_side(&mut self, ui: &mut Ui, p: usize) {
         let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
@@ -330,8 +283,13 @@ impl Studio {
             let idle = list.iter().filter(|l| self.idle.value.contains(&(p, file_id(&l.path)))).count();
             see |= idle > 0 && ui.link(count(idle, one, many)).on_hover_text(t!("They are not in its plan and no other test or script of it uses them. Click to see them in the tree")).clicked();
         }
+        let events = project.extras.iter().find(|x| x.kind == ExtraKind::Events).is_none() && !self.session.locked(&project.path)
+            && ui.link(t!("Answer its events…")).on_hover_text(t!("A test or a routine that is called when something happens while it runs: a test begins, an error is written…")).clicked();
         ui.add_space(8.0);
         ui.label(RichText::new(t!("Click a test of the list to see and change the values with which it runs")).small().color(look().dim));
+        if events && self.commit() {
+            return self.open_events(p);
+        }
         if see {
             self.filter = t!(IDLE).into();
         }

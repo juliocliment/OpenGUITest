@@ -1,0 +1,768 @@
+# Reference: formats
+
+The library that both programs share: how the files of TestComplete are, to read them and to change them.
+
+Made from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand. Only what a file offers to the others.
+
+## apps.rs
+
+Programs that a project opens (`.tcTAs`): `TestedApps.X`. As in the other lists, whole lines move and a
+value changes only its text.
+
+- `const NAME: usize`: Positions of the values of a program.
+- `const PROGRAM: usize`
+- `const FOLDER: usize`
+- `const PARAMETERS: usize`
+- `const WORK_FOLDER: usize`
+- `fn fields(app: Node, offset: usize) -> Option<Vec<Field>>`: Values of a program that can be changed: name, file, folder, parameters, working folder and times. Users and passwords are not read.
+- `fn whole(fields: &[Field]) -> Field`: Folder and file of a program together, as people write a path. TestComplete keeps them apart.
+- `fn set_whole(fields: &[Field], path: &str) -> P<Vec<Edit>>`: Another path for a program, written by hand.
+- `fn check_name(taken: &[&str], name: &str) -> P<()>`: Whether a program of the list can be called so.
+- `fn add(doc: &Doc, name: &str, program: &str, folder: &str, id: &str) -> P<Vec<Edit>>`: A program at the end of the list, as TestComplete writes it.
+- `fn duplicate(doc: &Doc, index: usize, name: &str, id: &str) -> P<Vec<Edit>>`: The same program again, below, with another name.
+- `fn remove(doc: &Doc, index: usize) -> P<Vec<Edit>>`
+- `type Root<'a> = Option<(&'a str, &'a Path)>`: An environment variable with a folder.
+- `fn expanded(text: &str, root: Root) -> String`: A text with its environment variables. Those that Windows does not know stay as they are written.
+- `fn used_variable<'a>(folders: impl Iterator<Item = &'a str>) -> Option<(String, PathBuf)>`: The variable with which the folders of other programs are written, if Windows knows it: the first one.
+- `fn written(program: &Path, root: Root) -> (String, String)`: File name and folder of a program, as they are written: from that variable when it is inside.
+- `fn located(folder: &str, program: &str, root: Root) -> PathBuf`: The program that a folder and a file name mean.
+
+## around.rs
+
+What there is around a suite. Nobody says where the suites are: it is found out from the one that is open, looking in its folder and, at
+most, in the two above, while there is something there that has to do with it.
+
+- `struct Found`: The suites and the projects that there are in some place.
+- `fn home(file: &Path) -> PathBuf`: The folder that has a suite, or a project, and what goes with it.
+- `fn around(file: &Path) -> Found`: The suites and the projects around a suite or a project.
+- `fn suites_from(folder: &Path) -> Vec<PathBuf>`: The suites around a folder, for who is in it.
+
+## complete.rs
+
+What can be typed at a place of a script: names of the map, routines, things of the project and what TestComplete has.
+
+- `enum Kind`
+- `struct Offer`
+- `struct Names`: What there is in the project, for all its scripts.
+- `struct Own`: What a test has, for the code of its steps.
+- `struct Offers`: What can go at a place, and where the word that is being typed begins: it is what an offer replaces.
+- `fn at(names: &Names, unit: &str, text: &str, at: usize, asked: bool) -> Option<Offers>`: `asked`: also without having typed anything, and what has the word in the middle. Without it, a word that is already whole offers nothing.
+
+## create.rs
+
+New projects and suites. A project is made from another one: its settings, its name mapping, its scripts and its
+programs, without its tests nor its tables. The first one of all is empty, with the form that TestComplete 15 gives to its files.
+
+- `fn valid_file_name(name: &str) -> P<&str>`: A name that a file of Windows can have.
+- `fn project(from: &Path, folder: &Path, name: &str, text: &dyn Fn(&Path) -> P<String>, id: &mut dyn FnMut() -> String) -> P<Vec<(PathBuf, String)>>`: Files of a new project like `from`, in a folder that does not exist yet: the project is the first one. `text` gives what a file has now.
+- `fn map(id: &mut dyn FnMut() -> String) -> String`: Text of an empty map of names.
+- `fn programs(key: &str) -> String`: Text of a list of programs without any, with the key that it has in its project.
+- `fn blank_project(folder: &Path, name: &str, id: &mut dyn FnMut() -> String) -> Vec<(PathBuf, String)>`: Files of an empty project in a folder: the project is the first one. It has where to put its tests, its scripts, its map of names, its programs and its tables.
+- `fn blank_suite(id: &mut dyn FnMut() -> String) -> String`: Text of a suite without projects.
+- `fn suite(from: &Path, text: String, id: &mut dyn FnMut() -> String) -> P<String>`: Text of a new suite without projects, with the form of another one.
+
+## describe.rs
+
+Steps told in Spanish, but for the instructions: `If`, `While`, `SetText`... are said as in TestComplete. Only by what each operation means: nothing here knows a particular test.
+
+- `enum Part`: A piece of a sentence, so that the window can give each one its look.
+- `enum Category`
+- `fn category(kind: &Kind) -> Category`
+- `fn plain(parts: &[Part]) -> String`
+- `fn nothing(s: &Step, f: &Field) -> &'static str`: What an action does with a value that is empty: in a list it is the item without text, and not the first one.
+- `const OPERATORS: [&str; 8]`: Codes of `cmpEqual`, `cmpNotEqual`..., for the checks of a property (`Condition`).
+- `const COMPARISONS: [&str; 6]`: Codes of the comparisons of an "if" or a "while" (`Operator`). **They are not those of the checks**: 3 and 4 are the other way round, as the conditions of the suites show (`aqString.Find(...)` 3 `0`, `i` 4 `30`).
+- `fn step(s: &Step) -> Vec<Part>`
+- `struct Columns`: A step in columns, as TestComplete shows it.
+- `fn columns(s: &Step) -> Columns`
+- `fn label(s: &Step, f: &Field) -> String`: Name of a value in the panel of the step.
+- `fn format_name(f: Format) -> &'static str`
+
+## edit.rs
+
+Changes of structure: whole steps, variables and parameters.
+
+TestComplete writes each element in its own lines, indented with tabs, so everything here moves whole
+lines. An element without contents is never written with an opening and a closing tag, and a step
+without steps inside has no `Children`.
+
+- `struct Steps`: Consecutive steps with the same parent. Also entries of a list of tests.
+
+**`Steps`**
+
+- `fn one(path: &[usize]) -> Option<Steps>`
+- `fn after_moving(&self, parent: &[usize], index: usize) -> Steps`: Where they end up when they move to a place given as it is before.
+- `fn contain(&self, path: &[usize]) -> bool`: Whether a place is one of these steps or inside them.
+
+**In the file**
+
+- `fn child<'a, 'b>(n: Node<'a, 'b>, tag: &str) -> Option<Node<'a, 'b>>`
+- `fn elements<'a, 'b>(n: Node<'a, 'b>) -> impl Iterator<Item = Node<'a, 'b>>`
+- `struct Lines<'a>`: Text of a file with the positions of its lines.
+
+**`Lines<'_>`**
+
+- `fn of(&self, n: Node) -> Range<usize>`: Whole lines of an element, with its indentation and its last line break.
+- `fn start(&self, at: usize) -> usize`
+- `fn end(&self, at: usize) -> usize`
+- `fn depth(&self, n: Node) -> usize`
+- `fn closing(&self, n: Node) -> usize`: Start of the line with the closing tag.
+
+**In the file**
+
+- `fn read<T>(doc: &Doc, f: impl FnOnce(Node, &Lines) -> P<T>) -> P<T>`
+- `fn indented(fragment: &str, depth: usize, new_line: &str) -> String`: Lines of a fragment at another depth and with the line breaks of the file.
+- `fn replace(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>>`: Another kind of step in the place of one, all at once. `fresh` is as it begins: it takes the steps that the other had inside, whether it was disabled, how long it waits for its object and, among those that only say something, what they said.
+- `fn group(doc: &Doc, steps: &Steps, name: &str) -> P<Vec<Edit>>`: Puts some steps inside a new group with this name, where they are.
+- `fn ungroup(doc: &Doc, path: &[usize]) -> P<(Vec<Edit>, usize)>`: Takes a group out and leaves what it had in its place: disabled, if the group was. Returns also how many steps there were.
+- `fn holds(kind: &Kind) -> bool`: Whether a kind of step can have others inside.
+- `fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>>`: Another operation for a step: on the same object, or another routine, test or kind of message. `fresh` is a new step that does it: what both take stays as it was, like the point of a click, and so do the description that someone wrote, the wait and whether it is disabled.
+- `fn set_routine(doc: &Doc, path: &[usize], routine: &str) -> P<Vec<Edit>>`: Another routine of the same script for a step that runs one.
+- `fn copy(doc: &Doc, steps: &Steps) -> P<String>`: The steps as text, without indentation: what goes to the clipboard.
+- `fn count(fragment: &str) -> P<usize>`: Number of steps in a text of the clipboard; an error when it is something else.
+- `fn insert(doc: &Doc, parent: &[usize], index: usize, fragment: &str) -> P<Vec<Edit>>`: Puts steps before the one at `index`, or at the end.
+- `fn remove(doc: &Doc, steps: &Steps) -> P<Vec<Edit>>`
+- `fn relocate(doc: &Doc, steps: &Steps, parent: &[usize], index: usize) -> P<(Vec<Edit>, Steps)>`: Takes steps to another place, given as it is before moving them. Returns also where they end up.
+- `fn set_disabled(doc: &Doc, steps: &Steps, disabled: bool) -> P<Vec<Edit>>`
+- `fn set_wait(doc: &Doc, path: &[usize], ms: &str) -> P<Vec<Edit>>`: Milliseconds to wait for the object of a step; without them, those of the project.
+- `fn set_check(doc: &Doc, path: &[usize], check: ObjectCheck) -> P<Vec<Edit>>`: What "if the object…" looks at. Without the attribute, whether it exists.
+- `fn add_comparison(doc: &Doc, path: &[usize]) -> P<Vec<Edit>>`: Adds a comparison to the condition of a step.
+- `fn add_argument(doc: &Doc, path: &[usize], name: &str) -> P<Vec<Edit>>`: Another value for a step that can have as many as it wants: a header of a request, a column of a row.
+- `fn remove_argument(doc: &Doc, path: &[usize], name: &str) -> P<Vec<Edit>>`
+- `fn remove_comparison(doc: &Doc, path: &[usize], index: usize) -> P<Vec<Edit>>`: Takes a comparison out of a condition, by its position among those of the first level.
+- `fn dedented(text: &str, depth: usize) -> String`
+- `enum Type`: Kinds of variables and parameters that can be created.
+
+**`Type`**
+
+- `const ALL: [Type; 4]`
+
+**In the file**
+
+- `fn add_variable(doc: &Doc, name: &str, kind: Type, id: &str) -> P<Vec<Edit>>`
+- `fn add_data(doc: &Doc, name: &str, data: &Data, id: &str) -> P<Vec<Edit>>`: Another one, that goes through the rows of a file or of a database.
+- `fn set_data(doc: &Doc, index: usize, data: &Data) -> P<Vec<Edit>>`: Another place for the rows of one that already is.
+- `fn remove_variable(doc: &Doc, index: usize) -> P<Vec<Edit>>`
+- `fn add_parameter(doc: &Doc, name: &str, kind: Type) -> P<Vec<Edit>>`
+- `fn remove_parameter(doc: &Doc, index: usize) -> P<Vec<Edit>>`
+- `fn rename_declared(doc: &Doc, variable: bool, index: usize, name: &str) -> P<Vec<Edit>>`: Another name for a variable or a parameter, only where it is declared.
+- `fn retype_parameter(doc: &Doc, index: usize, kind: Type, old: &str) -> P<Vec<Edit>>`: Another kind for a parameter. `old` is the value that it has now.
+- `fn retype_variable(doc: &Doc, index: usize, kind: Type, old: &str) -> P<Vec<Edit>>`
+- `fn swap_declared(doc: &Doc, variable: bool, index: usize) -> P<Vec<Edit>>`: Changes a variable or a parameter with the one after it.
+- `fn rename_argument(doc: &Doc, names: &[String], old: &str, new: &str) -> P<Vec<Edit>>`: Another name for a parameter where a test gives it a value to another one. `names` are those of the test called.
+- `fn add_item_parameter(project: &Doc, key: &str, name: &str, kind: Type) -> P<Vec<Edit>>`: The lists of tests repeat the parameters of each test: what a new one needs in a project.
+- `fn remove_item_parameter(project: &Doc, key: &str, name: &str) -> P<Vec<Edit>>`
+- `fn rename_item_parameter(project: &Doc, key: &str, old: &str, new: &str) -> P<Vec<Edit>>`
+- `fn retype_item_parameter(project: &Doc, key: &str, name: &str, kind: Type) -> P<Vec<Edit>>`: Another kind for a parameter in what the projects run, with the same value when it can be.
+- `fn swap_item_parameters(project: &Doc, key: &str, first: &str, second: &str) -> P<Vec<Edit>>`: Keeps the order of the test: `first` goes after `second`, when they are together.
+
+## events.rs
+
+Events of a project (`.tcAX`): what happens while it runs, and the test or the routine that answers it.
+
+- `struct Known`: An event of TestComplete, as its type library says it.
+- `const EVENTS: [Known; 17]`
+- `fn find(name: &str) -> Option<&'static Known>`
+- `struct Handler`: What answers an event.
+- `struct Control`: A group of events: each one has a name, that its handlers receive in `Sender`.
+- `fn of(doc: &Doc) -> Vec<Control>`
+- `fn names(controls: &[Control]) -> Vec<String>`: Each event once, though several controls have it.
+- `fn control_of(doc: &Doc, event: &str) -> String`: Name of the control where an event would be answered: the one that has it, or the first one.
+- `fn add(doc: &Doc, events: &[&str], made: &str, id: &mut dyn FnMut() -> String) -> P<Vec<Edit>>`: Puts events, that nothing answers yet, in the first control. Those that are already there are left as they are. `made` is as in `answer`.
+- `fn remove(doc: &Doc, event: &str) -> P<Vec<Edit>>`: Takes an event out, with what answers it.
+- `fn answer(doc: &Doc, event: &str, by: Option<(&str, &str)>, made: &str, id: &mut dyn FnMut() -> String) -> P<Vec<Edit>>`: A test or a routine for an event, instead of the one that it had; nothing takes it away. What the control needs is added: `made` says when, as `27/12/2026 14:23:35`.
+- `fn rename_test(doc: &Doc, key: &str, new: &str) -> Vec<Edit>`: Another name for a test in what it answers.
+- `fn routine(control: &str, event: &Known) -> (String, String)`: How the routine that answers an event begins: `procedure GeneralEvents_OnLogError(Sender; LogParams);`.
+- `fn new_list(key: &str) -> String`: A new list, with nothing yet, for a project where it has this key.
+
+## ini.rs
+
+Settings of the two programs: `key=value` by sections, written by hand and by the programs. A change only touches the
+lines of its key: the comments and the rest stay as they are.
+
+- `fn place(folder: &Path, program: &str) -> PathBuf`: Where the settings of a program are, from its folder: in `conf`, with its name.
+- `fn write(file: &Path, text: &str) -> std::io::Result<()>`: Writes them, with their folder when it is not there yet.
+- `fn with(text: &str, section: &str, key: &str, values: &[String]) -> String`: Text with those values for a key, one in each line, or without it when there are none. They take the place of the ones it has; if it has none, they go at the end of the section, which is made when it is not there.
+- `fn values(text: &str) -> impl Iterator<Item = (String, String, &str)>`: Lines with a key and a value: section, key and value, the first two in lower case.
+
+## keys.rs
+
+Names of the keys in what `Keys` types: `[Tab]`, `[Enter]`, `[F5]`... TestComplete looks at their capitals.
+
+- `fn typed(text: &str) -> (String, Vec<String>)`: What can be typed of a text, and what is said of each key that is left out for its capitals: for TestComplete `[TAB]` is not a key. It warns and goes on without it, and what comes next depends on that.
+- `fn wrong_in_code(code: &str) -> Vec<(usize, String)>`: The same in the calls to `Keys` of a script or an expression, with where each text is.
+
+## keyword.rs
+
+Keyword tests (`.tcKDTest`): their steps, and where each value that can be changed is in the file.
+
+- `enum Format`: What a value is, which decides how it is checked and written.
+- `enum Source`: Where a value comes from: what can be chosen for a parameter of a step.
+
+**`Source`**
+
+- `const ALL: [Source; 15]`
+
+**In the file**
+
+- `struct Column`: A column of a variable with data: `People.Name`, `Project.People.Name` or `ProjectSuite.People.Name`.
+
+**`Column`**
+
+- `fn read(text: &str) -> Option<Column>`: The name of a variable has no points; that of a column may have them.
+
+**In the file**
+
+- `struct Field`: A value of a step, and where it is.
+
+**`Field`**
+
+- `fn source(&self) -> Option<Source>`: Where the value comes from, when it can be another place.
+- `fn assign(&self, source: Source, value: &str) -> Result<Vec<Edit>, String>`: The changes that take the value from another place. `value` is checked like any other.
+- `fn only_variables(&self) -> bool`: Where a step leaves something: it can only be a variable, of one place or another.
+- `fn sources(&self) -> Vec<Source>`: The places where the value can come from.
+- `fn variable(&self) -> Option<String>`: Name of the variable that it uses: the whole of it, or one of its columns.
+- `fn with_variable(&self, name: &str) -> String`: The same value when its variable has another name.
+- `fn is_local(&self) -> bool`: A variable that is neither of the project nor of the suite.
+- `fn editable(&self) -> bool`
+- `fn set(&self, value: &str) -> Result<Vec<Edit>, String>`: The changes to the file that give it another value.
+- `fn copied(&mut self, n: Node, offset: usize, attribute: &str, how: &'static str)`: Another attribute has to change with this one.
+- `fn attribute(n: Node, offset: usize, attribute: &str, name: &str, format: Format) -> Option<Field>`: Value of an attribute that holds nothing else.
+- `fn missing(name: &str) -> Field`: A value that the file does not have: it is seen, but not changed.
+- `fn to_edit(&self) -> String`: The value to be typed: line breaks as the text box writes them.
+- `fn from_edit(&self, typed: &str) -> String`: Back from the text box, with the line breaks of the file.
+- `fn shown(&self) -> String`: Name of the value when it has one (`skNoShift`), or the value.
+
+**In the file**
+
+- `fn check(format: Format, value: &str) -> Result<String, String>`: The value as it is written, or why it cannot be.
+- `fn value_attributes(source: Source, value: &str) -> Result<String, String>`: The attributes of a value, as TestComplete writes them.
+- `const COLOURS: [(u32, &str); 16]`: The colours that TestComplete offers for the log, in its order: blue, green and red of Windows, and the name.
+- `enum ObjectCheck`
+- `enum Kind`
+- `enum Cond`: Condition of an "if" or a "while". The sides are positions in the fields of the step.
+- `struct Step`
+
+**`Step`**
+
+- `fn field(&self, name: &str) -> Option<&Field>`
+- `fn count(&self) -> usize`
+
+**In the file**
+
+- `const WHERE: &str`: How the fields of `Kind::FindObject` that say what is looked for begin.
+- `const CAUGHT: [&str; 3]`: What a `Catch` leaves as the last result, as TestComplete numbers it. It is the description when it is not said.
+- `struct Data`: Where a variable of the type `DB Table` takes its rows from.
+- `enum Origin`: The four places where TestComplete can take the rows of a variable from.
+- `struct Csv`: How a CSV file is written.
+- `fn data_value(data: &Data) -> Result<String, String>`: The initial value of a variable with data, as TestComplete writes it. Without indentation.
+- `struct Declared`: A parameter or a variable of the test.
+- `struct KeywordTest`
+
+**`KeywordTest`**
+
+- `fn read(doc: &Doc) -> Result<KeywordTest, String>`
+- `fn count(&self) -> usize`
+- `fn uses(&self, name: &str, kind: &str) -> usize`: Steps that use a variable or a parameter of the test. `kind` is `Variables` or `Parameters`, as scripts call them.
+- `fn step(&self, path: &[usize]) -> Option<&Step>`: The step at a path of positions.
+- `fn visit<'a>(&'a self, f: &mut impl FnMut(&'a Step))`
+
+**In the file**
+
+- `fn variables(list: Node, offset: usize) -> Vec<Declared>`: Variables of a project or of a test, in their element of the file.
+
+## lang.rs
+
+```text
+The language of the texts of the editor. In the code they are in English. Each of the others is a file of the folder `lang`, that goes
+next to the program, such as `es.tsv`: in each line, the English text, a tab and its translation. What is not there is seen in English. The runner does not choose any, and speaks English.
+
+- `t!("text")` is a text, and `tf!("{} of {name}", value; name = value)`, one with values inside. A translation may put them in
+  another order, with `{0}` and `{1}`.
+
+- `n!("text")` only marks one that is in a constant: whoever shows it uses `t!(CONSTANT)`.
+- Two texts that are the same in English and not in other languages have a note at the end, that is not shown: `Open¦state`.
+```
+
+- `struct Language`
+- `fn load(folder: &Path)`: Looks for the languages in the files `<code>.tsv` of a folder. Only the first time counts, before anything else of here.
+- `fn all() -> &'static [Language]`: Those that can be chosen besides English.
+- `fn choose(code: &str)`: Everything asked for from now on is in that language; in English, when there is no such one.
+- `fn chosen() -> &'static str`
+- `fn read(file: &str) -> impl Iterator<Item = (String, String)>`: The texts of a file, with what is written in them as `\n`.
+- `fn tr(text: &str) -> &str`: A text in the chosen language. It may also be one that is not known until then, such as those that the runner says.
+- `fn decimals(number: String) -> String`: A number that is already written with a point, with what the language has instead.
+- `fn thousand() -> char`: What the language puts between the thousands.
+- `fn fill(text: &str, list: &[&dyn Display], named: &[(&str, &dyn Display)]) -> String`: Puts the values in a text: `{}`, the next one; `{0}`, the one of that place; `{name}`, the one with that name. `{{` is a brace.
+
+## lib.rs
+
+What the runner and the editor share: how the files of TestComplete are, to read them and to change
+them. It knows neither of them.
+
+- `const NAME: &str`: Name of the product, for what it leaves in Windows: the pipe of the agent and the turn of the runs. The programs go without it.
+
+## lists.rs
+
+Changes in the lists: tests of a project (`.mds`), its keyword tests (`.tcKDT`) and projects of a suite
+(`.pjs`). As in `edit.rs`, whole lines move. Here a list is always written, `<children />` when empty.
+
+- `fn put(doc: &Doc, lines: &Lines, list: Node, index: usize, fragment: &str) -> Vec<Edit>`: Puts lines in a list before the element at `index`, or at the end.
+- `fn take(doc: &Doc, lines: &Lines, list: Node, range: Range<usize>) -> P<Vec<Edit>>`
+- `fn copy_items(doc: &Doc, items: &Steps) -> P<String>`: Entries as text, without indentation.
+- `fn insert_items(doc: &Doc, parent: &[usize], index: usize, fragment: &str) -> P<Vec<Edit>>`
+- `fn remove_items(doc: &Doc, items: &Steps) -> P<Vec<Edit>>`
+- `fn move_items(doc: &Doc, items: &Steps, parent: &[usize], index: usize) -> P<(Vec<Edit>, Steps)>`: Takes entries to another place of the list. Returns also where they end up.
+- `fn with_new_ids(items: &str, mut id: impl FnMut() -> String) -> String`: The same entries with other identifiers: two entries cannot share theirs.
+- `fn new_group(name: &str, id: &str) -> String`
+- `fn new_item(name: &str, id: &str, test_key: &str, declared: &[Declared]) -> String`: An entry that runs a keyword test, with its parameters at their defaults.
+- `fn relative(from: &Path, to: &Path) -> String`: Way from a file to another one, with the bars of Windows.
+- `fn add_file(list: &Doc, name: &str, key: &str, file: &Path) -> P<Vec<Edit>>`: Adds a file to those that a list knows: a keyword test, a script, a table or a project.
+- `fn add_files(list: &Doc, files: &[Listed]) -> P<Vec<Edit>>`
+- `fn add_stores(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `Stores` in a project that does not have it.
+- `fn add_apps(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `TestedApps` in a project that does not have it.
+- `fn add_events(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `Events` in a project that does not have it.
+- `fn add_map(project: &Doc, key: &str, name: &str, file: &Path) -> P<Vec<Edit>>`: Puts a map of names in a project that does not have it.
+- `fn add_tables(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of tables in a `Stores` that does not have it.
+- `fn add_regions(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of pictures in a `Stores` that does not have it.
+- `fn add_files_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of files in a `Stores` that does not have it.
+- `fn new_files_list() -> String`: A new list of files, with nothing yet.
+- `fn add_xmls_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of XML documents in a `Stores` that does not have it.
+- `fn new_xmls_list() -> String`: A new list of XML documents, with nothing yet.
+- `fn new_regions() -> String`: A new list of pictures, with nothing yet.
+- `fn new_stores() -> String`: A new `Stores`, with nothing yet.
+- `fn new_tables() -> String`: A new list of tables, with nothing yet.
+- `fn remove_file(list: &Doc, key: &str) -> P<Vec<Edit>>`: Takes a file out of a list by its key. The file itself stays.
+- `fn move_project(suite: &Doc, from: usize, to: usize) -> P<Vec<Edit>>`
+- `fn add_project(suite: &Doc, name: &str, key: &str, file: &Path) -> P<Vec<Edit>>`
+- `fn remove_project(suite: &Doc, index: usize) -> P<Vec<Edit>>`
+- `fn new_test(mut id: impl FnMut() -> String) -> String`: Text of a keyword test without steps, as TestComplete writes one.
+- `fn copy_test(original: &Doc, old: &str, new: &str, mut id: impl FnMut() -> String) -> P<String>`: Text of a copy of a keyword test: with its own identifiers, and naming itself by its new name.
+- `fn valid_test_name(name: &str) -> P<&str>`: A test is called by its name from scripts: only letters without accents, digits and `_`.
+- `fn valid_name<'a>(what: &str, name: &'a str) -> P<&'a str>`: The same for a script or a table: `what` is how it is called.
+
+## mapping.rs
+
+Adding controls to a name mapping, as TestComplete does by itself when a test uses one that it does not know: each
+control by its class and its Delphi name, inside those that contain it, and an alias for each one.
+
+- `struct Control`: A control as the program says it.
+- `struct Mapped`: What has to change for a control to be in the map.
+- `struct Tree`: The controls of the program, one inside another.
+- `fn arranged(mut windows: Vec<Tree>, windowed: &dyn Fn(&Control) -> bool) -> Vec<Tree>`: The controls as TestComplete puts them in the maps: those without a window of their own (labels, images, flat buttons) are not in what contains them, but directly in the form.
+- `enum News`
+- `struct Entry`: A control for which the map is not up to date.
+- `fn programs(doc: &Doc) -> Vec<String>`: The processes of a map, from the one with more controls inside. The last ones are usually only passed by.
+- `fn difference(old: &str, new: &str) -> Edit`: What changes from one text to another, in one piece.
+- `fn add(doc: &Doc, program: &str, chain: &[Control], mut id: impl FnMut() -> String) -> P<Mapped>`: Finds what is missing for a control to be used in a test, given with its containers, the outermost first. `program` is the name of the process.
+- `fn update(doc: &Doc, program: &str, tree: &[Tree], only: Option<&dyn Fn(&[usize]) -> bool>, mut id: impl FnMut() -> String) -> P<(Vec<Entry>, Vec<Edit>)>`: Compares the map with the controls that the program has now. Only the chosen ones change, or all of them. What the program does not have now stays: its window may not be open.
+- `fn remove(doc: &Doc, gone: &HashSet<String>, named: &HashSet<String>) -> P<Vec<Edit>>`: Takes objects out of the map: those of `gone`, `aliases.app.form` in lower case, with everything inside them, and the real ones that only they stood for. `named` are the real ones that something uses by themselves, `sys.app.form`: those stay.
+
+## members.rs
+
+What the runner has of the objects of TestComplete, as its documentation writes it: the runner says with it what is missing, and the
+editor what can be typed.
+
+- `const HELPERS: &[(&str, &str)]`: The helpers whose members are all known here.
+- `const OBJECTS: &[(&str, &str)]`: The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
+- `const VARIABLES: &str`: Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
+- `const CONTROLS: &[(&str, &str)]`: What TestComplete adds to each class of controls. Values are read with "get".
+- `const CLASSES: &[(&[&str], &[&str], &str)]`: The classes of `CONTROLS` that go with a class of a program, by a part of its name, and what Delphi has in them. The first line that fits. A program may have classes of its own: when none fits, nothing is known.
+- `fn of_class(class: &str) -> Option<Vec<&'static str>>`: What is known of the controls of a class, from the most to the least its own. Nothing when it is not known.
+- `const OF_CONTROLS: &str`: Of any control, besides `CONTROLS`.
+- `const FUNCTIONS: &str`: Functions and constants that are written alone.
+
+## namemap.rs
+
+Name mapping (`.tcNM`): the names a test can write and how each object is recognised.
+
+The file has two trees: the real objects with their recognition properties, and the aliases, which
+point to them and may skip levels.
+
+- `struct Object`: An alias and the object it stands for.
+- `struct Map`
+- `fn criteria(n: Node) -> Vec<(String, String)>`
+- `fn identifier(text: &str) -> String`: How TestComplete identifies a control that is seen through the accessibility of Windows: its text with each run of signs turned into one `_` (`Disco local (C:)` is `Disco_local_C_`).
+- `fn component(criteria: &[(String, String)]) -> Option<&str>`: Name given in Delphi, whatever the property used to map the object.
+
+**`Object`**
+
+- `fn controls(&self) -> Option<Vec<(String, String)>>`: What contains it in the program and itself, as class and name, from its window. Nothing when some of it is not known.
+
+**In the file**
+
+- `fn names_in(text: &str) -> Vec<String>`: Names of the map that a text uses, `Aliases.APP.Form.Button`, each one once.
+
+**`Map`**
+
+- `fn load(path: &Path) -> Result<Map, String>`
+- `fn read(doc: &Doc) -> Map`: The same, with what has not been saved yet.
+- `fn has(&self, alias: &str) -> bool`
+- `fn longest(&self, code: &str) -> Option<&Object>`: The object that a code begins with: of `Aliases.APP.Form.Button.Caption`, the button.
+- `fn alias_of(&self, names: &[&str]) -> Option<&str>`: Alias of a control, from the Delphi names of its containers and its own, the outermost first. Containers without a name, or that the map skips, do not matter.
+- `fn process_of(&self, alias: &str) -> Option<&str>`: Name of the process of the program that an alias is of.
+- `fn alias_in(&self, program: Option<&str>, names: &[&str]) -> Option<&str>`: The same, of a control of that program: two of them may have a window with the same name.
+
+## names.rs
+
+Name mapping: from `Aliases.Program.FormA.btnOk` to how each object is recognised.
+
+The file has two trees: the real objects with their recognition properties, and the aliases,
+which point to them and may skip levels. An object without an alias is still reachable by its
+mapped name from the alias of its parent.
+
+- `struct NameMap`
+- `struct MapNode`
+
+**`MapNode`**
+
+- `fn get(&self, property: &str) -> Option<&str>`
+- `fn component(&self) -> Option<&str>`: Component name given in Delphi, whatever the property used to map it.
+- `fn accessible(&self) -> Option<(&str, &str)>`: How a control is told from the others when it is seen through the accessibility of Windows: the property and its value. Those of WinForms and WPF have their own in TestComplete, with the name that the program gives them.
+- `fn is_drawn_control(&self) -> bool`: A control that its window draws, given by its class. Those with `FrameworkId` are of the accessibility of Windows, as in its file dialogs.
+
+**`NameMap`**
+
+- `fn load(root: Node) -> Result<NameMap, String>`
+- `fn real(&self, name: &str) -> Option<usize>`: `Sys`, what is above all the real names: `NameMapping.Sys`.
+- `fn child(&self, parent: Option<usize>, name: &str) -> Option<usize>`
+- `fn chain(&self, node: usize) -> Vec<&MapNode>`: Real objects from the process down to the node.
+- `fn process(&self, name: &str) -> Option<usize>`: The process of that name, if the map has it.
+- `fn processes(&self) -> impl Iterator<Item = &str>`: Names of the processes it has.
+- `fn is_process(&self, node: usize) -> bool`
+
+## properties.rs
+
+Settings of a project (`settings` of a `.mds`) that are worth changing. TestComplete keeps more than a hundred, and nearly
+all of them are the same in all the projects.
+
+- `enum Group`
+- `struct Known`: One of them: how it is called in the file and in TestComplete, and its place in its window.
+- `const AUTO_WAIT: &str`
+- `const KNOWN: [Known; 7]`
+- `struct Property`
+- `fn all(doc: &Doc) -> Vec<Property>`: Those that a project has.
+- `fn set(doc: &Doc, property: &Property, value: &str) -> P<Vec<Edit>>`: Changes one, and what goes with it.
+
+## regions.rs
+
+What is kept to compare with: pictures of the screen (`.tcRegions`, `Regions.X`) and files (`.tcFiles`, `Files.X`). Each one is a file next to the list, and
+both lists are written in the same way.
+
+- `const NAME: usize`: Positions of the values of a picture.
+- `const UPDATE: usize`: TestComplete takes the picture again, instead of comparing it.
+- `fn fields(n: Node, offset: usize) -> Option<Vec<Field>>`
+- `enum Stored`: What there is in a list.
+
+**`Stored`**
+
+- `fn of_list(list: &std::path::Path) -> Stored`
+- `fn list(self) -> &'static str`: Name of its list, and of its folder.
+- `fn extension(self) -> &'static str`
+
+**In the file**
+
+- `fn add(doc: &Doc, name: &str, file: &str, id: &str) -> P<Vec<Edit>>`: One at the end of the list, as TestComplete writes it. `file` is seen from the folder of the list.
+- `fn remove(doc: &Doc, index: usize) -> P<Vec<Edit>>`
+- `fn rename_in_test(what: Stored, test: &Doc, old: &str, new: &str) -> P<Vec<Edit>>`: The steps of a test that compare with one, with its new name.
+
+## rename.rs
+
+Another name for a keyword test, a script or a table, everywhere it is named.
+
+- `fn in_code(code: &str, kind: ListKind, old: &str, new: &str) -> Option<String>`: Code with the new name, or nothing when it does not name it. Texts and comments stay as they are.
+- `fn variable_in_code(code: &str, old: &str, new: &str) -> Option<String>`: Code with another name for a variable of the project: `Project.Variables.Old`.
+- `fn suite_variable_in_code(code: &str, old: &str, new: &str) -> Option<String>`: Code with another name for a variable of the suite: `ProjectSuite.Variables.Old`, or `VariableByName('Old')`.
+- `fn suite_variables_of(code: &str) -> (Vec<(usize, String)>, Vec<String>)`: The variables of the suite that a code takes for granted, with their places, and those that it makes.
+- `fn variable_in_test(test: &KeywordTest, old: &str, new: &str) -> Result<Vec<Edit>, String>`: Changes in a test for another name of a variable of the project.
+- `fn in_test(doc: &Doc, test: &KeywordTest, kind: ListKind, old: &str, new: &str) -> Result<Vec<Edit>, String>`: Changes in a keyword test: the steps that use what is renamed, and the code that names it.
+- `fn in_list(doc: &Doc, key: &str, new: &str, file: &str) -> Result<Vec<Edit>, String>`: Changes in a list of files: the entry of the file with this key, that stays in its folder.
+- `fn in_plan(doc: &Doc, key: &str, old: &str, new: &str) -> Vec<Edit>`: Entries of a project that run a test and are called as it.
+- `fn in_table(doc: &Doc, old: &str, new: &str) -> Vec<Edit>`: The name that a table has inside.
+
+## rows.rs
+
+The rows of the files that feed a test: how a CSV is cut, and which sheets and columns there are to choose from.
+
+- `fn separator_of(text: &str) -> char`: The separator of a CSV that does not say it: the one that is more times in its first line.
+- `fn fields(text: &str, separators: &str, united: bool, quote: Option<char>) -> Vec<Vec<String>>`: Rows and fields of a CSV. One between quotes may have separators, new lines and, twice, quotes. `united`, several separators together are only one.
+- `fn sheets(file: &Path) -> Result<Vec<String>, String>`: Names of the sheets of an Excel file, as TestComplete stores them: with a `$` at the end.
+- `fn columns(file: &Path, data: &Data) -> Result<Vec<String>, String>`: Names of the columns of a file; those of a database are only known by asking it.
+
+## script.rs
+
+DelphiScript as the editor sees it: coloured pieces, routines, and names that do not exist.
+
+- `enum Piece`
+- `const KEYWORDS: [&str; 37]`
+- `fn pieces(text: &str) -> Vec<(Range<usize>, Piece)>`: Splits a script, whatever its errors. Spaces are left out.
+- `struct Place`
+- `fn routines(text: &str) -> Vec<Place>`: Routines of a script in order.
+- `struct Fold`: A stretch of lines that can be folded under its first one, counting from 0.
+- `fn folds(text: &str) -> Vec<Fold>`: What can be folded: the routines, the blocks and the long comments. One for each first line, the longest, whatever the errors of the script.
+- `fn moved_folds(folded: &[usize], old: &str, new: &str) -> Vec<usize>`: The same folded lines after a change in the text: those of what has been written again are lost.
+- `fn line_of(text: &str, at: usize) -> usize`: Line of a position, counting from 1.
+- `fn start_of_line(text: &str, line: usize) -> usize`: Where a line begins, counting from 1.
+- `struct Problem`
+- `fn problems(name: &str, text: &str, others: &HashMap<String, Unit>) -> Vec<Problem>`: What is wrong in a script. `others` are the other units of its project, by name in lower case.
+- `fn calls(text: &str, unit: &str, routine: &str, own: bool) -> Vec<usize>`: Lines where a routine is called. With `own`, the script is the one of the routine, or uses its unit, and its name is enough; otherwise it has to be `Unit.Routine`.
+
+## secrets.rs
+
+The values of the variables of the `Password` type, as TestComplete writes them, so that both can use the same project.
+
+It only keeps them from being seen: the length and the text, in UTF-16, are compressed with zlib, and each byte is changed with that of
+a mask that is always the same. Who has the project can read them, with this program or with TestComplete: it is not a place for a
+password that has to be safe from them.
+
+- `fn read(written: &str) -> Option<String>`: The text of one, from what is written in the project. Nothing when it is not written in this way.
+- `fn hide(text: &str) -> Result<String, String>`: How a text is written in the project.
+
+## spreadsheet.rs
+
+Reads the cells of Excel files, `.xlsx` and `.xls` (BIFF8), without Excel: what the scripts of the
+tests need to compare two of them or to take data from one.
+
+- `enum Cell`: What a cell has.
+
+**`Cell`**
+
+- `fn is_empty(&self) -> bool`
+- `fn shown(&self) -> String`: As it is seen without a format.
+
+**In the file**
+
+- `struct Sheet`: A sheet of a workbook.
+
+**`Sheet`**
+
+- `fn value(&self, row: usize, column: usize) -> Cell`
+- `fn used(&self) -> (usize, usize, usize, usize)`: First and last row, first and last column, from 1: as `UsedRange`.
+
+**In the file**
+
+- `fn read(path: &Path) -> Result<Vec<Sheet>, String>`: The sheets of an Excel file, with what their cells have.
+- `fn unzip(b: &[u8]) -> Option<HashMap<String, Vec<u8>>>`
+- `fn reference(r: &str) -> Option<(usize, usize)>`: `BC12` -> (12, 55)
+
+## steps.rs
+
+New steps. Each one has the shape that TestComplete gives to the steps of its kind in the real suites
+(`templates.xml`, taken from them), and the tests check that it keeps being so.
+
+- `type Offer = (&'static str, &'static str, &'static str)`: Steps that can be created without anything else, by groups: identifier and name. Identifier, name in TestComplete and what it does.
+- `const MENU: [(&str, &[Offer]); 6]`
+- `const KINDS: [Offer; 48]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
+- `const GROUPS: [(&str, &[&str]); 8]`: The groups of `KINDS`, with the names and the order of TestComplete.
+- `fn groups() -> impl Iterator<Item = (&'static str, Vec<&'static Offer>)>`: Each group with its kinds of step.
+- `const FREQUENT: usize`: How many of the kinds of step that are offered first there are always.
+- `fn frequent(last: &[String], test: &HashMap<&'static str, usize>, suite: &HashMap<&'static str, usize>) -> Vec<&'static Offer>`: The kinds of step to offer first: the last ones that were used; then, those that are more times in a test and in its suite, and at the end any other, until there are `FREQUENT`.
+- `fn count_kinds(test: &crate::keyword::KeywordTest, times: &mut HashMap<&'static str, usize>)`: How many steps of each kind a test has.
+- `fn kind_of(kind: &Kind) -> Option<&'static str>`: The one of `KINDS` that a step is.
+- `fn named(o: &Offer) -> &'static str`: How a step is called: as in TestComplete, whatever the language is.
+- `fn methods() -> impl Iterator<Item = &'static Offer>`: Operations that a step on an object can do, to change one for another: those of the first group that need only the object.
+- `struct Near`: What a new step takes from the place where it is added.
+- `fn create(id: &str, near: &Near) -> Result<String, String>`: A new step as text, without indentation.
+- `const OF_PROCESS: [Offer; 14]`: What a step can ask to a process, as TestComplete offers it: its name, how TestComplete describes it and what it is here. Those that only say something end in `[Get]` there.
+- `fn of_process(name: &str, action: &str) -> Result<String, String>`: A new step on a process, that does something else than closing it.
+- `fn found(id: Option<&str>, object: &str) -> Result<String, String>`: A new step that looks for an object and does with it what the step `id`, of those of `methods`, does; without `id`, it asks whether it exists.
+- `enum Given`: Value for a parameter of a new step.
+- `fn given(id: &str, object: &str, values: &[(String, Given)]) -> Result<String, String>`: A new step on an object, with some of its parameters by their name.
+- `fn call_test(name: &str, declared: &[Declared]) -> String`: A step that runs another keyword test, with its parameters at their defaults.
+- `struct Routine`: A routine that a test can run.
+
+**`Routine`**
+
+- `fn arity(&self) -> usize`: How many parameters it has.
+- `fn signature(&self) -> String`
+
+**In the file**
+
+- `fn read_script(path: &Path) -> Result<String, String>`
+- `fn routines(script: &Listed) -> Result<Vec<Routine>, String>`
+- `fn call_routine(r: &Routine) -> String`: A step that runs a routine, with its parameters at their defaults.
+- `struct Catalog`: Names that the steps of a project can use.
+
+**`Catalog`**
+
+- `fn load(project: &Project) -> Catalog`
+- `fn now(project: &Project, map_of: &dyn Fn(&Path) -> Option<Map>, text_of: &dyn Fn(&Path) -> Option<String>) -> Catalog`: The same with what has been changed and not saved: a map, or the text of a script. The rest is in the disk.
+
+**In the file**
+
+- `fn declared(path: &Path) -> Result<Vec<Declared>, String>`: Parameters of a test that is not open.
+
+## suite.rs
+
+Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind each part.
+
+- `struct Suite`
+- `enum ListKind`: What a list of a project has.
+- `struct Project`
+- `enum ExtraKind`
+- `struct Extra`: A part of a project that is shown as it is.
+- `struct Entry`
+- `struct Listed`: A file listed in a `.tcKDT`, a `.tcScript` or a `.tcTbls`.
+- `struct Listing`: A project that has a keyword test, and how it calls it.
+- `struct TestItem`: An entry of the list of tests of a project.
+- `enum Target<'a>`
+
+**`TestItem`**
+
+- `fn is_enabled(&self) -> bool`
+
+**In the file**
+
+- `fn resolve(base: &Path, relative: &str) -> PathBuf`
+- `fn file_id(path: &Path) -> PathBuf`: The same file can be written with different capitals.
+- `fn has_extension(path: &Path, extension: &str) -> bool`
+- `fn listed(path: &Path) -> Result<Vec<Listed>, String>`: Files of a list, as it is in the disk.
+- `fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry>`: What there is in one of the parts that are not lists of files.
+- `fn list_of(doc: &Doc) -> Vec<Listed>`: Files of a list.
+
+**`Suite`**
+
+- `fn users(&self, test: &Path) -> Vec<String>`: Names of the projects that have a test.
+- `fn load(path: &Path) -> Result<Suite, String>`
+- `fn arrange(&mut self, doc: &Doc)`: Puts the projects as the file of the suite says now. Those already read are not read again.
+- `fn relist(&mut self, doc: &Doc)`: Reads again a list of a project that has changed.
+
+**In the file**
+
+- `struct Placed`: A project in the list of a suite.
+- `fn order(doc: &Doc) -> Vec<Placed>`: Projects of a suite in the order they run.
+- `fn projects_near(suite: &Path) -> Vec<PathBuf>`: Every project near a suite: those that are around it, and those that it names wherever they are.
+- `fn keys(project: &Path, text: &dyn Fn(&Path) -> Option<String>) -> Vec<(String, String)>`: Keys of what a project is made of, with the name of each thing: its lists, and what is in them. `text` gives what a file has now. TestComplete wants them different in the whole suite, also when two projects share a file.
+- `fn project_key(suite: &Path, project: &Path) -> Option<String>`: Key that other suites give to a project.
+- `fn siblings(suite: &Path) -> Vec<PathBuf>`: Suites near this one, itself included.
+- `fn suites_with(project: &Path) -> Vec<PathBuf>`: Suites that have a project, among those that are near it.
+- `fn variables(doc: &Doc) -> Vec<Declared>`: Variables of a project or of a suite.
+- `fn items(doc: &Doc) -> Vec<TestItem>`: Entries of the list of tests of a `.mds`.
+
+**`Project`**
+
+- `fn load(path: &Path, enabled: bool) -> Project`
+- `fn entries_of(&self, test: &Listed) -> Vec<Vec<usize>>`: Entries of the list of tests that run a keyword test, by their positions.
+- `fn each_item(&self, f: &mut impl FnMut(&[usize], &TestItem, bool))`: Every entry, with its place and whether it runs: it is enabled, and so are its groups.
+- `fn plan_size(&self) -> (usize, usize)`: Entries that run, and all of them. The groups do not count.
+- `fn keyword(&self, name: &str) -> Option<&Listed>`
+- `fn files(&self, kind: ListKind) -> &[Listed]`: Files of one of its lists.
+- `fn list(&self, kind: ListKind) -> Option<&PathBuf>`: File with one of its lists.
+- `fn target<'a>(&'a self, item: &'a TestItem) -> Option<Target<'a>>`: What an entry runs: a keyword test, or a routine of a script.
+- `fn target_of<'a>(&'a self, moniker: &'a str) -> Option<Target<'a>>`: The same, as TestComplete writes it: also what answers an event.
+- `fn item(&self, path: &[usize]) -> Option<&TestItem>`: The entry at a path of positions.
+
+## syntax.rs
+
+DelphiScript lexer and parser: the subset (and the quirks) found in the real suites.
+
+- `enum Literal`: What is written as it is: numbers, texts and the like.
+- `enum Expr`
+- `enum Stmt`
+- `struct Param`
+- `struct Decl`
+- `struct Routine`
+- `struct Unit`
+- `fn parse_unit(name: &str, src: &str) -> P<Unit>`
+- `fn parse_expression(src: &str) -> P<Expr>`
+- `fn parse_snippet(src: &str) -> P<Vec<Stmt>>`: Code snippet of a keyword test: one or more statements.
+
+## table.rs
+
+Expected tables (`.tcTbl`): what a grid or a list had to have. As in `edit.rs`, whole lines move, and a
+cell changes only its text.
+
+- `struct Column`
+- `struct Cell`
+- `struct Table`
+
+**`Table`**
+
+- `fn read(doc: &Doc) -> P<Table>`
+
+**In the file**
+
+- `fn set_cell(doc: &Doc, row: usize, column: usize, text: &str) -> P<Vec<Edit>>`
+- `fn set_ignored(doc: &Doc, row: usize, column: usize, ignored: bool) -> P<Vec<Edit>>`: Whether a cell may have anything.
+- `fn set_key(doc: &Doc, column: usize, key: bool) -> P<Vec<Edit>>`: Whether the rows are matched by a column.
+- `fn new_table(name: &str, object: &str, (columns, rows): (usize, usize)) -> P<String>`: Text of a new table of empty cells, as TestComplete writes one.
+- `fn set_partial(doc: &Doc, partial: bool) -> P<Vec<Edit>>`: Whether only these rows are compared, and the control may have more.
+- `fn insert_row(doc: &Doc, index: usize, cells: &[Cell]) -> P<Vec<Edit>>`: Puts a row before the one at `index`, or at the end.
+- `fn remove_row(doc: &Doc, index: usize) -> P<Vec<Edit>>`
+- `fn move_row(doc: &Doc, from: usize, to: usize) -> P<Vec<Edit>>`: Takes a row to another place, given as it is before moving it.
+- `fn remove_column(doc: &Doc, index: usize) -> P<Vec<Edit>>`: Stops looking at a column. Those that stay keep their numbers, so they are still the same ones.
+- `struct Brought`: What changes in a table with what the control has now.
+
+**`Cell`**
+
+- `fn is(&self, shown: &str) -> bool`: Whether it is what a control shows, as when they are compared.
+
+**In the file**
+
+- `struct Shown`: What a grid or a list has, with all its columns.
+- `fn table_with(name: &str, object: &str, shown: &Shown, partial: bool) -> P<String>`: Text of a table with what a control has.
+- `fn bring(doc: &Doc, table: &Table, control: &Shown, whole: bool) -> P<Brought>`: Puts what the control has now, given with all its columns. Only the rows that the table looks at: those with the same key or, in one that has only the first ones, as many as it has; with `whole`, all of them. Cells that may have anything, and those that are the same, stay.
+
+## tags.rs
+
+Tags of the routines of a script, and the expressions that choose by them: `(@fast or @web) and not @slow`.
+
+- `fn of_script(text: &str) -> Vec<(String, Vec<String>)>`: The tags of each routine that has some, by its name. They are in the comments right above it, without empty lines in between, and each of those comments begins with one.
+- `fn written(typed: &str) -> Result<String, String>`: Tags as they are typed, with or without their `@`, as a keyword test keeps them: `@fast @web`.
+- `enum Wanted`
+
+**`Wanted`**
+
+- `fn read(text: &str) -> Result<Wanted, String>`
+- `fn fits(&self, tags: &[String]) -> bool`: Capital letters count.
+
+## xml.rs
+
+A TestComplete file open for editing: XML or, for the scripts, plain text.
+
+The XML is never written again from a tree: the original text is kept and each change replaces only
+the characters it needs. What is not touched stays the same byte by byte.
+
+- `struct Edit`: Characters to replace and what goes in their place, already escaped.
+- `struct Doc`
+- `enum SaveError`
+
+**`Doc`**
+
+- `fn open(path: &Path) -> Result<Doc, String>`
+- `fn path(&self) -> &Path`
+- `fn is_saved_as(&self, bytes: &[u8]) -> bool`: Whether that is what was read from the disk, or written in it, last.
+- `fn new_line(&self) -> &'static str`: Line break of the file.
+- `fn text(&self) -> &str`
+- `fn create(path: &Path) -> Doc`: A file that does not exist yet: it has no text until something is put in it. Undoing that, once saved, takes the file away.
+- `fn is_empty(&self) -> bool`: Whether there is no file: one not created, whose creation has been undone, or taken away.
+- `fn removal(&self) -> Vec<Edit>`: The change that takes the file away.
+- `fn plain(&self) -> String`: The text without its BOM and with `\n` as its line breaks, as a text box wants it.
+- `fn retype(&self, new: &str) -> Vec<Edit>`: Changes the text to another one: only the stretch that differs. It is taken as `plain` gives it, whatever its beginning and its line breaks: the file has its own, and TestComplete does not read a script that has them twice.
+- `fn read<T>(&self, f: impl FnOnce(roxmltree::Node, usize) -> T) -> T`: Reads the file. Positions given to `f` start after the BOM: `offset` turns them into positions of the text.
+- `fn apply(&mut self, edits: Vec<Edit>) -> Result<bool, String>`: Applies one change, which may touch several places. It is a single step to undo. Returns whether the text is another one: when it is not, there is nothing to undo.
+- `fn undo(&mut self) -> bool`
+- `fn redo(&mut self) -> bool`
+- `fn can_undo(&self) -> bool`
+- `fn can_redo(&self) -> bool`
+- `fn modified(&self) -> bool`
+- `fn save(&mut self, overwrite: bool) -> Result<(), SaveError>`: Writes the file next to the old one and then takes its place, so a failure never leaves half a file.
+
+**In the file**
+
+- `fn read_text(path: &Path) -> Result<String, String>`: Text of a file that is only read, whatever its encoding: some scripts and settings are not in UTF-8.
+- `fn escape(value: &str) -> String`: Escapes a value the way TestComplete does, both in attributes and in texts.
+- `fn decode_hex(value: &str) -> Option<String>`: Texts that XML would spoil (line breaks, control characters) are kept as UTF-16 in hexadecimal.
+- `fn decode_base64(value: &str) -> Option<String>`: What is not ASCII in the value of a variable, as TestComplete 15.86 saves it: `ñ` is `.??B64??.:w7E=:.??B64??.`, its UTF-8 in base 64. It also reads it as it is, that is how the older versions and this program write it.
+- `fn encode_hex(value: &str) -> String`
+
+## xmls.rs
+
+XML documents to compare others with (`.tcXmls`, `XML.X`). Each one has its folder, with the document and how it is compared (`.tcXmlCheckpoint`).
+
+- `const OPTIONS: [&str; 6]`: What can be left out when comparing, as attributes of the file, in the order of the window of TestComplete.
+- `struct Options`: How a document is compared.
+- `fn document(checkpoint: &Path) -> PathBuf`: The document of a checkpoint, next to its file.
+- `fn fields(doc: &Doc) -> Vec<Field>`: The options of a checkpoint, to change them.
+- `fn options(doc: &Doc) -> Options`
+- `fn new_checkpoint(source: &Path) -> String`: A new checkpoint, as TestComplete writes it, for a document that comes from a file.

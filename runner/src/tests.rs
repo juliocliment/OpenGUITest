@@ -12,8 +12,8 @@ use std::time::Duration;
 fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
-        name: "p".into(), dir: "C:\\p".into(), items: vec![], variables: vec![], units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: vec![], tables: HashMap::new(), pictures: HashMap::new(), map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
+        keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings: Default::default() }, Log::new(true))
 }
@@ -338,12 +338,42 @@ fn run_part(from: &[usize], to: &[usize]) -> Result<Vec<String>, Flow> {
         say("5"),
     ];
     let mut rt = runtime(&[]);
-    rt.project.keywords.insert("t".into(), Rc::new(KeywordTest { name: "t".into(), params: vec![], variables: vec![], ops }));
+    rt.project.keywords.insert("t".into(), Rc::new(KeywordTest { name: "t".into(), tags: vec![], params: vec![], variables: vec![], ops }));
     rt.log.start("p", "t");
     crate::keyword::run_part(&rt, "t", vec![], crate::keyword::Part { from, to })?;
     rt.log.finish();
     let all = rt.log.results.borrow();
     Ok(all[0].entries.iter().filter(|e| e.level == crate::report::Level::Message).map(|e| e.text.clone()).collect())
+}
+
+#[test]
+fn what_goes_wrong_is_caught() {
+    use crate::project::{Arg, KeywordTest, Kind, Named, Op};
+    let op = |kind, children| Op { kind, wait: None, children };
+    let say = |arg| op(Kind::Message(0, vec![Named { name: "MessageText".into(), arg }]), vec![]);
+    let text = |t: &str| say(Arg::Value(Value::str(t)));
+    let bad = || op(Kind::Code(openguitest_formats::syntax::parse_snippet("Project.Variables.Lost").unwrap()), vec![]);
+    let run = |ops| {
+        let mut rt = runtime(&[]);
+        rt.project.keywords.insert("t".into(), Rc::new(KeywordTest { name: "t".into(), tags: vec![], params: vec![], variables: vec![], ops }));
+        rt.log.start("p", "t");
+        let done = crate::keyword::run_part(&rt, "t", vec![], crate::keyword::Part { from: &[], to: &[] });
+        rt.log.finish();
+        let all = rt.log.results.borrow();
+        (done.is_ok(), all[0].entries.iter().map(|e| e.text.clone()).collect::<Vec<_>>())
+    };
+    let caught = "the project variable 'Lost' does not exist";
+    // Nothing goes wrong: the `Catch` does nothing, and the `Finally`, always.
+    assert_eq!(run(vec![op(Kind::Try, vec![text("a")]), op(Kind::Catch(1), vec![text("b")]), op(Kind::Finally, vec![text("c")]), text("d")]), (true, vec!["a".into(), "c".into(), "d".into()]));
+    // What has gone wrong is the last result, and the test goes on.
+    assert_eq!(run(vec![op(Kind::Try, vec![bad(), text("a")]), op(Kind::Catch(1), vec![say(Arg::LastResult)]), op(Kind::Finally, vec![text("c")]), text("d")]), (true, vec![caught.into(), "c".into(), "d".into()]));
+    // Without a `Catch` it goes on being wrong after the `Finally`.
+    let (right, said) = run(vec![op(Kind::Try, vec![bad()]), op(Kind::Finally, vec![text("c")]), text("d")]);
+    assert!(!right && said.contains(&"c".to_string()) && !said.contains(&"d".to_string()), "{said:?}");
+    // What goes wrong inside the `Catch` is another thing.
+    let (right, said) = run(vec![op(Kind::Try, vec![bad()]), op(Kind::Catch(1), vec![bad()]), op(Kind::Finally, vec![text("c")]), text("d")]);
+    println!("{right} {said:?}");
+    assert!(!right && !said.contains(&"d".to_string()));
 }
 
 #[test]
@@ -419,6 +449,90 @@ fn each_step_leaves_its_picture() {
     assert_eq!(files(Pictures::Errors), (said, 0));
     unsafe { DestroyWindow(window) }.unwrap();
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// Copies the suite of the tests of `formats` to a folder, with other scripts.
+fn small_suite(name: &str, script: &str, variables: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("openguitest-{name}-{}", std::process::id()));
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../formats/tests/fixture");
+    for (file, to) in [("S.pjs", "S/S.pjs"), ("P.mds", "P/P.mds"), ("K.tcKDT", "P/K/K.tcKDT"), ("First.tcKDTest", "P/K/First.tcKDTest"), ("Map.tcNM", "P/Map.tcNM"), ("Script.tcScript", "P/Script/Script.tcScript"), ("More.sd", "P/Script/More.sd")] {
+        let to = dir.join(to);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(from.join(file), to).unwrap();
+    }
+    std::fs::write(dir.join("P/Script/Tools.sd"), script).unwrap();
+    let suite = std::fs::read_to_string(dir.join("S/S.pjs")).unwrap();
+    std::fs::write(dir.join("S/S.pjs"), suite.replace("</Root>", &format!("<variables key=\"{{V}}\"><data Version=\"4\"><Items>{variables}</Items></data></variables></Root>"))).unwrap();
+    dir
+}
+
+#[test]
+fn what_is_not_in_the_plan_can_be_run() {
+    let dir = small_suite("loose", "procedure Needs(a); begin end;\n// @fast @web\nprocedure One; begin end;\n// @fast\nprocedure Two(a = 1); begin end;", "");
+    let suite = dir.join("S/S.pjs").to_string_lossy().into_owned();
+    let of = |given: &[&str]| crate::options(&[&[suite.as_str()], given].concat().iter().map(|a| a.to_string()).collect::<Vec<_>>());
+    let runs = |given: &[&str]| {
+        let o = of(given).unwrap();
+        crate::look_over(&o)?;
+        let p = crate::load(&o, &dir.join("P/P.mds"))?;
+        let list = p.runnable();
+        assert!(list.iter().all(|(_, i)| p.target(&i.moniker).is_some()));
+        Ok::<_, String>(list.into_iter().map(|(n, _)| n).collect::<Vec<_>>().join(", "))
+    };
+    assert_eq!(runs(&[]).unwrap(), "Group / First");
+    assert_eq!(runs(&["--item", "script|tools|two", "--item", "KeywordTests|First"]).unwrap(), "Tools.Two, First");
+    assert_eq!(runs(&["--tags", "@fast"]).unwrap(), "Tools.One, Tools.Two");
+    assert_eq!(runs(&["--tags", "@fast and not @web", "--item", "KeywordTests|First"]).unwrap(), "First, Tools.Two");
+    let test = dir.join("P/K/First.tcKDTest");
+    std::fs::write(&test, std::fs::read_to_string(&test).unwrap().replace("<TestData>", "<TestData Tags=\"@web-shop @fast\">")).unwrap();
+    assert_eq!(runs(&["--tags", "@fast"]).unwrap(), "First, Tools.One, Tools.Two");
+    assert_eq!(runs(&["--tags", "@web-shop"]).unwrap(), "First");
+    assert!(runs(&["--tags", "@none"]).unwrap_err().contains("those tags"));
+    assert!(runs(&["--item", "KeywordTests|Lost"]).unwrap_err().contains("there is no"));
+    assert!(runs(&["--item", "Script|Tools|Needs"]).unwrap_err().contains("the parameter a"));
+    assert!(of(&["--tags", "fast"]).is_err() && of(&["--variable", "1a=2"]).is_err() && of(&["--variable", "a"]).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_suite_has_variables_too() {
+    let list = r#"<Variable Name="Shared" Type="Integer" Local="False"><DefValue IntValue="3" /></Variable><Variable Name="Text" Type="String" Local="False"><DefValue StrValue="a" /></Variable>"#;
+    let dir = small_suite("suitevars", "", list);
+    let suite = dir.join("S/S.pjs");
+    let args: Vec<String> = [&*suite.to_string_lossy(), "--suite-variable", "shared=7", "--suite-variable", "New=x=y"].iter().map(|a| a.to_string()).collect();
+    let o = crate::options(&args).unwrap();
+    let shared = crate::suites(&o, &crate::chosen(&o).unwrap()).unwrap().into_values().next().unwrap();
+    let call = |code: &str| {
+        let mut rt = runtime(&[("U", &format!("function f; begin {code} end;"))]);
+        rt.suite = shared.clone();
+        rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text())
+    };
+    assert_eq!(call("result := ProjectSuite.Variables.Shared + 1;").unwrap(), "8");
+    assert_eq!(call("result := ProjectSuite.Variables.New + ProjectSuite.Variables.VariableByName('Text');").unwrap(), "x=ya");
+    // What a project leaves in them is there for the next one.
+    call("ProjectSuite.Variables.Shared := 9;").unwrap();
+    assert_eq!(call("result := ProjectSuite.Variables.Shared;").unwrap(), "9");
+    assert_eq!(call("result := ProjectSuite.FileName;").unwrap(), suite.to_string_lossy());
+    assert!(call("result := ProjectSuite.Path;").unwrap().ends_with("\\S\\"));
+    // Those declared go first, in their order.
+    assert_eq!(call("result := ProjectSuite.Variables.GetVariableName(1) + ProjectSuite.Variables.GetVariableType(0) + ProjectSuite.Variables.GetVariableType('new') + ProjectSuite.Variables.VariableCount;").unwrap(), "TextIntegerString3");
+    assert_eq!(call("result := ProjectSuite.Variables.GetVariableDefaultValue('Shared');").unwrap(), "3");
+    assert_eq!(call("ProjectSuite.Variables.AddVariable('n', 'Integer'); result := ProjectSuite.Variables.n + 1; ProjectSuite.Variables.RemoveVariable('n');").unwrap(), "1");
+    for wrong in ["GetVariableName(9)", "GetVariableType('Lost')", "AddVariable('text', 'String')"] {
+        assert!(call(&format!("ProjectSuite.Variables.{wrong};")).is_err(), "{wrong}");
+    }
+    // Seen and changed in a pause.
+    let mut rt = runtime(&[]);
+    rt.suite = shared.clone();
+    assert!(rt.project_values().iter().any(|v| v.scope == "suite" && v.name == "Shared" && v.value == "9"));
+    rt.set_shown("suite", "Shared", "4").unwrap();
+    assert!(rt.set_shown("suite", "Shared", "x").is_err());
+    assert_eq!(call("result := ProjectSuite.Variables.Shared;").unwrap(), "4");
+    assert!(matches!(call("result := ProjectSuite.Variables.Lost;"), Err(Flow::Error(e)) if e.contains("the suite variable 'Lost' does not exist")));
+    assert_eq!(ok("function f; begin result := Project.FileName; end;").as_str(), "C:\\p\\p.mds");
+    let wrong = crate::options(&[args[0].clone(), "--suite-variable".into(), "Shared=x".into()]).unwrap();
+    assert!(crate::look_over(&wrong).unwrap_err().contains("whole number"));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// Every option is explained, and one that is not is told apart from one without its value.
@@ -522,11 +636,13 @@ fn the_rows_of_a_file_are_gone_through() {
 #[test]
 fn helpers_are_all_there() {
     let rt = runtime(&[]);
-    for (object, members) in crate::aq::MEMBERS {
-        for m in members.split_whitespace().filter(|m| *m != "setcurrentfolder") {
-            let Some(Value::Obj(o)) = crate::host::global(object) else { panic!("{object}") };
+    // What the editor offers of the others too, but what stops the run or looks at the programs that are open.
+    let others = openguitest_formats::members::OBJECTS.iter().filter(|o| !["Sys", "Runner", "Regions"].contains(&o.0));
+    for (object, members) in crate::aq::MEMBERS.iter().chain(others) {
+        for m in members.split_whitespace().filter(|m| *m != "SetCurrentFolder") {
+            let Some(Value::Obj(o)) = crate::host::global(&object.to_lowercase()) else { panic!("{object}") };
             if let Err(Flow::Error(e)) = o.invoke(&rt, m, &[Value::str(r"Z:\\not\\there"), Value::Int(0), Value::Int(0)]) {
-                assert!(!e.contains("implementado"), "{e}");
+                assert!(!e.contains("not implemented"), "{e}");
             }
         }
     }
@@ -807,7 +923,7 @@ fn what_is_done_with_other_programs_is_recorded() {
 
 #[test]
 fn stored_files_are_compared_from_the_scripts() {
-    let folder = std::env::temp_dir().join(format!("openguitest-files-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("openguitest-kept-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     for (n, text) in [("stored", "abc"), ("same", "abc"), ("other", "abXY")] {
         std::fs::write(folder.join(n), text).unwrap();
@@ -816,7 +932,7 @@ fn stored_files_are_compared_from_the_scripts() {
     rt.project.pictures.insert("report".into(), folder.join("stored"));
     let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::str(folder.display().to_string())]).map(|v| v.text());
     std::fs::remove_dir_all(&folder).unwrap();
-    assert_eq!(said.unwrap(), "TrueFalseTrue");
+    assert_eq!(said.unwrap(), "truefalsetrue");
 }
 
 /// The menu that Windows draws, what is checked while it is recorded, and a dialog of Windows as it is seen from a program of Delphi.
@@ -962,6 +1078,7 @@ fn a_step_on_a_process_does_only_what_it_says() {
     let there = |c: &mut std::process::Child| c.try_wait().unwrap().is_none();
     let why = |r: Res<Value>| match r { Err(Flow::Error(m)) => m, r => panic!("{r:?}") };
     assert!(act_process(&rt, &name, 1, "Exists", &[]).unwrap().same(&Value::Bool(true)));
+    assert!(matches!(act_process(&rt, &name, 1, "MemUsage", &[]).unwrap(), Value::Int(n) if n > 0) && matches!(act_process(&rt, &name, 2, "Index", &[]).unwrap(), Value::Int(2)));
     assert!(why(act_process(&rt, &name, 1, "SuspendAll", &[])).contains("nothing was done"));
     assert!(why(act_process(&rt, &name, 3, "Terminate", &[])).contains("there are not 3"));
     assert!(all.iter_mut().all(there));
@@ -1021,4 +1138,402 @@ fn a_run_is_cut_at_its_longest_time_also_in_a_pause() {
     // What it cleans is done, and it is said once.
     let said: Vec<String> = rt.log.results.borrow()[0].entries.iter().map(|e| e.text.clone()).collect();
     assert!(said.len() == 2 && said[0].contains("longest time") && said[1] == "clean", "{said:?}");
+}
+
+#[test]
+fn events_are_answered() {
+    use openguitest_formats::events::Handler;
+    let script = "var seen: string;
+procedure Start(Sender); begin seen := seen + Sender.Name + ' start;'; Log.Message('from Start'); end;
+procedure Stop; begin seen := seen + 'stop;'; end;
+procedure Said(Sender; LogParams); begin LogParams.MessageText := '[' + LogParams.MessageText + ']'; if LogParams.Str = '[secret]' then LogParams.Locked := True; LogParams.FontStyle.Bold := True; if LogParams.Str <> '[inside]' then Log.Message('inside'); end;
+procedure Wrong(Sender; LogParams); begin Project.Variables.Lost; end;
+procedure Case1(Sender; P); begin seen := seen + P.Name + ';'; end;
+procedure Case2(Sender; P); begin seen := seen + P.Name + ' ' + P.StatusAsText + ' ' + P.FirstErrorMessage + ';'; end;
+procedure Halt; begin Runner.Stop; end;
+procedure f; begin Log.Message('a'); Log.Message('secret'); Log.Error('e'); aqTestCase.Begin('inner'); Log.Message('b'); aqTestCase.End; end;
+procedure Again; begin Log.Message('again'); end;";
+    let mut rt = runtime(&[("U", script)]);
+    rt.project.unit_keys.insert("{K}".into(), "u".into());
+    let to = |event: &str, name: &str| ("GeneralEvents".to_string(), Handler { event: event.into(), name: name.into(), moniker: format!("{{K}}{name}") });
+    rt.project.handlers = vec![to("OnStartTest", "Start"), to("OnStopTest", "Stop"), to("OnLogMessage", "Said"), to("OnLogError", "Wrong"), to("OnStartTestCase", "Case1"), to("OnStopTestCase", "Case2"), to("OnLogWarning", "Halt")];
+    let go = |name: &str, case: bool| {
+        rt.log.start("p", name);
+        let done = rt.begin_test(name, case).and_then(|_| rt.call(&rt.find_routine(None, name).unwrap(), vec![]).map(drop));
+        let over = rt.end_test();
+        rt.log.finish();
+        (matches!(done, Err(Flow::Stop { all: true })), over, rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level != Level::Folder).map(|e| e.text.clone()).collect::<Vec<_>>())
+    };
+    let (stopped, over, said) = go("f", true);
+    assert!(!stopped && !over);
+    // What a handler writes of its own event is told to it too; what goes wrong in it is an error, and the test goes on.
+    assert_eq!(said, ["[inside]", "[from Start]", "[inside]", "[a]", "[inside]", "OnLogError, in Wrong: the project variable 'Lost' does not exist [U.Wrong:5]", "e", "[inside]", "[b]"]);
+    let seen = rt.eval(&crate::syntax::parse_expression("u.seen").unwrap()).unwrap().text();
+    assert_eq!(seen, "GeneralEvents start;f;inner;inner Ok ;f Error OnLogError, in Wrong: the project variable 'Lost' does not exist [U.Wrong:5];stop;");
+    // One that makes its event happen again and again ends the run, as in TestComplete.
+    rt.project.handlers = vec![to("OnLogMessage", "Again")];
+    rt.log.start("p", "again");
+    rt.begin_test("f", false).unwrap();
+    assert!(matches!(rt.call(&rt.find_routine(None, "f").unwrap(), vec![]), Err(Flow::Stop { all: true })));
+    rt.end_test();
+    let said: Vec<String> = rt.log.results.borrow().last().unwrap().entries.iter().map(|e| e.text.clone()).collect();
+    assert!(said.len() < 20 && said.iter().filter(|s| s.contains("again and again")).count() == 1, "{said:?}");
+}
+
+#[test]
+fn a_handler_can_end_the_run() {
+    use openguitest_formats::events::Handler;
+    let mut rt = runtime(&[("U", "procedure Halt; begin Runner.Stop; end; procedure g; begin Log.Warning('w'); Log.Message('never'); end;")]);
+    rt.project.unit_keys.insert("{K}".into(), "u".into());
+    rt.project.handlers = vec![("G".into(), Handler { event: "OnLogWarning".into(), name: "Halt".into(), moniker: "{K}Halt".into() })];
+    let go = |name: &str, case: bool| {
+        rt.log.start("p", name);
+        let done = rt.begin_test(name, case).and_then(|_| rt.call(&rt.find_routine(None, name).unwrap(), vec![]).map(drop));
+        let over = rt.end_test();
+        rt.log.finish();
+        (matches!(done, Err(Flow::Stop { all: true })), over, rt.log.results.borrow().last().unwrap().entries.iter().map(|e| e.text.clone()).collect::<Vec<_>>())
+    };
+    let (stopped, _, said) = go("g", false);
+    assert!(stopped && said.contains(&"w".to_string()) && !said.iter().any(|s| s.contains("never")), "{said:?}");
+}
+
+#[test]
+fn a_test_answers_an_event_and_folders_can_be_kept_out() {
+    use crate::project::{Arg, KeywordTest, Kind, Named, Op};
+    use openguitest_formats::events::Handler;
+    let say = |arg| Op { kind: Kind::Message(0, vec![Named { name: "MessageText".into(), arg }]), wait: None, children: vec![] };
+    let mut rt = runtime(&[("U", "procedure Shut(Sender; LogParams); begin LogParams.Locked := LogParams.Str = 'closed'; end; procedure f; begin end;")]);
+    rt.project.unit_keys.insert("{K}".into(), "u".into());
+    rt.project.keyword_keys.insert("{T}".into(), "Answer".into());
+    // It is given only what it has.
+    rt.project.keywords.insert("answer".into(), Rc::new(KeywordTest { name: "Answer".into(), tags: vec![], params: vec![("Other".into(), Value::str("x"))], variables: vec![], ops: vec![say(Arg::Value(Value::str("begun")))] }));
+    let group = |name: &str| Op { kind: Kind::Group(name.into()), wait: None, children: vec![say(Arg::Value(Value::str(name)))] };
+    rt.project.keywords.insert("t".into(), Rc::new(KeywordTest { name: "t".into(), tags: vec![], params: vec![], variables: vec![], ops: vec![group("open"), group("closed")] }));
+    rt.project.handlers = vec![
+        ("G".into(), Handler { event: "OnStartTest".into(), name: "Answer".into(), moniker: "KDT\\{t}".into() }),
+        ("G".into(), Handler { event: "OnLogCreateNode".into(), name: "Shut".into(), moniker: "{K}Shut".into() }),
+    ];
+    rt.log.start("p", "t");
+    rt.begin_test("t", true).unwrap();
+    crate::keyword::run_part(&rt, "t", vec![], crate::keyword::Part { from: &[], to: &[] }).unwrap();
+    rt.end_test();
+    rt.log.finish();
+    let all = rt.log.results.borrow();
+    let said: Vec<(&str, usize)> = all[0].entries.iter().map(|e| (e.text.as_str(), e.depth as usize)).collect();
+    assert_eq!(said, [("begun", 0), ("open", 0), ("open", 1), ("closed", 0)]);
+}
+
+#[test]
+fn files_and_links_go_with_the_results() {
+    use openguitest_formats::events::Handler;
+    let folder = std::env::temp_dir().join(format!("openguitest-attached-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (one, two) = (folder.join("one.txt"), folder.join("two.csv"));
+    std::fs::write(&one, "1").unwrap();
+    std::fs::write(&two, "2").unwrap();
+    let script = format!("procedure Swap(Sender; LogParams; LogFileParams); begin if LogParams.Str = 'swap' then LogFileParams.SourceFileName := '{}'; if LogParams.Str = 'no' then LogParams.Locked := True; end;
+function f; begin result := Log.File('{1}'); Log.File('{1}', 'swap', 'more'); Log.File('{1}', 'no'); try Log.File('Z:\\none.txt', 'lost'); except Log.Message(ExceptionMessage); end; Log.Link('https://example.com/a?b=1&c', 'page'); Log.Link('javascript:x'); end;", two.display(), one.display());
+    let mut rt = runtime(&[("U", &script)]);
+    rt.project.unit_keys.insert("{K}".into(), "u".into());
+    rt.project.handlers = vec![("G".into(), Handler { event: "OnLogFile".into(), name: "Swap".into(), moniker: "{K}Swap".into() })];
+    let results = folder.join("results");
+    rt.log.formats.set("html,junit".parse().unwrap());
+    rt.log.keep_pictures(crate::settings::Pictures::Errors, &results);
+    rt.log.start("p", "t");
+    let kept = rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).unwrap().text();
+    rt.log.finish();
+    // A copy: the first one may change.
+    std::fs::write(&one, "changed").unwrap();
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "1");
+    assert_eq!(std::fs::read_to_string(results.join("files/0-1.csv")).unwrap(), "2");
+    rt.log.save(&results, "s").unwrap();
+    let said: Vec<String> = rt.log.results.borrow()[0].entries.iter().map(|e| e.text.clone()).collect();
+    assert!(said.len() == 5 && said[0] == "one.txt" && said[1] == "swap" && said[2].contains("'Z:\\none.txt' could not be kept") && said[3] == "page" && said[4] == "javascript:x", "{said:?}");
+    let page = std::fs::read_to_string(results.join("report.html")).unwrap();
+    assert!(page.contains("href=\"files/0-0.txt\"") && page.contains("href=\"https://example.com/a?b=1&amp;c\"") && !page.contains("href=\"javascript"));
+    let junit = std::fs::read_to_string(results.join("junit.xml")).unwrap();
+    assert!(junit.contains("files\\0-0.txt]]") && junit.contains("https://example.com/a?b=1&amp;c"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn what_goes_over_its_time_can_be_answered() {
+    use openguitest_formats::events::Handler;
+    let script = "var seen: string; var n: integer;
+procedure Late(Sender; Params); begin seen := seen + Params.Source + ' ' + Params.Name + ';'; n := n + 1; if n > 2 then Params.Break := True; end;
+function f; var i; begin for i := 1 to 20 do aqUtils.Delay(10); result := 'whole'; end;";
+    let mut rt = runtime(&[("U", script)]);
+    rt.project.unit_keys.insert("{K}".into(), "u".into());
+    rt.project.handlers = vec![("G".into(), Handler { event: "OnTimeout".into(), name: "Late".into(), moniker: "{K}Late".into() })];
+    let go = |name: &str, project: bool| {
+        rt.log.start("p", name);
+        let limit = Some(std::time::Instant::now() + Duration::from_millis(40));
+        rt.log.item.set(limit.filter(|_| !project));
+        rt.log.project.set(limit.filter(|_| project));
+        rt.begin_test(name, false).unwrap();
+        let done = rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).is_ok();
+        rt.end_test();
+        (done, rt.events.cut.get(), rt.events.closed.get(), rt.log.finish())
+    };
+    // It is an error in all of them, and without the break the test goes on, as in TestComplete.
+    assert_eq!(go("patient", false), (true, false, false, 1));
+    assert_eq!(go("patient", true), (true, false, false, 1));
+    assert_eq!(go("one", false), (false, true, false, 1));
+    assert_eq!(go("two", true), (false, true, true, 1));
+    let seen = rt.eval(&crate::syntax::parse_expression("u.seen").unwrap()).unwrap().text();
+    assert_eq!(seen, "Project patient;Project Suite p;Project one;Project Suite p;");
+}
+
+/// The sample that TestComplete 15.86 saved has the same shape as these.
+#[test]
+fn rows_are_gone_through_and_labels_are_jumped_to() {
+    let folder = std::env::temp_dir().join(format!("openguitest-rows-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("people.csv"), "Name,Age\n\"Ana, P\",3\nLuis,4\nEva,5\n").unwrap();
+    let run = |ops: &str| {
+        let test = folder.join("T.tcKDTest");
+        let code = |c: &str| format!(r#"<Operation Type="{{DCEB53DA-0}}"><Data CodeExpression="{c}" /></Operation>"#);
+        let ops = ops.replace("[row]", &code("Log.Message(KeywordTests.T.Variables.V.Value('Name') + KeywordTests.T.Variables.V.Value('Age'))")).replace("[a]", &code("Log.Message('a')")).replace("[b]", &code("Log.Message('b')"))
+            .replace("[next]", &code("KeywordTests.T.Variables.N := KeywordTests.T.Variables.N + 1"))
+            .replace("[go]", r#"<Operation Type="{6F092AB6-0}"><Data LabelName="Here" /></Operation>"#).replace("[here]", r#"<Operation Type="{F503A89E-0}"><Data Name="Here" /></Operation>"#)
+            .replace("[loop]", r#"<Operation Type="{94838C49-0}"><Data VariableType="4" VariableName="V"><Records FromBegin="True" ToEnd="True" StartRecord="1" StopIndex="1" /></Data><Children>"#)
+            .replace("[some]", r#"<Operation Type="{94838C49-0}"><Data VariableType="4" VariableName="V"><Records FromBegin="False" ToEnd="False" StartRecord="2" StopIndex="2" /></Data><Children>"#)
+            .replace("[group]", r#"<Operation Type="{D993D251-0}"><Data GroupName="g" /><Children>"#).replace("[try]", r#"<Operation Type="{457A3880-0}"><Data /><Children>"#).replace("[finally]", r#"<Operation Type="{4B9A062D-0}"><Data /><Children>"#)
+            .replace("[if]", r#"<Operation Type="{EEDC9229-0}"><Data><Root Type="1" Operator="4"><Left ParamType="{83D6F80C-0}" VariableType="4" VariableName="N" /><Right VarType="3" ValueType="1" ValueValue="3" /></Root></Data><Children>"#).replace("[end]", "</Children></Operation>");
+        let text = format!(r#"<Root><TestData><Children>{ops}</Children></TestData><Variables><Items><Variable Name="N" Type="Integer"><DefValue IntValue="1" /></Variable><Variable Name="V" Type="DB Table" Local="False"><DefValue Kind="{{CE6E0605-AE4F-45D5-8174-7C99555F214B}}"><ConnectionInfo FileName="{}" UseOLEDB="False" Delimiters="," UniteDelimiters="False" HasColumnNames="True" TextQualifier="&quot;" /></DefValue></Variable></Items></Variables><Parameters /></Root>"#, folder.join("people.csv").display());
+        std::fs::write(&test, text).unwrap();
+        let mut rt = runtime(&[]);
+        rt.project.keywords.insert("t".into(), Rc::new(crate::project::load_keyword("T", &test).unwrap()));
+        rt.log.start("p", "t");
+        let done = crate::keyword::run(&rt, "t", vec![]);
+        rt.log.finish();
+        let said = rt.log.results.borrow()[0].entries.iter().filter(|e| e.level == Level::Message).map(|e| e.text.clone()).collect::<Vec<_>>().join(" ");
+        match done {
+            Ok(_) => said,
+            Err(Flow::Error(m)) => format!("{said} !{m}"),
+            Err(_) => "stopped".into(),
+        }
+    };
+    assert_eq!(run("[loop][row][end][b]"), "Ana, P3 Luis4 Eva5 b");
+    assert_eq!(run("[some][row][end][loop][a][end]"), "Luis4 a a a");
+    // Out of a loop, over what is in between, and back.
+    assert_eq!(run("[loop][row][go][end][a][here][b]"), "Ana, P3 b");
+    assert_eq!(run("[here][a][next][if][go][end][b]"), "a a b");
+    // Into a group, and out of a `Try`, without its `Finally`: it is what TestComplete does.
+    assert_eq!(run("[go][a][group][b][here][b][end][a]"), "b a");
+    assert_eq!(run("[try][go][a][end][finally][b][end][a][here][a]"), "a");
+    // Inside of a condition and of a loop too: what is left of it is done once.
+    assert_eq!(run("[go][if][a][here][b][end][a]"), "b a");
+    assert_eq!(run("[go][loop][a][here][b][end][a]"), "b a");
+    assert!(run("[a][go][b]").contains("there is no label 'Here'"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A keyword test with these variables and steps: what it writes, and what has gone wrong.
+fn keyword_test(folder: &std::path::Path, variables: &str, ops: &str) -> (Vec<(Level, String)>, Option<String>) {
+    let test = folder.join("T.tcKDTest");
+    std::fs::write(&test, format!("<Root><TestData><Children>{ops}</Children></TestData><Variables><Items>{variables}</Items></Variables><Parameters /></Root>")).unwrap();
+    let mut rt = runtime(&[]);
+    rt.config.auto_wait.set(std::time::Duration::ZERO);
+    rt.project.keywords.insert("t".into(), Rc::new(crate::project::load_keyword("T", &test).unwrap()));
+    rt.log.start("p", "t");
+    let done = crate::keyword::run(&rt, "t", vec![]);
+    rt.log.finish();
+    let said = rt.log.results.borrow()[0].entries.iter().map(|e| (e.level, e.text.clone())).collect();
+    (said, if let Err(Flow::Error(m)) = done { Some(m) } else { None })
+}
+
+const SAY_LAST: &str = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" /></Parameters></Data></Operation>"#;
+
+/// As TestComplete 15.86 takes them from the same files: numbers of Excel are decimals, dates are dates and what is empty is Null.
+#[test]
+fn rows_come_from_excel_and_from_a_database() {
+    let folder = std::env::temp_dir().join(format!("openguitest-tables-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let book = folder.join("people.xlsx");
+    let s = |t: &str| Value::str(t);
+    let cells = [(1, 1, s("Name")), (1, 2, s("Age")), (1, 3, s("Mixed")), (2, 1, s("Ann")), (2, 2, Value::Int(30)), (2, 3, Value::Float(1.5)), (3, 1, s("Bob")), (3, 3, s("x"))];
+    crate::workbook::write(&book, &book, Some("People"), &cells, true).unwrap();
+    let variable = |name: &str, kind: &str, info: &str| format!(r#"<Variable Name="{name}" Type="DB Table" Local="False"><DefValue Kind="{kind}"><ConnectionInfo {info} /></DefValue></Variable>"#);
+    let excel = "{94ACFE87-8AC5-4220-8268-52323FBEB9FB}";
+    let sheet = |file: &str, header: &str| variable("V", excel, &format!(r#"FileName="{}" Table="People$" HasColumnNames="{header}""#, folder.join(file).display()));
+    let of = |c: &str| format!(r#"<Operation Type="{{BFB3C418-0}}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ParamType="{{874735FC-322E-4380-A0DD-AB0206EE8AA0}}" VariableType="4" VariableName="V" ColumnName="{c}" /></Parameters></Data></Operation>"#);
+    let kind = |c: &str| format!(r#"<Operation Type="{{DCEB53DA-0}}"><Data CodeExpression="Log.Message(IntToStr(VarType(KeywordTests.T.Variables.V.Value('{c}'))))" /></Operation>"#);
+    let each = |ops: &str| format!(r#"<Operation Type="{{94838C49-0}}"><Data VariableType="4" VariableName="V"><Records FromBegin="True" ToEnd="True" StartRecord="1" StopIndex="1" /></Data><Children>{ops}</Children></Operation>"#);
+    let texts = |r: &(Vec<(Level, String)>, Option<String>)| r.0.iter().map(|e| e.1.clone()).collect::<Vec<_>>();
+    let all = of("Name") + &each(&(of("Name") + &of("Age") + &kind("Age") + &of("Mixed") + &kind("Mixed")));
+    let r = keyword_test(&folder, &sheet("people.xlsx", "True"), &all);
+    assert_eq!((texts(&r), &r.1), (["Ann", "Ann", "30", "5", "1,5", "8", "Bob", "", "1", "x", "8"].map(String::from).to_vec(), &None));
+    let r = keyword_test(&folder, &sheet("people.xlsx", "False"), &each(&of("F1")));
+    assert_eq!(texts(&r), ["Name", "Ann", "Bob"]);
+    // After the last one there is no row, and what is not there is said.
+    for (variables, ops, why) in [
+        (sheet("people.xlsx", "True"), each("") + &of("Name"), "has no row"), (sheet("people.xlsx", "True"), of("Lost"), "there is no column 'Lost'"),
+        (sheet("lost.xlsx", "True"), each(""), "lost.xlsx"), (variable("V", excel, r#"FileName="a.xls" Table="A$" HasColumnNames="True" Secret="x""#), each(""), "not known here: Secret"),
+        (r#"<Variable Name="V" Type="DB Table" Local="False"><DefValue /></Variable>"#.into(), each(""), "not said where"),
+    ] {
+        let r = keyword_test(&folder, &variables, &ops);
+        assert!(r.1.as_ref().is_some_and(|m| m.contains(why)), "{why}: {r:?}");
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// What each `Catch` leaves, as TestComplete 15.86 did.
+#[test]
+fn a_catch_leaves_what_it_is_asked_for() {
+    let folder = std::env::temp_dir().join(format!("openguitest-caught-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let left = |kind: &str| {
+        let ops = format!(r#"<Operation Type="{{457A3880-0}}"><Data /><Children><Operation Type="{{DCEB53DA-0}}"><Data CodeExpression="Project.Variables.Lost" /></Operation></Children></Operation><Operation Type="{{DA0842B1-0}}"><Data{kind} /><Children>{SAY_LAST}</Children></Operation>"#);
+        let (said, wrong) = keyword_test(&folder, "", &ops);
+        assert!(wrong.is_none());
+        said.last().unwrap().1.clone()
+    };
+    let what = "the project variable 'Lost' does not exist";
+    assert_eq!((left(""), left(r#" CatchLastResultType="1""#), left(r#" CatchLastResultType="0""#)), (what.into(), what.into(), "-2147418113".into()));
+    assert_eq!(left(r#" CatchLastResultType="2""#), format!("Exception(-2147418113) \n{what}"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A program is found by several of its properties, and what is not found ends the test unless it is caught.
+#[test]
+fn objects_are_looked_for_by_their_properties() {
+    let folder = std::env::temp_dir().join(format!("openguitest-found-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let own = format!("finding {}", std::process::id());
+    let exe = folder.join(format!("{own}.exe"));
+    std::fs::copy(r"C:\Windows\System32\ping.exe", &exe).unwrap();
+    let mut open = std::process::Command::new(&exe).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+    let find = |wanted: &[(&str, &str)], action: &str| {
+        let list: String = wanted.iter().map(|(n, v)| format!(r#"<Item Name="{n}" Value="{v}" />"#)).collect();
+        format!(r#"<Operation Type="{{1C967ED8-0}}"><Data Action="{action}" InvokeKind="1"><ObjectSyntax Code="Sys" /><PropertyList>{list}</PropertyList></Data></Operation>"#)
+    };
+    let upper = own.to_uppercase();
+    let r = keyword_test(&folder, "", &(find(&[("ProcessName", &upper), ("Index", "1"), ("ProcessType", "x*")], "Path") + SAY_LAST));
+    assert!(r.1.is_none() && r.0.last().unwrap().1.eq_ignore_ascii_case(&exe.display().to_string()), "{r:?}");
+    for wanted in [[("ProcessName", own.as_str()), ("Index", "2")], [("ProcessName", own.as_str()), ("NoSuch", "x")]] {
+        let r = keyword_test(&folder, "", &(find(&wanted, "Exists") + SAY_LAST));
+        assert!(r.0.is_empty() && r.1.as_ref().is_some_and(|m| m.contains("has nothing with ProcessName")), "{r:?}");
+    }
+    open.kill().unwrap();
+    open.wait().unwrap();
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// What a step without anything on the screen leaves, and what it writes in the log.
+fn plain_step(rt: &Runtime, id: &str, args: &[(&str, Value)]) -> (Value, Vec<String>) {
+    let near = openguitest_formats::steps::Near { file: Some("book".into()), ..Default::default() };
+    let text = openguitest_formats::steps::create(id, &near).unwrap();
+    let file = std::env::temp_dir().join(format!("openguitest-one-{id}-{}.tcKDTest", std::process::id()));
+    std::fs::write(&file, format!("<Root><TestData><Children>{text}</Children></TestData><Parameters /></Root>")).unwrap();
+    let test = crate::project::load_keyword("T", &file).unwrap();
+    std::fs::remove_file(file).unwrap();
+    let crate::project::Kind::Plain(what, own) = &test.ops[0].kind else { panic!("{id}") };
+    // With the values of the template, and these over them.
+    let mut all: Vec<(&str, Value)> = own.iter().map(|a| (a.name.as_str(), match &a.arg { crate::project::Arg::Value(v) => v.clone(), _ => Value::Empty })).collect();
+    for (n, v) in args {
+        match all.iter_mut().find(|a| a.0 == *n) {
+            Some(a) => a.1 = v.clone(),
+            None => all.push((n, v.clone())),
+        }
+    }
+    rt.log.start("p", id);
+    // What ends the test, as one more line.
+    let (v, lost) = match crate::steps::run(rt, what, all) {
+        Ok(v) => (v, None),
+        Err(Flow::Error(m)) => (Value::Empty, Some(format!("Ends {m}"))),
+        Err(_) => panic!("{id}"),
+    };
+    rt.log.finish();
+    let said: Vec<String> = rt.log.results.borrow().last().unwrap().entries.iter().map(|e| format!("{:?} {}", e.level, e.text)).chain(lost).collect();
+    (v, said)
+}
+
+#[test]
+fn files_and_workbooks_have_their_steps() {
+    let folder = std::env::temp_dir().join(format!("openguitest-plain-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let at = |n: &str| Value::str(folder.join(n).to_string_lossy());
+    let mut rt = runtime(&[]);
+    let s = |t: &str| Value::str(t);
+    for (encoding, size) in [(0, 6), (1, 14), (2, 12), (3, 6)] {
+        let text = if encoding == 3 { "\u{0}añb\u{ff}c" } else { "año €1" };
+        let (done, said) = plain_step(&rt, "save-file", &[("FileName", at("t.txt")), ("Content", s(text)), ("Encoding", Value::Int(encoding))]);
+        assert!(matches!(done, Value::Bool(true)) && said.is_empty() && std::fs::metadata(folder.join("t.txt")).unwrap().len() == size, "{encoding}");
+        assert_eq!(plain_step(&rt, "load-file", &[("FileName", at("t.txt")), ("Encoding", Value::Int(encoding))]).0.text(), text);
+    }
+    // What goes wrong is said, and the test goes on.
+    let (done, said) = plain_step(&rt, "save-file", &[("FileName", at("none/t.txt")), ("Content", s("x"))]);
+    assert!(matches!(done, Value::Bool(false)) && said.len() == 1 && said[0].starts_with("Error"), "{said:?}");
+    assert!(plain_step(&rt, "load-file", &[("FileName", at("lost.txt"))]).1[0].starts_with("Ends"));
+    // As TestComplete: what the step says goes before what the file is.
+    std::fs::write(folder.join("utf8.txt"), "ñ").unwrap();
+    assert_eq!(["0", "2"].map(|e| plain_step(&rt, "load-file", &[("FileName", at("utf8.txt")), ("Encoding", s(e))]).0.text()), ["Ã±", "ñ"]);
+
+    std::fs::write(folder.join("a"), "abc").unwrap();
+    std::fs::write(folder.join("b"), "abd").unwrap();
+    let compared = |more: &[(&str, Value)]| {
+        let (v, said) = plain_step(&rt, "compare-files", &[&[("File1", at("a")), ("File2", at("b"))], more].concat());
+        (v.text(), said.first().map(|l| l.split(' ').next().unwrap().to_string()).unwrap_or_default())
+    };
+    let t = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(compared(&[]), t("False", "Warning"));
+    assert_eq!(compared(&[("MessageType", Value::Int(3))]), t("False", "Error"));
+    assert_eq!(compared(&[("ReportDifference", Value::Bool(false))]), t("False", ""));
+    assert_eq!(compared(&[("HashValue", Value::Int(1))]), t("False", "Warning"));
+    assert_eq!(compared(&[("File2", at("a"))]), t("True", "Message"));
+
+    // The file and the sheet are made with their first row.
+    let row = |values: &[(&str, Value)]| plain_step(&rt, "excel-row", &[&[("FileName", at("b.xlsx")), ("Sheet", s("People"))], values].concat());
+    assert!(matches!(row(&[("ColumnA", s("Ana")), ("ColumnC", Value::Int(3))]).0, Value::Bool(true)));
+    row(&[("ColumnA", s("Luis"))]);
+    let cell = |c: &str| plain_step(&rt, "excel-read", &[("FileName", at("b.xlsx")), ("Cell", s(c))]).0;
+    assert_eq!((cell("People!A2").text(), cell("People!C1").text(), cell("People!Z9").text()), ("Luis".into(), "3".into(), String::new()));
+    assert!(matches!(cell("People!C1"), Value::Int(3)) && cell("People!Z9").is_empty(), "{:?}", crate::spreadsheet::read(&folder.join("b.xlsx")).unwrap());
+    std::fs::copy(folder.join("b.xlsx"), folder.join("stored.xlsx")).unwrap();
+    assert!(matches!(plain_step(&rt, "excel-write", &[("FileName", at("b.xlsx")), ("Cell", s("People!C1")), ("Value", Value::Int(4))]).0, Value::Bool(true)));
+    // The sheet is made; to read, it has to be there, and said as it is.
+    assert!(["People!C1", "people!C1", "C1", "Lost!C1"].map(|c| plain_step(&rt, "excel-read", &[("FileName", at("b.xlsx")), ("Cell", s(c))]).1.is_empty()) == [true, false, false, false]);
+    std::fs::copy(folder.join("b.xlsx"), folder.join("c.xlsx")).unwrap();
+    assert!(matches!(plain_step(&rt, "excel-write", &[("FileName", at("c.xlsx")), ("Cell", s("Lost!C1")), ("Value", s("x"))]).0, Value::Bool(true)) && crate::spreadsheet::read(&folder.join("c.xlsx")).unwrap().len() == 2);
+    rt.project.pictures.insert("book".into(), folder.join("stored.xlsx"));
+    let (done, said) = plain_step(&rt, "check-excel", &[("FileName", at("b.xlsx"))]);
+    assert!(matches!(done, Value::Bool(false)) && said[0].contains("People!C1: it has '4' instead of '3'"), "{said:?}");
+    assert!(plain_step(&rt, "check-excel", &[("FileName", at("stored.xlsx"))]).1[0].starts_with("Checkpoint"));
+
+    // Counters of time.
+    plain_step(&rt, "counter-start", &[]);
+    assert!(plain_step(&rt, "counter-start", &[]).1[0].starts_with("Warning") && plain_step(&rt, "counter-start", &[("WarnIfExists", Value::Bool(false))]).1.is_empty());
+    std::thread::sleep(Duration::from_millis(15));
+    assert!(plain_step(&rt, "counter-value", &[]).0.to_int().unwrap() >= 15);
+    assert!(plain_step(&rt, "counter-check", &[("MaxExecTime", Value::Int(60_000))]).1[0].starts_with("Checkpoint 60000: ") && plain_step(&rt, "counter-check", &[("MaxExecTime", Value::Int(1))]).1[0].starts_with("Error"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_request_is_a_step_too() {
+    use std::io::{Read, Write};
+    let rt = runtime(&[]);
+    let ask = |answer: &'static str, more: &[(&str, Value)]| {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://localhost:{}/x", l.local_addr().unwrap().port());
+        let asked = std::thread::spawn(move || {
+            let mut c = l.accept().unwrap().0;
+            let mut b = [0u8; 4096];
+            let n = c.read(&mut b).unwrap();
+            c.write_all(format!("HTTP/1.1 {answer}\r\nX-Two: 2\r\nContent-Length: 2\r\n\r\nok").as_bytes()).unwrap();
+            String::from_utf8_lossy(&b[..n]).into_owned()
+        });
+        let (v, said) = plain_step(&rt, "request", &[&[("URL", Value::str(&url))], more].concat());
+        (v, said.into_iter().filter(|s| s.starts_with("Error")).collect::<Vec<_>>(), asked.join().unwrap())
+    };
+    let (v, wrong, asked) = ask("200 Fine", &[("Header:X-One", Value::str("1")), ("User", Value::str("ann")), ("Password", crate::secret::Password::given("p", "a:b".into())), ("CheckStatusCode", Value::Int(0))]);
+    let Value::Obj(o) = v else { panic!() };
+    let of = |n: &str, a: &[Value]| o.invoke(&rt, n, a).unwrap().text();
+    assert_eq!((of("StatusCode", &[]), of("StatusText", &[]), of("Text", &[]), of("GetHeader", &[Value::str("x-two")])), ("200".into(), "Fine".into(), "ok".into(), "2".into()));
+    // `ann:a:b`, and nowhere in the log.
+    assert!(wrong.is_empty() && asked.starts_with("GET /x") && asked.contains("X-One: 1") && asked.contains("Authorization: Basic YW5uOmE6Yg=="), "{asked}");
+    assert!(ask("404 No", &[("CheckStatusCode", Value::Int(-1))]).1.is_empty() && ask("404 No", &[("CheckStatusCode", Value::Int(404))]).1.is_empty());
+    assert!(ask("404 No", &[]).1[0].contains("answered 404") && ask("200 Fine", &[("CheckStatusCode", Value::Int(201))]).1[0].contains("instead of 201"));
+    assert!(plain_step(&rt, "request", &[("URL", Value::str("example.com"))]).1[0].contains("http://"));
 }

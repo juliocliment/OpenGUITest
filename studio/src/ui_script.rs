@@ -2,6 +2,8 @@
 
 use super::*;
 use eframe::egui::{Galley, Id, Rect, Stroke, TextFormat, pos2, text::{CCursor, CCursorRange, LayoutJob}, vec2};
+use super::offers_ui::Offered;
+use openguitest_studio::complete::{self, Names};
 use openguitest_studio::script::{self, Fold, Piece, Problem};
 use openguitest_studio::session::Use;
 use openguitest_studio::syntax::Unit;
@@ -62,6 +64,13 @@ pub(super) struct ScriptView {
     /// What was chosen when its menu was opened.
     held: Option<CCursorRange>,
     uses: Option<(String, Vec<Use>)>,
+    /// What there is in the project to be typed. It is read when the box is entered.
+    names: Option<Names>,
+    pub(super) offered: Option<Offered>,
+    /// One that has been clicked: where its word begins, and what goes there.
+    picked: Option<(usize, String)>,
+    /// The button that clicked it has not been let go: the box would lose the focus then.
+    holding: bool,
 }
 
 /// The lines that are not seen, counting from 0: those below the ones that are folded.
@@ -135,7 +144,7 @@ impl ScriptView {
     fn new(file: &Path, project: usize, text: String, units: HashMap<String, Unit>) -> ScriptView {
         let mut v = ScriptView {
             file: file.into(), project, text, changed: false, job: LayoutJob::default(), folds: vec![], folded: vec![], seen: String::new(), routines: vec![], problems: vec![], units, go: None, cursor: 0,
-            find: String::new(), current: None, stay: false, line: String::new(), chosen: None, fresh: false, held: None, uses: None,
+            find: String::new(), current: None, stay: false, line: String::new(), chosen: None, fresh: false, held: None, uses: None, names: None, offered: None, picked: None, holding: false,
         };
         v.look();
         v
@@ -321,6 +330,19 @@ impl Studio {
         }
     }
 
+    /// Opens the list of names in the script, for the captures.
+    pub(super) fn offer_names(&mut self) {
+        let Some(p) = self.script.as_ref().map(|v| v.project) else { return };
+        let names = self.names_for(p);
+        let Some(v) = &mut self.script else { return };
+        let Some(at) = v.text.find("Aliases.") else { return };
+        // After its second name, that is the first window.
+        let at = at + v.text[at..].match_indices('.').nth(1).map_or(8, |m| m.0 + 1);
+        let unit = name_of(&v.file);
+        v.offered = complete::at(&names, &unit, &v.text, at, true).map(|all| Offered { all, at: 1, asked: true });
+        (v.names, v.go, v.cursor) = (Some(names), Some(at), at);
+    }
+
     pub(super) fn script_changed(&self) -> bool {
         self.script.as_ref().is_some_and(|v| v.changed)
     }
@@ -355,7 +377,7 @@ impl Studio {
                 // The cursor was in the other text, that may have been longer.
                 (v.go, v.cursor, v.chosen) = (Some(at), at, None);
                 v.text = text;
-                (v.changed, v.current, v.fresh) = (false, None, true);
+                (v.changed, v.current, v.fresh, v.offered) = (false, None, true, None);
                 v.look();
             }
             Some(_) => {}
@@ -511,7 +533,7 @@ impl Studio {
                     a.min(b)..a.max(b)
                 });
                 if let Some((text, chosen)) = with_lines(&v.text, chosen, change) {
-                    (v.text, v.cursor, v.changed, v.fresh) = (text, chosen.end, true, true);
+                    (v.text, v.cursor, v.changed, v.fresh, v.offered) = (text, chosen.end, true, true, None);
                     v.look();
                     let c = |at: usize| CCursor::new(v.text[..at].chars().count());
                     let range = CCursorRange::two(c(chosen.start), c(chosen.end));
@@ -535,6 +557,13 @@ impl Studio {
     fn script_box(&mut self, ui: &mut Ui, locked: bool) {
         let of = self.script.as_ref().map(|v| v.file.clone()).unwrap_or_default();
         let (stops, halted) = (self.stops_of(&of), self.halted_in(&of));
+        let writing = !locked && ui.memory(|m| m.has_focus(Id::unique(("script", &of))));
+        if let Some(p) = self.script.as_ref().filter(|v| writing && v.names.is_none()).map(|v| v.project) {
+            let names = self.names_for(p);
+            if let Some(v) = &mut self.script {
+                v.names = Some(names);
+            }
+        }
         const GUTTER: f32 = 84.0;
         /// Room for the arrows, beside the text.
         const ARROW: f32 = 18.0;
@@ -547,6 +576,13 @@ impl Studio {
         let id = Id::unique(("script", &v.file));
         let (mut lost, mut wish) = (false, None);
         let (invisibles, wanted) = (self.recent.invisibles, v.find.to_lowercase().chars().collect::<Vec<_>>());
+        let (mut put, mut ask) = (v.picked.take(), false);
+        v.holding |= put.is_some();
+        if writing {
+            // What is offered takes some keys before the box and the lines.
+            let (chosen, asked) = offers_ui::keys(ui, &mut v.offered);
+            (put, ask) = (chosen.or(put), asked);
+        }
         if !locked && ui.memory(|m| m.has_focus(id)) {
             // Before the box takes them. A tab over several lines would leave only the tab.
             let several = v.chosen.is_some_and(|c| {
@@ -631,6 +667,7 @@ impl Studio {
                         }
                     }
                 });
+                let was = v.cursor;
                 if let Some(c) = out.cursor_range {
                     let from = v.cursor;
                     v.cursor = byte_of(&v.text, c.primary.index.0);
@@ -690,7 +727,38 @@ impl Studio {
                     v.look();
                     ui.ctx().request_repaint();
                 }
+                if v.holding {
+                    out.response.request_focus();
+                    v.holding = ui.input(|i| i.pointer.any_down());
+                }
                 lost = out.response.lost_focus();
+                if let Some((from, name)) = put.filter(|(from, _)| !locked && *from <= v.cursor && v.text.get(*from..v.cursor).is_some()) {
+                    v.text.replace_range(from..v.cursor, &name);
+                    v.cursor = from + name.len();
+                    let range = CCursorRange::one(CCursor::new(v.text[..v.cursor].chars().count()));
+                    v.chosen = Some(range);
+                    out.state.cursor.set_char_range(Some(range));
+                    out.state.clone().store(ui.ctx(), id);
+                    (v.changed, v.current, v.offered) = (true, None, None);
+                    v.look();
+                    ui.ctx().request_discard("a name offered in a script");
+                } else if ask || out.response.changed() && !locked && (v.offered.is_some() || v.text.len() > length) {
+                    let asked = ask || v.offered.as_ref().is_some_and(|o| o.asked);
+                    let unit = name_of(&v.file);
+                    let all = v.names.as_ref().filter(|_| v.chosen.is_none_or(|c| c.is_empty())).and_then(|n| complete::at(n, &unit, &v.text, v.cursor, asked));
+                    v.offered = all.map(|all| Offered { all, at: 0, asked });
+                } else if v.cursor != was || lost {
+                    v.offered = None;
+                }
+                if let Some(o) = &v.offered {
+                    offers_ui::hold(ui, id);
+                    let c = CCursor::new(v.text[..o.all.from.min(v.text.len())].chars().count());
+                    let place = out.galley.pos_from_cursor(c).translate(out.galley_pos.to_vec2());
+                    if let Some(i) = offers_ui::show(ui, id.with("offers"), o, place, clip) {
+                        v.picked = Some((o.all.from, o.all.list[i].name.clone()));
+                        ui.ctx().request_repaint();
+                    }
+                }
                 let painter = ui.painter();
                 let top = out.galley_pos.y;
                 let rows = &out.galley.rows;
@@ -876,7 +944,7 @@ impl Studio {
             }
         }
         if let Some((name, list)) = uses {
-            let count: usize = list.iter().map(|u| u.steps.len() + u.lines.len()).sum();
+            let count: usize = list.iter().map(|u| (u.steps.len() + u.lines.len()).max(1)).sum();
             heading(ui, if count == 0 { tf!("Nobody uses {name}"; name = name) } else { tf!("{name}: {count} uses in {} places", list.len(); name = name, count = count) });
             ScrollArea::vertical().id_salt("script uses").auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -884,7 +952,7 @@ impl Studio {
                     let script = !u.lines.is_empty();
                     let mut line = Line::default();
                     line.plain(&u.name, look().text);
-                    line.small(&if script { tf!("   line {}", u.lines.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) } else { tf!("   {} steps", u.steps.len()) }, look().faint);
+                    line.small(&if !script && u.steps.is_empty() { t!("   event").into() } else if script { tf!("   line {}", u.lines.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) } else { tf!("   {} steps", u.steps.len()) }, look().faint);
                     if theme::row(ui, if script { Row::flat(icon::CODE, look().violet, line) } else { Row::flat(icon::TEST, look().accent, line) }).response.clicked() {
                         leave = Some(u.clone());
                     }
@@ -908,6 +976,13 @@ impl Studio {
 
     /// Goes to the first place of a use.
     pub(super) fn go_to_use(&mut self, u: &Use) {
+        if u.lines.is_empty() && u.steps.is_empty() {
+            let found = self.projects().iter().enumerate().find_map(|(p, x)| Some((p, x.extras.iter().position(|e| file_id(&e.path) == file_id(&u.file))?)));
+            if let Some((p, e)) = found {
+                self.choose(Chosen::Extra(p, e));
+            }
+            return;
+        }
         if u.lines.is_empty() {
             let here = self.session.suite.iter().flat_map(|s| &s.projects).any(|p| p.keywords.iter().any(|k| file_id(&k.path) == file_id(&u.file)));
             if here {

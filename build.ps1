@@ -1,6 +1,6 @@
 ﻿<#
 Compiles the runner and the editor (64 bits) and the agent (32 bits) without internet, and leaves them in dist\, with their .ini files in dist\conf\ and the languages in dist\lang\.
-  .\build.ps1 [-App <folder of apps>]    with the settings of the runner of apps\<folder>
+  .\build.ps1 [-App <folder>]    with the runner.ini of that folder, for an application
 #>
 param([string]$App)
 $ErrorActionPreference = 'Stop'
@@ -34,7 +34,7 @@ $of = (Get-Item "$dist\OpenGUITestStudio.exe").VersionInfo
 Set-Content "$dist\version.txt" "$($of.ProductName) $($of.ProductVersion)"
 # The settings that are already there stay.
 New-Item -ItemType Directory -Force "$dist\conf" | Out-Null
-$runner = if ($App) { "$PSScriptRoot\apps\$App\runner.ini" } else { "$PSScriptRoot\runner\runner.ini" }
+$runner = if ($App) { (Join-Path $App runner.ini) } else { "$PSScriptRoot\runner\runner.ini" }
 foreach ($f in $runner, "$PSScriptRoot\studio\OpenGUITestStudio.ini") {
     $target = Join-Path "$dist\conf" (Split-Path $f -Leaf)
     if (-not (Test-Path $target)) { Copy-Item $f $target }

@@ -106,6 +106,12 @@ impl Screen {
         self.click_at(at);
     }
 
+    /// The same, on the first one of several that say the same.
+    fn click_first(&mut self, text: &str) {
+        let at = self.texts.iter().find(|(t, _)| t == text).unwrap_or_else(|| panic!("«{text}» is not seen in {:?}", self.texts)).1;
+        self.click_at(at.center());
+    }
+
     fn click_at(&mut self, at: Pos2) {
         self.frame(vec![Event::PointerMoved(at)]);
         for pressed in [true, false] {
@@ -707,6 +713,84 @@ fn a_test_runs_from_its_menu() {
 }
 
 #[test]
+fn names_are_offered_while_a_script_is_typed() {
+    let mut s = Screen::new("offers");
+    s.app.go_to("Tools.Broken", None);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let place = s.app.script.as_ref().unwrap().text.find("lost").unwrap();
+    s.app.script.as_mut().unwrap().go_for_tests(place);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let type_in = |s: &mut Screen, t: &str| t.chars().for_each(|c| s.frame(vec![Event::Text(c.into())]));
+    let offered = |s: &Screen| s.app.script.as_ref().unwrap().offered.as_ref().map(|o| (o.all.list.iter().map(|o| o.name.clone()).collect::<Vec<_>>(), o.at));
+    type_in(&mut s, "Aliases.");
+    assert_eq!(offered(&s), Some((vec!["APP".into()], 0)));
+    s.key(Key::Tab, Modifiers::NONE);
+    type_in(&mut s, ".Form");
+    assert_eq!(offered(&s).unwrap().0, ["FormA", "FormB"]);
+    s.frame(vec![]);
+    assert!(s.sees("FormB"));
+    // The arrows are for the list, and not for the text.
+    s.key(Key::ArrowDown, Modifiers::NONE);
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    let text = |s: &Screen| s.app.script.as_ref().unwrap().text.clone();
+    assert!(text(&s).contains("Log.Message(Aliases.APP.FormBlost);") && offered(&s).is_none(), "{}", text(&s));
+    type_in(&mut s, ".Cli");
+    assert!(offered(&s).is_some());
+    s.key(Key::Escape, Modifiers::NONE);
+    assert!(offered(&s).is_none());
+    // Asked for, and chosen with the mouse.
+    s.key(Key::Space, Modifiers::CTRL);
+    s.frame(vec![]);
+    s.click("ClickItemXY");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(text(&s).contains("FormB.ClickItemXYlost);") && offered(&s).is_none(), "{}", text(&s));
+    // The box goes on, and a line break is one again.
+    type_in(&mut s, "x");
+    s.key(Key::Enter, Modifiers::NONE);
+    assert!(text(&s).contains("FormB.ClickItemXYx\n"), "{}", text(&s));
+}
+
+#[test]
+fn names_are_offered_in_the_code_of_a_step() {
+    let mut s = Screen::new("code-offers");
+    s.click("First");
+    s.app.step = Some(vec![0]);
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("code"));
+    s.frame(vec![]);
+    let test = s.app.test.clone().unwrap().0;
+    let path = s.app.step.clone().unwrap();
+    let place = Place::Step(test.clone(), path.clone(), 0);
+    s.app.session.set(&place, "Log").unwrap();
+    s.frame(vec![]);
+    // Its box, and not the step in the list.
+    let at = s.texts.iter().find(|(t, _)| t == "Log").unwrap().1.right_center();
+    s.click_at(at + vec2(3.0, 0.0));
+    s.key(Key::End, Modifiers::NONE);
+    let type_in = |s: &mut Screen, t: &str| t.chars().for_each(|c| s.frame(vec![Event::Text(c.into())]));
+    let typed = |s: &Screen| s.app.typing.as_ref().map(|t| t.text.clone()).unwrap_or_default();
+    type_in(&mut s, ".Mess");
+    assert!(s.app.completing.offered.is_some(), "{:?}", typed(&s));
+    s.key(Key::Enter, Modifiers::NONE);
+    assert_eq!(typed(&s), "Log.Message");
+    type_in(&mut s, "(Aliases.APP.Fo");
+    s.frame(vec![]);
+    s.click("FormB");
+    s.frame(vec![]);
+    assert_eq!(typed(&s), "Log.Message(Aliases.APP.FormB");
+    // Esc closes the list, and not what is being typed.
+    type_in(&mut s, ".Cl");
+    s.key(Key::Escape, Modifiers::NONE);
+    assert!(s.app.completing.offered.is_none() && typed(&s).ends_with(".Cl"), "{}", typed(&s));
+    type_in(&mut s, "ick)");
+    s.click("Esperar 2 s");
+    assert_eq!(s.app.session.field(&place).unwrap().value, "Log.Message(Aliases.APP.FormB.Click)");
+}
+
+#[test]
 fn a_script_does_not_jump_while_it_is_typed() {
     let mut s = Screen::new("steady");
     s.app.go_to("Tools.Wait", None);
@@ -1004,6 +1088,39 @@ fn steps_are_added_from_the_menu_and_edited_with_the_keyboard() {
     s.frame(vec![]);
     assert_eq!(told(&s)[2..], ["", "Else"]);
     assert!(s.app.problem(&s.app.test.clone().unwrap().0, &[3]).is_none());
+}
+
+#[test]
+fn steps_that_were_only_run_are_added_too() {
+    let mut s = Screen::new("more-steps");
+    s.click("First");
+    let test = s.app.test.clone().unwrap().0;
+    let add = |s: &mut Screen, id| {
+        s.app.run(&s.ctx.clone(), steps_ui::Action::Add(id));
+        s.frame(vec![]);
+    };
+    s.app.step = Some(vec![0]);
+    add(&mut s, "try");
+    add(&mut s, "compare");
+    assert!(s.sees("Si no se cumple") && s.sees("dar un aviso"), "{:?}", s.texts);
+    // It goes after what contains the step that is chosen, and not inside.
+    s.app.step = Some(vec![1]);
+    add(&mut s, "finally");
+    assert_eq!(s.app.step, Some(vec![2]));
+    assert!(s.app.problem(&test, &[2]).is_none());
+    s.app.step = Some(vec![1]);
+    add(&mut s, "catch");
+    assert!(s.app.step == Some(vec![2]) && (1..4).all(|i| s.app.problem(&test, &[i]).is_none()));
+    s.app.step = Some(vec![0]);
+    add(&mut s, "finally");
+    assert!(s.app.problem(&test, &[1]).is_some_and(|p| p.1.contains("Try")));
+    // Without files in the project there is nothing to compare with.
+    add(&mut s, "check-file");
+    assert_eq!(s.app.message, Some((false, "el proyecto no tiene archivos en Files".into())));
+    s.app.step = Some(vec![0]);
+    s.app.message = None;
+    add(&mut s, "close-process");
+    assert_eq!(s.app.message, Some((false, "el proyecto no tiene programas en TestedApps".into())));
 }
 
 #[test]
@@ -1792,7 +1909,7 @@ fn fake_to_record() -> std::process::Command {
         format!(r#"{{"step":"write","args":[["Text","a & b"]],"at":{}}}"#, at("btnNew")), format!(r#"{{"step":"cell","args":[["Row",3],["Column",1]],"at":{}}}"#, at("btnOk")),
         format!(r#"{{"step":"check-box","args":[["State",0]],"at":{}}}"#, at("btnOk")), format!(r#"{{"step":"button","args":[],"at":{}}}"#, at("btnOk")),
     ].join(",");
-    let more = format!("'record' {{ $script:done = $false; '{{\"steps\":[],\"missed\":null}}' }}\n        'recorded' {{ if ($script:done) {{ '{{\"steps\":[],\"missed\":\"un clic\"}}' }} else {{ $script:done = $true; '{{\"steps\":[{steps}],\"missed\":null}}' }} }}\n        'at' {{");
+    let more = format!("'record' {{ $script:done = $false; $script:said = $false; '{{\"steps\":[],\"missed\":null}}' }}\n        'recorded' {{ if ($script:said) {{ '{{\"steps\":[],\"missed\":null}}' }} elseif ($script:done) {{ $script:said = $true; '{{\"steps\":[],\"missed\":\"un clic\"}}' }} else {{ $script:done = $true; '{{\"steps\":[{steps}],\"missed\":null}}' }} }}\n        'at' {{");
     let script = script.replacen("'at' {", &more, 1);
     c = std::process::Command::new("powershell.exe");
     c.args(["-NoProfile", "-Command", &script]);
@@ -2157,7 +2274,34 @@ fn an_operation_is_dragged_from_the_bar_to_its_place() {
     let kinds = |s: &Screen| s.app.session.test(&file).unwrap().steps.iter().map(|x| x.kind.clone()).collect::<Vec<_>>();
     let before = kinds(&s);
     // One of each kind: what it does is chosen later in the step, or looked for by its name.
-    assert!(s.sees("On-Screen Action") && s.sees("Log") && !s.sees("SetText") && !s.sees("Log Warning"), "{:?}", s.texts);
+    assert!(s.sees("On-Screen Action") && s.sees("Frequently Used") && !s.sees("Go to Label") && !s.sees("SetText") && !s.sees("Log Warning"), "{:?}", s.texts);
+    // In groups that fold, as in TestComplete.
+    let first = |s: &Screen| {
+        let top = s.texts.iter().find(|t| t.0 == "Frequently Used").unwrap().1.bottom();
+        let end = s.texts.iter().find(|t| t.0 == "Test Actions").unwrap().1.top();
+        let mut all: Vec<_> = s.texts.iter().filter(|t| t.1.left() > 330.0 && t.1.left() < 420.0 && t.0.is_ascii() && t.1.top() > top && t.1.bottom() < end).collect();
+        all.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+        all.iter().map(|t| t.0.clone()).collect::<Vec<_>>()
+    };
+    // Always ten: the last ones that were used go first.
+    assert!(first(&s).len() == 10 && first(&s)[..2] == ["Group", "Comment"], "{:?}", first(&s));
+    assert!(s.sees("Test Actions") && s.sees("Statements") && s.sees("Excel") && !s.sees("Excel - Read Value"), "{:?}", s.texts);
+    assert!(!s.sees("Append Log Folder"));
+    // In a suite without steps nothing is known to be used: the actions are open.
+    let open = |s: &Screen, known: bool| {
+        let folded = s.app.folded_operations(known);
+        ["Frequently Used", "Test Actions", "Logging"].map(|g| !folded.iter().any(|f| f == g))
+    };
+    assert_eq!((open(&s, true), open(&s, false)), ([true, false, false], [false, true, false]));
+    for group in ["Logging", "Miscellaneous", "Test Actions", "Test Actions"] {
+        s.click(group);
+        s.frame(vec![]);
+    }
+    assert!(s.sees("Append Log Folder") && s.sees("Delay") && !s.sees("Go to Label") && s.app.recent.folded_operations.as_ref().unwrap().join(",") == "Checkpoints,Statements,Performance,Data Access,Excel,Test Actions", "{:?}", s.app.recent.folded_operations);
+    s.click("Excel");
+    s.frame(vec![]);
+    assert!(s.sees("Excel - Read Value"));
+    s.click("Logging");
     s.app.palette_search = "settext".into();
     s.frame(vec![]);
     assert!(s.sees("SetText") && !s.sees("Menu Action"));
@@ -2173,6 +2317,9 @@ fn an_operation_is_dragged_from_the_bar_to_its_place() {
         s.frame(vec![Event::PointerMoved(from + vec2(12.0, 0.0))]);
         s.frame(vec![Event::PointerMoved(to)]);
         s.frame(vec![]);
+        // Its name goes with the mouse, in one line.
+        let name = s.texts.iter().rev().find(|t| t.0 == what).unwrap().1;
+        assert!(name.left() > to.x && name.height() < 20.0, "{what}: {name:?}");
         button(s, to, false);
         s.frame(vec![]);
         s.frame(vec![]);
@@ -2187,6 +2334,9 @@ fn an_operation_is_dragged_from_the_bar_to_its_place() {
     drag(&mut s, "On-Screen Action", Pos2::new(900.0, 700.0));
     assert!(matches!(kinds(&s).last(), Some(Kind::Action { .. })) && kinds(&s).len() == before.len() + 2, "{:?}", kinds(&s));
     drag(&mut s, "On-Screen Action", Pos2::new(1400.0, 300.0));
+    assert_eq!(kinds(&s).len(), before.len() + 2);
+    // Nor over the bar itself, below the last step.
+    drag(&mut s, "On-Screen Action", Pos2::new(400.0, 700.0));
     assert_eq!(kinds(&s).len(), before.len() + 2);
     // One that asks first goes to the same place.
     s.app.session.create_test(0, "Other", &s.dir.join("P/K"), None, None).unwrap();
@@ -3372,9 +3522,9 @@ fn the_window_that_adds_opens_on_what_is_wanted() {
     assert_eq!(adding(&mut s, Node::Suite, Change::New).2, Side::Old);
     assert_eq!(adding(&mut s, Node::Tests(0), Change::New), (vec![New::Test], New::Test, Side::New));
     assert_eq!(adding(&mut s, Node::Parts(0, ListKind::Scripts), Change::New), (vec![New::Script], New::Script, Side::New));
-    assert_eq!(adding(&mut s, Node::Stores(0), Change::New), (vec![New::Table, New::Region], New::Table, Side::New));
+    assert_eq!(adding(&mut s, Node::Stores(0), Change::New), (vec![New::Table, New::Region, New::File, New::Xml], New::Table, Side::New));
     // A project has all of it, and it begins with what is being seen.
-    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region];
+    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml];
     assert_eq!(adding(&mut s, Node::Project(0), Change::New), (all.clone(), New::Test, Side::New));
     assert!(s.app.creating.as_ref().unwrap().plan);
     s.app.choose(Chosen::Part(0, ListKind::Scripts, 0));
@@ -3490,7 +3640,7 @@ fn what_already_exists_is_marked_and_added() {
     assert!(tool(&s, "Añadir a la suite") && tool(&s, "Añadir a Near") && !tool(&s, "Añadir a KeywordTests"));
     s.click("Añadir a P");
     s.frame(vec![]);
-    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 5);
+    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 7);
     s.click("Cancelar");
     assert!(s.app.creating.is_none() && s.app.asking.is_none());
 }
@@ -3854,6 +4004,47 @@ fn two_projects_of_a_suite_do_not_share_keys() {
 }
 
 #[test]
+fn the_variables_of_a_suite_have_their_tab() {
+    let mut s = Screen::new("suitevars");
+    // As a suite that had them and has them no more.
+    let whole = s.file(0).replace("</Root>", "\t<variables key=\"{V}\">\n\t\t<data Version=\"4\" />\n\t</variables>\n</Root>");
+    std::fs::write(s.dir.join("S/S.pjs"), whole).unwrap();
+    s.app = Studio::new(&s.ctx, Settings::default(), Some(s.dir.join("S/S.pjs")));
+    s.app.recent.no_palette = true;
+    s.app.choose(Chosen::Suite);
+    s.frame(vec![]);
+    s.click("Variables (0)");
+    assert!(s.sees("Esta suite no tiene variables"), "{:?}", s.texts);
+    s.click("Añadir variable");
+    s.frame(vec![]);
+    s.frame(vec![Event::Text("Shared".into())]);
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(s.sees("Variables (1)") && s.sees("sin usar"), "{:?}", s.app.message);
+    let suite = s.app.session.suite.as_ref().unwrap().path.clone();
+    let tools = s.dir.join("P/Script/Tools.sd");
+    s.app.session.open_script(&tools).unwrap();
+    s.app.session.set_script(&tools, "procedure A;\nbegin\n  Log.Message(ProjectSuite.Variables.Shared);\nend;\n").unwrap();
+    // With somebody that uses it, it neither goes nor changes its name.
+    assert!(s.app.session.remove_variable(&suite, 0).unwrap_err().contains("Tools"));
+    // The new name reaches it, in one step to undo.
+    assert_eq!(s.app.session.rename_declared(&suite, true, 0, "Other").unwrap(), 1);
+    assert!(s.app.session.script(&tools).unwrap().contains("ProjectSuite.Variables.Other"));
+    s.app.session.undo();
+    let told = |s: &Screen| s.app.session.troubles().iter().flat_map(|x| &x.troubles).filter(|t| t.text.contains("La suite no tiene la variable")).count();
+    assert_eq!(told(&s), 0);
+    // One that nobody makes is said, and one that some code adds is not.
+    s.app.session.set_script(&tools, "procedure A;\nbegin\n  ProjectSuite.Variables.AddVariable('Made', 'String');\n  Log.Message(ProjectSuite.Variables.Lost + ProjectSuite.Variables.Made + ProjectSuite.Variables.Shared);\nend;\n").unwrap();
+    assert_eq!(told(&s), 1);
+    // With another suite that has the same project, its name stays.
+    std::fs::create_dir_all(s.dir.join("S2")).unwrap();
+    std::fs::write(s.dir.join("S2/S2.pjs"), FILES[0].1).unwrap();
+    assert!(s.app.session.rename_declared(&suite, true, 0, "Other").unwrap_err().contains("S2"));
+    s.app.session.save(&suite, false).unwrap();
+    assert!(s.file(0).contains("<data Version=\"4\">\n\t\t\t<Items>") && s.file(0).contains("</data>\n\t</variables>") && s.file(0).contains("Name=\"Shared\""), "{}", s.file(0));
+}
+
+#[test]
 fn the_variables_of_a_project_have_their_tab() {
     let mut s = Screen::new("projectvars");
     let before = everything(&s.dir);
@@ -4093,7 +4284,7 @@ fn anything_is_found_by_its_name() {
 
 /// With the suites and the program of whoever develops it.
 #[cfg(feature = "own")]
-#[path = "ui_tests_own.rs"]
+#[path = "../../private/tests/ui_tests_own.rs"]
 mod own;
 
 #[test]
@@ -4161,6 +4352,404 @@ fn pictures_of_a_project_are_seen_changed_and_missed() {
     assert!(s.dir.join("P/Stores/Regions/new_one.png").is_file());
 }
 
+#[test]
+fn files_to_compare_with_are_added_and_named() {
+    let mut s = Screen::new("files");
+    let source = s.dir.join("20-ticket.txt");
+    std::fs::write(&source, "one").unwrap();
+    adding(&mut s, Node::Project(0), lists_ui::Change::New);
+    s.click("File");
+    s.frame(vec![Event::Text(source.display().to_string())]);
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    let list = s.dir.join("P/Stores/Files.tcFiles");
+    assert!(s.dir.join("P/Stores/Files/File_20_ticket.txt").is_file() && !list.exists(), "{:?}", s.app.message);
+    assert!(s.sees("File_20_ticket") && s.sees("Nadie en este proyecto"), "{:?}", s.texts);
+    // It is what a new step compares with, and its name is changed in it too.
+    s.click("First");
+    s.app.step = Some(vec![0]);
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("check-file"));
+    s.frame(vec![]);
+    assert!(s.sees("File Checkpoint") && s.app.message.is_none(), "{:?}", s.app.message);
+    let test = s.app.test.clone().unwrap().0;
+    let name = Place::App(list.clone(), 0, 0);
+    assert!(s.app.session.set(&name, "2x").is_err());
+    s.app.session.set(&name, "Ticket").unwrap();
+    assert!(matches!(&s.app.session.test(&test).unwrap().steps[1].kind, Kind::CheckFile(n) if n == "Ticket"));
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let text = std::fs::read_to_string(&list).unwrap();
+    assert!(text.contains("<Root signature=\"{AA2F3067-5C9B-4CCF-89D4-1F93CE1C510F}\"") && text.contains(r#"<data signature="{FC92F8D9-8A57-4D74-B8B4-479AA50BF647}" version="15.0" caption="Ticket""#) && text.contains(r#"FileName="Files\File_20_ticket.txt" Update="False""#), "{text}");
+    let project = openguitest_studio::suite::Project::load(&s.dir.join("P/P.mds"), true);
+    assert!(project.problems.is_empty() && project.extras.iter().any(|x| x.kind == suite::ExtraKind::Files && x.entries[0].file.as_ref().is_some_and(|f| f.is_file())), "{:?}", project.problems);
+    // One that is used is not taken out, and one whose file goes is missed.
+    let e = s.app.session.suite.as_ref().unwrap().projects[0].extras.iter().position(|x| x.kind == suite::ExtraKind::Files).unwrap();
+    s.app.choose(Chosen::Extra(0, e));
+    s.frame(vec![]);
+    s.click("Quitarlo de la lista");
+    assert!(s.app.message.as_ref().is_some_and(|m| m.1.contains("First")), "{:?}", s.app.message);
+    std::fs::remove_file(s.dir.join("P/Stores/Files/File_20_ticket.txt")).unwrap();
+    assert!(s.app.session.troubles().iter().any(|x| x.file == list && x.troubles[0].text.contains("Ticket")));
+}
+
+/// An XML document to compare with: it is copied, and says how it is compared.
+#[test]
+fn xml_documents_are_added_and_compared_as_they_say() {
+    let mut s = Screen::new("xmls");
+    let source = s.dir.join("order.xml");
+    std::fs::write(&source, "<a><b>1</b></a>").unwrap();
+    std::fs::write(s.dir.join("bad.xml"), "<a>").unwrap();
+    assert!(s.app.session.add_xml(0, &s.dir.join("bad.xml")).unwrap_err().contains("bad.xml"));
+    adding(&mut s, Node::Project(0), lists_ui::Change::New);
+    s.click("XML");
+    s.frame(vec![Event::Text(source.display().to_string())]);
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    let (list, one) = (s.dir.join("P/Stores/XML/XML.tcXmls"), s.dir.join("P/Stores/XML/order/order.tcXmlCheckpoint"));
+    assert!(one.with_extension("xml").is_file() && !list.exists() && s.sees("En cualquier orden"), "{:?} {:?}", s.app.message, s.texts);
+    s.click("En cualquier orden");
+    s.click("First");
+    s.app.step = Some(vec![0]);
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("check-xml"));
+    s.frame(vec![]);
+    assert!(s.sees("XML Checkpoint") && s.app.message.is_none(), "{:?}", s.app.message);
+    let test = s.app.test.clone().unwrap().0;
+    assert!(matches!(&s.app.session.test(&test).unwrap().steps[1].kind, Kind::CheckXml(n) if n == "order"));
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let text = std::fs::read_to_string(&list).unwrap();
+    assert!(text.contains("<Root signature=\"{CCCFA5F5-AB3B-408F-95C9-61DE90C5FAD5}\"") && text.contains(r#"path="order\order.tcXmlCheckpoint""#), "{text}");
+    assert!(std::fs::read_to_string(&one).unwrap().contains("ignoreNodeOrder=\"True\""));
+    let project = openguitest_studio::suite::Project::load(&s.dir.join("P/P.mds"), true);
+    assert!(project.problems.is_empty() && project.extras.iter().any(|x| x.kind == suite::ExtraKind::Xml && x.entries[0].file.as_deref().is_some_and(|f| f.is_file())), "{:?}", project.problems);
+    std::fs::remove_file(one.with_extension("xml")).unwrap();
+    assert!(s.app.session.troubles().iter().any(|x| x.file == list && x.troubles[0].text.contains("order")));
+}
+
+/// All the kinds of step can be made in a project that has what they need, and are known when they are read.
+#[test]
+fn files_requests_and_workbooks_are_made() {
+    let mut s = Screen::new("plain");
+    let book = s.dir.join("book.xlsx");
+    std::fs::write(&book, "x").unwrap();
+    s.app.session.add_file(0, &book).unwrap();
+    s.click("First");
+    s.app.step = Some(vec![0]);
+    let test = s.app.test.clone().unwrap().0;
+    let last = |s: &Screen| s.app.session.test(&test).unwrap().step(s.app.step.as_ref().unwrap()).unwrap().clone();
+    for id in ["load-file", "save-file", "compare-files", "counter-start", "counter-check", "counter-value", "excel-read", "excel-write", "check-excel", "excel-row", "request"] {
+        s.app.run(&s.ctx.clone(), steps_ui::Action::Add(id));
+        s.frame(vec![]);
+        assert!(s.app.message.is_none() && openguitest_studio::steps::kind_of(&last(&s).kind) == Some(id), "{id} {:?}", s.app.message);
+        assert!(!s.sees("no conoce"), "{id}");
+    }
+    // Headers, by their name, and columns, one after another.
+    assert!(s.sees("Send Request") && s.sees("GET"));
+    s.click("Nombre de una cabecera");
+    s.frame(vec![Event::Text("X-One".into())]);
+    s.click("Añadir cabecera");
+    assert!(s.sees("Cabecera X-One") && last(&s).fields.iter().any(|f| f.name == "Header:X-One"), "{:?} {:?}", s.app.message, s.texts);
+    s.click("Quitar Cabecera X-One");
+    assert!(!last(&s).fields.iter().any(|f| f.name.starts_with("Header")));
+    let row = s.app.step.clone().map(|mut p| { *p.last_mut().unwrap() -= 1; p });
+    s.app.step = row;
+    s.frame(vec![]);
+    s.click("Añadir columna");
+    s.click("Añadir columna");
+    assert_eq!(last(&s).fields.iter().filter(|f| f.name.starts_with("Column")).map(|f| f.name.as_str()).collect::<Vec<_>>(), ["ColumnA", "ColumnB", "ColumnC"]);
+    // Steps go inside of the one that counts their time.
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("group-time"));
+    assert!(openguitest_studio::edit::holds(&last(&s).kind));
+    // The name of a file reaches its Excel step.
+    let list = s.dir.join("P/Stores/Files.tcFiles");
+    s.app.session.set(&Place::App(list, 0, 0), "Prices").unwrap();
+    let mut found = false;
+    s.app.session.test(&test).unwrap().visit(&mut |x| found |= x.kind == Kind::CheckExcel("Prices".into()));
+    assert!(found);
+}
+
+/// Rows of a file, labels and jumps: what each step needs is said, and offered when it is there.
+#[test]
+fn loops_on_data_and_jumps_are_made() {
+    let mut s = Screen::new("rows");
+    s.click("First");
+    s.app.step = Some(vec![0]);
+    let test = s.app.test.clone().unwrap().0;
+    let add = |s: &mut Screen, id: &'static str| {
+        s.app.message = None;
+        s.app.run(&s.ctx.clone(), steps_ui::Action::Add(id));
+        s.frame(vec![]);
+        s.app.message.clone().map(|m| m.1)
+    };
+    assert!(add(&mut s, "data-loop").unwrap().contains("con «Datos…»") && add(&mut s, "go-to").unwrap().contains("no tiene etiquetas"));
+    let csv = s.dir.join("people list.csv");
+    std::fs::write(&csv, "Name;Age\nAna;3\n").unwrap();
+    assert_eq!(s.app.session.add_csv(&test, &csv).unwrap(), "people_list");
+    assert!(add(&mut s, "data-loop").is_none() && add(&mut s, "label").is_none() && add(&mut s, "go-to").is_none());
+    // Those after the loop go inside of it, that is empty.
+    let kinds = |s: &Screen| {
+        let mut all = Vec::new();
+        s.app.session.test(&test).unwrap().visit(&mut |x| all.push(x.kind.clone()));
+        all
+    };
+    assert!(kinds(&s).contains(&Kind::DataLoop("people_list".into())) && kinds(&s).contains(&Kind::Label("Label1".into())) && kinds(&s).contains(&Kind::GoTo("Label1".into())), "{:?}", kinds(&s));
+    assert!(s.sees("Data-Driven Loop") && s.sees("Go to Label"), "{:?}", s.texts);
+    s.app.side = declared_ui::Side::Variables;
+    s.frame(vec![]);
+    assert!(s.sees("DB Table") && s.sees("people list.csv") && s.sees("Datos…"), "{:?}", s.texts);
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let text = std::fs::read_to_string(&test).unwrap();
+    assert!(text.contains(r#"<DefValue Kind="{CE6E0605-AE4F-45D5-8174-7C99555F214B}">"#) && text.contains(r#"UseOLEDB="False" Delimiters=";" UniteDelimiters="False" HasColumnNames="True" TextQualifier="&quot;" />"#), "{text}");
+    // A label that is no longer there is missed.
+    let place = |s: &Screen, wanted: fn(&Kind) -> bool| {
+        let t = s.app.session.test(&test).unwrap();
+        (0..t.steps.len()).flat_map(|i| std::iter::once(vec![i]).chain((0..t.steps[i].children.len()).map(move |j| vec![i, j]))).find(|p| wanted(&t.step(p).unwrap().kind)).unwrap()
+    };
+    let label = place(&s, |k| matches!(k, Kind::Label(_)));
+    s.app.session.set(&Place::Step(test.clone(), label, 0), "Other").unwrap();
+    let jump = place(&s, |k| matches!(k, Kind::GoTo(_)));
+    let project = &s.app.session.suite.as_ref().unwrap().projects[0];
+    let found = openguitest_studio::health::of_step(project, None, s.app.session.test(&test).unwrap(), &jump);
+    assert!(found.iter().any(|f| f.1.contains("Label1")), "{found:?}");
+}
+
+/// The four places where the rows of a variable can come from, a column as a value, and the steps that look for something, take pictures and catch.
+#[test]
+fn data_are_asked_for_and_their_columns_are_chosen() {
+    use openguitest_studio::keyword::{Data, Origin, Source};
+    let mut s = Screen::new("dataplaces");
+    s.click("First");
+    let test = s.app.test.clone().unwrap().0;
+    let csv = s.dir.join("people.csv");
+    std::fs::write(&csv, "Name;Full age\nAna;3\n").unwrap();
+    s.app.side = declared_ui::Side::Variables;
+    s.frame(vec![]);
+    s.click("Datos…");
+    assert!(s.sees("Hoja de Excel") && s.sees("Tabla de una base de datos") && s.sees("La primera fila tiene los nombres de las columnas"), "{:?}", s.texts);
+    s.click("Consulta a una base de datos");
+    assert!(s.sees("Cadena de conexión") && !s.sees("La primera fila"), "{:?}", s.texts);
+    s.click("Cancelar");
+    assert!(!s.sees("Cadena de conexión"));
+    // One of each, as TestComplete writes them.
+    let connection = "Provider=X;Data Source=a \"b\".mdb".to_string();
+    let add = |s: &mut Screen, file: &Path, from: Origin| s.app.session.add_data(&test, &Data { file: file.display().to_string(), from, more: vec![] }).unwrap();
+    s.app.session.add_csv(&test, &csv).unwrap();
+    assert_eq!(add(&mut s, Path::new(r"C:\d\Some book.xls"), Origin::Sheet { name: "People$".into(), header: true }), "Some_book");
+    assert_eq!(add(&mut s, Path::new(""), Origin::Table { connection: connection.clone(), name: "People".into() }), "People1");
+    assert_eq!(add(&mut s, Path::new(""), Origin::Query { connection, text: "SELECT Name\nFROM People WHERE Age > 35".into() }), "Query");
+    let text = |s: &mut Screen| {
+        s.app.session.save_all().map_err(|_| "not saved").unwrap();
+        std::fs::read_to_string(&test).unwrap()
+    };
+    for part in [
+        r#"<DefValue Kind="{94ACFE87-8AC5-4220-8268-52323FBEB9FB}">"#, r#"<ConnectionInfo FileName="C:\d\Some book.xls" Table="People$" HasColumnNames="True" />"#,
+        r#"<DefValue Kind="{E41F84FB-BBB7-46FA-9587-43A7135BCA8D}">"#, r#"<ConnectionInfo ConnectionString="Provider=X;Data Source=a &quot;b&quot;.mdb" Table="People" />"#,
+        r#"<DefValue Kind="{002E9C22-1E7F-4CEC-AFD0-5C1ACCB5BA1F}">"#, r#"Query="SELECT Name&#13;&#10;FROM People WHERE Age &gt; 35" />"#,
+    ] {
+        assert!(text(&mut s).contains(part), "{part}\n{}", text(&mut s));
+    }
+    // One is changed for another place, and what was there is shown first.
+    let query = s.app.session.declared(&test, true).unwrap().iter().position(|d| d.field.name == "Query").unwrap();
+    let data = s.app.session.declared(&test, true).unwrap()[query].data.clone().unwrap();
+    s.app.asking_data = Some(data_ui::AskingData::new(&test, Some(query), Some(&data)));
+    s.frame(vec![]);
+    s.click("Tabla de una base de datos");
+    assert!(s.sees("Tabla o vista"));
+    s.click("Consulta a una base de datos");
+    s.click("Aceptar");
+    assert_eq!(s.app.session.declared(&test, true).unwrap()[query].data.as_ref(), Some(&data));
+    // A column as the value of a step: it is one of those of the file.
+    s.app.side = declared_ui::Side::Steps;
+    s.app.step = Some(vec![0]);
+    let add = |s: &mut Screen, id: &'static str| {
+        s.app.run(&s.ctx.clone(), steps_ui::Action::Add(id));
+        s.frame(vec![]);
+        (s.app.message.clone(), s.app.step.clone().unwrap())
+    };
+    let (_, at) = add(&mut s, "message");
+    let field = |s: &Screen, at: &[usize], name: &str| s.app.session.test(&test).unwrap().step(at).unwrap().fields.iter().position(|f| f.name == name).unwrap();
+    let place = Place::Step(test.clone(), at.clone(), field(&s, &at, "MessageText"));
+    s.frame(vec![]);
+    s.click_first("abc");
+    s.click("columna de unos datos");
+    let now = s.app.session.field(&place).unwrap();
+    assert_eq!((now.source(), now.value.as_str()), (Some(Source::Column), "people.Name"), "{:?}", s.app.message);
+    assert!(text(&mut s).contains(r#"ParamType="{874735FC-322E-4380-A0DD-AB0206EE8AA0}" VariableType="4" VariableName="people" ColumnName="Name""#), "{}", text(&mut s));
+    s.app.session.set(&place, "people.Full age").unwrap();
+    assert!(text(&mut s).contains(r#"VariableName="people" ColumnName="Full age""#));
+    assert!(s.app.session.set(&place, "people").is_err());
+    // It follows the name of its variable, that cannot go while it is used.
+    assert!(s.app.session.remove_variable(&test, 0).is_err());
+    s.app.session.set(&Place::DeclaredName(test.clone(), true, 0), "crowd").unwrap();
+    assert_eq!(s.app.session.field(&place).unwrap().value, "crowd.Full age");
+    s.app.session.assign(&place, Source::File, r"C:\a & b.txt").unwrap();
+    assert!(text(&mut s).contains(r#"ParamType="{A6C17AFB-EA54-4E23-8160-6C3EF6C97F0F}" FileName="C:\a &amp; b.txt""#));
+    // What is looked for, and what is done with it.
+    let (_, at) = add(&mut s, "find-object");
+    s.app.session.add_argument(&test, &at, "Where:WndClass").unwrap();
+    s.app.session.set_found_action(&test, &at, Some("wait-property")).unwrap();
+    s.frame(vec![]);
+    assert!(s.sees("Con WndClass") && s.sees("WaitProperty") && text(&mut s).contains(r#"<Item Name="WndClass" Value="" />"#), "{:?}", s.texts);
+    s.app.session.remove_argument(&test, &at, "Where:Name").unwrap();
+    assert!(!text(&mut s).contains(r#"<Item Name="Name""#));
+    let (_, at) = add(&mut s, "try");
+    let (_, at) = (at, add(&mut s, "catch").1);
+    let place = Place::Step(test.clone(), at, 0);
+    s.app.session.set(&place, "2").unwrap();
+    s.frame(vec![]);
+    assert!(s.sees("Full information") && text(&mut s).contains(r#"CatchLastResultType="2""#), "{:?}", s.texts);
+    for id in ["screenshot", "log-attributes"] {
+        assert!(add(&mut s, id).0.is_none(), "{id}");
+    }
+    assert!(s.sees("Color de la letra") && s.sees("Black"), "{:?}", s.texts);
+}
+
+/// A program is asked something else, and goes on being the same one.
+#[test]
+fn a_step_on_a_process_asks_another_thing() {
+    let mut s = Screen::new("ofprocess");
+    s.click("First");
+    let test = s.app.test.clone().unwrap().0;
+    let text = openguitest_studio::steps::of_process("App", "Close").unwrap().replace("Index=\"1\"", "Index=\"3\"");
+    s.app.session.insert_steps(&test, &[], 0, &text).unwrap();
+    s.app.step = Some(vec![0]);
+    s.frame(vec![]);
+    s.app.session.set_process_action(&test, &[0], "Path").unwrap();
+    let written = |s: &mut Screen| {
+        s.app.session.save_all().map_err(|_| "not saved").unwrap();
+        std::fs::read_to_string(&test).unwrap()
+    };
+    assert!(written(&mut s).contains(r#"<Data Description="The path to the executable that started the process." Action="Path" InvokeKind="1" Process="App" Index="3" />"#), "{}", written(&mut s));
+    s.app.session.set_process_action(&test, &[0], "Terminate").unwrap();
+    assert!(written(&mut s).contains(r#"Action="Terminate" Process="App" Index="3" />"#));
+    s.app.session.set_process_action(&test, &[0], "Close").unwrap();
+    assert!(written(&mut s).contains(r#"Name="WaitTimeout""#));
+}
+
+/// A value comes from a variable of the project or of the suite, chosen among those that there are, and so does what a step stores.
+#[test]
+fn variables_of_the_project_and_the_suite_are_chosen() {
+    use openguitest_studio::keyword::Source;
+    let mut s = Screen::new("othervars");
+    s.click("First");
+    let test = s.app.test.clone().unwrap().0;
+    let (project, suite) = (s.dir.join("P/P.mds"), s.dir.join("S/S.pjs"));
+    // Without any, it is said where they are made.
+    s.click("Esperar 2 s");
+    s.click("123");
+    s.click("variable del proyecto");
+    assert!(s.app.message.as_ref().is_some_and(|m| m.1.contains("el proyecto no tiene variables")), "{:?}", s.app.message);
+    for name in ["One", "Two"] {
+        s.app.session.add_variable(&project, name, Type::Int).unwrap();
+    }
+    s.app.session.add_variable(&suite, "Shared", Type::Int).unwrap();
+    s.frame(vec![]);
+    s.click("123");
+    s.click("variable del proyecto");
+    s.click("One");
+    s.click("Two");
+    let first = |s: &Screen| s.app.session.test(&test).unwrap().steps[0].fields[0].clone();
+    assert_eq!((first(&s).value.as_str(), first(&s).of_project), ("Two", true), "{:?}", s.app.message);
+    s.click("v. proy.");
+    s.click("variable de la suite");
+    assert_eq!((first(&s).value.as_str(), first(&s).of_suite), ("Shared", true));
+    // Where a step leaves something is only a variable, of one place or another.
+    s.app.session.add_variable(&test, "own", Type::Text).unwrap();
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("set-variable"));
+    s.frame(vec![]);
+    let place = Place::Step(test.clone(), vec![1], 0);
+    let field = s.app.session.field(&place).unwrap().clone();
+    assert_eq!(field.sources(), [Source::Variable, Source::ProjectVariable, Source::SuiteVariable]);
+    assert!(s.app.session.assign(&place, Source::Text, "x").is_err());
+    s.app.session.assign(&place, Source::ProjectVariable, "One").unwrap();
+    // And the tags, typed in any way.
+    assert!(s.app.session.set(&Place::Tags(test.clone()), "a (b)").is_err());
+    s.app.session.set(&Place::Tags(test.clone()), "fast, @web fast").unwrap();
+    s.frame(vec![]);
+    assert!(s.sees("@fast @web") && s.app.session.test(&test).unwrap().tags == ["fast", "web"]);
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let text = std::fs::read_to_string(&test).unwrap();
+    assert!(text.contains(r#"VariableType="1" VariableName="Shared""#) && text.contains(r#"<Data VariableType="2" VariableName="One">"#) && text.contains(r#" Tags="@fast @web""#), "{text}");
+    s.app.session.set(&Place::Tags(test.clone()), "").unwrap();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    assert!(!std::fs::read_to_string(&test).unwrap().contains("Tags="));
+}
+
+/// A project without `Events` gets it, and each event is answered with a test, a routine or a new one.
+#[test]
+fn events_are_answered_from_the_window() {
+    let mut s = Screen::new("events");
+    s.app.choose(Chosen::Project(0));
+    s.frame(vec![]);
+    s.click("Responder a sus eventos…");
+    s.frame(vec![]);
+    let list = s.dir.join("P/Events/Events.tcAX");
+    let answered = |s: &Screen| s.app.session.events_of(&s.app.session.suite.as_ref().unwrap().projects[0]).into_iter().flat_map(|c| c.handlers).map(|h| (h.event, h.name)).collect::<Vec<_>>();
+    assert!(s.sees("Todavía no hay eventos") && !s.sees("OnLogError") && !list.exists(), "{:?} {:?}", s.app.message, s.texts);
+    // Those that there are come in a window, with what each one is, and they enter without an answer.
+    s.click("Añadir eventos…");
+    s.frame(vec![Event::Text("empieza un".into())]);
+    s.frame(vec![]);
+    assert!(s.sees("Empieza un test del plan") && s.sees("OnStartTestCase") && !s.sees("OnLogError"), "{:?}", s.texts);
+    s.click("OnStartTestCase");
+    s.click("OnStartTest");
+    s.click("Añadir 2");
+    s.frame(vec![]);
+    assert!(s.sees("2 eventos") && s.sees("Qué responde") && !s.sees("Añadir eventos a") && answered(&s).is_empty(), "{:?} {:?}", s.app.message, s.texts);
+    // Those that it has are not offered again.
+    s.click("Añadir eventos…");
+    s.frame(vec![]);
+    assert_eq!(s.texts.iter().filter(|t| t.0 == "OnStartTest").count(), 1);
+    s.key(Key::Escape, Modifiers::NONE);
+    s.frame(vec![]);
+    s.click("Quitar OnStartTestCase");
+    s.frame(vec![]);
+    assert!(s.sees("1 evento"), "{:?}", s.texts);
+    s.click_first("Responder con…");
+    s.click("Un test");
+    s.click("First");
+    assert_eq!(answered(&s), [("OnStartTest".to_string(), "First".to_string())], "{:?}", s.app.message);
+    // With a new routine, that is shown.
+    s.app.session.answer_with_new(0, "OnLogError", 0).unwrap();
+    let name = s.app.session.answer_with_new(0, "OnLogWarning", 0).unwrap();
+    assert_eq!(name, "GeneralEvents_OnLogWarning");
+    let script = s.app.session.suite.as_ref().unwrap().projects[0].scripts[0].clone();
+    assert!(s.app.session.script(&script.path).unwrap().contains("procedure GeneralEvents_OnLogError(Sender; LogParams);"));
+    s.app.open_routine(0, &script.name, &name);
+    s.frame(vec![]);
+    assert!(matches!(s.app.chosen, Some(Chosen::Part(0, ListKind::Scripts, 0))) && s.app.message.is_none(), "{:?}", s.app.message);
+    let uses = s.app.session.uses_of_routine(&script.name, &name);
+    assert!(uses.len() == 1 && uses[0].name.ends_with("OnLogWarning"), "{uses:?}");
+    s.app.go_to_use(&uses[0]);
+    s.frame(vec![]);
+    assert!(s.sees("3 eventos") && s.sees(&format!("{}.{name}", script.name)), "{:?}", s.texts);
+    // Neither of them is taken out while it answers, and with another name it is still the answer.
+    assert!(s.app.session.remove_part(0, ListKind::Scripts, 0).unwrap_err().contains("OnLogError"));
+    let test = s.dir.join("P/K/First.tcKDTest");
+    let (test, _) = s.app.session.rename_file(ListKind::Keywords, &test, "Begin").unwrap();
+    assert_eq!(answered(&s)[0].1, "Begin");
+    assert!(!s.app.session.troubles().iter().any(|t| t.file == list));
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    assert!(test.is_file() && std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap().contains(r#"<child name="Events" key="{"#));
+    let project = openguitest_studio::suite::Project::load(&s.dir.join("P/P.mds"), true);
+    let there = project.extras.iter().find(|x| x.kind == suite::ExtraKind::Events).unwrap();
+    assert!(project.problems.is_empty() && there.entries.iter().map(|e| e.name.as_str()).eq(["OnStartTest", "OnLogError", "OnLogWarning"]), "{:?}", project.problems);
+    // A routine that goes is missed.
+    s.app.session.set_script(&script.path, "procedure Other; begin end;").unwrap();
+    let all = s.app.session.troubles();
+    let found = all.iter().find(|t| t.file == list).unwrap();
+    assert_eq!(found.troubles.len(), 2, "{:?}", found.troubles);
+    s.frame(vec![]);
+    assert!(s.sees("ya no está en el proyecto"));
+    // Taken out with its answer; the routine stays.
+    s.click("Quitar OnStartTest");
+    assert!(!answered(&s).iter().any(|a| a.0 == "OnStartTest") && s.app.session.script(&script.path).is_some());
+    // Undone until there was nothing, the project is as it was.
+    while s.app.session.can_undo() {
+        s.app.session.undo();
+    }
+    s.frame(vec![]);
+    assert!(!s.app.session.suite.as_ref().unwrap().projects[0].extras.iter().any(|x| x.kind == suite::ExtraKind::Events));
+}
+
 /// With `Stores` and without it: its first picture brings what is missing, and undoing takes it away.
 #[test]
 fn the_first_picture_of_a_project_brings_its_list() {
@@ -4204,7 +4793,16 @@ fn the_first_picture_of_a_project_brings_its_list() {
 fn changes_from_outside_are_read() {
     let mut s = Screen::new("outside");
     (s.app.disk.on, s.app.disk.pause) = (true, std::time::Duration::ZERO);
-    let look = |s: &mut Screen| (0..12).for_each(|_| { s.frame(vec![]); std::thread::sleep(std::time::Duration::from_millis(15)); });
+    // The first look may have begun before the change, and a file seen half written is seen again: some more, however long they take.
+    let look = |s: &mut Screen| {
+        let (last, limit) = (s.app.disk.looks + 4, std::time::Instant::now() + std::time::Duration::from_secs(20));
+        while s.app.disk.looks < last && std::time::Instant::now() < limit {
+            s.frame(vec![]);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        s.frame(vec![]);
+        s.frame(vec![]);
+    };
     let (tools, test, project) = (s.dir.join("P/Script/Tools.sd"), s.dir.join("P/K/First.tcKDTest"), s.dir.join("P/P.mds"));
     let edit = |f: &Path, a: &str, b: &str| {
         let old = std::fs::read_to_string(f).unwrap();
@@ -4363,30 +4961,39 @@ fn a_later_version_is_said() {
         }
         panic!("«{text}» is not seen: {:?}", s.texts);
     };
-    s.app.updates.ask = || panic!("nobody has asked for it");
+    s.app.updates.own = "0.1.0";
+    s.app.updates.ask = |_| panic!("nobody has asked for it");
     s.frame(vec![]);
     assert!(s.app.recent.checked.is_none());
-    s.app.updates.ask = || Answer::Nothing;
+    s.app.updates.ask = |_| Answer::Nothing;
     s.app.menus.help = Some(menu_ui::Help::About);
     s.frame(vec![]);
     s.frame(vec![]);
     s.click("Buscar actualizaciones");
     wait(&mut s, "Todavía no hay ninguna versión publicada");
-    s.app.updates.ask = || Answer::Version(updates_ui::own().into());
+    s.app.updates.ask = |_| Answer::Version("0.1.0".into());
     s.click("Comprobar otra vez");
     wait(&mut s, "Es la última versión");
     s.click("Cerrar");
     s.frame(vec![]);
     // When it is opened, without looking for it.
-    s.app.updates.ask = || Answer::Version("99.0.0".into());
+    s.app.updates.ask = |_| Answer::Version("99.0.0".into());
     s.app.recent.updates = true;
     wait(&mut s, "Hay una versión nueva: 99.0.0");
     // The same day it is not asked again.
-    s.app.updates.ask = || panic!("it was asked today");
+    s.app.updates.ask = |_| panic!("it was asked today");
     s.frame(vec![]);
     s.frame(vec![]);
     assert!(s.app.recent.checked.is_some() && s.sees("Hay una versión nueva: 99.0.0"));
     s.app.recent.updates = false;
     s.frame(vec![]);
     assert!(!s.sees("Hay una versión nueva: 99.0.0"));
+    // One of develop asks for those of develop; what it finds is not said to a release.
+    s.app.updates.own = "0.1.3-dev.1a2b3c4";
+    s.app.updates.ask = |develop| Answer::Version(if develop { "0.1.9-dev.5d6e7f8" } else { "0.1.0" }.into());
+    (s.app.recent.updates, s.app.recent.checked) = (true, None);
+    wait(&mut s, "Hay una versión nueva: 0.1.9-dev.5d6e7f8");
+    s.app.updates.own = "0.1.0";
+    s.frame(vec![]);
+    assert!(!s.sees("Hay una versión nueva"));
 }

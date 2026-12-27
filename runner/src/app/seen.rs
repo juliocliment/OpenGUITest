@@ -175,15 +175,29 @@ pub(super) fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option
 }
 
 /// First control with that value in a property, for `FindChild`.
-pub(super) fn with_property(rt: &Runtime, from: Place, property: &str, wanted: &str) -> Res<Option<Place>> {
+pub(super) fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>> {
     let from = match from {
-        Place::Seen(n) => element(rt, n)?,
-        Place::Window(h) => with(rt, |s| unsafe { s.ui.ElementFromHandle(hwnd(h)) }.map_err(windows_says))?,
-        Place::Delphi(_) => return Ok(None),
+        Some(Place::Seen(n)) => Some(element(rt, n)?),
+        Some(Place::Window(h)) => Some(with(rt, |s| unsafe { s.ui.ElementFromHandle(hwnd(h)) }.map_err(windows_says))?),
+        Some(Place::Delphi(_)) => return Ok(None),
+        // In all its windows, and they too.
+        None => None,
     };
-    let property = usual_name(property);
-    let all = with(rt, |s| inside(s, Some(&from), TreeScope_Descendants).map_err(windows_says))?;
-    all.into_iter().find(|e| Seen::property(e, property).is_some_and(|v| matches_pattern(wanted, &v))).map(|e| place(rt, &e)).transpose()
+    let all = with(rt, |s| inside(s, from.as_ref(), TreeScope_Descendants).map_err(windows_says))?;
+    all.into_iter().find(|e| wanted.iter().all(|(p, w)| value_of(e, p).is_some_and(|v| matches_pattern(w, &v)))).map(|e| place(rt, &e)).transpose()
+}
+
+/// A property by which something is looked for. Those of its window are asked to Windows: there a caption has its `&`.
+fn value_of(e: &Element, name: &str) -> Option<String> {
+    let truth = |b: bool| if b { "True" } else { "False" }.to_string();
+    match name.to_ascii_lowercase().as_str() {
+        what @ ("wndclass" | "wndcaption") => {
+            let h = unsafe { e.CurrentNativeWindowHandle() }.ok().filter(|h| !h.is_invalid())?;
+            Some(if what == "wndclass" { window_class(HWND(h.0)) } else { window_text(HWND(h.0)) })
+        }
+        "visible" | "visibleonscreen" => unsafe { e.CurrentIsOffscreen() }.ok().map(|b| truth(!b.as_bool())),
+        _ => Seen::property(e, usual_name(name)),
+    }
 }
 
 /// Names of TestComplete for what the accessibility calls otherwise.

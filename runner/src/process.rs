@@ -5,8 +5,12 @@ use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::Security::{GetTokenInformation, LookupAccountSidW, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER, TokenUser};
+use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW};
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Threading::{
-    CreateProcessW, GetCurrentProcessId, GetExitCodeProcess, OpenProcess, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CreateProcessW, GetCurrentProcessId, GetExitCodeProcess, GetPriorityClass, GetProcessHandleCount, GetProcessTimes, IsWow64Process, OpenProcess, OpenProcessToken, PROCESS_CREATION_FLAGS, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW, PROCESS_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
@@ -53,6 +57,146 @@ pub fn ends(pid: u32, time: Duration) -> bool {
         let ended = WaitForSingleObject(h, time.as_millis().min(u32::MAX as u128 - 1) as u32) == WAIT_OBJECT_0;
         let _ = CloseHandle(h);
         ended
+    }
+}
+
+/// What can be asked to a program that is open, in lower case.
+pub const KNOWN: [&str; 11] = ["path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "memusage", "priority", "processtype", "threadcount", "username"];
+
+#[derive(Debug, PartialEq)]
+pub enum Said {
+    Text(String),
+    Number(i64),
+}
+
+/// One of `KNOWN`, of a program that is open.
+pub fn said(pid: u32, what: &str) -> Result<Said, String> {
+    if what == "id" {
+        return Ok(Said::Number(pid.into()));
+    }
+    let h = Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map_err(|e| e.message())?);
+    let bad = |e: windows::core::Error| e.message();
+    unsafe {
+        Ok(match what {
+            "path" => Said::Text(path_of(&h)?),
+            "commandline" => Said::Text(command_line(&h)?),
+            "cpuusage" => {
+                // Between two moments: what it has worked, among all the processors.
+                let worked = || {
+                    let (mut a, mut b, mut kernel, mut user) = Default::default();
+                    GetProcessTimes(h.0, &mut a, &mut b, &mut kernel, &mut user).map_err(bad)?;
+                    let of = |t: windows::Win32::Foundation::FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+                    Ok::<u64, String>(of(kernel) + of(user))
+                };
+                let (begun, before) = (std::time::Instant::now(), worked()?);
+                std::thread::sleep(Duration::from_millis(200));
+                let (now, passed) = (worked()?, begun.elapsed());
+                let all = std::thread::available_parallelism().map_or(1, |n| n.get()) as f64;
+                Said::Number(((now - before) as f64 / (passed.as_nanos() as f64 / 100.0) / all * 100.0).round() as i64)
+            }
+            "fileversioninfo" => Said::Text(version_of(&path_of(&h)?)?),
+            "handlecount" => {
+                let mut n = 0;
+                GetProcessHandleCount(h.0, &mut n).map_err(bad)?;
+                Said::Number(n.into())
+            }
+            "memusage" => {
+                let mut m = PROCESS_MEMORY_COUNTERS::default();
+                GetProcessMemoryInfo(h.0, &mut m, size_of::<PROCESS_MEMORY_COUNTERS>() as u32).map_err(bad)?;
+                Said::Number((m.WorkingSetSize / 1024) as i64)
+            }
+            "priority" => Said::Number(GetPriorityClass(h.0).into()),
+            "processtype" => {
+                let mut narrow = Default::default();
+                IsWow64Process(h.0, &mut narrow).map_err(bad)?;
+                Said::Text(if narrow.as_bool() { "x86" } else { "x64" }.into())
+            }
+            "threadcount" => {
+                let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map_err(bad)?;
+                let mut p = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+                let mut more = Process32FirstW(list, &mut p).is_ok();
+                while more && p.th32ProcessID != pid {
+                    more = Process32NextW(list, &mut p).is_ok();
+                }
+                let _ = CloseHandle(list);
+                Said::Number(if more { p.cntThreads.into() } else { 0 })
+            }
+            "username" => Said::Text(owner_of(&h)?),
+            _ => return Err("it is not known".into()),
+        })
+    }
+}
+
+struct Handle(HANDLE);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+fn path_of(h: &Handle) -> Result<String, String> {
+    let (mut text, mut n) = ([0u16; 1024], 1024);
+    unsafe { QueryFullProcessImageNameW(h.0, PROCESS_NAME_WIN32, PWSTR(text.as_mut_ptr()), &mut n) }.map_err(|e| e.message())?;
+    Ok(String::from_utf16_lossy(&text[..n as usize]))
+}
+
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    fn NtQueryInformationProcess(process: HANDLE, class: i32, out: *mut core::ffi::c_void, length: u32, needed: *mut u32) -> i32;
+}
+
+/// Windows gives it in one piece: a `UNICODE_STRING` and, after it, its text.
+fn command_line(h: &Handle) -> Result<String, String> {
+    const COMMAND_LINE: i32 = 60;
+    // Aligned as its first part needs.
+    let mut room = vec![0u64; 8192];
+    let mut needed = 0;
+    let state = unsafe { NtQueryInformationProcess(h.0, COMMAND_LINE, room.as_mut_ptr().cast(), 65536, &mut needed) };
+    if state < 0 {
+        return Err(format!("Windows does not say it ({state:#x})"));
+    }
+    let bytes: Vec<u8> = room.iter().flat_map(|w| w.to_ne_bytes()).collect();
+    let length = usize::from(u16::from_ne_bytes([bytes[0], bytes[1]]));
+    let start = 16;
+    let text = bytes.get(start..start + length).ok_or("its command line is too long")?;
+    Ok(String::from_utf16_lossy(&text.chunks_exact(2).map(|c| u16::from_ne_bytes([c[0], c[1]])).collect::<Vec<_>>()))
+}
+
+/// `5.2.3668.0`, the version of a file.
+fn version_of(file: &str) -> Result<String, String> {
+    let file = HSTRING::from(file);
+    unsafe {
+        let mut none = 0;
+        let size = GetFileVersionInfoSizeW(&file, Some(&mut none));
+        let mut all = vec![0u8; size as usize];
+        if size == 0 || GetFileVersionInfoW(&file, None, size, all.as_mut_ptr().cast()).is_err() {
+            return Err("its file has no version".into());
+        }
+        let (mut at, mut length) = (std::ptr::null_mut(), 0);
+        if !VerQueryValueW(all.as_ptr().cast(), windows::core::w!("\\"), &mut at, &mut length).as_bool() || at.is_null() {
+            return Err("its file has no version".into());
+        }
+        let v = &*at.cast::<VS_FIXEDFILEINFO>();
+        Ok(format!("{}.{}.{}.{}", v.dwFileVersionMS >> 16, v.dwFileVersionMS & 0xffff, v.dwFileVersionLS >> 16, v.dwFileVersionLS & 0xffff))
+    }
+}
+
+/// The account that opened it, without its domain.
+fn owner_of(h: &Handle) -> Result<String, String> {
+    let bad = |e: windows::core::Error| e.message();
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(h.0, TOKEN_QUERY, &mut token).map_err(bad)?;
+        let token = Handle(token);
+        let mut room = vec![0u64; 64];
+        let mut needed = 0;
+        GetTokenInformation(token.0, TokenUser, Some(room.as_mut_ptr().cast()), 512, &mut needed).map_err(bad)?;
+        let user = &*room.as_ptr().cast::<TOKEN_USER>();
+        let (mut name, mut domain) = ([0u16; 256], [0u16; 256]);
+        let (mut n, mut d, mut kind) = (256, 256, SID_NAME_USE::default());
+        LookupAccountSidW(PCWSTR::null(), user.User.Sid, Some(PWSTR(name.as_mut_ptr())), &mut n, Some(PWSTR(domain.as_mut_ptr())), &mut d, &mut kind).map_err(bad)?;
+        Ok(String::from_utf16_lossy(&name[..n as usize]))
     }
 }
 
@@ -125,6 +269,13 @@ mod tests {
         assert_eq!(["C:\\x\\A b.EXE", "a.bat", "x", "ñ.exe"].map(name_of), ["A b", "a.bat", "x", "ñ"]);
         let mut c = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         assert!(all().contains(&(c.id(), "PING".into())) || all().iter().any(|(p, n)| *p == c.id() && n.eq_ignore_ascii_case("ping")));
+        let text = |what: &str| match said(c.id(), what).unwrap() { Said::Text(t) => t.to_lowercase(), n => panic!("{n:?}") };
+        assert!(text("path").ends_with(r"\ping.exe") && text("commandline").contains("127.0.0.1") && text("fileversioninfo").split('.').count() == 4, "{} {}", text("path"), text("commandline"));
+        assert_eq!((text("processtype"), text("username")), ("x64".into(), std::env::var("USERNAME").unwrap().to_lowercase()));
+        for what in ["handlecount", "memusage", "threadcount", "priority"] {
+            assert!(matches!(said(c.id(), what), Ok(Said::Number(n)) if n > 0), "{what}");
+        }
+        assert!(matches!(said(c.id(), "cpuusage"), Ok(Said::Number(0..=100))));
         assert!(find("Ping.exe").is_some() && !ends(c.id(), Duration::ZERO));
         terminate(c.id()).unwrap();
         assert!(ends(c.id(), Duration::ZERO));

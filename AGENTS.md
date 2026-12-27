@@ -1,5 +1,7 @@
 # AGENTS.md
 
+If there is an `AGENTS.local.md` next to this file, read it too before doing anything: it has the preferences of who works here, that go first and are not published.
+
 Guide for coding agents, and for anybody who changes this code. What the programs do is in [README.md](README.md) and in [docs](docs).
 
 ## What this is
@@ -14,7 +16,7 @@ OpenGUITest edits and runs TestComplete projects without TestComplete. Windows o
 | `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace |
 | `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, and `java` is an experimental agent for Java applications that nothing uses yet |
 | `lang` | Languages of the editor, one file each |
-| `docs` | Guides of both programs and the comparison with TestComplete |
+| `docs` | Guides of both programs, the comparison with TestComplete and, in `internals`, how all this is made |
 
 ## Commands
 
@@ -47,7 +49,7 @@ cargo test --profile testing -p openguitest-runner
 - Code, comments, options, settings files, messages, documentation and commits are in English. The texts of the editor go through `t!`, `tf!` or `n!` (`formats/src/lang.rs`), with their Spanish in `lang/es.tsv`: a test fails when one is missing.
 - Comments say why, or what cannot be seen in the code.
 - Commits: `Type - Description`, with `Feat`, `Fix`, `Doc`, `Test`, `Refactor` or `Chore`.
-- The work goes to `develop`; what arrives to `main` is published. Versions come from the tags of Git (`tools/version.ps1`): the second number goes up with each one of `main`, and the third with each commit of the other branches, with `-dev`, also in the zip.
+- The work goes to `develop`; what arrives to `main` is published. Each change of `develop` that builds and passes its tests is a pre-release, and only the last 5 are kept (`KEEP`, in `build.yml`). Versions come from the tags of Git (`tools/version.ps1`): the second number goes up with each one of `main`, and the third with each commit of the other branches, with `-dev`, also in the zip.
 - Add a test with each change. The tests of the window (`studio/src/ui_tests.rs`) click and type without a screen.
 
 ## Common changes
@@ -60,11 +62,16 @@ cargo test --profile testing -p openguitest-runner
 
 **A kind of step.** Recognise it in `formats/src/keyword.rs`, say it in `describe.rs`, turn it into an operation in `runner/src/project.rs` and run it in `runner/src/keyword.rs`. To create it from the editor, `steps.rs` and `templates.xml`.
 
-**A script function.** The `aq…` objects are in `runner/src/aq.rs`, with their members in `MEMBERS`, which `check` uses. The other objects are in `host.rs`.
+**A script function.** The `aq…` objects are in `runner/src/aq.rs`, with their members in `formats/src/members.rs`, which `check` and the code completion of the editor use. The other objects are in `host.rs`.
+
+**Something for the log.** With `rt.note`, `rt.action` and `rt.open_folder` (`runner/src/events.rs`) when TestComplete would write it too: the project may answer it. The runner's own notices use `rt.log.add`.
 
 **The protocol of the agent.** `agent/src/protocol.rs` and the beginning of `runner/src/agent.rs` have to match.
 
-**Something supported or no longer supported.** Update [docs/comparison.md](docs/comparison.md), also its summary.
+**The comment of something public**, or a new one. The reference of `docs/internals` is made from them, and a test fails until it is written again: `$env:OPENGUITEST_REFERENCE = 1; cargo test -p openguitest-formats --test reference`. What changes how a part
+works goes also in its document there.
+
+**Something supported or no longer supported.** Update [docs/comparison.md](docs/comparison.md), also its summary: numbers, percentages and bars.
 
 ## Good to know
 

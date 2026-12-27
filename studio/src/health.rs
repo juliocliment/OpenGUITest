@@ -97,8 +97,8 @@ fn conditional(test: &KeywordTest, path: &[usize]) -> bool {
 /// project, when it has been read.
 pub fn of_step(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, path: &[usize]) -> Vec<(Level, String)> {
     let mut out = missing(project, catalog, test, path);
-    // An "Else" in a wrong place is so whatever happens.
-    let misplaced = test.step(path).is_some_and(|s| s.kind == Kind::Else);
+    // An "Else", a "Catch" or a "Finally" in a wrong place is so whatever happens.
+    let misplaced = test.step(path).is_some_and(|s| matches!(s.kind, Kind::Else | Kind::Catch | Kind::Finally));
     if !misplaced && conditional(test, path) {
         for (level, text) in out.iter_mut().filter(|p| p.0 == Level::Error) {
             *level = Level::Warning;
@@ -108,14 +108,30 @@ pub fn of_step(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest,
     out
 }
 
+/// The step before one, beside it and without the comments.
+fn before<'a>(test: &'a KeywordTest, path: &[usize]) -> Option<&'a openguitest_formats::keyword::Step> {
+    let (last, parent) = path.split_last()?;
+    (0..*last).rev().filter_map(|i| test.step(&[parent, &[i]].concat())).find(|s| s.kind != Kind::Comment)
+}
+
 fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, path: &[usize]) -> Vec<(Level, String)> {
     let mut out = Vec::new();
     let Some(step) = test.step(path) else { return out };
     let entries = |kind: ExtraKind| project.extras.iter().filter(move |x| x.kind == kind).flat_map(|x| &x.entries);
     let mut wrong = |t: String| out.push((Level::Error, t));
     match &step.kind {
+        Kind::GoTo(label) => {
+            let mut there = false;
+            test.visit(&mut |s| there |= matches!(&s.kind, Kind::Label(l) if l.trim().eq_ignore_ascii_case(label.trim())));
+            if !there {
+                wrong(tf!("The test does not have the label {label}"; label = label));
+            }
+        }
+        Kind::DataLoop(name) if test.variables.iter().any(|v| v.field.name.eq_ignore_ascii_case(name) && v.data.is_none() && v.kind != "Table") => wrong(tf!("The variable {name} is not a table: it has no rows"; name = name)),
+        Kind::Catch if !before(test, path).is_some_and(|s| s.kind == Kind::Try) => wrong(t!("This \"Catch\" does not have a \"Try\" just before").into()),
+        Kind::Finally if !before(test, path).is_some_and(|s| matches!(s.kind, Kind::Try | Kind::Catch)) => wrong(t!("This \"Finally\" does not have a \"Try\" just before").into()),
         Kind::Else => {
-            let before = path.split_last().and_then(|(last, parent)| (0..*last).rev().filter_map(|i| test.step(&[parent, &[i]].concat())).find(|s| s.kind != Kind::Comment));
+            let before = before(test, path);
             if !before.is_some_and(|s| matches!(s.kind, Kind::If | Kind::IfObject(_))) {
                 wrong(t!("This \"Else\" does not have an \"If\" just before").into());
             }
@@ -124,7 +140,8 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
         // A text of the test, but the name of something of the project.
         Kind::CheckTable(name) if !project.tables.iter().any(|t| t.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the table {name}"; name = name)),
         Kind::CheckPicture(name) if !entries(ExtraKind::Regions).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the picture {name}"; name = name)),
-        Kind::CheckFile(name) if !entries(ExtraKind::Files).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the file {name}"; name = name)),
+        Kind::CheckFile(name) | Kind::CheckExcel(name) if !entries(ExtraKind::Files).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the file {name}"; name = name)),
+        Kind::CheckXml(name) if !entries(ExtraKind::Xml).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the XML document {name}"; name = name)),
         Kind::RunApp(name) if !entries(ExtraKind::Apps).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the program {name}"; name = name)),
         Kind::Script { unit, routine } => {
             if !project.scripts.iter().any(|s| s.name.eq_ignore_ascii_case(unit)) {
@@ -145,8 +162,14 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
     for f in &step.fields {
         match f.format {
             Format::Parameter if !declared(&test.parameters, &f.value) => out.push((Level::Error, tf!("The test does not have the parameter {}", f.value))),
-            Format::Variable if f.of_project && !declared(&project.variables, &f.value) => out.push((Level::Error, tf!("The project does not have the variable {}", f.value))),
-            Format::Variable if !f.of_project && !declared(&test.variables, &f.value) => out.push((Level::Error, tf!("The test does not have the variable {}", f.value))),
+            Format::Variable | Format::Column if !f.of_suite => {
+                let name = f.variable().unwrap_or_default();
+                if f.of_project && !declared(&project.variables, &name) {
+                    out.push((Level::Error, tf!("The project does not have the variable {}", name)));
+                } else if f.is_local() && !declared(&test.variables, &name) {
+                    out.push((Level::Error, tf!("The test does not have the variable {}", name)));
+                }
+            }
             Format::Text if matches!(&step.kind, Kind::Action { method, property: false } if method.eq_ignore_ascii_case("Keys")) => {
                 out.extend(crate::keys::typed(&f.value).1.into_iter().map(|w| (Level::Warning, w)));
             }
@@ -277,8 +300,14 @@ impl Session {
                 Some(Target::Routine(s, _)) => drop(scripts.insert(s.name.to_lowercase())),
                 None => {}
             });
-            // What a script does with the events of the project is only in their file.
-            let events: String = project.extras.iter().filter(|x| x.kind == ExtraKind::Events).filter_map(|x| crate::xml::read_text(&x.path).ok()).collect::<String>().to_lowercase();
+            // What answers an event runs too.
+            for h in self.events_of(project).iter().flat_map(|c| &c.handlers) {
+                match project.target_of(&h.moniker) {
+                    Some(Target::Keyword(k)) => drop(tests.insert(k.name.to_lowercase())),
+                    Some(Target::Routine(s, _)) => drop(scripts.insert(s.name.to_lowercase())),
+                    None => {}
+                }
+            }
             // Its own name, as in `KeywordTests.Own.Parameters`, is not a use.
             let named = |file: &PathBuf, has: &dyn Fn(&Named) -> bool| {
                 let own = file_id(file);
@@ -293,7 +322,7 @@ impl Session {
                 }
             };
             idle(&project.keywords, &|name, n| n.tests.contains(name), &|name| tests.contains(name));
-            idle(&project.scripts, &|name, n| n.scripts.contains(name), &|name| scripts.contains(name) || events.contains(name));
+            idle(&project.scripts, &|name, n| n.scripts.contains(name), &|name| scripts.contains(name));
             idle(&project.tables, &|name, n| n.tables.contains(name) || n.texts.contains(name), &|_| false);
         }
         out
@@ -303,12 +332,21 @@ impl Session {
     pub fn troubles(&self) -> Vec<Sick> {
         let projects = self.suite.iter().flat_map(|s| &s.projects).enumerate().collect::<Vec<_>>();
         let files: Vec<_> = projects.iter().map(|(_, p)| p.path.as_path()).collect();
+        // The variables of the suite that some code makes: any other one may find them.
+        let mut made: HashSet<String> = HashSet::new();
+        for l in projects.iter().flat_map(|(_, p)| p.keywords.iter().chain(&p.scripts)) {
+            let text = if crate::suite::has_extension(&l.path, "sd") { self.script_text(&l.path) } else { self.text_now(&l.path) };
+            if let Some(t) = text.filter(|t| t.contains("ProjectSuite")) {
+                // In a test the quotes are written in another way.
+                made.extend(crate::rename::suite_variables_of(&t.replace("&apos;", "'").replace("&quot;", "\"")).1.into_iter().map(|n| n.to_lowercase()));
+            }
+        }
         let mut out: Vec<Sick> = projects.iter().flat_map(|(p, project)| {
             // Said in the last one of the two.
             let same = self.same_keys(&project.path, &files[..*p]).into_iter().map(|(other, names)| {
                 tf!("It has items with the same key as {}, and TestComplete does not open a suite like that: {}", projects[other].1.name, some_of(&names))
             }).collect();
-            self.troubles_of(*p, project, same)
+            self.troubles_of(*p, project, same, &made)
         }).collect();
         let mut seen: HashMap<PathBuf, usize> = HashMap::new();
         let mut kept: Vec<Sick> = Vec::new();
@@ -326,7 +364,14 @@ impl Session {
         kept
     }
 
-    fn troubles_of(&self, p: usize, project: &Project, same: Vec<String>) -> Vec<Sick> {
+    /// The variables of the suite that a code uses and nobody makes: where, and what is said.
+    fn lost_suite_variables(&self, code: &str, made: &HashSet<String>) -> Vec<(usize, String)> {
+        let there = self.suite.as_ref().map_or(&[][..], |s| &s.variables);
+        let lost = crate::rename::suite_variables_of(code).0.into_iter().filter(|(_, n)| !made.contains(&n.to_lowercase()) && !there.iter().any(|v| v.field.name.eq_ignore_ascii_case(n)));
+        lost.map(|(at, n)| (at, tf!("The suite does not have the variable {n}: it will fail unless the command line gives it"; n = n))).collect()
+    }
+
+    fn troubles_of(&self, p: usize, project: &Project, same: Vec<String>, made: &HashSet<String>) -> Vec<Sick> {
         let mut out: Vec<Sick> = Vec::new();
         let mut add = |of: Of, name: &str, file: &PathBuf, runs: bool, troubles: Vec<Trouble>| {
             if !troubles.is_empty() {
@@ -357,6 +402,19 @@ impl Session {
             }
         });
         add(Of::Plan, &project.name, &project.path, project.enabled, plan);
+        // What answers its events runs with it.
+        if let Some((e, x)) = project.extras.iter().enumerate().find(|(_, x)| x.kind == ExtraKind::Events) {
+            let mut lost = Vec::new();
+            for h in self.events_of(project).into_iter().flat_map(|c| c.handlers) {
+                if let Some(Target::Keyword(k)) = project.target_of(&h.moniker) {
+                    run.insert(k.name.to_lowercase());
+                }
+                if catalog.problems.is_empty() && !self.answers(project, &h, &catalog.routines) {
+                    lost.push(Trouble { spot: Spot::Name, level: Level::Error, text: tf!("{}, which answers {}, is no longer in the project", h.name, h.event), more: vec![] });
+                }
+            }
+            add(Of::Events(e), "Events", &x.path, project.enabled, lost);
+        }
         let tests: Vec<Option<KeywordTest>> = project.keywords.iter().map(|k| self.test_now(&k.path)).collect();
         // Those that run call others, that run too.
         let mut left: Vec<String> = run.iter().cloned().collect();
@@ -386,6 +444,8 @@ impl Session {
                             let called = project.keywords.iter().position(|k| k.name.eq_ignore_ascii_case(name)).and_then(|i| tests[i].as_ref());
                             all.extend(called.into_iter().flat_map(|c| of_call(s, c, name)).map(|t| (Level::Warning, t)));
                         }
+                        all.extend(t.step(&path).into_iter().flat_map(|s| &s.fields).filter(|f| f.of_suite || matches!(f.format, Format::Code | Format::Snippet))
+                            .flat_map(|f| if f.of_suite { self.lost_suite_variables(&format!("ProjectSuite.Variables.{}", f.value), made) } else { self.lost_suite_variables(&f.value, made) }).map(|(_, t)| (Level::Warning, t)));
                         all.into_iter().map(move |(level, text)| Trouble { spot: Spot::Step(path.clone(), n), level, text, more: vec![] })
                     }).collect()
                 }
@@ -410,6 +470,7 @@ impl Session {
                             all.extend(unmapped(&catalog.map, l).into_iter().map(|(level, a)| Trouble { spot: Spot::Line(n + 1), level, text: said_unmapped(&a), more: vec![] }));
                         }
                     }
+                    all.extend(self.lost_suite_variables(&text, made).into_iter().map(|(at, t)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: t, more: vec![] }));
                     all.sort_by_key(|t| if let Spot::Line(n) = t.spot { n } else { 0 });
                     all
                 }
@@ -430,7 +491,7 @@ impl Session {
             let mut steps = Vec::new();
             running(&t.steps, &[], &mut 0, true, &mut steps);
             for (path, _) in steps {
-                if let Some(Kind::CheckPicture(n)) = t.step(&path).map(|s| &s.kind) {
+                if let Some(Kind::CheckPicture(n) | Kind::CheckFile(n) | Kind::CheckExcel(n) | Kind::CheckXml(n)) = t.step(&path).map(|s| &s.kind) {
                     let by = compared.entry(n.to_lowercase()).or_default();
                     if !by.contains(&k.name.as_str()) {
                         by.push(&k.name);
@@ -438,15 +499,16 @@ impl Session {
                 }
             }
         }
-        for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Regions) {
-            let troubles = x.entries.iter().enumerate().filter(|(_, r)| !r.file.as_ref().is_some_and(|f| f.is_file())).map(|(i, r)| {
+        for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| matches!(x.kind, ExtraKind::Regions | ExtraKind::Files | ExtraKind::Xml)) {
+            let (files, xml) = (x.kind != ExtraKind::Regions, x.kind == ExtraKind::Xml);
+            let troubles = x.entries.iter().enumerate().filter(|(_, r)| !r.file.as_ref().is_some_and(|f| f.is_file() && (!xml || crate::xmls::document(f).is_file()))).map(|(i, r)| {
                 let (level, used) = match compared.get(&r.name.to_lowercase()) {
                     Some(by) => (Level::Error, tf!("It will fail: {}", some_of(&by.iter().map(|b| b.to_string()).collect::<Vec<_>>()))),
                     None => (Level::Warning, t!("No step that runs uses it").into()),
                 };
-                Trouble { spot: Spot::Program(i), level, text: tf!("The file of the picture {} is missing. {used}", r.name; used = used), more: vec![] }
+                Trouble { spot: Spot::Program(i), level, text: if files { tf!("The file {} is missing. {used}", r.name; used = used) } else { tf!("The file of the picture {} is missing. {used}", r.name; used = used) }, more: vec![] }
             }).collect();
-            add(Of::Regions(e), "Regions", &x.path, project.enabled, troubles);
+            add(if files { Of::Files(e) } else { Of::Regions(e) }, if xml { "XML" } else if files { "Files" } else { "Regions" }, &x.path, project.enabled, troubles);
         }
         out
     }

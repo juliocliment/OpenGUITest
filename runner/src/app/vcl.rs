@@ -20,18 +20,8 @@ pub(super) fn class(k: Kind) -> &'static str {
     }
 }
 
-/// What TestComplete adds to each class and the runner understands, for the inspector. Values are read with "get".
-pub const MEMBERS: &[(&str, &str)] = &[
-    ("TControl", "Exists VisibleOnScreen WaitProperty Click ClickR DblClick HoverMouse Drag"),
-    ("TWinControl", "WndClass WndCaption Keys SetFocus"),
-    ("TButtonControl", "ClickButton wState wChecked"),
-    ("TCustomEdit", "wText SetText"),
-    ("TCustomCombo", "wText SetText ClickItem wItemCount wItemList wItem wSelectedItem"),
-    ("TCustomListBox", "ClickItem ClickItemXY SelectItem wItemCount wItemList wItem wSelectedItem"),
-    ("TCustomGrid", "wRowCount wColumnCount wValue ClickCell DblClickCell ClickColumnHeader"),
-    ("TCustomTabControl", "ClickTab"),
-    ("TCustomForm", "Close Activate"),
-];
+/// For the inspector.
+pub use openguitest_formats::members::CONTROLS as MEMBERS;
 
 pub(super) const TCM_GETITEMRECT: u32 = 0x130A;
 
@@ -56,7 +46,7 @@ pub(super) fn click_tab(rt: &Runtime, p: Place, wanted: &Value) -> Res<()> {
     // TestComplete does not press it.
     if current == Some(i as usize) {
         rt.log.as_testcomplete(|| Some(crate::said::tab_is_there(&tabs[i as usize])));
-        rt.log.add(Level::Message, format!("the tab '{}' is already selected", tabs[i as usize]), "");
+        rt.note(Level::Message, format!("the tab '{}' is already selected", tabs[i as usize]), "");
         return Ok(());
     }
     let (l, t, r, b) = rect(rt, spot.window, TCM_GETITEMRECT, i)?;

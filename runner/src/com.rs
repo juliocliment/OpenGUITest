@@ -276,6 +276,35 @@ impl Object for AdoDataset {
     }
 }
 
+/// All the rows of a table or of a query, with the names of their columns: what a variable with data goes through.
+pub fn rows(rt: &Runtime, connection: &str, source: &str, table: bool) -> Res<(Vec<String>, Vec<Vec<Value>>)> {
+    crate::app::finish(rt);
+    let from = AdoDataset::new();
+    *from.connection.borrow_mut() = connection.into();
+    let why = |e: Flow| if let Flow::Error(m) = e { Flow::Error(format!("it is not possible to connect to the data: {m}")) } else { e };
+    let c = Rc::new(from.connect(rt).map_err(why)?);
+    let set = ComObject::create("ADODB.Recordset")?;
+    // It only goes forward and does not change anything; 2 is the name of a table and 1 a text.
+    set.get("Open", &[Value::str(source), Value::Obj(c.clone()), Value::Int(0), Value::Int(1), Value::Int(if table { 2 } else { 1 })]).map_err(why)?;
+    let of = |v: Value| match v {
+        Value::Obj(o) => Ok(o),
+        _ => fail("the data have no columns"),
+    };
+    let own = |o: &Rc<dyn Object>, name: &str, a: &[Value]| o.as_any().downcast_ref::<ComObject>().unwrap().get(name, a);
+    let fields = of(set.get("Fields", &[])?)?;
+    let all = (0..own(&fields, "Count", &[])?.to_int()?).map(|i| of(own(&fields, "Item", &[Value::Int(i)])?)).collect::<Res<Vec<_>>>()?;
+    let names = all.iter().map(|f| own(f, "Name", &[]).map(|n| n.text())).collect::<Res<Vec<_>>>()?;
+    let mut out = Vec::new();
+    while !set.get("EOF", &[])?.truthy()? {
+        rt.over()?;
+        out.push(all.iter().map(|f| own(f, "Value", &[])).collect::<Res<Vec<_>>>()?);
+        set.get("MoveNext", &[])?;
+    }
+    let _ = set.get("Close", &[]);
+    let _ = c.get("Close", &[]);
+    Ok((names, out))
+}
+
 /// Turns `:name` into `?`, except inside quotes, and returns the names in order.
 fn positional(sql: &str) -> (String, Vec<String>) {
     let (mut out, mut names, mut quoted) = (String::new(), Vec::new(), false);

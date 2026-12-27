@@ -339,8 +339,8 @@ impl Studio {
                     ui.end_row();
                     let mut group = "";
                     for v in &h.values {
-                        if v.scope == "project" && group != "project" {
-                            ui.label(RichText::new(t!("Of the project")).small().color(look().dim));
+                        if ["project", "suite"].contains(&v.scope.as_str()) && group != v.scope {
+                            ui.label(RichText::new(if v.scope == "suite" { t!("Of the suite") } else { t!("Of the project") }).small().color(look().dim));
                             ui.end_row();
                         }
                         group = &v.scope;
@@ -363,7 +363,7 @@ impl Studio {
                             }
                         } else {
                             let shade = if v.kind == "error" { look().bad } else { look().value };
-                            let can = ["parameter", "variable", "project", "local"].contains(&v.scope.as_str()) && !["object", "list", "date"].contains(&v.kind.as_str());
+                            let can = ["parameter", "variable", "project", "suite", "local"].contains(&v.scope.as_str()) && !["object", "list", "date"].contains(&v.kind.as_str());
                             ui.scope(|ui| {
                                 ui.set_width(wide * 0.5);
                                 let text = v.value.replace(['\r', '\n'], " ");

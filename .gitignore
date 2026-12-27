@@ -18,3 +18,9 @@ results/
 *.tmp
 Thumbs.db
 desktop.ini
+
+# Instructions for agents of each one
+AGENTS.local.md
+
+# What is only of this computer, with its own Git
+private/

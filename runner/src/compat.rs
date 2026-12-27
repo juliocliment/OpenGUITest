@@ -16,6 +16,10 @@ pub fn is_order(args: &[String]) -> bool {
 pub fn translate(args: &[String]) -> Result<Order, String> {
     let mut order = Order { args: vec![args[0].clone(), "--quiet".into()], error_log: None };
     let mut rest = args[1..].iter();
+    // With both, TestExecute leaves the first one out.
+    let tagged = args.iter().any(|a| a.to_lowercase().starts_with("/tags:"));
+    // A routine goes with its unit.
+    let (mut unit, mut routine) = (None, None);
     while let Some(a) = rest.next() {
         // This program's own options may go along: the standard reports, for example.
         if a.starts_with("--") {
@@ -30,14 +34,20 @@ pub fn translate(args: &[String]) -> Result<Order, String> {
         let mut add = |option: &str, value: String| order.args.extend([option.to_string(), value]);
         match name.to_lowercase().as_str() {
             "/project" | "/p" => add("--project", value),
-            // Items by their path in the project. Loose tests, which are not items, are not launched.
-            "/test" | "/t" if value.to_lowercase().starts_with("keywordtests|") || value.to_lowercase().starts_with("script|") => {
-                return Err(format!("{a}: only the tests in the plan of the project can be run"));
-            }
+            "/test" | "/t" if tagged => {}
+            "/test" | "/t" if value.trim().starts_with('@') => add("--tags", value),
+            // A test or a routine that may not be in the plan.
+            "/test" | "/t" if value.to_lowercase().starts_with("keywordtests|") || value.to_lowercase().starts_with("script|") => add("--item", value),
+            "/projectitem" | "/pi" => add("--item", format!("KeywordTests|{value}")),
+            "/unit" | "/u" => unit = Some(value),
+            "/routine" | "/rt" => routine = Some(value),
+            "/tags" => add("--tags", value),
+            "/prjvar" | "/pv" => add("--variable", variable(a)),
+            "/psvar" | "/psv" => add("--suite-variable", variable(a)),
+            // Items by their path in the plan.
             "/test" | "/t" => add("--exact", value.split('|').map(str::trim).collect::<Vec<_>>().join(" / ")),
             "/exportlog" => add("--export-log", value),
             "/errorlog" => order.error_log = Some(value),
-            "/unit" | "/routine" | "/tags" => return Err(format!("{name}: option not implemented")),
             // Seconds for the whole run. Out of its limits, TestExecute takes the nearest one.
             "/timeout" => {
                 let seconds: u64 = value.trim().parse().map_err(|_| format!("{a}: it needs the seconds"))?;
@@ -49,7 +59,20 @@ pub fn translate(args: &[String]) -> Result<Order, String> {
             _ => return Err(format!("{a}: unknown option")),
         }
     }
+    match (unit, routine) {
+        (Some(u), Some(r)) => order.args.extend(["--item".into(), format!("Script|{u}|{r}")]),
+        (None, None) => {}
+        _ => return Err("/unit and /routine go together".into()),
+    }
     Ok(order)
+}
+
+/// `name=value`, without the quotes that go around the value.
+fn variable(a: &str) -> String {
+    let given = a.split_once(':').map_or("", |s| s.1);
+    let bare = |t: &str| t.strip_prefix('"').and_then(|t| t.strip_suffix('"')).unwrap_or(t).to_string();
+    let given = bare(given);
+    given.split_once('=').map_or(given.clone(), |(n, v)| format!("{n}={}", bare(v)))
 }
 
 #[cfg(test)]
@@ -69,6 +92,11 @@ mod tests {
         assert_eq!(o.args.join("|"), expected);
         assert_eq!(o.error_log.as_deref(), Some("C:\\w\\1.txt"));
         assert!(translate(&args("s.pjs /run /unit:U")).is_err() && translate(&args("s.pjs /run /otra")).is_err());
+        let said = |s: &str| translate(&args(s)).unwrap().args[2..].join(" ");
+        assert_eq!(said("s.pjs /run /p:P /routine:R /unit:U"), "--project P --item Script|U|R");
+        assert_eq!(said("s.pjs /run /t:KeywordTests|A /pi:B"), "--item KeywordTests|A --item KeywordTests|B");
+        assert_eq!(said("s.pjs /run /t:@a /PrjVar:x=c:\\d=e /psv:y=\"z\""), "--tags @a --variable x=c:\\d=e --suite-variable y=z");
+        assert_eq!(said("s.pjs /run /t:G|T /tags:@a"), "--tags @a");
         assert_eq!(translate(&args("s.pjs /run --results r /exit")).unwrap().args.join(" "), "s.pjs --quiet --results r");
         assert_eq!(translate(&args("s.pjs /run /Timeout:5")).unwrap().args.join(" "), "s.pjs --quiet --max-run 30");
         assert!(translate(&args("s.pjs /run /Timeout:x")).is_err());

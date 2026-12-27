@@ -497,6 +497,16 @@ pub fn halt_arrow(painter: &egui::Painter, c: egui::Pos2) {
     painter.add(egui::Shape::Path(egui::epaint::PathShape { points, closed: true, fill: Color32::from_rgb(0xF2, 0xC0, 0x2E), stroke: Stroke::new(1.0, Color32::from_rgb(0x8A, 0x65, 0x00)).into() }));
 }
 
+/// What says whether something is folded.
+pub fn fold_mark(painter: &egui::Painter, c: egui::Pos2, open: bool) {
+    let points = if open {
+        vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.5), c + vec2(4.0, -2.0)]
+    } else {
+        vec![c + vec2(-2.0, -4.0), c + vec2(2.5, 0.0), c + vec2(-2.0, 4.0)]
+    };
+    painter.line(points, Stroke::new(1.5, look().dim));
+}
+
 pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
@@ -545,12 +555,7 @@ pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
     let hit = Rect::from_min_max(pos2(x - 3.0, rect.top()), pos2(x + 17.0, rect.bottom()));
     if let Some(open) = row.fold {
         let c = pos2(x + 7.0, rect.center().y);
-        let points = if open {
-            vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.5), c + vec2(4.0, -2.0)]
-        } else {
-            vec![c + vec2(-2.0, -4.0), c + vec2(2.5, 0.0), c + vec2(-2.0, 4.0)]
-        };
-        painter.line(points, Stroke::new(1.5, look().dim));
+        fold_mark(&painter, c, open);
     }
     if !row.tight {
         x += 18.0;

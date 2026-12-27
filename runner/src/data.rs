@@ -3,6 +3,9 @@
 use crate::host::readable;
 use crate::runtime::Runtime;
 use crate::value::{Flow, Object, Res, Value, fail};
+use openguitest_formats::keyword::Origin;
+use openguitest_formats::rows::{fields, separator_of};
+use openguitest_formats::spreadsheet;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
@@ -41,32 +44,7 @@ fn sheet(path: &Path, name: &str) -> Result<Rows, String> {
 
 /// Fields of a CSV text: one between quotes may have separators, new lines and, twice, quotes.
 fn csv(text: &str) -> Vec<Vec<String>> {
-    let head = text.lines().next().unwrap_or("");
-    let separator = [',', ';', '\t'].into_iter().max_by_key(|s| (head.matches(*s).count(), *s == ',')).unwrap_or(',');
-    let (mut out, mut row, mut field, mut quoted) = (Vec::new(), Vec::new(), String::new(), false);
-    let mut all = text.trim_start_matches('\u{feff}').chars().peekable();
-    while let Some(c) = all.next() {
-        match c {
-            '"' if quoted && all.peek() == Some(&'"') => {
-                all.next();
-                field.push('"');
-            }
-            '"' => quoted = !quoted,
-            c if c == separator && !quoted => row.push(std::mem::take(&mut field)),
-            '\r' if !quoted => {}
-            '\n' if !quoted => {
-                row.push(std::mem::take(&mut field));
-                out.push(std::mem::take(&mut row));
-            }
-            c => field.push(c),
-        }
-    }
-    if !field.is_empty() || !row.is_empty() {
-        row.push(field);
-        out.push(row);
-    }
-    out.retain(|r| r.len() > 1 || r.iter().any(|f| !f.is_empty()));
-    out
+    fields(text, &separator_of(text).to_string(), false, Some('"'))
 }
 
 /// A number when it is written as one: `0900` and `+34` are texts.
@@ -93,6 +71,118 @@ fn table_of_csv(text: &str) -> Rows {
     let columns: Vec<String> = all.next().unwrap_or_default().into_iter().map(|c| c.trim().to_string()).collect();
     let n = columns.len();
     Rows { columns, rows: all.map(|r| (0..n).map(|i| r.get(i).map_or(Value::Empty, |t| guessed(t))).collect()).collect() }
+}
+
+/// A variable of the type `DB Table`: the rows of a file, that is read when they are needed.
+pub struct DataVariable {
+    from: openguitest_formats::keyword::Data,
+    read: RefCell<Option<TableVariable>>,
+}
+
+impl DataVariable {
+    pub fn new(from: openguitest_formats::keyword::Data) -> DataVariable {
+        DataVariable { from, read: Default::default() }
+    }
+
+    /// Whether it is known where its rows are and how to take them.
+    pub fn known(&self) -> bool {
+        self.from.more.is_empty() && !matches!(self.from.from, Origin::Unknown | Origin::Nothing)
+    }
+
+    fn file(&self, rt: &Runtime) -> std::path::PathBuf {
+        let file = crate::settings::expanded(&self.from.file);
+        // As the paths of the project, from its folder.
+        let file = if file.is_absolute() { file } else { rt.project.dir.join(file) };
+        readable(rt, &file.to_string_lossy())
+    }
+
+    /// Those of a sheet, as TestComplete gives them: all the numbers are decimals, an empty cell is Null, and a column that has numbers and texts is of texts.
+    fn sheet(&self, rt: &Runtime, name: &str, header: bool) -> Res<Rows> {
+        let path = self.file(rt);
+        let all = spreadsheet::read(&path).map_err(Flow::Error)?;
+        let wanted = name.trim_matches('\'').trim_end_matches('$');
+        let sheet = all.iter().find(|s| s.name.eq_ignore_ascii_case(wanted)).ok_or_else(|| Flow::Error(format!("{} has no sheet '{wanted}'", path.display())))?;
+        let columns = openguitest_formats::rows::columns(&path, &self.from).map_err(Flow::Error)?;
+        let (top, bottom, left, right) = sheet.used();
+        let first = if header { top + 1 } else { top };
+        let texts: Vec<bool> = (left..=right).map(|c| (first..=bottom).any(|r| matches!(sheet.value(r, c), spreadsheet::Cell::Text(t) if !t.is_empty()))).collect();
+        let value = |r: usize, c: usize| {
+            let v = match sheet.value(r, c) {
+                spreadsheet::Cell::Empty => return Value::Null,
+                spreadsheet::Cell::Text(t) if t.is_empty() => return Value::Null,
+                spreadsheet::Cell::Text(t) => return Value::str(t),
+                spreadsheet::Cell::Int(n) => Value::Float(n as f64),
+                spreadsheet::Cell::Float(n) => Value::Float(n),
+                spreadsheet::Cell::Date(n) => Value::Date(n),
+                spreadsheet::Cell::Bool(b) => Value::Bool(b),
+            };
+            if texts[c - left] { Value::str(v.text()) } else { v }
+        };
+        let rows = (first..=bottom).map(|r| (left..=right).map(|c| value(r, c)).collect::<Vec<_>>());
+        // Those that only have a format are not data.
+        Ok(Rows { columns, rows: rows.filter(|r| r.iter().any(|v| !matches!(v, Value::Null))).collect() })
+    }
+
+    fn rows(&self, rt: &Runtime) -> Res<Rows> {
+        if !self.from.more.is_empty() {
+            return fail(format!("its connection has something that is not known here: {}", self.from.more.join(", ")));
+        }
+        let how = match &self.from.from {
+            Origin::Csv(how) => how,
+            Origin::Sheet { name, header } => return self.sheet(rt, name, *header),
+            Origin::Table { connection, name } => return crate::com::rows(rt, connection, name, true).map(|(columns, rows)| Rows { columns, rows }),
+            Origin::Query { connection, text } => return crate::com::rows(rt, connection, text, false).map(|(columns, rows)| Rows { columns, rows }),
+            Origin::Nothing => return fail("it is not said where its rows come from"),
+            Origin::Unknown => return fail("its rows come from a place that is not known here"),
+        };
+        let path = self.file(rt);
+        let bytes = std::fs::read(&path).map_err(|e| Flow::Error(format!("{}: {e}", path.display())))?;
+        // Without its mark, one of UTF-8 is read as ANSI, as in TestComplete.
+        let text = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) || bytes.starts_with(&[0xff, 0xfe]) { crate::aq::read(&path)? } else { crate::aq::from_ansi(&bytes) };
+        let separators = if how.separators.is_empty() { separator_of(&text).to_string() } else { how.separators.clone() };
+        let mut all = fields(&text, &separators, how.united, how.quote);
+        let columns: Vec<String> = if how.header && !all.is_empty() { all.remove(0).into_iter().map(|c| c.trim().to_string()).collect() } else { (1..=all.iter().map(Vec::len).max().unwrap_or(0)).map(|n| format!("F{n}")).collect() };
+        let n = columns.len();
+        // Each column is of whole numbers or of decimals, by all that it has; what is not a number is a text.
+        let numbers: Vec<Vec<Option<f64>>> = all.iter().map(|r| (0..n).map(|i| r.get(i).and_then(|t| number(t))).collect()).collect();
+        let whole: Vec<bool> = (0..n).map(|i| numbers.iter().filter_map(|r| r[i]).all(|v| v.fract() == 0.0 && v.abs() <= f64::from(i32::MAX)) && !all.iter().filter_map(|r| r.get(i)).any(|t| number(t).is_some() && t.contains([',', 'e', 'E']))).collect();
+        let value = |r: usize, i: usize| match numbers[r][i] {
+            Some(v) if whole[i] => Value::Int(v as i64),
+            Some(v) => Value::Float(v),
+            None => Value::str(all[r].get(i).map_or("", String::as_str)),
+        };
+        Ok(Rows { columns, rows: (0..all.len()).map(|r| (0..n).map(|i| value(r, i)).collect()).collect() })
+    }
+}
+
+/// A number as a variable of TestComplete takes it from a CSV, in Spanish: `0900` is 900, `5,5` is a decimal and `5.5`, with the point of the thousands, 55.
+fn number(t: &str) -> Option<f64> {
+    let t = t.trim();
+    let plain = t.strip_prefix(['-', '+']).unwrap_or(t);
+    let known = plain.starts_with(|c: char| c.is_ascii_digit()) && plain.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | 'e' | 'E'));
+    known.then(|| t.replace('.', "").replace(',', ".").parse().ok()).flatten()
+}
+
+impl Object for DataVariable {
+    fn describe(&self) -> String {
+        match &self.from.from {
+            // Not the connection: it may have a password.
+            Origin::Table { name, .. } => format!("the data of the table {name}"),
+            Origin::Query { .. } => "the data of a query".into(),
+            _ => format!("the data of {}", self.from.file),
+        }
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        // From the beginning it is read again: the test may have written it.
+        if self.read.borrow().is_none() || name.eq_ignore_ascii_case("reset") {
+            let rows = self.rows(rt)?;
+            *self.read.borrow_mut() = Some(TableVariable { data: RefCell::new(rows), at: Cell::new(0) });
+        }
+        self.read.borrow().as_ref().unwrap().invoke(rt, name, a)
+    }
 }
 
 /// What `DDT` gives: it goes from one row to the next.

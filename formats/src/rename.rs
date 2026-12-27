@@ -39,17 +39,57 @@ pub fn in_code(code: &str, kind: ListKind, old: &str, new: &str) -> Option<Strin
 
 /// Code with another name for a variable of the project: `Project.Variables.Old`.
 pub fn variable_in_code(code: &str, old: &str, new: &str) -> Option<String> {
+    variable_of("Project", code, old, new)
+}
+
+fn variable_of(owner: &str, code: &str, old: &str, new: &str) -> Option<String> {
+    renamed(code, &suite_like(owner, code), old, new)
+}
+
+/// The variables that a code names after `Project.Variables` or `ProjectSuite.Variables`: where, how, and whether it is in quotes, as in `VariableByName('x')`.
+struct Said {
+    at: std::ops::Range<usize>,
+    name: String,
+    /// The method that names it, in lower case.
+    by: Option<String>,
+}
+
+fn suite_like(owner: &str, code: &str) -> Vec<Said> {
     let said: Vec<_> = pieces(code).into_iter().filter(|p| p.1 != Piece::Comment).collect();
-    let is = |i: usize, text: &str| said.get(i).is_some_and(|(r, _)| code[r.clone()].eq_ignore_ascii_case(text));
-    let (mut out, mut at) = (String::new(), 0);
-    for i in 4..said.len() {
-        if is(i, old) && is(i - 1, ".") && is(i - 2, "Variables") && is(i - 3, ".") && is(i - 4, "Project") {
-            out += &code[at..said[i].0.start];
-            out += new;
-            at = said[i].0.end;
+    let word = |i: usize| said.get(i).map_or("", |(r, _)| &code[r.clone()]);
+    let is = |i: usize, text: &str| word(i).eq_ignore_ascii_case(text);
+    (4..said.len()).filter(|&i| said[i].1 == Piece::Name && is(i - 1, ".") && is(i - 2, "Variables") && is(i - 3, ".") && is(i - 4, owner) && !(i > 4 && is(i - 5, "."))).filter_map(|i| {
+        if !crate::members::VARIABLES.split_whitespace().any(|m| is(i, m)) {
+            return Some(Said { at: said[i].0.clone(), name: word(i).into(), by: None });
         }
+        // Its first value, when it is a whole text.
+        let text = word(i + 2);
+        let quoted = is(i + 1, "(") && text.len() > 2 && text.starts_with(['\'', '"']) && [",", ")"].contains(&word(i + 3));
+        let at = said.get(i + 2).filter(|_| quoted)?.0.clone();
+        Some(Said { at: at.start + 1..at.end - 1, name: text[1..text.len() - 1].into(), by: Some(word(i).to_lowercase()) })
+    }).collect()
+}
+
+fn renamed(code: &str, said: &[Said], old: &str, new: &str) -> Option<String> {
+    let (mut out, mut at) = (String::new(), 0);
+    for s in said.iter().filter(|s| s.name.eq_ignore_ascii_case(old)) {
+        out += &code[at..s.at.start];
+        out += new;
+        at = s.at.end;
     }
     (at > 0).then(|| out + &code[at..])
+}
+
+/// Code with another name for a variable of the suite: `ProjectSuite.Variables.Old`, or `VariableByName('Old')`.
+pub fn suite_variable_in_code(code: &str, old: &str, new: &str) -> Option<String> {
+    variable_of("ProjectSuite", code, old, new)
+}
+
+/// The variables of the suite that a code takes for granted, with their places, and those that it makes.
+pub fn suite_variables_of(code: &str) -> (Vec<(usize, String)>, Vec<String>) {
+    let (made, used): (Vec<Said>, Vec<Said>) = suite_like("ProjectSuite", code).into_iter().partition(|s| s.by.as_deref() == Some("addvariable"));
+    // Asking whether it exists says that it may not.
+    (used.into_iter().filter(|s| s.by.as_deref() != Some("variableexists")).map(|s| (s.at.start, s.name)).collect(), made.into_iter().map(|s| s.name).collect())
 }
 
 /// Changes in a test for another name of a variable of the project.
@@ -59,7 +99,7 @@ pub fn variable_in_test(test: &KeywordTest, old: &str, new: &str) -> Result<Vec<
         for f in &s.fields {
             let changed = match f.format {
                 Format::Code | Format::Snippet => variable_in_code(&f.value, old, new),
-                Format::Variable if f.of_project && f.value.eq_ignore_ascii_case(old) => Some(new.to_string()),
+                Format::Variable | Format::Column if f.of_project && f.variable().is_some_and(|v| v.eq_ignore_ascii_case(old)) => Some(f.with_variable(new)),
                 _ => None,
             };
             match changed.map(|c| f.set(&c)) {
@@ -159,6 +199,12 @@ mod tests {
         assert_eq!(unit("uses\r\n  A, Old;\r\nprocedure P;\r\nbegin\r\n  Old.Go(x.Old.y, 'Old.z'); { Old.k }\r\nend;").unwrap(), "uses\r\n  A, New;\r\nprocedure P;\r\nbegin\r\n  New.Go(x.Old.y, 'Old.z'); { Old.k }\r\nend;");
         assert_eq!(unit("Old := 1"), None);
         assert_eq!(variable_in_code("Project.Variables.Old + ProjectSuite.Variables.Old + Variables.Old", "old", "New").unwrap(), "Project.Variables.New + ProjectSuite.Variables.Old + Variables.Old");
+        let suite = |c: &str| suite_variable_in_code(c, "Old", "New");
+        assert_eq!(suite("x := ProjectSuite.Variables.old + 1; ProjectSuite.Variables.VariableByName('Old') := 'Old'").unwrap(), "x := ProjectSuite.Variables.New + 1; ProjectSuite.Variables.VariableByName('New') := 'Old'");
+        assert!(["Project.Variables.Old", "ProjectSuite.Variables.Older // ProjectSuite.Variables.Old", "ProjectSuite.Variables", "x.ProjectSuite.Variables.Old", "ProjectSuite.Variables.VariableByName('Old' + x)"].iter().all(|c| suite(c).is_none()));
+        assert_eq!(variable_in_code("Project.Variables.VariableByName('old')", "Old", "New").unwrap(), "Project.Variables.VariableByName('New')");
+        let (used, made) = suite_variables_of("ProjectSuite.Variables.A; ProjectSuite.Variables.AddVariable('B', 'String'); ProjectSuite.Variables.VariableExists('C'); ProjectSuite.Variables.RemoveVariable('D')");
+        assert_eq!((used.iter().map(|u| u.1.as_str()).collect::<Vec<_>>(), made), (vec!["A", "D"], vec!["B".to_string()]));
         assert_eq!(in_code("Tables.Old.Check() + Files.Old", ListKind::Tables, "Old", "New").unwrap(), "Tables.New.Check() + Files.Old");
     }
 }

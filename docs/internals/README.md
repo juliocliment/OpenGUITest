@@ -1,0 +1,55 @@
+# How OpenGUITest is made
+
+Technical documentation, for whoever changes the code. How the programs are used is in the [runner](../runner.md) and [Studio](../studio.md) guides, and the rules to follow, in [AGENTS.md](../../AGENTS.md).
+
+| Document | What it has |
+|---|---|
+| [runner.md](runner.md) | The runner: how a suite becomes a run, the interpreter, the controls, the log |
+| [studio.md](studio.md) | The editor: the session, the window, and how it uses the runner |
+| [files.md](files.md) | The files of TestComplete, one by one, and how they are changed |
+| [testcomplete.md](testcomplete.md) | What TestComplete does and its documentation does not say, measured |
+| [reference](reference) | Functions and types of [formats](reference/formats.md), [runner](reference/runner.md), [studio](reference/studio.md) and [agent](reference/agent.md), taken from the comments of the code |
+
+## The parts
+
+```text
+ OpenGUITestStudio.exe ──starts──> runner.exe ──named pipe──> agent.dll, inside a Delphi program (32 bits)
+   (studio, 64 bits)   <──HTTP───  (runner, 64 bits)
+            │                           │      ──UI Automation──> any other Windows program
+            └────────── formats ────────┘
+                 files of TestComplete, DelphiScript
+```
+
+- **`formats`** knows neither of the programs. It reads the files, says where each value is, and gives the changes as a list of `Edit`.
+- **`runner`** turns what `formats` reads into something that can be run (`project.rs`), and runs it.
+- **`studio`** has two halves: a library without a window (`session*.rs`, `health.rs`, `search.rs`…), and the window (`ui*.rs`), made with `egui`.
+- **`agent`** is a DLL of 32 bits without the standard library. It goes next to `runner.exe`. It is another workspace because it is built for another architecture.
+
+## What goes from one to another
+
+| From | To | How |
+|---|---|---|
+| Studio | Runner, to run tests | Its command line. Meanwhile, `GET /status` of the local API (port 11437, only this computer), that also gives the open windows and their picture |
+| Studio | Runner, to stop between two steps | Orders through the standard input with `--debug`, described in `runner/src/debug.rs` |
+| Studio | Runner, to look at a program | `runner inspect <process>`: JSON objects, one per line, described in `runner/src/inspect.rs`. Recording goes the same way |
+| Studio | Runner, after a run | `junit.xml` and its attachments, or the log of TestComplete in the `Log` folder |
+| Runner | Agent | A named pipe. A message is its length and a list of values (`agent/src/protocol.rs`), whose first one is the name of the request |
+
+## Building and testing
+
+`build.ps1` builds the agent first, then the two programs, and leaves everything in `dist`. All the scripts work without a network, once `cargo fetch` has been done.
+
+| Tests | Where | What they are |
+|---|---|---|
+| `formats` | In each file | Reading and writing pieces of files. The invented suite of `formats/tests/fixture` is used by the three parts |
+| `formats/tests/reference.rs` | | That the reference is up to date with the code |
+| `runner` | `runner/src/tests.rs`, and in each file | Scripts, steps, results. The ones that need a program open are ignored, and say which one |
+| `studio` | `studio/src/ui_tests.rs` | The window without a screen: it paints in memory, clicks where a text is and looks at the files |
+| `studio/tests` | `session.rs` | What the window does, without the window |
+
+The profile `testing` optimises the libraries and not the code of here, so that building is quick and the tests too. Every test uses its own folder in the temporary one, with its name and the number of the process: they run at the same time.
+
+## Texts
+
+The code speaks English. What the window says goes through `t!` (a text), `tf!` (one with values) or `n!` (one that is in a constant), of `formats/src/lang.rs`; the Spanish is in `lang/es.tsv`. A test fails when a text has no translation, and also when a
+translation is not used any more. When the same English text needs two translations, what goes after `¦` tells them apart and is never seen. The runner and its log do not go through it.

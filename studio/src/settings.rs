@@ -11,7 +11,7 @@ const RUN: &[&str] = &["settings", "on_error", "close_windows", "retry", "fill_m
 const KEYS: [(&str, &[&str]); 3] = [
     ("Editor", &["open", "runner", "program", "language", "theme", "steps", "operations", "values", "invisibles", "zoom", "graphics", "updates"]),
     ("Run", RUN),
-    ("State", &["suite", "tab", "test", "window", "maximized", "columns", "suite_columns", "plan_columns", "checked", "newest"]),
+    ("State", &["suite", "tab", "test", "window", "maximized", "columns", "suite_columns", "plan_columns", "folded_operations", "used_operations", "checked", "newest"]),
 ];
 
 #[link(name = "kernel32")]
@@ -142,6 +142,10 @@ pub struct Recent {
     pub phrases: bool,
     /// Without the bar of operations next to the steps.
     pub no_palette: bool,
+    /// Groups of that bar that are folded; nothing while nobody has folded or unfolded any.
+    pub folded_operations: Option<Vec<String>>,
+    /// The kinds of step that were added last, the last one first.
+    pub used_operations: Vec<String>,
     /// Where the columns of the steps begin, as parts of the width.
     pub columns: Vec<f32>,
     /// The same, for the projects of a suite and for the plan of a project.
@@ -179,6 +183,8 @@ impl Recent {
                 "window" => out.size = value.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?])),
                 "steps" => out.phrases = value == "sentences",
                 "operations" => out.no_palette = value == "no",
+                "folded_operations" => out.folded_operations = Some(value.split(',').map(str::trim).filter(|v| !v.is_empty() && *v != "none").map(Into::into).collect()),
+                "used_operations" => out.used_operations = value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(Into::into).collect(),
                 "columns" => out.columns = value.split_whitespace().filter_map(|n| n.parse().ok()).collect(),
                 "suite_columns" => out.suite_columns = value.split_whitespace().filter_map(|n| n.parse().ok()).collect(),
                 "plan_columns" => out.plan_columns = value.split_whitespace().filter_map(|n| n.parse().ok()).collect(),
@@ -210,6 +216,14 @@ impl Recent {
     /// The file that it is written in, when there is one.
     pub fn source(&self) -> Option<PathBuf> {
         self.file.clone().or_else(|| self.source.clone())
+    }
+
+    /// A kind of step that has just been added.
+    pub fn use_operation(&mut self, id: &str) {
+        self.used_operations.retain(|u| u != id);
+        self.used_operations.insert(0, id.into());
+        self.used_operations.truncate(crate::steps::FREQUENT);
+        self.save();
     }
 
     pub fn add(&mut self, suite: &Path) {
@@ -246,6 +260,8 @@ impl Recent {
             ("updates", when(self.updates, "yes")), ("checked", self.checked.clone().into_iter().collect()), ("newest", self.newest.clone().into_iter().collect()),
             ("suite", self.suites.iter().map(|s| s.display().to_string()).collect()), ("tab", self.tabs.clone()), ("test", self.test.clone().into_iter().collect()),
             ("window", self.size.map(|[w, h]| format!("{w}x{h}")).into_iter().collect()), ("maximized", when(!self.maximized, "no")),
+            ("folded_operations", self.folded_operations.iter().map(|f| if f.is_empty() { "none".into() } else { f.join(", ") }).collect()),
+            ("used_operations", text(&self.used_operations.join(", "))),
             ("columns", columns(&self.columns)), ("suite_columns", columns(&self.suite_columns)), ("plan_columns", columns(&self.plan_columns)),
         ]
     }

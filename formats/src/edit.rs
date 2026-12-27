@@ -4,7 +4,8 @@
 //! lines. An element without contents is never written with an opening and a closing tag, and a step
 //! without steps inside has no `Children`.
 
-use crate::keyword::{Format, Kind, ObjectCheck, Source, value_attributes};
+use crate::lists::{put, take};
+use crate::keyword::{Data, Format, Kind, ObjectCheck, Source, WHERE, data_value, value_attributes};
 use crate::xml::{Doc, Edit, escape};
 use roxmltree::Node;
 use std::ops::Range;
@@ -148,8 +149,12 @@ pub fn group(doc: &Doc, steps: &Steps, name: &str) -> P<Vec<Edit>> {
     let kind = |i: usize| test.step(&[&steps.parent[..], &[i]].concat()).map(|s| &s.kind);
     // An "Else" goes right after its "If", with nothing but comments in between.
     let next = |from: usize| (from..).map_while(kind).find(|k| **k != Kind::Comment);
-    if next(steps.range.start) == Some(&Kind::Else) || next(steps.range.end) == Some(&Kind::Else) {
+    let apart = |k: &Kind| next(steps.range.start) == Some(k) || next(steps.range.end) == Some(k);
+    if apart(&Kind::Else) {
         return Err(t!("an \"Else\" cannot be separated from its \"If\": choose both").into());
+    }
+    if apart(&Kind::Catch) || apart(&Kind::Finally) {
+        return Err(t!("a \"Catch\" or a \"Finally\" cannot be separated from its \"Try\": choose them together").into());
     }
     let inside = copy(doc, steps)?;
     let text = format!("<Operation Type=\"{{D993D251-65A9-4BED-A2EC-C2AC83739BAD}}\">\n\t<Data GroupName=\"{}\" />\n\t<Children>\n{}\t</Children>\n</Operation>", escape(name), indented(&inside, 2, "\n"));
@@ -192,14 +197,14 @@ pub fn ungroup(doc: &Doc, path: &[usize]) -> P<(Vec<Edit>, usize)> {
 
 /// Whether a kind of step can have others inside.
 pub fn holds(kind: &Kind) -> bool {
-    matches!(kind, Kind::Group | Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::Try | Kind::Finally)
+    matches!(kind, Kind::Group | Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::DataLoop(_) | Kind::GroupTime | Kind::Try | Kind::Catch | Kind::Finally)
 }
 
 /// Another operation for a step: on the same object, or another routine, test or kind of message. `fresh` is a new step that does it: what both take stays as it was, like the point of a
 /// click, and so do the description that someone wrote, the wait and whether it is disabled.
 pub fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>> {
     /// Those of each line can be changed for one another: on an object, of a script, another test, and what is written in the log.
-    const SAME: [&[&str]; 4] = [&["575D0372", "CE294ABA"], &["206B0810", "16DC8186"], &["E8089E1C", "16DC8186"], &["BFB3C418"]];
+    const SAME: [&[&str]; 6] = [&["575D0372", "CE294ABA"], &["206B0810", "16DC8186"], &["E8089E1C", "16DC8186"], &["BFB3C418"], &["1C967ED8"], &["180A2D9C"]];
     let new = roxmltree::Document::parse(fresh).map_err(|e| e.to_string())?;
     let kind = |n: Node| n.attribute("Type").unwrap_or("").to_string();
     let among = |n: Node, list: &[&str]| list.iter().any(|a| kind(n).to_uppercase().trim_start_matches('{').starts_with(a));
@@ -218,7 +223,9 @@ pub fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>> {
         let mut data = String::from("<Data");
         let written = from.attribute("DescriptionEdited") == Some("True");
         for a in to.attributes().filter(|a| !(written && a.name() == "Description")) {
-            data += &format!(" {}=\"{}\"", a.name(), escape(a.value()));
+            // It goes on being the same process.
+            let same = from.attribute(a.name()).filter(|_| ["Process", "Index"].contains(&a.name()));
+            data += &format!(" {}=\"{}\"", a.name(), escape(same.unwrap_or(a.value())));
         }
         if written {
             data += &format!(" Description=\"{}\" DescriptionEdited=\"True\"", escape(from.attribute("Description").unwrap_or("")));
@@ -239,7 +246,14 @@ pub fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>> {
         if let Some(object) = child(to, "ObjectSyntax") {
             data += &indented(&child(from, "ObjectSyntax").map_or_else(|| given(object), kept), 1, "\n");
         }
-        data += "</Data>\n";
+        if let Some(list) = child(to, "PropertyList") {
+            data += &indented(&child(from, "PropertyList").map_or_else(|| given(list), kept), 1, "\n");
+        }
+        match data.strip_suffix(">\n").filter(|_| !data.contains('\n') || data.matches('\n').count() == 1) {
+            // With nothing inside it is closed in its own tag.
+            Some(tag) => data = format!("{tag} />\n"),
+            None => data += "</Data>\n",
+        }
         let mut out = vec![Edit { range: lines.of(from), text: indented(&data, depth, end) }];
         if kind(old) != kind(new.root_element()) {
             out.push(attribute(lines, old, "Type", &kind(new.root_element()))?);
@@ -278,7 +292,7 @@ pub fn count(fragment: &str) -> P<usize> {
     let wrapped = format!("<Steps>{fragment}</Steps>");
     let xml = roxmltree::Document::parse(&wrapped).map_err(|_| t!("what was copied are not steps"))?;
     let root = xml.root_element();
-    let only_steps = elements(root).all(|n| n.has_tag_name("Operation") && n.has_attribute("Type") && child(n, "Data").is_some());
+    let only_steps = elements(root).all(|n| n.has_tag_name("Operation") && (n.has_attribute("Type") || n.has_attribute("Moniker")) && child(n, "Data").is_some());
     let loose_text = root.children().any(|n| n.is_text() && !n.text().unwrap_or("").trim().is_empty());
     match elements(root).count() {
         n if n > 0 && only_steps && !loose_text => Ok(n),
@@ -427,6 +441,44 @@ pub fn add_comparison(doc: &Doc, path: &[usize]) -> P<Vec<Edit>> {
     })
 }
 
+/// Another value for a step that can have as many as it wants: a header of a request, a column of a row.
+pub fn add_argument(doc: &Doc, path: &[usize], name: &str) -> P<Vec<Edit>> {
+    let name = name.trim();
+    if name.is_empty() || name.ends_with(':') || name.contains(|c: char| c.is_control()) {
+        return Err(t!("the name is missing").into());
+    }
+    read(doc, |root, lines| {
+        let data = child(find(root, path)?, "Data").ok_or(t!("this step has no values"))?;
+        if let Some(property) = name.strip_prefix(WHERE) {
+            let list = child(data, "PropertyList").ok_or(t!("this step has no values"))?;
+            if elements(list).any(|i| i.attribute("Name").is_some_and(|n| n.eq_ignore_ascii_case(property))) {
+                return Err(tf!("the step already has {name}"; name = property));
+            }
+            return Ok(put(doc, lines, list, usize::MAX, &format!("<Item Name=\"{}\" Value=\"\" />", escape(property))));
+        }
+        let list = child(data, "Parameters").ok_or(t!("this step has no values"))?;
+        if elements(list).any(|p| p.attribute("Name").is_some_and(|n| n.eq_ignore_ascii_case(name))) {
+            return Err(tf!("the step already has {name}"; name = name));
+        }
+        // Columns are declared as of any kind, and headers as a variant.
+        let declared = if name.starts_with("Column") { 0 } else { 12 };
+        Ok(put(doc, lines, list, usize::MAX, &format!("<Parameter Name=\"{}\" DefVarType=\"{declared}\" VarType=\"8\" ValueType=\"6\" ValueValue=\"\" />", escape(name))))
+    })
+}
+
+pub fn remove_argument(doc: &Doc, path: &[usize], name: &str) -> P<Vec<Edit>> {
+    read(doc, |root, lines| {
+        let data = child(find(root, path)?, "Data").ok_or(t!("this step has no values"))?;
+        let (list, name) = match name.strip_prefix(WHERE) {
+            Some(property) => (child(data, "PropertyList"), property),
+            None => (child(data, "Parameters"), name),
+        };
+        let list = list.ok_or(t!("this step has no values"))?;
+        let at = elements(list).position(|p| p.attribute("Name") == Some(name)).ok_or(t!("that value is no longer there"))?;
+        take(doc, lines, list, at..at + 1)
+    })
+}
+
 /// Takes a comparison out of a condition, by its position among those of the first level.
 pub fn remove_comparison(doc: &Doc, path: &[usize], index: usize) -> P<Vec<Edit>> {
     read(doc, |root, lines| {
@@ -501,6 +553,27 @@ fn valid_name(name: &str) -> P<&str> {
 
 pub fn add_variable(doc: &Doc, name: &str, kind: Type, id: &str) -> P<Vec<Edit>> {
     let name = valid_name(name)?;
+    let (written, value) = kind.variable();
+    put_variable(doc, name, &format!("<Variable Name=\"{name}\" Type=\"{written}\" Local=\"False\">\n\t<DefValue{value} />\n</Variable>"), id)
+}
+
+/// Another one, that goes through the rows of a file or of a database.
+pub fn add_data(doc: &Doc, name: &str, data: &Data, id: &str) -> P<Vec<Edit>> {
+    let name = valid_name(name)?;
+    let value = indented(&data_value(data)?, 1, "\n");
+    put_variable(doc, name, &format!("<Variable Name=\"{name}\" Type=\"DB Table\" Local=\"False\">\n{value}</Variable>"), id)
+}
+
+/// Another place for the rows of one that already is.
+pub fn set_data(doc: &Doc, index: usize, data: &Data) -> P<Vec<Edit>> {
+    read(doc, |root, lines| {
+        let list = variables(root).and_then(|s| child(s, "Items")).ok_or(t!("that variable is no longer there"))?;
+        let value = elements(list).nth(index).filter(|n| n.attribute("Type") == Some("DB Table")).and_then(|n| child(n, "DefValue")).ok_or(t!("that variable is no longer there"))?;
+        Ok(vec![Edit { range: lines.of(value), text: indented(&data_value(data)?, lines.depth(value), doc.new_line()) }])
+    })
+}
+
+fn put_variable(doc: &Doc, name: &str, variable: &str, id: &str) -> P<Vec<Edit>> {
     read(doc, |root, lines| {
         let section = variables(root);
         let taken = section.into_iter().flat_map(|s| s.descendants()).filter(|n| n.has_tag_name("Variable"));
@@ -508,12 +581,10 @@ pub fn add_variable(doc: &Doc, name: &str, kind: Type, id: &str) -> P<Vec<Edit>>
             return Err(tf!("there is already a variable called {name}"; name = name));
         }
         let end = doc.new_line();
-        let (written, value) = kind.variable();
-        let variable = format!("<Variable Name=\"{name}\" Type=\"{written}\" Local=\"False\">\n\t<DefValue{value} />\n</Variable>");
-        let items = |depth: usize| indented("<Items>", depth, end) + &indented(&variable, depth + 1, end) + &indented("</Items>", depth, end);
+        let items = |depth: usize| indented("<Items>", depth, end) + &indented(variable, depth + 1, end) + &indented("</Items>", depth, end);
         if let Some(list) = section.and_then(|s| child(s, "Items")) {
             let at = lines.closing(list);
-            return Ok(vec![Edit { range: at..at, text: indented(&variable, lines.depth(list) + 1, end) }]);
+            return Ok(vec![Edit { range: at..at, text: indented(variable, lines.depth(list) + 1, end) }]);
         }
         if let Some(s) = child(root, "variables").filter(|_| section.is_none()) {
             // A project without variables: `<variables key="…" />`.
@@ -526,7 +597,13 @@ pub fn add_variable(doc: &Doc, name: &str, kind: Type, id: &str) -> P<Vec<Edit>>
             // Without variables it is closed in its own tag.
             let depth = lines.depth(s);
             let tag = s.range().end + lines.offset - " />".len();
-            return Ok(vec![Edit { range: tag..lines.of(s).end, text: format!(">{end}{}{}", items(depth + 1), indented("</Variables>", depth, end)) }]);
+            return Ok(vec![Edit { range: tag..lines.of(s).end, text: format!(">{end}{}{}", items(depth + 1), indented(&format!("</{}>", s.tag_name().name()), depth, end)) }]);
+        }
+        // A suite that never had any.
+        if let Some(before) = child(root, "testItems").filter(|_| child(root, "Parameters").is_none()) {
+            let (at, depth) = (lines.of(before).end, lines.depth(before));
+            let data = indented("<data Version=\"4\">", depth + 1, end) + &items(depth + 2) + &indented("</data>", depth + 1, end);
+            return Ok(vec![Edit { range: at..at, text: indented(&format!("<variables key=\"{id}\">"), depth, end) + &data + &indented("</variables>", depth, end) }]);
         }
         let next = child(root, "Parameters").ok_or(t!("test without parameters"))?;
         let (at, depth) = (lines.of(next).start, lines.depth(next));

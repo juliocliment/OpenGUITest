@@ -145,6 +145,8 @@ pub fn add_files(list: &Doc, files: &[Listed]) -> P<Vec<Edit>> {
 
 const STORES: &str = "{5238AF17-5FE2-48FF-8BCC-9803A975A4F4}";
 const TABLES: &str = "{70FC6ED0-A122-4A26-9B64-EDDBB2F11A49}";
+const FILES: &str = "{AA2F3067-5C9B-4CCF-89D4-1F93CE1C510F}";
+const XMLS: &str = "{CCCFA5F5-AB3B-408F-95C9-61DE90C5FAD5}";
 const REGIONS: &str = "{DA6D7EF7-5B05-4735-AAF0-A85E47D47989}";
 
 /// A part of a project, or of its `Stores`: with its type, as all the real ones.
@@ -170,6 +172,11 @@ pub fn add_apps(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
     add_part(project, "TestedApps", ("Tested Applications", "{90D101C8-80C7-48D4-9055-2E451B9BCD75}", ""), key, file)
 }
 
+/// Puts `Events` in a project that does not have it.
+pub fn add_events(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
+    add_part(project, "Events", ("Events", "{E7ABA87F-E873-4452-9921-6F4BAAEB2BCC}", ""), key, file)
+}
+
 /// Puts a map of names in a project that does not have it.
 pub fn add_map(project: &Doc, key: &str, name: &str, file: &Path) -> P<Vec<Edit>> {
     add_part(project, name, ("Name Mapping", "{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}", "NameMapping"), key, file)
@@ -183,6 +190,26 @@ pub fn add_tables(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
 /// Puts the list of pictures in a `Stores` that does not have it.
 pub fn add_regions(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
     add_part(stores, "Regions", ("Regions", REGIONS, "Stores"), key, file)
+}
+
+/// Puts the list of files in a `Stores` that does not have it.
+pub fn add_files_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
+    add_part(stores, "Files", ("Files", FILES, "Stores"), key, file)
+}
+
+/// A new list of files, with nothing yet.
+pub fn new_files_list() -> String {
+    empty_list(FILES)
+}
+
+/// Puts the list of XML documents in a `Stores` that does not have it.
+pub fn add_xmls_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
+    add_part(stores, "XML", ("XML", XMLS, "Stores"), key, file)
+}
+
+/// A new list of XML documents, with nothing yet.
+pub fn new_xmls_list() -> String {
+    empty_list(XMLS)
 }
 
 /// A new list of pictures, with nothing yet.

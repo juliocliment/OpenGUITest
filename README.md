@@ -30,7 +30,7 @@ The windows of the editor are in **English** and **Spanish**: that of Windows, u
 
 ## Download
 
-Get the zip from [Releases](https://github.com/juliocliment/OpenGUITest/releases) and extract it anywhere: there is nothing to install. The settings are in
+Get the zip from [Releases](https://github.com/juliocliment/OpenGUITest/releases) and extract it anywhere: there is nothing to install. Those marked as pre-release are the last changes of `develop`. The settings are in
 the `conf` folder. The programs are not signed, so Windows may warn the first time.
 
 ```powershell
@@ -61,6 +61,7 @@ cargo test --profile testing
 - [Comparison with TestComplete](docs/comparison.md): what is supported and what is not.
 - [Runner guide](docs/runner.md): commands, reports, Jenkins and slow computers.
 - [Studio guide](docs/studio.md): the editor, window by window.
+- [How it is made](docs/internals/README.md): technical documentation, with the files of TestComplete and what was measured in it.
 
 ## License
 

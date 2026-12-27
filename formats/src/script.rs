@@ -14,7 +14,7 @@ pub enum Piece {
     Symbol,
 }
 
-const KEYWORDS: [&str; 37] = [
+pub(crate) const KEYWORDS: [&str; 37] = [
     "and", "array", "begin", "case", "const", "div", "do", "downto", "else", "end", "except", "finally", "for", "function", "if", "in", "mod",
     "not", "of", "or", "procedure", "raise", "repeat", "shl", "shr", "then", "to", "try", "until", "uses", "var", "while", "with", "xor",
     "break", "continue", "exit",

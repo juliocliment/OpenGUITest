@@ -1,6 +1,6 @@
 //! Steps told in Spanish, but for the instructions: `If`, `While`, `SetText`... are said as in TestComplete. Only by what each operation means: nothing here knows a particular test.
 
-use crate::keyword::{Cond, Field, Format, Kind, ObjectCheck, Step};
+use crate::keyword::{CAUGHT, Cond, Field, Format, Kind, ObjectCheck, Step, WHERE};
 
 /// A piece of a sentence, so that the window can give each one its look.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,12 +26,12 @@ pub enum Category {
 
 pub fn category(kind: &Kind) -> Category {
     match kind {
-        Kind::Action { .. } | Kind::Menu | Kind::RunApp(_) | Kind::Process { .. } => Category::Action,
-        Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) => Category::Check,
+        Kind::Action { .. } | Kind::Menu | Kind::RunApp(_) | Kind::Process { .. } | Kind::FindObject { .. } => Category::Action,
+        Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) | Kind::CompareFiles | Kind::CounterCheck => Category::Check,
         Kind::Script { .. } | Kind::Keyword(_) | Kind::Code => Category::Call,
-        Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::Stop | Kind::Return | Kind::Try | Kind::Finally => Category::Flow,
-        Kind::Comment | Kind::Group | Kind::Message(_) | Kind::PushFolder | Kind::PopFolder | Kind::Indicator | Kind::Unknown(_) => Category::Note,
-        Kind::SetVariable(_) | Kind::Delay => Category::Data,
+        Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::DataLoop(_) | Kind::Label(_) | Kind::GoTo(_) | Kind::GroupTime | Kind::Stop | Kind::Return | Kind::Try | Kind::Catch | Kind::Finally => Category::Flow,
+        Kind::Comment | Kind::Group | Kind::Message(_) | Kind::PushFolder | Kind::PopFolder | Kind::Screenshot | Kind::LogAttributes | Kind::Indicator | Kind::Unknown(_) => Category::Note,
+        Kind::SetVariable(_) | Kind::Delay | Kind::Load | Kind::Save | Kind::Request | Kind::CounterStart | Kind::CounterValue | Kind::ExcelRead | Kind::ExcelWrite | Kind::ExcelRow => Category::Data,
     }
 }
 
@@ -101,8 +101,10 @@ fn value(f: &Field) -> Part {
         Format::Code | Format::Snippet => code(&f.value),
         Format::Parameter => Part::Code(tf!("parameter {}", f.value)),
         Format::Variable if f.of_project => Part::Code(tf!("project variable {}", f.value)),
+        Format::Variable if f.of_suite => Part::Code(tf!("suite variable {}", f.value)),
         Format::Variable => Part::Code(format!("variable {}", f.value)),
         Format::LastResult => text(t!("the last result")),
+        Format::Column => Part::Code(tf!("column {}", f.value)),
         Format::Empty => text("nada"),
         Format::Text if f.value.is_empty() => text(t!("an empty text")),
         _ => Part::Value(f.shown()),
@@ -119,8 +121,37 @@ fn object(s: &Step) -> Part {
 
 /// Arguments of an operation, without the object it acts on.
 fn arguments(s: &Step) -> Vec<&Field> {
-    let from = usize::from(matches!(s.kind, Kind::Action { .. } | Kind::Menu | Kind::IfObject(_)) && s.field("Object").is_some());
-    s.fields.get(from..).unwrap_or_default().iter().collect()
+    let from = usize::from(matches!(s.kind, Kind::Action { .. } | Kind::Menu | Kind::IfObject(_) | Kind::FindObject { .. }) && s.field("Object").is_some());
+    s.fields.get(from..).unwrap_or_default().iter().filter(|f| !f.name.starts_with(WHERE)).collect()
+}
+
+/// What is looked for: `Name = "x", Index = "1"`.
+fn wanted(s: &Step) -> Vec<Part> {
+    let mut out = Vec::new();
+    for f in s.fields.iter().filter(|f| f.name.starts_with(WHERE)) {
+        out.push(text(format!("{}{} = ", if out.is_empty() { "" } else { ", " }, &f.name[WHERE.len()..])));
+        out.extend(coded(f));
+    }
+    if out.is_empty() { vec![text("…")] } else { out }
+}
+
+/// Of what a picture is: `Sys.Desktop.Picture` is of the desktop, and not of something called `Picture`.
+fn taken(s: &Step) -> Vec<Part> {
+    match s.field("Picture").filter(|f| f.format == Format::Code) {
+        Some(f) => vec![code(f.value.trim().strip_suffix(".Picture").unwrap_or(&f.value))],
+        None => coded_field(s, "Picture"),
+    }
+}
+
+/// How the messages will look: only what is not as usual.
+fn look(s: &Step) -> String {
+    let of = |n: &str| s.field(n).map(|f| f.shown()).unwrap_or_default();
+    let mut out = vec![tf!("{} on {}", of("FontColor"), of("BackColor"))];
+    out.extend([("Bold", t!("bold")), ("Italic", t!("italic")), ("Underline", t!("underline")), ("StrikeOut", t!("strikeout"))].into_iter().filter(|(n, _)| of(n) == "True").map(|(_, t)| t.to_string()));
+    if of("PlainTextRemarks") == "False" {
+        out.push(t!("remarks in HTML").into());
+    }
+    out.join(", ")
 }
 
 fn listing(fields: &[&Field], names: bool) -> Vec<Part> {
@@ -275,8 +306,10 @@ fn coded(f: &Field) -> Vec<Part> {
         }
         Format::Code | Format::Snippet => one(value(f)),
         Format::Variable if f.of_project => one(Part::Code(format!("Project.Variables.{}", f.value))),
+        Format::Variable if f.of_suite => one(Part::Code(format!("ProjectSuite.Variables.{}", f.value))),
         Format::Parameter | Format::Variable => one(Part::Code(f.value.clone())),
         Format::LastResult => one(Part::Code("LastResult".into())),
+        Format::Column => one(Part::Code(f.value.clone())),
         Format::Empty => one(Part::Literal("Empty".into())),
         Format::Text => one(Part::Literal(format!("\"{}\"", f.value))),
         _ => one(Part::Literal(f.shown())),
@@ -388,7 +421,7 @@ pub fn step(s: &Step) -> Vec<Part> {
             out.extend(range(s));
             out
         }
-        Kind::SetVariable(name) => vec![text(if s.field("VariableName").is_some_and(|f| f.of_project) { t!("Store in the project variable ") } else { t!("Store in the variable ") }), Part::Code(name.clone()), text(": "), named(s, "NewValue")],
+        Kind::SetVariable(name) => vec![text(if s.field("VariableName").is_some_and(|f| f.of_project) { t!("Store in the project variable ") } else if s.field("VariableName").is_some_and(|f| f.of_suite) { t!("Store in the suite variable ") } else { t!("Store in the variable ") }), Part::Code(name.clone()), text(": "), named(s, "NewValue")],
         Kind::CheckProperty => {
             let code = s.field("Condition").map_or("0", |f| f.value.as_str());
             let (property, expected) = (s.field("Property").filter(|f| f.format == Format::Text), s.field("Value").filter(|f| f.format == Format::Bool));
@@ -407,6 +440,7 @@ pub fn step(s: &Step) -> Vec<Part> {
         Kind::CheckTable(name) => vec![text(t!("Compare with the table ")), Part::Code(name.clone())],
         Kind::CheckPicture(name) => vec![text(t!("Compare with the picture ")), Part::Code(name.clone())],
         Kind::CheckFile(name) => vec![text(t!("Compare with the file ")), Part::Code(name.clone())],
+        Kind::CheckXml(name) => vec![text(t!("Compare with the XML ")), Part::Code(name.clone())],
         Kind::Message(kind) => {
             let what = [t!("Write in the log "), t!("Give the error "), t!("Give the warning "), t!("Write the event ")].get(*kind as usize).copied().unwrap_or(t!("Write in the log "));
             vec![text(what), arguments(s).first().map_or_else(|| text("…"), |f| value(f))]
@@ -433,10 +467,59 @@ pub fn step(s: &Step) -> Vec<Part> {
             out.extend(arguments(s).first().map_or_else(|| vec![text("…")], |f| coded(f)));
             out
         },
+        Kind::Load => vec![text(t!("Read the file ")), named(s, "FileName")],
+        Kind::Save => vec![text(t!("Write ")), named(s, "Content"), text(t!(" in the file ")), named(s, "FileName")],
+        Kind::CompareFiles => vec![text(t!("Compare the file ")), named(s, "File1"), text(t!(" with ")), named(s, "File2")],
+        Kind::Request => vec![text(t!("Request ")), named(s, "Method"), text(" "), named(s, "URL")],
+        Kind::CounterStart => vec![text(t!("Begin to count time in ")), named(s, "CounterName")],
+        Kind::CounterCheck => vec![text(t!("Check that no more than ")), named(s, "MaxExecTime"), text(t!(" ms have passed in ")), named(s, "CounterName")],
+        Kind::CounterValue => vec![text(t!("Take the time that has passed in ")), named(s, "CounterName")],
+        Kind::GroupTime => vec![text(t!("In less than ")), named(s, "MaxExecTime"), text(" ms: "), named(s, "OperationName")],
+        Kind::ExcelRead => vec![text(t!("Read ")), named(s, "Cell"), text(t!(" of ")), named(s, "FileName")],
+        Kind::ExcelWrite => vec![text(t!("Write ")), named(s, "Value"), text(t!(" in ")), named(s, "Cell"), text(t!(" of ")), named(s, "FileName")],
+        Kind::ExcelRow => vec![text(t!("Add a row to ")), named(s, "FileName")],
+        Kind::CheckExcel(name) => vec![text(t!("Compare with the Excel ")), Part::Code(name.clone())],
+        Kind::Label(name) => vec![text(t!("Label ")), Part::Code(name.clone())],
+        Kind::GoTo(name) => vec![text(t!("Go to the label ")), Part::Code(name.clone())],
+        Kind::DataLoop(name) => {
+            let mut out = vec![text(t!("For each row of ")), Part::Code(name.clone())];
+            out.extend(rows(s).map(|r| text(format!(" ({r})"))));
+            out
+        }
         Kind::Try => vec![text("Try")],
+        Kind::Catch => vec![text(match s.field("CatchLastResultType").map(|f| f.value.as_str()) {
+            Some("0") => format!("Catch ({})", CAUGHT[0]),
+            Some("2") => format!("Catch ({})", CAUGHT[2]),
+            _ => "Catch".into(),
+        })],
+        Kind::FindObject { action, .. } => {
+            let mut out = vec![text(t!("Look in ")), object(s), text(t!(" for what has "))];
+            out.extend(wanted(s));
+            out.extend([text(": "), Part::Code(action.clone())]);
+            out
+        }
+        Kind::Screenshot => {
+            let mut out = vec![text(t!("Put in the log the picture "))];
+            out.extend(taken(s));
+            out
+        },
+        Kind::LogAttributes => vec![text(t!("From here on, the log in ")), text(look(s))],
         Kind::Finally => vec![text("Finally")],
         Kind::Indicator => vec![text(t!("Change the text of the indicator"))],
         Kind::Unknown(id) => vec![text(tf!("Step that Studio does not know ({id})"; id = id))],
+    }
+}
+
+/// The rows of a loop on data, when they are not all of them.
+fn rows(s: &Step) -> Option<String> {
+    let said = |n: &str| s.field(n).map_or("", |f| f.value.as_str());
+    let (from, to) = (said("FromBegin") != "True", said("ToEnd") != "True");
+    let (first, last) = (said("StartRecord"), said("StopIndex"));
+    match (from, to) {
+        (true, true) => Some(tf!("rows {} to {}", first, last)),
+        (true, false) => Some(tf!("from row {}", first)),
+        (false, true) => Some(tf!("up to row {}", last)),
+        (false, false) => None,
     }
 }
 
@@ -473,7 +556,7 @@ pub fn columns(s: &Step) -> Columns {
         out
     };
     match &s.kind {
-        Kind::Comment | Kind::Group | Kind::Else | Kind::Try | Kind::Finally | Kind::Unknown(_) => Columns { item: step(s), whole: true, ..Default::default() },
+        Kind::Comment | Kind::Group | Kind::Else | Kind::Try | Kind::Catch | Kind::Finally | Kind::Unknown(_) => Columns { item: step(s), whole: true, ..Default::default() },
         Kind::Action { method, .. } => of(vec![object(s)], method, values()),
         Kind::Menu => of(vec![object(s)], "PopupMenu", values()),
         Kind::Script { unit, routine } => of(name(&format!("{unit}.{routine}")), "Run Script Routine", values()),
@@ -484,7 +567,22 @@ pub fn columns(s: &Step) -> Columns {
         }
         Kind::IfObject(check) => of(vec![object(s)], "If Object", name(asked(*check))),
         Kind::For => Columns { item: word("For"), operation: coded_field(s, "Loop Variable"), value: range(s), whole: false },
-        Kind::SetVariable(v) => of(name(v), if s.field("VariableName").is_some_and(|f| f.of_project) { "Set Project Variable" } else { "Set Variable" }, coded_field(s, "NewValue")),
+        Kind::Load => of(coded_field(s, "FileName"), "Load from File", vec![]),
+        Kind::Save => of(coded_field(s, "FileName"), "Save to File", coded_field(s, "Content")),
+        Kind::CompareFiles => of(coded_field(s, "File1"), "Compare Files", coded_field(s, "File2")),
+        Kind::Request => of(coded_field(s, "URL"), "Send Request", coded_field(s, "Method")),
+        Kind::CounterStart => of(coded_field(s, "CounterName"), "Performance - Start", vec![]),
+        Kind::CounterCheck => of(coded_field(s, "CounterName"), "Performance - Check", coded_field(s, "MaxExecTime")),
+        Kind::CounterValue => of(coded_field(s, "CounterName"), "Performance - Get Value", vec![]),
+        Kind::GroupTime => of(coded_field(s, "OperationName"), "Performance - Group Check", coded_field(s, "MaxExecTime")),
+        Kind::ExcelRead => of(coded_field(s, "FileName"), "Excel - Read Value", coded_field(s, "Cell")),
+        Kind::ExcelWrite => of(coded_field(s, "FileName"), "Excel - Write Value", { let mut v = coded_field(s, "Cell"); v.push(text(" := ")); v.extend(coded_field(s, "Value")); v }),
+        Kind::ExcelRow => of(coded_field(s, "FileName"), "Excel - Add Row", coded_list(&s.fields.iter().filter(|f| f.name.starts_with("Column")).collect::<Vec<_>>())),
+        Kind::CheckExcel(n) => of(name(n), "Excel Checkpoint", vec![]),
+        Kind::Label(n) => of(word("Label"), "", name(n)),
+        Kind::GoTo(n) => of(word("Go to Label"), "", name(n)),
+        Kind::DataLoop(n) => of(name(n), "Data-Driven Loop", rows(s).map(|r| word(&r)).unwrap_or_default()),
+        Kind::SetVariable(v) => of(name(v), if s.field("VariableName").is_some_and(|f| f.of_project) { "Set Project Variable" } else if s.field("VariableName").is_some_and(|f| f.of_suite) { "Set Suite Variable" } else { "Set Variable" }, coded_field(s, "NewValue")),
         Kind::CheckProperty => {
             // The property goes with its value: it is what is looked at.
             let mut said = s.field("Property").map_or_else(|| word("…"), |p| if p.format == Format::Text { name(&p.value) } else { coded(p) });
@@ -492,10 +590,22 @@ pub fn columns(s: &Step) -> Columns {
             said.extend(compared());
             of(vec![object(s)], "Property Checkpoint", said)
         }
-        Kind::CompareProperty => of(coded_field(s, "Property"), "Property Checkpoint", compared()),
+        Kind::CompareProperty => of(coded_field(s, "Property"), "Compare Properties", compared()),
+        Kind::FindObject { action, .. } => {
+            let mut said = wanted(s);
+            let given = coded_list(&given(s));
+            if !given.is_empty() {
+                said.push(text(": "));
+                said.extend(given);
+            }
+            Columns { item: vec![object(s)], operation: vec![text(format!("Find Object: {action}"))], value: said, whole: false }
+        }
+        Kind::Screenshot => of(word("Log"), "Post Screenshot", { let mut v = taken(s); v.push(text(", ")); v.extend(coded_field(s, "MessageText")); v }),
+        Kind::LogAttributes => of(word("Log"), "Log Attributes", word(&look(s))),
         Kind::CheckTable(n) => of(name(n), "Table Checkpoint", vec![]),
         Kind::CheckPicture(n) => of(name(n), "Region Checkpoint", vec![]),
         Kind::CheckFile(n) => of(name(n), "File Checkpoint", vec![]),
+        Kind::CheckXml(n) => of(name(n), "XML Checkpoint", vec![]),
         Kind::Message(kind) => of(word("Log"), ["Message", "Error", "Warning", "Event"].get(*kind as usize).copied().unwrap_or("Message"), first()),
         Kind::PushFolder => of(word("Log"), "Append Folder", first()),
         Kind::PopFolder => of(word("Log"), "Pop Folder", vec![]),
@@ -539,6 +649,7 @@ pub fn label(s: &Step, f: &Field) -> String {
         "Property" | "PropertyName" => t!("Property"),
         "Condition" => t!("Comparison"),
         "Value" if s.kind == Kind::CompareProperty => t!("Expected value"),
+        "Value" if s.kind == Kind::ExcelWrite => t!("Value"),
         "Value" | "PropertyValue" => t!("Expected value"),
         "CaseSensitive" => t!("Case-sensitive"),
         "WaitTime" => t!("Longest wait (ms)"),
@@ -561,7 +672,35 @@ pub fn label(s: &Step, f: &Field) -> String {
         "Return Value" => t!("Value that it returns"),
         "Operator" => t!("Comparison"),
         "Joint" => t!("What has to be met"),
+        "Checkpoint" if matches!(s.kind, Kind::CheckPicture(_)) => t!("Picture"),
+        "Checkpoint" if matches!(s.kind, Kind::CheckFile(_) | Kind::CheckExcel(_)) => t!("File"),
+        "FileName" if !matches!(s.kind, Kind::CheckFile(_) | Kind::CheckExcel(_)) => t!("File"),
+        "MessageType" if s.kind == Kind::CompareFiles => t!("If they are different"),
+        "Encoding" => t!("Encoding"),
+        "Content" => t!("What is written"),
+        "File1" => t!("File, or its name in Files"),
+        "File2" => t!("The other one"),
+        "HashValue" => t!("Allowed difference (HashValue)"),
+        "ReportDifference" => t!("Say it when they are different"),
+        "Method" => t!("Method"),
+        "User" => t!("User"),
+        "Password" => t!("Password"),
+        "CheckStatusCode" => t!("Status code (0, from 200 to 206; -1, any)"),
+        "Body" => t!("Body"),
+        "CounterName" => t!("Counter"),
+        "WarnIfExists" => t!("Warn if it is already running"),
+        "MaxExecTime" => t!("Longest time (ms)"),
+        "OperationName" => t!("Name in the log"),
+        "Cell" => t!("Cell, as Sheet1!B2"),
+        "Sheet" => t!("Sheet"),
+        "Checkpoint" if matches!(s.kind, Kind::CheckXml(_)) => "XML",
+        "xmlSource" => t!("Document"),
         "Checkpoint" => t!("Table"),
+        "Process" => t!("Program"),
+        "FileName" => t!("Compared with the file"),
+        "AllowedDifference" => t!("Bytes that may be different"),
+        "WaitTimeout" => t!("Longest wait (ms)"),
+        "MessageType" => t!("If it is not met"),
         "TestedApp" => t!("Program"),
         "Count" => t!("Times"),
         "IgnoreRunning" => t!("Open it even if it is open already"),
@@ -570,7 +709,24 @@ pub fn label(s: &Step, f: &Field) -> String {
         "Left" => t!("Compared"),
         "Right" => t!("With"),
         "" => t!("Value"),
-        other => other,
+        "CatchLastResultType" => t!("What it leaves as the last result"),
+        "Details" => t!("Additional information"),
+        "FontColor" => t!("Colour of the letters"),
+        "BackColor" => t!("Background"),
+        "Bold" => t!("Bold"),
+        "Italic" => t!("Italic"),
+        "Underline" => t!("Underline"),
+        "StrikeOut" => t!("Strikeout"),
+        "PlainTextRemarks" => t!("Remarks as plain text (if not, HTML)"),
+        other => {
+            if let Some(p) = other.strip_prefix(WHERE) {
+                return tf!("With {}", p);
+            }
+            if let Some(h) = other.strip_prefix("Header:") {
+                return tf!("Header {}", h);
+            }
+            return other.strip_prefix("Column").filter(|_| s.kind == Kind::ExcelRow).map_or(other.into(), |c| tf!("Column {}", c));
+        }
     }.into()
 }
 
@@ -585,6 +741,7 @@ pub fn format_name(f: Format) -> &'static str {
         Format::Parameter => t!("parameter"),
         Format::Variable => "variable",
         Format::LastResult => t!("last result"),
+        Format::Column => t!("column of some data"),
         Format::Empty => t!("no value"),
     }
 }

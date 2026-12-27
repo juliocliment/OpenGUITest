@@ -1,0 +1,84 @@
+//! What the runner has of the objects of TestComplete, as its documentation writes it: the runner says with it what is missing, and the
+//! editor what can be typed.
+
+/// The helpers whose members are all known here.
+pub const HELPERS: &[(&str, &str)] = &[
+    ("aqString", "AddListItem ChangeListItem Compare Concat Contains DeleteListItem Find FindLast Format GetChar GetLength GetListItem GetListLength Insert ListSeparator Quote QuoteSymbol \
+        Remove Replace StAll StLeading StrMatches StTrailing SubString ToLower ToUpper Trim Unquote"),
+    ("aqConvert", "CurrencyToFormatStr CurrencyToStr DateTimeToFormatStr DateTimeToStr FloatToStr IntToStr StrToCurrency StrToDate StrToDateTime StrToFloat StrToInt StrToInt64 StrToTime \
+        TimeIntervalToStr VarToBool VarToDateTime VarToFloat VarToInt VarToStr"),
+    ("aqDateTime", "AddDays AddHours AddMinutes AddMonths AddSeconds AddTime Compare GetDay GetDayOfWeek GetDayOfYear GetHours GetMinutes GetMonth GetSeconds GetYear IsLeapYear Now \
+        SetDateElements SetDateTimeElements SetTimeElements Time TimeInterval Today"),
+    ("aqFile", "Compare Copy Create ctANSI ctUnicode ctUTF8 Delete Exists faRead faReadWrite faWrite GetCreationTime GetFileAttributes GetLastAccessTime GetLastWriteTime GetSize Move \
+        OpenTextFile ReadWholeTextFile Rename SetCreationTime SetFileAttributes SetLastAccessTime SetLastWriteTime WriteToTextFile"),
+    ("aqFileSystem", "ChangeAttributes CheckAttributes CopyFile CopyFolder CreateFolder CreateTempFileName DeleteFile DeleteFolder Drives ExcludeTrailingBackSlash Exists ExpandFileName \
+        ExpandUNCFileName faArchive faHidden faNormal faNotContentIndexed faOffline faReadOnly faSystem faTemporary fattrFree fattrInvert fattrSet FindFiles FindFolders GetCurrentFolder \
+        GetDriveInfo GetFileDrive GetFileExtension GetFileFolder GetFileInfo GetFileName GetFileNameWithoutExtension GetFolderInfo GetRelativePath GetShortPathName \
+        IncludeTrailingBackSlash MoveFile MoveFolder RenameFile RenameFolder SetCurrentFolder"),
+    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetPropertyValue GetVarType SetPropertyValue"),
+    ("aqEnvironment", "GetEnvironmentVariable GetWinMajorVersion GetWinMinorVersion GetWinPlatform GetWinVersionBuild"),
+    ("aqUtils", "Beep Delay IsValidIdent SysErrorMessage"),
+    ("aqPerformance", "Check Start Value"),
+    ("aqTestCase", "Begin CurrentTestCase End"),
+];
+
+/// The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
+pub const OBJECTS: &[(&str, &str)] = &[
+    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", ""), ("Tables", ""), ("Files", "Compare"), ("Regions", "CreateRegionInfo"),
+    ("Log", "AppendFolder Checkpoint CreateFolder Enabled Error Event File Link Message Picture PopLogFolder Warning"),
+    ("Project", "FileName Name Path Variables"), ("ProjectSuite", "FileName Path Variables"),
+    ("Sys", "Desktop Find FindChild Keys OleObject Process Refresh WaitProcess"),
+    ("aqHttp", "CreateGetRequest CreatePostRequest CreateRequest"), ("ADO", "CreateADOCommand CreateADOQuery CreateCommand CreateConnection CreateRecordset"),
+    ("DDT", "CloseDriver CSVDriver CurrentDriver ExcelDriver"), ("PDF", "ConvertToText"), ("Runner", "Stop"), ("Options", ""), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
+    ("HISUtils", "RegExpr StopWatch"), ("WshShell", "SpecialFolders"), ("JavaClasses", ""),
+];
+
+/// Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
+pub const VARIABLES: &str = "AddVariable GetVariableDefaultValue GetVariableName GetVariableType RemoveVariable VariableByName VariableCount VariableExists";
+
+/// What TestComplete adds to each class of controls. Values are read with "get".
+pub const CONTROLS: &[(&str, &str)] = &[
+    ("TControl", "Exists VisibleOnScreen WaitProperty Click ClickR DblClick HoverMouse Drag"),
+    ("TWinControl", "WndClass WndCaption Keys SetFocus"),
+    ("TButtonControl", "ClickButton wState wChecked"),
+    ("TCustomEdit", "wText SetText"),
+    ("TCustomCombo", "wText SetText ClickItem wItemCount wItemList wItem wSelectedItem"),
+    ("TCustomListBox", "ClickItem ClickItemXY SelectItem wItemCount wItemList wItem wSelectedItem"),
+    ("TCustomGrid", "wRowCount wColumnCount wValue ClickCell DblClickCell ClickColumnHeader"),
+    ("TCustomTabControl", "ClickTab"),
+    ("TCustomForm", "Close Activate"),
+];
+
+/// The classes of `CONTROLS` that go with a class of a program, by a part of its name, and what Delphi has in them. The first line that fits. A program may have
+/// classes of its own: when none fits, nothing is known.
+pub const CLASSES: &[(&[&str], &[&str], &str)] = &[
+    (&["speedbutton", "label", "shape", "image", "gradient", "bevel", "shader"], &[], "Caption"),
+    (&["menuitem"], &[], "Caption Checked Click"),
+    (&["checklistbox", "listbox"], &["TWinControl", "TCustomListBox"], "Checked Count ItemIndex Items Selected"),
+    (&["radiogroup"], &["TWinControl"], "ItemIndex Items"),
+    (&["checkbox", "radiobutton"], &["TWinControl", "TButtonControl"], "Caption Checked State"),
+    (&["button", "btn"], &["TWinControl", "TButtonControl"], "Caption Down"),
+    (&["combo"], &["TWinControl", "TCustomCombo"], "DroppedDown ItemIndex Items ReadOnly Text"),
+    (&["dateedit", "datetimepicker"], &["TWinControl", "TCustomEdit"], "Date ReadOnly Text"),
+    (&["edit", "memo"], &["TWinControl", "TCustomEdit"], "Lines MaxLength Modified ReadOnly Text"),
+    (&["grid"], &["TWinControl", "TCustomGrid"], "Cells Col ColCount FixedCols FixedRows Row RowCount"),
+    (&["pagecontrol", "tabcontrol"], &["TWinControl", "TCustomTabControl"], "ActivePage ActivePageIndex PageCount"),
+    (&["tabsheet", "panel", "groupbox", "scrollbox"], &["TWinControl"], "Caption TabVisible"),
+    (&["form"], &["TWinControl", "TCustomForm"], "ActiveControl Caption ModalResult"),
+];
+
+/// What is known of the controls of a class, from the most to the least its own. Nothing when it is not known.
+pub fn of_class(class: &str) -> Option<Vec<&'static str>> {
+    let low = class.to_lowercase();
+    let (_, classes, own) = CLASSES.iter().find(|c| c.0.iter().any(|p| low.contains(p)))?;
+    let of = |name: &str| CONTROLS.iter().find(|c| c.0 == name).map(|c| c.1);
+    Some(std::iter::once(*own).chain(classes.iter().rev().filter_map(|c| of(c))).chain(of("TControl")).collect())
+}
+
+/// Of any control, besides `CONTROLS`.
+pub const OF_CONTROLS: &str = "BringToFront Clear Enabled Find FindChild Height Left MouseWheel Name RemoveFocus SetChecked Top Visible Width";
+
+/// Functions and constants that are written alone.
+pub const FUNCTIONS: &str = "Abs cbChecked cbGrayed cbUnchecked cmpContains cmpEqual cmpGreater cmpGreaterOrEqual cmpLess cmpLessOrEqual cmpMatches cmpNotContains cmpNotEqual cmpNotMatches \
+    Copy Date DateTimeToStr Dec Delay ExceptionMessage FloatToStr GetEnvironmentVariable Inc IntToStr Length LowerCase MkSet Now pmHigher pmHighest pmLower pmLowest pmNormal Pos QuotedStr \
+    Random Randomize SameText skAlt skCtrl skNoShift skShift StrToDate StrToDateTime StrToFloat StrToInt Trim UpperCase VarToInt VarToStr";

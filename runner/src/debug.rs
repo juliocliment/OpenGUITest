@@ -321,6 +321,8 @@ pub fn before(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool, scope: &mut
     };
     // The time that somebody looks at it is not of the test.
     rt.log.until.set(rt.log.until.get().map(|t| t + begun.elapsed()));
+    rt.log.item.set(rt.log.item.get().map(|t| t + begun.elapsed()));
+    rt.log.project.set(rt.log.project.get().map(|t| t + begun.elapsed()));
     rt.log.limit.set(rt.log.limit.get().map(|t| t + begun.elapsed()));
     d.show(None);
     done

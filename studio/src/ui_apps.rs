@@ -463,6 +463,15 @@ impl Studio {
         self.extra_names(suite::ExtraKind::Regions)
     }
 
+    /// The same, of its files.
+    pub(super) fn file_names(&self) -> Vec<String> {
+        self.extra_names(suite::ExtraKind::Files)
+    }
+
+    pub(super) fn xml_names(&self) -> Vec<String> {
+        self.extra_names(suite::ExtraKind::Xml)
+    }
+
     fn extra_names(&self, kind: suite::ExtraKind) -> Vec<String> {
         let project = self.test.as_ref().and_then(|t| self.session.suite.as_ref()?.projects.get(t.1));
         project.into_iter().flat_map(|p| &p.extras).filter(|x| x.kind == kind).flat_map(|x| &x.entries).map(|e| e.name.clone()).collect()

@@ -55,6 +55,35 @@ pub(super) fn windows_of_process(pid: u32) -> Vec<HWND> {
     out
 }
 
+/// The window that closes a program when it is closed: the first one that is seen and that no other one owns. In Delphi it is usually that of `TApplication`,
+/// that has no size and passes it to the main form; when it is hidden, it is the owner of the others.
+pub(super) fn main_window(pid: u32) -> Option<HWND> {
+    let owner = |h: HWND| unsafe { GetWindow(h, GW_OWNER) }.ok().filter(|o| !o.is_invalid());
+    main_of(&windows_of_process(pid), owner, |h| window_class(h) == "TApplication")
+}
+
+fn main_of<T: Copy>(seen: &[T], owner: impl Fn(T) -> Option<T>, delphi: impl Fn(T) -> bool) -> Option<T> {
+    seen.iter().copied().find(|h| owner(*h).is_none()).or_else(|| seen.iter().find_map(|h| owner(*h).filter(|o| delphi(*o)))).or(seen.first().copied())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_window_closes_a_program() {
+        // Windows are numbers here: 1 is that of `TApplication`, that owns the forms 2 and 3.
+        let owner = |h: i32| [2, 3].contains(&h).then_some(1);
+        assert_eq!(main_of(&[3, 2, 1], owner, |h| h == 1), Some(1));
+        // Hidden, it is still the one.
+        assert_eq!(main_of(&[3, 2], owner, |h| h == 1), Some(1));
+        // A dialog in front of the main window of another kind of program.
+        assert_eq!(main_of(&[5, 4], |h| (h == 5).then_some(4), |_| false), Some(4));
+        assert_eq!(main_of(&[3, 2], owner, |_| false), Some(3));
+        assert_eq!(main_of(&[], owner, |_| true), None);
+    }
+}
+
 fn list_windows(parent: Option<HWND>) -> Vec<HWND> {
     unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
         unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
@@ -206,7 +235,7 @@ impl Object for Bar {
             "count" => Ok(Value::Int(unsafe { GetMenuItemCount(Some(GetMenu(hwnd(self.0)))) }.max(0).into())),
             "click" => {
                 let path = a.first().map(Value::text).unwrap_or_default();
-                rt.log.action(|| crate::report::Action { text: format!("MainMenu.Click({path})"), said: Some(crate::said::menu(&path)), ..Default::default() });
+                rt.action(|| crate::report::Action { text: format!("MainMenu.Click({path})"), said: Some(crate::said::menu(&path)), ..Default::default() });
                 let order = self.find(&path)?;
                 post(hwnd(self.0), WM_COMMAND, order as usize, 0);
                 settle(rt);

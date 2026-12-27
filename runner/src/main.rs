@@ -10,6 +10,10 @@ mod compat;
 mod data;
 mod dates;
 mod debug;
+mod events;
+mod steps;
+mod workbook;
+mod xmlcheck;
 mod filling;
 mod guard;
 mod host;
@@ -71,6 +75,13 @@ What runs:
   --exact <name>        Only that test, or those of that group, by its whole name (\"Group / Test\")
   --skip <text>         Without the tests whose name contains it (it can be repeated)
   --whole <text>        The projects whose name contains it run whole even with --test (it can be repeated)
+  --item <path>         Instead of the plan of the project, that test or that routine, by its path: \"KeywordTests|Name\" or
+                        \"Script|Unit|Routine\". With their parameters at their defaults (it can be repeated)
+  --tags <expression>   Instead of the plan of the project, the tests and the routines with those tags:
+                        \"@fast and not (@web or @slow)\"
+  --variable <n=value>  Value of a variable of the projects during the run: user=john. If they do not have it, they do during
+                        the run (it can be repeated)
+  --suite-variable <n=value>  The same, of the suite
   --from <step>         Begins a test at that step, as 4/1 (the 1 inside the 4, counting from 0), without looking at the
                         conditions of those that contain it. Only one test has to be chosen, with --project and --exact
   --to <step>           Ends the test at that step, included
@@ -141,6 +152,11 @@ struct Options {
     exact: Vec<String>,
     export: Vec<PathBuf>,
     skip: Vec<String>,
+    /// Tests and routines that are not in the plan, by their path.
+    items: Vec<String>,
+    tags: Option<openguitest_formats::tags::Wanted>,
+    variables: Vec<(String, String)>,
+    suite_variables: Vec<(String, String)>,
     /// Without saying it, next to the suite.
     results: Option<PathBuf>,
     wait: Option<Duration>,
@@ -213,6 +229,10 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--export-log" => o.export.push(v.into()),
             "--whole" => o.whole.push(v.to_lowercase()),
             "--skip" => o.skip.push(v.to_lowercase()),
+            "--item" => o.items.push(v.clone()),
+            "--tags" => o.tags = Some(openguitest_formats::tags::Wanted::read(v)?),
+            "--variable" => o.variables.push(project::given_variable(v)?),
+            "--suite-variable" => o.suite_variables.push(project::given_variable(v)?),
             "--results" => o.results = Some(v.into()),
             "--window" => o.place = Some(v.parse()?),
             "--calm" => o.calm = v.parse().map_err(|_| "--calm needs the seconds".to_string())?,
@@ -285,7 +305,7 @@ fn settings_of(o: &Options) -> Result<settings::Settings, String> {
 
 pub fn projects_of(file: &Path) -> Result<Vec<SuiteItem>, String> {
     let suite = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("pjs"));
-    if suite { load_suite(file) } else { Ok(vec![SuiteItem { project: file.into(), enabled: true, stops: false }]) }
+    if suite { load_suite(file) } else { Ok(vec![SuiteItem { suite: None, project: file.into(), enabled: true, stops: false, timeout: 0 }]) }
 }
 
 fn main() -> ExitCode {
@@ -392,6 +412,63 @@ fn chosen(o: &Options) -> Result<Vec<SuiteItem>, String> {
     Ok(out)
 }
 
+/// A project with what has to run of it: its plan, or what is asked for instead.
+fn load(o: &Options, path: &Path) -> Result<Project, String> {
+    let mut p = Project::load(path)?;
+    if !o.items.is_empty() || o.tags.is_some() {
+        let named = o.items.iter().filter_map(|n| p.loose.iter().find(|l| l.path.eq_ignore_ascii_case(n)));
+        let tagged = p.loose.iter().filter(|l| o.tags.as_ref().is_some_and(|t| t.fits(&l.tags)) && !o.items.iter().any(|n| l.path.eq_ignore_ascii_case(n)));
+        p.items = named.chain(tagged).map(|l| l.item.clone()).collect();
+    }
+    Ok(p)
+}
+
+/// What is wrong in what has been asked for, before anything runs.
+fn look_over(o: &Options) -> Result<(), String> {
+    let chosen = chosen(o)?;
+    let projects = chosen.iter().map(|i| Project::load(&i.project)).collect::<Result<Vec<_>, _>>()?;
+    for n in &o.items {
+        let having: Vec<_> = projects.iter().filter_map(|p| Some((p, p.loose.iter().find(|l| l.path.eq_ignore_ascii_case(n))?))).collect();
+        match &having[..] {
+            [] => return Err(format!("there is no {n}: it has to be KeywordTests|Name or Script|Unit|Routine, of an enabled project")),
+            [(_, l)] => if let Some(needed) = &l.needs {
+                return Err(format!("{n} cannot be run alone: it needs the parameter {needed}"));
+            },
+            all => return Err(format!("{n} is in several projects ({}): choose one with --project", all.iter().map(|(p, _)| p.name.as_str()).collect::<Vec<_>>().join(", "))),
+        }
+    }
+    if let Some(t) = &o.tags {
+        let found: Vec<_> = projects.iter().flat_map(|p| &p.loose).filter(|l| t.fits(&l.tags)).collect();
+        if let Some(l) = found.iter().find(|l| l.needs.is_some()) {
+            return Err(format!("{} cannot be run by its tags: it needs the parameter {}", l.path, l.needs.as_deref().unwrap_or("")));
+        }
+        if found.is_empty() {
+            return Err("no test and no routine have those tags".into());
+        }
+    }
+    for p in &projects {
+        let mut all = p.variables.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
+        o.variables.iter().try_for_each(|(n, v)| project::put_variable(&mut all, n, v))?;
+    }
+    suites(o, &chosen).map(|_| ())
+}
+
+type Suites = std::collections::HashMap<Option<PathBuf>, std::rc::Rc<project::Suite>>;
+
+/// The suites of the projects, with the values that are given for their variables.
+fn suites(o: &Options, chosen: &[SuiteItem]) -> Result<Suites, String> {
+    let mut out = Suites::new();
+    for i in chosen {
+        if out.contains_key(&i.suite) {
+            continue;
+        }
+        let suite = i.suite.as_ref().map_or_else(|| Ok(project::Suite::default()), |f| project::Suite::load(f))?;
+        o.suite_variables.iter().try_for_each(|(n, v)| project::put_variable(&mut suite.variables.borrow_mut(), n, v))?;
+        out.insert(i.suite.clone(), suite.into());
+    }
+    Ok(out)
+}
+
 fn wanted(o: &Options, project: &str, name: &str) -> bool {
     let (project, name) = (project.to_lowercase(), name.to_lowercase());
     let whole = o.whole.iter().any(|w| project.contains(w));
@@ -400,8 +477,9 @@ fn wanted(o: &Options, project: &str, name: &str) -> bool {
 }
 
 fn list(o: &Options) -> Result<bool, String> {
+    look_over(o)?;
     for path in selected(o)? {
-        let p = Project::load(&path)?;
+        let p = load(o, &path)?;
         println!("{}", p.name);
         for (name, _) in p.runnable().iter().filter(|(n, _)| wanted(o, &p.name, n)) {
             println!("  {name}");
@@ -479,7 +557,7 @@ fn run(o: &Options) -> Result<bool, String> {
         app::hand::available()?;
     }
     // Before asking for the turn: a wrong name is told at once.
-    selected(o)?.iter().try_for_each(|p| Project::load(p).map(|_| ()))?;
+    look_over(o)?;
     let _turn = turn::Turn::take(!o.no_wait, Duration::from_secs(o.calm))?;
     let _awake = turn::Awake::keep();
     status::begin(0);
@@ -564,10 +642,12 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
     let mut open_app: Option<agent::Agent> = None;
     let follow = settings.follow == settings::Follow::Projects;
     let paths = chosen(o)?;
+    // Shared by the projects: what one leaves in them, the next one finds.
+    let shared = suites(o, &paths)?;
     let suite = o.files[0].file_stem().unwrap_or_default().to_string_lossy().to_string();
     let (mut total, mut at) = (0, 0);
     for p in &paths {
-        let p = Project::load(&p.project)?;
+        let p = load(o, &p.project)?;
         for (_, i) in p.runnable().iter().filter(|(n, _)| wanted(o, &p.name, n)) {
             if only.is_none_or(|o| o.contains(&at)) {
                 total += i.count.max(1) as usize;
@@ -617,8 +697,8 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
     // Position of the test in progress, tests that failed, and positions of the last project that
     // began by opening the program.
     let (mut next, mut failures, mut opening) = (0, Vec::<Failed>::new(), BTreeSet::new());
-    for SuiteItem { project: path, stops, .. } in paths {
-        let project = Project::load(&path)?;
+    for SuiteItem { suite: of, project: path, stops, timeout, .. } in paths {
+        let project = load(o, &path)?;
         let playback = follow.then(|| if settings.on_error.is_some() { project.playback.chosen() } else { project.playback });
         for p in &project.problems {
             eprintln!("warning: {p}");
@@ -626,9 +706,14 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
         let name = project.name.clone();
         let wait = o.wait.or(project.wait).unwrap_or(settings.wait);
         let config = Config { auto_wait: Cell::new(wait), playback, settings: settings.clone() };
-        let rt = Runtime::new(project, config, log);
+        let mut rt = Runtime::new(project, config, log);
+        rt.suite = shared[&of].clone();
+        o.variables.iter().try_for_each(|(n, v)| project::put_variable(&mut rt.variables.borrow_mut(), n, v))?;
         // The program stays open from one project to the next, as in a TestExecute run.
         *rt.agent.borrow_mut() = open_app.take();
+        // What the plan gives, when the settings of the projects are followed.
+        let minutes = |n: u64| (n > 0).then(|| std::time::Instant::now() + Duration::from_secs(n * 60));
+        rt.log.project.set(minutes(timeout).filter(|_| follow));
         // Nothing else runs in this project.
         let mut stop = over;
         let first = next;
@@ -662,14 +747,16 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
                 // Saved test by test: a run that is cut keeps what it did.
                 let _ = rt.log.save(results, &suite);
                 rt.log.start_from(&name, &test, rt.project.source(&item.moniker));
-                rt.log.until.set((longest > 0).then(|| std::time::Instant::now() + Duration::from_secs(longest * 60)));
+                rt.log.until.set(minutes(longest));
+                rt.log.item.set(minutes(item.timeout).filter(|_| follow));
                 status::test(&format!("{suite} · {name}"), &item.name);
-                match execute(&rt, item, keyword::Part { from: &o.from, to: &o.to }) {
-                    Ok(_) | Err(Flow::Exit | Flow::Break | Flow::Continue) => {}
+                match rt.begin_test(&item.name, item.case).and_then(|_| execute(&rt, item, keyword::Part { from: &o.from, to: &o.to })) {
+                    Ok(_) | Err(Flow::Exit | Flow::Break | Flow::Continue | Flow::Jump(_)) => {}
                     Err(Flow::Error(m)) => rt.log.add(Level::Error, m, ""),
                     Err(Flow::Stop { all }) => over |= all,
                 }
                 app::finish(&rt);
+                over |= rt.end_test();
                 rt.keyword_frames.borrow_mut().clear();
                 app::note_held(&rt);
                 // When nothing else runs they are not in the way of anybody, and they say what has happened.
@@ -692,8 +779,11 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
                     let again = opening.iter().copied().chain([at]).collect();
                     failures.push(Failed { at, name: format!("{name} · {test}"), again });
                 }
+                stop |= rt.events.closed.get();
                 if cut {
                     (over, stop) = (true, true);
+                }
+                if cut || rt.events.cut.get() {
                     break;
                 }
             }

@@ -1,7 +1,7 @@
 //! Later versions: once a day when it is chosen in the settings, and when it is asked for in the window of the program. It only says it.
 
 use super::*;
-use openguitest_studio::updates::{self, Answer, REPOSITORY};
+use openguitest_studio::updates::{self, Answer};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 pub(super) struct Updates {
@@ -9,20 +9,23 @@ pub(super) struct Updates {
     /// What was said since the program is open.
     answer: Option<Answer>,
     /// Another one in the tests, that do not go out.
-    pub ask: fn() -> Answer,
+    pub ask: fn(bool) -> Answer,
+    /// The version of this program. Another one in the tests.
+    pub own: &'static str,
 }
 
 impl Default for Updates {
     fn default() -> Updates {
-        Updates { work: None, answer: None, ask: updates::ask }
+        Updates { work: None, answer: None, ask: updates::ask, own: env!("OPENGUITEST_VERSION") }
     }
 }
 
 impl Studio {
     fn ask_updates(&mut self, ctx: &egui::Context) {
-        let ((send, receive), ctx, ask) = (channel(), ctx.clone(), self.updates.ask);
+        // A release is only compared with the others; one of develop, also with those of develop.
+        let ((send, receive), ctx, ask, develop) = (channel(), ctx.clone(), self.updates.ask, updates::is_of_develop(self.updates.own));
         std::thread::spawn(move || {
-            let _ = send.send(ask());
+            let _ = send.send(ask(develop));
             ctx.request_repaint();
         });
         self.updates.work = Some(receive);
@@ -44,7 +47,7 @@ impl Studio {
         };
         self.updates.work = None;
         if let Answer::Version(v) = &answer {
-            self.recent.newest = Some(v.clone()).filter(|v| updates::is_later(v, own()));
+            self.recent.newest = Some(v.clone()).filter(|v| updates::is_later(v, self.updates.own));
             self.recent.save();
         }
         self.updates.answer = Some(answer);
@@ -52,7 +55,9 @@ impl Studio {
 
     /// The later version that is known, also from another day.
     fn newest(&self) -> Option<String> {
-        self.recent.newest.clone().filter(|v| updates::is_later(v, own()))
+        // What one of develop has found is not for a release that is opened later.
+        let own = self.updates.own;
+        self.recent.newest.clone().filter(|v| updates::is_later(v, own) && (updates::is_of_develop(own) || !updates::is_of_develop(v)))
     }
 
     /// At the right of the menus, when there is one and it is chosen to be told.
@@ -93,14 +98,8 @@ impl Studio {
     }
 }
 
-/// The version of this program, without what a development one has behind.
-pub(super) fn own() -> &'static str {
-    let all = env!("OPENGUITEST_VERSION");
-    all.split_once('-').map_or(all, |v| v.0)
-}
-
 fn version_link(ui: &mut Ui, version: &str) {
     if ui.link(tf!("Version {} is available", version)).on_hover_text(t!("See it in the browser")).clicked() {
-        run_ui::open_outside(Path::new(&format!("https://github.com/{REPOSITORY}/releases/latest")));
+        run_ui::open_outside(Path::new(&updates::page(version)));
     }
 }

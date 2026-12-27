@@ -587,4 +587,269 @@
 			</Data>
 		</Operation>
 	</Step>
+	<Step Id="compare">
+		<Operation Type="{CDD7459C-6C02-4A5C-B1A2-5BD844F1B61B}">
+			<Data Description="Checks whether the property value matches the specified condition. ">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Property" DefVarType="12" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" />
+					<Parameter Name="Condition" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Value" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="CaseSensitive" DefVarType="11" DefValueType="7" DefValueValue="True" VarType="11" ValueType="7" ValueValue="True" />
+					<Parameter Name="MessageType" DefVarType="3" DefValueType="1" DefValueValue="2" VarType="3" ValueType="1" ValueValue="2" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="check-file">
+		<Operation Type="{BC54211C-75B0-4842-8E85-DC65E2BB7AD9}">
+			<Data Description="Compares the %n Stores item with the %p1 file." Checkpoint="@file">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="FileName" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="AllowedDifference" DefVarType="3" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="check-xml">
+		<Operation Type="{FDA9DF5F-1C66-4A52-9963-6D35BFCAF392}">
+			<Data Description="Compares the %n Stores item with the %p1 XML document." Checkpoint="@xml">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="xmlSource" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="load-file">
+		<Operation Type="{7A60DEB5-9E0C-4278-8554-74CA75A5ED60}">
+			<Data Description="Reads the whole contents of the specified text file. ">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="FileName" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Encoding" DefVarType="3" VarType="3" ValueType="1" ValueValue="0">
+						<Values>
+							<Value Type="1" Value="0" Text="ANSI" />
+							<Value Type="1" Value="1" Text="Unicode" />
+							<Value Type="1" Value="2" Text="UTF8" />
+							<Value Type="1" Value="3" Text="&lt;Binary&gt;" />
+						</Values>
+					</Parameter>
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="save-file">
+		<Operation Type="{1CF89744-E663-4A49-8747-92A67684E47A}">
+			<Data Description="Writes the specified string to a text file. ">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="FileName" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Content" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Encoding" DefVarType="3" VarType="3" ValueType="1" ValueValue="0">
+						<Values>
+							<Value Type="1" Value="0" Text="ANSI" />
+							<Value Type="1" Value="1" Text="Unicode" />
+							<Value Type="1" Value="2" Text="UTF8" />
+							<Value Type="1" Value="3" Text="&lt;Binary&gt;" />
+						</Values>
+					</Parameter>
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="compare-files">
+		<Operation Type="{2ED75FE4-AD05-4ACF-8520-241758DB1F7A}">
+			<Data Description="Returns True if the file stored in the Files collection under the specified name and another file are absolutely identical. Otherwise, it returns False.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="File1" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="File2" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="HashValue" DefVarType="3" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="ReportDifference" DefVarType="11" DefValueType="7" DefValueValue="True" VarType="11" ValueType="7" ValueValue="True" />
+					<Parameter Name="MessageType" DefVarType="12" DefValueType="1" DefValueValue="2" VarType="3" ValueType="1" ValueValue="2" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="request">
+		<Operation Type="{4D7C45F6-68A3-4AA0-AF0C-910A0747E655}">
+			<Data Description="Create and send an HTTP request with the specified method">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Method" DefVarType="8" VarType="8" ValueType="6" ValueValue="GET" />
+					<Parameter Name="URL" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="User" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Password" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="CheckStatusCode" DefVarType="3" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="Body" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="counter-start">
+		<Operation Type="{1DAB76D5-FF3B-43F5-A96F-1FCFC7A330D7}">
+			<Data Description="Starts or resets the specified performance counter.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="CounterName" DefVarType="8" DefValueType="6" DefValueValue="DefaultCounter" VarType="8" ValueType="6" ValueValue="DefaultCounter" />
+					<Parameter Name="WarnIfExists" DefVarType="11" DefValueType="7" DefValueValue="True" VarType="11" ValueType="7" ValueValue="True" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="counter-check">
+		<Operation Type="{7600E387-6ACC-4456-B1AD-E4C3A5C03DF9}">
+			<Data Description="Compare MaxExecTime (ms) with the time passed after starting or resetting the specified performance counter.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="MaxExecTime" DefVarType="3" VarType="3" ValueType="1" ValueValue="1000" />
+					<Parameter Name="OperationName" DefVarType="8" DefValueType="6" DefValueValue="" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="CounterName" DefVarType="8" DefValueType="6" DefValueValue="DefaultCounter" VarType="8" ValueType="6" ValueValue="DefaultCounter" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="counter-value">
+		<Operation Type="{CC79E703-9108-4AB2-82AB-02241BA652BA}">
+			<Data Description="Returns the number of milliseconds passed after starting or resetting the specified performance counter.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="CounterName" DefVarType="8" DefValueType="6" DefValueValue="DefaultCounter" VarType="8" ValueType="6" ValueValue="DefaultCounter" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="group-time">
+		<Operation Type="{E83005D2-7D67-4F15-8314-5C5C49FCCEAF}">
+			<Data Description="Compares MaxExecTime (ms) with the execution time of the entire group.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="MaxExecTime" DefVarType="3" VarType="3" ValueType="1" ValueValue="1000" />
+					<Parameter Name="OperationName" DefVarType="8" DefValueType="6" DefValueValue="" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="excel-read">
+		<Operation Type="{23822434-2251-41A7-8F29-F49A1E46114C}">
+			<Data Description="Retrieves the Excel cell value and saves it as Last Operation Result.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="FileName" DefVarType="0" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Cell" DefVarType="0" VarType="8" ValueType="6" ValueValue="Sheet1!A1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="excel-write">
+		<Operation Type="{51174C35-4DFC-4F13-A144-D3A20C0172D9}">
+			<Data Description="Puts the value of a variable to an Excel cell.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="FileName" DefVarType="0" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Cell" DefVarType="0" VarType="8" ValueType="6" ValueValue="Sheet1!A1" />
+					<Parameter Name="Value" DefVarType="0" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="excel-row">
+		<Operation Type="{9D363D3E-67C5-4712-B444-E21216006676}">
+			<Data Description="Puts values of variables in a new row.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="FileName" DefVarType="0" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Sheet" DefVarType="0" VarType="8" ValueType="6" ValueValue="Sheet1" />
+					<Parameter Name="ColumnA" DefVarType="0" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="check-excel">
+		<Operation Type="{75CEBD0F-945E-447D-9F9C-410DECDB36DF}">
+			<Data Description="Compares the Stores.Files.%n item with the contents of the whole Excel file." Checkpoint="@file">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="FileName" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="close-process">
+		<Operation Type="{180A2D9C-07CF-406C-A3AD-F5F88281A719}">
+			<Data Description="Closes the process by sending the WM_CLOSE message to its main window." Action="Close" Process="@process" Index="1">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="WaitTimeout" DefVarType="3" DefValueType="1" DefValueValue="3000" VarType="3" ValueType="1" ValueValue="3000" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="find-object">
+		<Operation Type="{1C967ED8-389B-4CAF-8C28-CF1F70256A95}">
+			<Data Description="True if the object exists in the system, else, false." Action="Exists" InvokeKind="1">
+				<ObjectSyntax LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" Code="@object" />
+				<PropertyList>
+					<Item Name="Name" Value="" />
+				</PropertyList>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="screenshot">
+		<Operation Type="{FB11A755-C568-41D9-8F05-1F7BDAF42205}">
+			<Data Description="Posts an image to the test log.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Picture" DefVarType="12" ParamType="{2B146992-A675-4CF3-9B71-7EE4A1CA11B2}" Expression="Sys.Desktop.Picture" />
+					<Parameter Name="MessageText" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Details" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Priority" DefVarType="12" DefValueType="1" DefValueValue="300" VarType="3" ValueType="1" ValueValue="300">
+						<Values IsEnum="True">
+							<Value Type="1" Value="100" Text="pmLowest" />
+							<Value Type="1" Value="200" Text="pmLower" />
+							<Value Type="1" Value="300" Text="pmNormal" />
+							<Value Type="1" Value="400" Text="pmHigher" />
+							<Value Type="1" Value="500" Text="pmHighest" />
+						</Values>
+					</Parameter>
+					<Parameter Name="Attrib" DefVarType="12" VarType="12" ValueType="0" ValueValue="0" />
+					<Parameter Name="FolderId" DefVarType="3" DefValueType="1" DefValueValue="-1" VarType="3" ValueType="1" ValueValue="-1" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="log-attributes">
+		<Operation Moniker="Keyword Test OperationsLog Attributes Keyword Test OperationSmartBear Software1.0Log Attributes" StringID="Operation: Log Attributes&#13;&#10;Plug-in: Log Attributes Keyword Test Operation (Version: 1.0, SmartBear Software)">
+			<Data>
+				<Data>
+					<Description Type="{86CF6D5D-A546-4302-B83D-B306E750D8E4}" ValueType="6" ValueValue="Defines the font and color settings for test log items." />
+					<FontColor Type="{86CF6D5D-A546-4302-B83D-B306E750D8E4}" ValueType="1" ValueValue="0" />
+					<BackColor Type="{86CF6D5D-A546-4302-B83D-B306E750D8E4}" ValueType="1" ValueValue="16777215" />
+					<Bold Type="{86CF6D5D-A546-4302-B83D-B306E750D8E4}" ValueType="7" ValueValue="False" />
+					<Italic Type="{86CF6D5D-A546-4302-B83D-B306E750D8E4}" ValueType="7" ValueValue="False" />
+					<Underline Type="{86CF6D5D-A546-4302-B83D-B306E750D8E4}" ValueType="7" ValueValue="False" />
+					<StrikeOut Type="{86CF6D5D-A546-4302-B83D-B306E750D8E4}" ValueType="7" ValueValue="False" />
+					<PlainTextRemarks Type="{86CF6D5D-A546-4302-B83D-B306E750D8E4}" ValueType="7" ValueValue="True" />
+				</Data>
+				<Parameters />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="data-loop">
+		<Operation Type="{94838C49-976F-4128-8B05-4E7C3E9C579D}">
+			<Data VariableType="4" VariableName="@rows">
+				<Records FromBegin="True" ToEnd="True" StartRecord="1" StopIndex="1" />
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="label">
+		<Operation Type="{F503A89E-FD8E-4922-B6E0-A5976461A68A}">
+			<Data Name="@new" />
+		</Operation>
+	</Step>
+	<Step Id="go-to">
+		<Operation Type="{6F092AB6-AD45-4F55-ADE1-9E63E2D69763}">
+			<Data LabelName="@label" />
+		</Operation>
+	</Step>
+	<Step Id="try">
+		<Operation Type="{457A3880-2713-4B54-A254-B2BDA06E7113}">
+			<Data />
+		</Operation>
+	</Step>
+	<Step Id="catch">
+		<Operation Type="{DA0842B1-F222-4746-8498-4933E5527E0A}">
+			<Data Description="Catches an exception and returns its data." CatchLastResultType="1" />
+		</Operation>
+	</Step>
+	<Step Id="finally">
+		<Operation Type="{4B9A062D-45FB-439D-AF18-13015DA3B9FA}">
+			<Data />
+		</Operation>
+	</Step>
 </Steps>

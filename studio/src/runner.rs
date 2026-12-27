@@ -363,7 +363,7 @@ mod tests {
         let project = |name: &str, enabled| Project::load(Path::new(&format!("{name}.mds")), enabled);
         let suite = Suite {
             path: "s.pjs".into(), name: "s".into(), listings: Default::default(), owners: Default::default(),
-            projects: vec![project("Open-A", false), project("Open-B", true), project("One", true)],
+            variables: vec![], projects: vec![project("Open-A", false), project("Open-B", true), project("One", true)],
         };
         assert!(options(&suite, &Scope::Suite).unwrap().is_empty());
         assert_eq!(options(&suite, &Scope::Project(2)).unwrap(), ["--project", "One"]);

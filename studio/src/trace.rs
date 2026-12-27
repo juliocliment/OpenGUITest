@@ -31,6 +31,8 @@ pub struct Line {
     pub step: Option<(String, Vec<usize>)>,
     /// File with what a control had, when it was not like its table.
     pub table: Option<PathBuf>,
+    /// A file or an address that it points to.
+    pub link: Option<String>,
 }
 
 /// A day and a time of here.
@@ -108,6 +110,8 @@ pub fn read(path: &Path) -> Result<Vec<TestResult>, String> {
             let picture = l.strip_prefix("[[ATTACHMENT|").and_then(|l| l.strip_suffix("]]"));
             match (line(l), log.last_mut()) {
                 (Some(new), _) => log.push(new),
+                // Those of `Log.File` are not pictures of the run.
+                (None, Some(last)) if picture.is_some_and(|p| Path::new(p).parent().is_some_and(|d| d.ends_with("files"))) => last.link = picture.map(Into::into),
                 (None, Some(last)) if picture.is_some() => last.picture = picture.map(Into::into),
                 (None, Some(last)) => {
                     last.text.push('\n');

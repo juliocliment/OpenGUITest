@@ -72,8 +72,8 @@ Removing something from a list does not delete its file. The file of a new test 
 - They are moved by dragging them or with `Alt` and the arrows: up, down, `→` to put it inside the one above and `←` to take it out.
 - `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+D` (duplicate), `Ctrl+E` (disable) and `Del`. Also with the right button. `Shift` chooses several in a row. What is copied can be pasted in another test or in another window of Studio.
 - In the tree, `Del` removes from the project the test, script or table that has just been clicked, and from the suite, the project. It asks first, does not delete the file, and does not remove a test that is used.
-- The button next to each value (`abc`, `123`, `var.`…) says where it comes from: text, variable, parameter, object, expression…
-- A red dot warns of something that will fail: an `Else` without its `If`, or a test, table, routine, variable or parameter that is missing.
+- The button next to each value (`abc`, `123`, `var.`…) says where it comes from: text, variable of the test, of the project or of the suite, parameter, object, expression… In a "Set Variable Value" it says which of those variables it is.
+- A red dot warns of something that will fail: an `Else` without its `If`, a `Catch` or a `Finally` without its `Try`, or a test, table, routine, variable or parameter that is missing.
 
 In the **Variables** and **Parameters** tabs they are added and removed. A new parameter is also added to the plan of all the projects that use that test, so saving may write several files.
 
@@ -83,6 +83,10 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
 
 - **Bar of a script:** undo, cut, copy and paste, comment or uncomment lines (`Ctrl+/`), indent (`Tab` with several lines chosen) and unindent (`Shift+Tab`), show spaces, tabs and line breaks (¶; a red circle is a space that is not a real
   one), search with previous and next, and go to a line (`Ctrl+G`).
+- **Code completion:** a list of names appears after a point, and from the second letter of a word: controls of the name mapping, routines of the script and of those in its `uses`, variables, tests, tables, programs and variables of the
+  project, and what the runner has of the objects of TestComplete. The arrows choose, `Enter`, `Tab` or a click put the name, and `Esc` closes it. `Ctrl+Space` opens it anywhere, also with the names that have the word in the middle.
+  Of a control it offers what its class usually has; with `Ctrl+Space`, what any control may have. A variable is known by the object that it was given: `x := Aliases.App.Form;`. The code of the steps has it too, with the variables and
+  the parameters of its test.
 - **Folding a script:** when the mouse is near the line numbers, the arrows of the routines, of the `begin`, `try`, `case` and `repeat` blocks and of the long comments appear. In the bar, fold all the routines and unfold everything. Only
   what is seen changes, not the file: searching, going to a line or undoing opens what hides it, and the arrow keys skip it. An error in a folded line is marked on the visible one.
 - **Scripts:** colours, search, menu with the right button, list of routines and **Who uses** with the name of a routine, which looks at the tests and scripts of the suite. It marks syntax errors and names that are not declared, or that belong to a
@@ -95,6 +99,13 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
 - **Updating a table:** **Update from the application**, on the right. The window of the control has to be open. It only changes the rows that the table already looks at (those with the same key, or the first
   ones) and respects the cells in which anything is valid. **Bring all the rows** also adds the others and removes those that the control no longer has.
 - **Creating:** with the right button on `Script` or `Tables`, or with **Add**. Also as a copy of another one. **Remove from the project** only works with those that nobody uses, and does not delete the file.
+
+### Events
+
+`Events`, in the tree, has a table with the events that the project follows (a test begins, an error is going to be written, an unexpected window appears…), when each one happens and what answers it. **Add events…** shows
+all those that there are, with their description, to mark one or several. An event can be in the table without an answer: then nothing is called. **Answer it with…** chooses a keyword test, a routine, or a
+new routine in one of the scripts, that is written with its parameters and shown. In a project without `Events`, **Answer its events…**, at the right of its plan, adds it. Another name for a test is changed here too. A test or a script that
+answers an event is not removed from the project, and a handler that no longer exists is an error of the project. What each event receives is in the [runner guide](runner.md#events).
 
 ### Running
 
@@ -150,7 +161,7 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
 - **Debugging:** `F9`, or a click on the number, puts a breakpoint in a step or in a line of a script. The run stops before doing it and shows the call stack and the variables, which are changed by clicking their value. `F10` does the next
   step, `F11` goes into the test or routine that it calls, `Shift+F11` leaves it, `F4` goes on to the chosen step and `F5` goes on. Below, an expression is evaluated (`Ctrl+F12`), or watched to see it at each stop. With nothing running,
   `F11` runs and stops at the first step. Breakpoints are not kept when closing.
-- **Operations bar**, next to the steps: the kinds of action, in a list. One is dragged to its place in the test, or double-clicked to put it below the chosen step; what it does in particular, such as `Click` or `SetText`, is chosen
+- **Operations bar**, next to the steps: the kinds of action, in the groups of TestComplete, that fold and unfold with a click and stay so. The first one, **Frequently Used**, always has ten: the last ones that were added and, until there are ten, those that are more times in the open test and in its suite. One is dragged to its place in the test, or double-clicked to put it below the chosen step; what it does in particular, such as `Click` or `SetText`, is chosen
   later in the form. Searching also finds those operations by their name. The bar is hidden with its button.
 - **Values of a step:** the name is dimmed when the value is the default one. The button on the right (`abc`, `123`, `var.`…) changes where it comes from.
 - **Tree:** like that of TestComplete. The suite, its projects and, in each one, `KeywordTests` (with its folders), the name mapping, `Script`, `Stores`, `TestedApps` and `Events`. A test with a grey icon and the word **auxiliary** does not
@@ -174,6 +185,12 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
 - **Steps:** in columns, as in TestComplete: object, operation, value and, if there is room, description. Their width is changed by dragging. Instructions are in English (`If`, `While`, `SetText`…). A button above the steps turns them into sentences.
 - **Variables and parameters:** in the tabs at the bottom of each test, as in TestComplete. The name, type, value, description and whether it is optional are changed in place, and they can be sorted. A new name reaches the steps of the test,
   the plans of the projects and the tests that give it a value. If it is used in the code of another test or of a script, Studio says so and does not change it.
+- **Data for a loop:** **Data…**, in the **Variables** tab of a test, adds a variable with rows, that "Data-Driven Loop" goes through: those of an Excel sheet, a CSV file, a table of a database or a query. The pencil next to its value changes where they come from. For any value of a step, **column of some data**, in
+  the button at its right, takes one of its columns; those of a database are typed, as `People.Name`.
+- **Find Object** has a value for each property that is looked for, and more can be added by their name. What is done with what is found is chosen in **Operation**, and so is what **Process Action** asks to a program.
+- **Headers and columns:** "Send Request" has as many headers as are added in its form, by their name, and "Excel - Add Row", as many columns.
+- **Tags** of a test: at the right of its name. They are typed with or without `@`, and choose what runs with `--tags`.
+- **Suite variables:** the same tab, after clicking the suite. All its projects share them, in code: `ProjectSuite.Variables.Name`. A new name reaches the steps and scripts that use it, unless one of them is also in another suite. One that is used is not removed.
 - **Project variables:** in the tab at the bottom, after clicking a project. All its tests share them. A new name reaches the steps and scripts that use it, unless one of them is also in another project.
 - **Passwords** (variables of type `Password`): they are hidden and can be changed, but not seen. They are read and written in the project as TestComplete 15 does, so they work in both. With a warning next to it, that one is not written
   like that and has to be typed again. They can have up to about 250 characters. That format only keeps them from being seen: whoever has the project can get them.
@@ -191,6 +208,9 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
   (the file stays) and replaced by another one, which is written at once and cannot be undone. Changing the name changes it in the steps too. The step that compares with one is "Region Checkpoint". Those without their file are in amber
   here and in the problems: in red if a step that runs uses them. **Update** is the check box of TestComplete to take the picture again: the runner does not follow it and always compares. In a project without `Regions`, the
   first one is added with the **+** of the project, in **Region**.
+- **Files (`Files`):** those that others are compared with, in the step "File Checkpoint" or with `Files.X.Check`. They are added, by copying them next to the others, named, also in the steps, and removed from the list when nobody uses them; the
+  file stays. The **+** of the project adds them too, in **File**.
+- **XML documents (`XML`):** the same, for the step "XML Checkpoint" or `XML.X.Check`. Each one says how it is compared: in any order, without attributes, without prefixes… They cannot be given another name.
 - **Changes from outside:** if another program changes a file of the suite, such as TestComplete or Git, it is read again in a few seconds and it is said at the bottom. If it has unsaved changes in Studio, it asks first: read it again, and
   lose them, or go on with the changes. While something is being typed in a box, it waits until the end.
 - **Replacing in the whole suite:** `Ctrl+Shift+H`. Before changing anything it shows each place as it is and as it would be, with a check box to leave it out. Everything is undone with one `Ctrl+Z`, and is not saved until it is asked for.
@@ -269,7 +289,7 @@ a card). With an NVIDIA card, the notice of its overlay (`Alt+Z`) may appear whe
 
 ## New versions
 
-**Help** → **About OpenGUITest Studio** has **Check for updates**, which asks GitHub for the last published version. With **Settings** → **Editor** → **Say when there is a later version**, off by default, it is also asked
+**Help** → **About OpenGUITest Studio** has **Check for updates**, which asks GitHub for the last published version. A release only looks for later releases; a version of `develop` (its number has `-dev`) also looks for later ones of `develop`, that are published as pre-releases. With **Settings** → **Editor** → **Say when there is a later version**, off by default, it is also asked
 when Studio is opened, once a day at most, and a later version is announced at the right of the menus. The link opens its page: nothing is downloaded or installed, and nothing is said of the computer or of the suites.
 The runner never asks.
 

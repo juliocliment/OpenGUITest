@@ -10,6 +10,9 @@ use crate::value::{Flow, Object, Res, Value, fail};
 use std::rc::Rc;
 use std::time::Duration;
 
+/// The code that TestComplete gives to what goes wrong in a script. Its other steps have codes of their own, that are not known here.
+const UNEXPECTED: i64 = -2147418113;
+
 /// Part of a test: from one step to another, both included, by their positions from the outside in. No position,
 /// from the beginning or to the end.
 #[derive(Clone, Copy, Debug, Default)]
@@ -32,7 +35,7 @@ impl<'a> Part<'a> {
             for (depth, i) in at.iter().enumerate() {
                 let shown = || at.iter().map(usize::to_string).collect::<Vec<_>>().join("/");
                 let op = list.get(*i).ok_or_else(|| format!("the test has no step {}", shown()))?;
-                if depth + 1 < at.len() && matches!(op.kind, Kind::While(_) | Kind::For { .. }) {
+                if depth + 1 < at.len() && matches!(op.kind, Kind::While(_) | Kind::For { .. } | Kind::DataLoop { .. }) {
                     return Err(format!("the step {} is inside a loop: {what} at the loop", shown()));
                 }
                 list = &op.children;
@@ -74,6 +77,7 @@ pub fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) 
     match done {
         Ok(()) => Ok(Value::Empty),
         Err(Flow::Exit) => Ok(frame.map_or(Value::Empty, |f| f.last)),
+        Err(Flow::Jump(label)) => fail(format!("{name}: there is no label '{label}'")),
         Err(e) => Err(e),
     }
 }
@@ -97,9 +101,16 @@ fn value(rt: &Runtime, a: &Arg) -> Res<Value> {
         Arg::Missing => Ok(Value::Empty),
         Arg::Expr(e) => rt.eval(e),
         Arg::LastResult => Ok(frame(rt, |f| f.last.clone())),
+        Arg::Column(of, name) => match value(rt, of)? {
+            Value::Obj(rows) => rows.invoke(rt, "Value", &[Value::str(name)]),
+            _ => fail(format!("the variable with the column '{name}' has no data")),
+        },
         Arg::Parameter(n) => frame(rt, |f| f.params.get(&n.to_lowercase()).cloned()).ok_or_else(|| Flow::Error(format!("the parameter '{n}' does not exist"))),
         Arg::ProjectVariable(n) => {
             rt.variables.borrow().get(&n.to_lowercase()).cloned().ok_or_else(|| Flow::Error(format!("the project variable '{n}' does not exist")))
+        }
+        Arg::SuiteVariable(n) => {
+            rt.suite.variables.borrow().get(&n.to_lowercase()).cloned().ok_or_else(|| Flow::Error(format!("the suite variable '{n}' does not exist")))
         }
         Arg::Variable(n) => {
             let key = n.to_lowercase();
@@ -184,7 +195,29 @@ fn block(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
     done
 }
 
+/// Where a label is: among these steps or inside of any of them. TestComplete goes in without looking at the condition, and does what is left of those
+/// steps once, though they are in a loop.
+fn label(ops: &[Op], name: &str) -> Option<Vec<usize>> {
+    let own = |l: &str| l.trim().eq_ignore_ascii_case(name.trim());
+    ops.iter().position(|o| matches!(&o.kind, Kind::Label(l) if own(l))).map(|i| vec![i])
+        .or_else(|| ops.iter().enumerate().find_map(|(i, o)| Some([vec![i], label(&o.children, name)?].concat())))
+}
+
+/// The steps in their order, and again from a label when there is a jump to one of them.
 fn steps(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
+    let mut from: Vec<usize> = part.from.to_vec();
+    loop {
+        match in_order(rt, ops, Part { from: &from, to: part.to }) {
+            Err(Flow::Jump(to)) => match label(ops, &to) {
+                Some(at) => from = at,
+                None => return Err(Flow::Jump(to)),
+            },
+            done => return done,
+        }
+    }
+}
+
+fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
     // An "Else" follows its "If" as a sibling, sometimes with comments in between.
     let mut taken = true;
     let mut pending: Option<Flow> = None;
@@ -193,17 +226,32 @@ fn steps(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
         if part.to.first().is_some_and(|last| i > *last) {
             break;
         }
-        if rt.log.ends() {
-            return Err(Flow::Stop { all: false });
-        }
+        rt.over()?;
         rt.log.step(i);
-        if !(pending.is_some() && !matches!(op.kind, Kind::Finally)) {
-            let quiet = matches!(op.kind, Kind::Comment | Kind::Indicator) || matches!(op.kind, Kind::Else) && taken;
+        // Only what has gone wrong is caught: neither the end of the test nor that of the run.
+        let caught = matches!(op.kind, Kind::Catch(_)) && matches!(pending, Some(Flow::Error(_)));
+        if pending.is_none() || caught || matches!(op.kind, Kind::Finally) {
+            let quiet = matches!(op.kind, Kind::Comment | Kind::Indicator) || matches!(op.kind, Kind::Else) && taken || matches!(op.kind, Kind::Catch(_)) && !caught;
             debug::before(rt, || rt.log.steps.borrow().last().map_or(debug::Place::Step(String::new(), vec![]), |(t, p)| debug::Place::Step(t.to_lowercase(), p.clone())), quiet, &mut Here(rt))?;
         }
         let part = part.inside(i);
         // Those that contain the first step are entered whatever their condition says, and so is an "Else" chosen as such.
         let begins = first == Some(i) && (!part.from.is_empty() || matches!(op.kind, Kind::Else));
+        if let Kind::Catch(what) = op.kind {
+            // A test that begins inside of it goes in without anything to catch.
+            if caught || begins {
+                if let Some(Flow::Error(m)) = pending.take() {
+                    // What `Catch` leaves for the next step.
+                    frame(rt, |f| f.last = match what {
+                        0 => Value::Int(UNEXPECTED),
+                        2 => Value::str(format!("Exception({UNEXPECTED}) \n{m}")),
+                        _ => Value::str(&m),
+                    });
+                }
+                block(rt, &op.children, part)?;
+            }
+            continue;
+        }
         if let Kind::Finally = op.kind {
             block(rt, &op.children, part)?;
             if let Some(e) = pending.take() {
@@ -240,15 +288,31 @@ fn steps(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
                 }
                 taken = true;
             }
-            Kind::Try => pending = block(rt, &op.children, part).err(),
+            // A jump leaves without the `Finally`, as in TestComplete.
+            Kind::Try => pending = match block(rt, &op.children, part) {
+                Err(Flow::Jump(to)) => return Err(Flow::Jump(to)),
+                done => done.err(),
+            },
+            Kind::While(_) | Kind::For { .. } | Kind::DataLoop { .. } if begins => block(rt, &op.children, part)?,
             Kind::Group(name) => {
-                rt.log.push_folder(name);
+                let opened = rt.open_folder(name);
                 let done = block(rt, &op.children, part);
-                rt.log.pop_folder();
+                if opened {
+                    rt.close_folder();
+                }
                 done?;
             }
+            Kind::GroupTime(args) => {
+                let (most, what) = (named(rt, args, "MaxExecTime")?.to_int()?, named(rt, args, "OperationName")?.text());
+                let begun = std::time::Instant::now();
+                block(rt, &op.children, part)?;
+                let (now, what) = (begun.elapsed().as_millis() as i64, if what.is_empty() { most.to_string() } else { what });
+                frame(rt, |f| f.last = Value::Empty);
+                rt.log.as_testcomplete(|| Some(format!("The checkpoint '{what}' for the performance counter 'GroupCounter1' {}", if now <= most { "passed." } else { "failed. See Details for additional information." })));
+                rt.note(if now <= most { Level::Checkpoint } else { Level::Error }, format!("{what}: {now} ms in the group, of {most} at most"), "");
+            }
             // The wait is for the object of the step, not for the steps inside.
-            Kind::Keyword { .. } | Kind::While(_) | Kind::For { .. } => step(rt, op)?,
+            Kind::Keyword { .. } | Kind::While(_) | Kind::For { .. } | Kind::DataLoop { .. } => step(rt, op)?,
             _ => waiting(rt, op.wait, || step(rt, op))?,
         }
     }
@@ -281,7 +345,26 @@ fn object_is(rt: &Runtime, o: &Value, check: ObjectCheck) -> Res<bool> {
 
 fn step(rt: &Runtime, op: &Op) -> Res<()> {
     match &op.kind {
-        Kind::Comment | Kind::Indicator => {}
+        Kind::Comment | Kind::Indicator | Kind::Label(_) => {}
+        Kind::Plain(what, args) => {
+            let v = crate::steps::run(rt, what, args.iter().map(|a| Ok((a.name.as_str(), value(rt, &a.arg)?))).collect::<Res<Vec<_>>>()?)?;
+            frame(rt, |f| f.last = v);
+        }
+        Kind::GoTo(label) => return Err(Flow::Jump(label.clone())),
+        Kind::DataLoop { rows, from, to } => {
+            let Value::Obj(rows) = value(rt, rows)? else { return fail("the loop needs a variable that is a table") };
+            let ask = |what: &str| rows.invoke(rt, what, &[]);
+            ask("Reset")?;
+            let mut at = 1;
+            while !ask("IsEOF")?.truthy()? && to.is_none_or(|t| at <= t) {
+                rt.over()?;
+                if at >= *from {
+                    block(rt, &op.children, Part::default())?;
+                }
+                ask("Next")?;
+                at += 1;
+            }
+        }
         Kind::Action { object, method, args, menu } => {
             let args = values(rt, args)?;
             let done = (|| -> Res<Value> {
@@ -291,9 +374,37 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             match done {
                 Ok(v) => frame(rt, |f| f.last = v),
                 // Like TestComplete: a failed action is an error in the log and the test goes on.
-                Err(Flow::Error(m)) => rt.log.add(Level::Error, m, ""),
+                Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
                 Err(e) => return Err(e),
             }
+        }
+        // What is not found ends the test, unless a `Try` catches it: it is not as an action on an object that does not exist.
+        Kind::FindObject { object, wanted, action, args } => {
+            let Value::Obj(parent) = rt.eval(object)? else { return fail("the operation does not point to an object") };
+            let found = app::find_object(rt, &parent, wanted)?;
+            let args = values(rt, args)?;
+            match app::act(rt, &found, action, &args) {
+                Ok(v) => frame(rt, |f| f.last = v),
+                Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
+                Err(e) => return Err(e),
+            }
+        }
+        Kind::Screenshot(args) => {
+            let text = |n: &str| named(rt, args, n).map(|v| v.text());
+            let (message, details) = (text("MessageText")?, text("Details")?);
+            // It leaves the path of the picture. Without it, the test goes on.
+            let last = match named(rt, args, "Picture").and_then(|p| app::log_picture(rt, &p, message.clone(), details)) {
+                Err(Flow::Error(m)) => {
+                    rt.note(Level::Error, format!("the picture '{message}' could not be taken: {m}"), "");
+                    Value::Empty
+                }
+                r => r?,
+            };
+            frame(rt, |f| f.last = last);
+        }
+        Kind::LogAttributes => {
+            rt.log.add(Level::Message, "Log Attributes: the results are shown here with their usual letters and colours", "");
+            frame(rt, |f| f.last = Value::Empty);
         }
         Kind::Script { unit, routine, args } => {
             let r = rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist")))?;
@@ -310,17 +421,17 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
                     by_position[i] = Some(value(rt, &a.arg)?);
                 }
             }
-            rt.log.push_folder(test);
+            let opened = rt.open_folder(test);
             let v = run(rt, test, by_position);
-            rt.log.pop_folder();
+            if opened {
+                rt.close_folder();
+            }
             let v = v?;
             frame(rt, |f| f.last = v);
         }
         Kind::While(c) => {
             while holds(rt, c)? {
-                if rt.log.ends() {
-                    return Err(Flow::Stop { all: false });
-                }
+                rt.over()?;
                 block(rt, &op.children, Part::default())?;
             }
         }
@@ -333,13 +444,15 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
                 i += step;
             }
         }
-        Kind::SetVariable { name, project, value: v } => {
+        Kind::SetVariable { name, project, suite, value: v } => {
             let v = value(rt, v)?;
             if matches!(&v, Value::Str(t) if t.is_empty()) {
                 // Usually read from the screen: it explains the comparisons that fail afterwards.
                 rt.log.add(Level::Message, format!("the variable {name} is left empty"), "");
             }
-            if *project {
+            if *suite {
+                crate::secret::put(&mut rt.suite.variables.borrow_mut(), name.to_lowercase(), v);
+            } else if *project {
                 crate::secret::put(&mut rt.variables.borrow_mut(), name.to_lowercase(), v);
             } else {
                 set_variable(rt, name, v);
@@ -351,7 +464,7 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             match app::read_property(rt, &o, &property) {
                 Ok(actual) => compare(rt, args, &format!("{}.{property}", crate::app::shown(rt, &*o)), &actual, Level::Checkpoint)?,
                 Err(Flow::Error(m)) => {
-                    rt.log.add(Level::Error, m, "");
+                    rt.note(Level::Error, m, "");
                     frame(rt, |f| f.last = Value::Bool(false));
                 }
                 Err(e) => return Err(e),
@@ -360,13 +473,13 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         Kind::CompareProperty(args) => {
             let actual = named(rt, args, "Property")?;
             // For TestComplete it is not a checkpoint.
-            compare(rt, args, "valor", &actual, Level::Message)?;
+            compare(rt, args, "value", &actual, Level::Message)?;
         }
         Kind::CheckTable(name) => {
             let ok = match check_table(rt, name) {
                 Err(Flow::Error(m)) => {
                     rt.log.as_testcomplete(|| Some(crate::said::stored("table", name, false)));
-                    rt.log.add(Level::Error, format!("table {name}: {m}"), "");
+                    rt.note(Level::Error, format!("table {name}: {m}"), "");
                     false
                 }
                 r => r?,
@@ -377,7 +490,7 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             let ok = match check_picture(rt, name, args) {
                 Err(Flow::Error(m)) => {
                     rt.log.as_testcomplete(|| Some(crate::said::stored("region", name, false)));
-                    rt.log.add(Level::Error, format!("picture {name}: {m}"), "");
+                    rt.note(Level::Error, format!("picture {name}: {m}"), "");
                     false
                 }
                 r => r?,
@@ -388,24 +501,39 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             let ok = match check_file(rt, name, args) {
                 Err(Flow::Error(m)) => {
                     rt.log.as_testcomplete(|| Some(crate::said::stored("file", name, false)));
-                    rt.log.add(Level::Error, format!("file {name}: {m}"), "");
+                    rt.note(Level::Error, format!("file {name}: {m}"), "");
                     false
                 }
                 r => r?,
             };
             frame(rt, |f| f.last = Value::Bool(ok));
         }
+        Kind::CheckXml(name, args) => {
+            let given = named(rt, args, "xmlSource")?;
+            let ok = check_xml(rt, name, &given)?;
+            frame(rt, |f| f.last = Value::Bool(ok));
+        }
         Kind::Message(kind, args) => {
             let level = [Level::Message, Level::Error, Level::Warning, Level::Event].get(*kind as usize).copied().unwrap_or(Level::Message);
             let v = values(rt, args)?;
-            rt.log.add(level, v.first().map(|v| v.text()).unwrap_or_default(), v.get(1).map(|v| v.text()).unwrap_or_default());
+            rt.note(level, v.first().map(|v| v.text()).unwrap_or_default(), v.get(1).map(|v| v.text()).unwrap_or_default());
+            frame(rt, |f| f.last = Value::Empty);
         }
-        Kind::PushFolder(args) => rt.log.push_folder(&values(rt, args)?.first().map(|v| v.text()).unwrap_or_default()),
-        Kind::PopFolder => rt.log.pop_folder(),
+        Kind::PushFolder(args) => {
+            // Its number, as the one that `Log.CreateFolder` gives.
+            let at = rt.log.results.borrow().last().map_or(0, |r| r.entries.len());
+            rt.open_folder(&values(rt, args)?.first().map(|v| v.text()).unwrap_or_default());
+            frame(rt, |f| f.last = Value::Int(at as i64));
+        }
+        Kind::PopFolder => {
+            rt.close_folder();
+            frame(rt, |f| f.last = Value::Empty);
+        }
         Kind::Delay(args) => {
             crate::status::action(|| "pause".into());
             let ms = values(rt, args)?.first().map(|v| v.to_int()).transpose()?.unwrap_or(0);
             crate::host::delay(rt, ms);
+            frame(rt, |f| f.last = Value::Empty);
         }
         Kind::Code(code) => {
             let v = rt.run_snippet(code)?;
@@ -417,13 +545,13 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         Kind::Process { name, method, index, args } => match app::act_process(rt, name, *index, method, &values(rt, args)?) {
             Ok(v) => frame(rt, |f| f.last = v),
             // As with the controls: the test goes on.
-            Err(Flow::Error(m)) => rt.log.add(Level::Error, m, ""),
+            Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
             Err(e) => return Err(e),
         },
         Kind::Stop(args) => {
             let message = named(rt, args, "ErrorMessage")?.text();
             if !message.is_empty() {
-                rt.log.add(Level::Error, message, "");
+                rt.note(Level::Error, message, "");
             }
             return Err(Flow::Stop { all: !named(rt, args, "CurrentTestOnly")?.truthy()? });
         }
@@ -432,7 +560,7 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             frame(rt, |f| f.last = v);
             return Err(Flow::Exit);
         }
-        Kind::If(_) | Kind::IfObject(..) | Kind::Else | Kind::Try | Kind::Finally | Kind::Group(_) => unreachable!("handled by block"),
+        Kind::If(_) | Kind::IfObject(..) | Kind::Else | Kind::Try | Kind::Catch(_) | Kind::Finally | Kind::Group(_) | Kind::GroupTime(_) => unreachable!("handled by block"),
     }
     Ok(())
 }
@@ -465,11 +593,11 @@ fn check_table(rt: &Runtime, name: &str) -> Res<bool> {
     let differences = table_differences(&t, &actual);
     if differences.is_empty() {
         rt.log.as_testcomplete(|| Some(crate::said::stored("table", name, true)));
-        rt.log.add(Level::Checkpoint, format!("table {name}: right"), "");
+        rt.note(Level::Checkpoint, format!("table {name}: right"), "");
     } else {
         let text = format!("table {name}: it is not the same: {}", differences.iter().take(10).cloned().collect::<Vec<_>>().join("; "));
         rt.log.as_testcomplete(|| Some(crate::said::stored("table", name, false)));
-        rt.log.add_table(text, whole_table(rt, &o, &actual));
+        rt.note_table(text, whole_table(rt, &o, &actual));
     }
     Ok(differences.is_empty())
 }
@@ -493,20 +621,54 @@ fn same_file(stored: &std::path::Path, other: &std::path::Path, allowed: i64) ->
     Ok(())
 }
 
-/// `Files` in the scripts: `Files.Report.Check(path)` and `Files.Compare(one, other)`. As in the steps, a difference is an error of the
-/// test, and what it returns says whether they are the same.
+/// `Files.Compare`, and its step: two files, or the names that they have in the project, the difference that is allowed, whether it is said and how: a
+/// warning, unless another thing is said.
+pub fn compare_files(rt: &Runtime, args: &[Value]) -> Res<Value> {
+    let given = |i: usize| args.get(i).filter(|v| !v.is_empty());
+    let at = |i: usize| {
+        let name = given(i).map(Value::text).unwrap_or_default();
+        rt.project.pictures.get(&name.to_lowercase()).cloned().unwrap_or_else(|| host::readable(rt, &name))
+    };
+    let (one, other) = (at(0), at(1));
+    let (allowed, said, how) = (given(2).map_or(Ok(0), Value::to_int)?, given(3).map_or(Ok(true), Value::truthy)?, given(4).map_or(Ok(2), Value::to_int)?);
+    let what = format!("{} and {}", one.display(), other.display());
+    // One that is not there is not a difference.
+    if let Some(lost) = [&one, &other].into_iter().find(|f| !f.is_file()) {
+        rt.log.as_testcomplete(|| Some(format!("There is no item or file named \"{}\".", lost.display())));
+        rt.note(Level::Error, format!("files {what}: {} is missing", lost.display()), "");
+        return Ok(Value::Bool(false));
+    }
+    match same_file(&one, &other, 0) {
+        Ok(()) => {
+            rt.log.as_testcomplete(|| Some("The files are the same.".into()));
+            rt.note(Level::Message, format!("files {what}: they are the same"), "");
+        }
+        Err(Flow::Error(m)) => {
+            // TestComplete calculates a number of its own from the difference, that is not known how: it is not said to be the same without knowing it.
+            let m = if allowed != 0 { format!("{m}. The HashValue {allowed} is of TestComplete, and it is not known here whether it is that of this difference") } else { m };
+            rt.log.as_testcomplete(|| Some(format!("The files \"{}\" and \"{}\" are not equal.", one.display(), other.display())));
+            if let Some(level) = [None, Some(Level::Message), Some(Level::Warning), Some(Level::Error)].get(how as usize).copied().flatten().filter(|_| said) {
+                rt.note(level, format!("files {what}: {m}"), "");
+            }
+            return Ok(Value::Bool(false));
+        }
+        Err(e) => return Err(e),
+    }
+    Ok(Value::Bool(true))
+}
+
+/// `Files` in the scripts: `Files.Report.Check(path)` and `Files.Compare(one, other)`. What `Check` finds different is an error of the test.
 pub fn files(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>> {
     if name.eq_ignore_ascii_case("compare") {
-        let at = |i: usize| host::readable(rt, &args.get(i).map(Value::text).unwrap_or_default());
-        return Some(Ok(told(rt, &format!("{} y {}", at(0).display(), at(1).display()), same_file(&at(0), &at(1), 0))));
+        return Some(compare_files(rt, args));
     }
     rt.project.pictures.contains_key(&name.to_lowercase()).then(|| Ok(Value::obj(StoredFile(name.into()))))
 }
 
 fn told(rt: &Runtime, what: &str, r: Res<()>) -> Value {
     match &r {
-        Ok(()) => rt.log.add(Level::Checkpoint, format!("file {what}: right"), ""),
-        Err(Flow::Error(m)) => rt.log.add(Level::Error, format!("file {what}: {m}"), ""),
+        Ok(()) => rt.note(Level::Checkpoint, format!("file {what}: right"), ""),
+        Err(Flow::Error(m)) => rt.note(Level::Error, format!("file {what}: {m}"), ""),
         Err(_) => {}
     }
     Value::Bool(r.is_ok())
@@ -534,12 +696,103 @@ impl Object for StoredFile {
     }
 }
 
+/// `XML.Name`.
+pub fn xmls(rt: &Runtime, name: &str) -> Option<Res<Value>> {
+    rt.project.xmls.contains_key(&name.to_lowercase()).then(|| Ok(Value::obj(StoredXml(name.into()))))
+}
+
+struct StoredXml(String);
+
+impl Object for StoredXml {
+    fn describe(&self) -> String {
+        format!("XML.{}", self.0)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        match name.to_ascii_lowercase().as_str() {
+            "name" => Ok(Value::str(&self.0)),
+            // As the documents of Windows call their text: one can be compared with another.
+            "xml" => stored_xml(rt, &self.0).map(|(text, _)| Value::str(text)),
+            "check" => check_xml(rt, &self.0, a.first().ok_or_else(|| Flow::Error("the document to be checked is missing".into()))?).map(Value::Bool),
+            _ => fail(format!("a stored XML document has no '{name}'")),
+        }
+    }
+}
+
+fn stored_xml(rt: &Runtime, name: &str) -> Res<(String, openguitest_formats::xmls::Options)> {
+    use openguitest_formats::{xml, xmls};
+    let file = rt.project.xmls.get(&name.to_lowercase()).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
+    let options = xmls::options(&xml::Doc::open(file).map_err(Flow::Error)?);
+    Ok((xml_of(&xmls::document(file))?, options))
+}
+
+/// Also those of UTF-16, that say it with their first bytes.
+fn xml_of(file: &std::path::Path) -> Res<String> {
+    let bytes = std::fs::read(file).map_err(|e| Flow::Error(format!("{}: {e}", file.display())))?;
+    let wide = |of: fn([u8; 2]) -> u16| String::from_utf16_lossy(&bytes[2..].chunks_exact(2).map(|c| of([c[0], c[1]])).collect::<Vec<_>>());
+    match bytes.get(..2) {
+        Some([0xFF, 0xFE]) => Ok(wide(u16::from_le_bytes)),
+        Some([0xFE, 0xFF]) => Ok(wide(u16::from_be_bytes)),
+        _ => openguitest_formats::xml::read_text(file).map_err(Flow::Error),
+    }
+}
+
+/// Compares a document with a stored one: by its file, its address or its object. All that is not the same is said in one error.
+fn check_xml(rt: &Runtime, name: &str, given: &Value) -> Res<bool> {
+    let begun = std::time::Instant::now();
+    let once = || {
+        let (stored, options) = stored_xml(rt, name)?;
+        let actual = match given {
+            Value::Obj(o) => o.invoke(rt, "xml", &[])?.text(),
+            v => {
+                let source = v.text();
+                if source.trim().is_empty() {
+                    return fail("it is not said with what it is compared");
+                }
+                if ["http://", "https://"].iter().any(|p| source.to_ascii_lowercase().starts_with(p)) {
+                    host::fetched(rt, &source)?
+                } else {
+                    let file = host::readable(rt, &crate::settings::expanded(&source).to_string_lossy());
+                    xml_of(&file)?
+                }
+            }
+        };
+        crate::xmlcheck::differences(&stored, &actual, options).map_err(Flow::Error)
+    };
+    let mut found = once();
+    // It may be about to be written: as TestComplete, it is looked at again until it is the same or the longest wait is over.
+    while !matches!(&found, Ok(d) if d.is_empty()) && !matches!(given, Value::Obj(_)) && begun.elapsed() < rt.config.auto_wait.get() && !rt.log.late() {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        found = once();
+    }
+    let said = |right: bool| rt.log.as_testcomplete(|| Some(format!("The XML checkpoint \"{name}\" {}", if right { "passed." } else { "failed. See Details for additional information." })));
+    said(matches!(&found, Ok(d) if d.is_empty()));
+    match found {
+        Ok(d) if d.is_empty() => {
+            rt.note(Level::Checkpoint, format!("XML {name}: right"), "");
+            Ok(true)
+        }
+        Ok(d) => {
+            let more = if d.len() > 10 { format!("; and {} more", d.len() - 10) } else { String::new() };
+            rt.note(Level::Error, format!("XML {name}: it is not the same: {}{more}", d.iter().take(10).cloned().collect::<Vec<_>>().join("; ")), d.join("\n"));
+            Ok(false)
+        }
+        Err(Flow::Error(m)) => {
+            rt.note(Level::Error, format!("XML {name}: {m}"), "");
+            Ok(false)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Compares a file with a stored one.
 fn check_file(rt: &Runtime, name: &str, args: &[Named]) -> Res<bool> {
     let path = rt.project.pictures.get(&name.to_lowercase()).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
     same_file(path, &host::readable(rt, &named(rt, args, "FileName")?.text()), named(rt, args, "AllowedDifference").and_then(|v| v.to_int()).unwrap_or(0))?;
     rt.log.as_testcomplete(|| Some(crate::said::stored("file", name, true)));
-    rt.log.add(Level::Checkpoint, format!("file {name}: right"), "");
+    rt.note(Level::Checkpoint, format!("file {name}: right"), "");
     Ok(true)
 }
 
@@ -554,7 +807,7 @@ fn check_picture(rt: &Runtime, name: &str, args: &[Named]) -> Res<bool> {
     match stored.different(&shown, colour) {
         Some(n) if n as i64 <= limit("PixelTolerance") => {
             rt.log.as_testcomplete(|| Some(crate::said::stored("region", name, true)));
-            rt.log.add(Level::Checkpoint, format!("picture {name}: right"), "");
+            rt.note(Level::Checkpoint, format!("picture {name}: right"), "");
             Ok(true)
         }
         Some(n) => fail(format!("{n} different pixels of {} ({:.1} %)", stored.width * stored.height, 100.0 * n as f64 / (stored.width * stored.height) as f64)),

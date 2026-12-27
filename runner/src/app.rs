@@ -495,14 +495,23 @@ fn front_window(rt: &Runtime) -> Option<HWND> {
 fn unexpected(rt: &Runtime, window: HWND, playback: Playback) -> Res<()> {
     let mut title = [0u16; 256];
     let n = unsafe { GetWindowTextW(window, &mut title) } as usize;
-    rt.log.add(Level::Error, format!("unexpected window: '{}' does not let the right one be used", String::from_utf16_lossy(&title[..n])), "");
+    let open = || unsafe { IsWindowVisible(window).as_bool() };
+    let said = crate::events::LogParams::new(&format!("unexpected window: '{}' does not let the right one be used", String::from_utf16_lossy(&title[..n])), "");
+    if rt.answers("OnUnexpectedWindow") {
+        rt.tell("OnUnexpectedWindow", &[("Window", Value::obj(Window(window.0 as isize))), ("LogParams", Value::Obj(said.clone()))]);
+        settle(rt);
+        // Whoever answers it may have closed it: then nothing has happened.
+        if !open() {
+            return rt.over();
+        }
+    }
+    if !said.locked.get() {
+        rt.log.add(Level::Error, said.text(), "");
+    }
     if playback.stop_unexpected {
         return Err(Flow::Stop { all: true });
     }
-    if rt.log.ends() {
-        return Err(Flow::Stop { all: false });
-    }
-    let open = || unsafe { IsWindowVisible(window).as_bool() };
+    rt.over()?;
     let key = |code: u32| {
         let to = focused(window).unwrap_or(window);
         post(to, WM_KEYDOWN, code as usize, 1);
@@ -524,7 +533,7 @@ fn unexpected(rt: &Runtime, window: HWND, playback: Playback) -> Res<()> {
             return Ok(());
         }
     }
-    rt.log.add(Level::Error, "the unexpected window cannot be closed: it is not possible to go on", "");
+    rt.note(Level::Error, "the unexpected window cannot be closed: it is not possible to go on", "");
     Err(Flow::Stop { all: playback.window_ends_run })
 }
 
@@ -552,7 +561,16 @@ fn overlapped(rt: &Runtime, spot: &Spot, at: Option<(i32, i32)>) -> Res<()> {
     let Some(over) = over else { return Ok(()) };
     let mut title = [0u16; 256];
     let n = unsafe { GetWindowTextW(over, &mut title) } as usize;
-    rt.log.add(Level::Error, format!("another window, '{}', covers the control", if n > 0 { String::from_utf16_lossy(&title[..n]) } else { window_class(over) }), "");
+    let said = crate::events::LogParams::new(&format!("another window, '{}', covers the control", if n > 0 { String::from_utf16_lossy(&title[..n]) } else { window_class(over) }), "");
+    if rt.answers("OnOverlappingWindow") {
+        rt.tell("OnOverlappingWindow", &[("Window", Value::obj(Window(own.0 as isize))), ("OverlappingWindow", Value::obj(Window(over.0 as isize))), ("LogParams", Value::Obj(said.clone()))]);
+        settle(rt);
+        // Locked, that window does not matter.
+        if said.locked.get() || !unsafe { IsWindowVisible(over).as_bool() } {
+            return rt.over();
+        }
+    }
+    rt.log.add(Level::Error, said.text(), "");
     Err(Flow::Stop { all: playback.window_ends_run })
 }
 
@@ -593,7 +611,7 @@ fn keys(rt: &Runtime, p: Place, text: &str) -> Res<()> {
     let (known, wrong) = openguitest_formats::keys::typed(text);
     wrong.into_iter().for_each(|w| {
         rt.log.as_testcomplete(|| Some(crate::said::INCOMPLETE_KEYS.into()));
-        rt.log.add(Level::Warning, w, "TestComplete does not send it either: the names of the keys are case-sensitive.");
+        rt.note(Level::Warning, w, "TestComplete does not send it either: the names of the keys are case-sensitive.");
     });
     let mut rest = known.as_str();
     while let Some(c) = rest.chars().next() {
@@ -869,7 +887,7 @@ pub fn click_menu(rt: &Runtime, o: &Rc<dyn Object>, args: &[Value]) -> Res<Value
     let place = locate(rt, o)?;
     disabled(rt, place);
     let menu = popup_menu(rt, place)?;
-    rt.log.action(|| crate::report::Action {
+    rt.action(|| crate::report::Action {
         text: format!("{}.PopupMenu.Click({})", shown(rt, &**o), args.first().map(Value::text).unwrap_or_default()), detail: format!("Object:\n{}", full_name(rt, &**o)), mark: None,
         said: Some(crate::said::menu(&args.first().map(Value::text).unwrap_or_default())),
     });
@@ -885,7 +903,7 @@ fn disabled(rt: &Runtime, p: Place) {
     if is(rt, p, &[Kind::Button]) && get(rt, o, "Enabled", &[]).is_ok_and(|v| v.same(&Value::Bool(false))) {
         let caption = get(rt, o, "Caption", &[]).map(|v| v.text()).unwrap_or_default();
         rt.log.as_testcomplete(|| Some(crate::said::disabled(&menu_text(&caption))));
-        rt.log.add(Level::Warning, format!("the button '{}' is disabled", menu_text(&caption)), "");
+        rt.note(Level::Warning, format!("the button '{}' is disabled", menu_text(&caption)), "");
     }
 }
 
@@ -954,7 +972,7 @@ pub fn log_picture(rt: &Runtime, what: &Value, text: String, detail: String) -> 
         made = if any.is::<Desktop>() { of_desktop(rt)? } else { picture_of(rt, o)? };
         &made
     };
-    Ok(Value::str(rt.log.add_picture(text, detail, picture)))
+    Ok(Value::str(rt.note_picture(text, detail, picture)))
 }
 
 /// How a control, or a part of it, is seen now.
@@ -1390,7 +1408,7 @@ pub fn note(rt: &Runtime, me: &dyn Object, place: Option<Placed>, name: &str, a:
     if !ACTIONS.contains(&low.as_str()) && !["close", "setfocus"].contains(&low.as_str()) {
         return;
     }
-    rt.log.action(|| {
+    rt.action(|| {
         let place = place.map(|p| p.0);
         // What is typed is said, unless the box hides it.
         let typed = ["settext", "keys"].contains(&low.as_str());
@@ -1743,12 +1761,13 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
             return Ok(found.map_or_else(|| missing(arg(0).text()), |h| Value::obj(Window(h.0 as isize))));
         }
         "find" | "findchild" if foreign(rt) || matches!(p, Place::Seen(_)) => {
-            return Ok(match seen::with_property(rt, p, &arg(0).text(), &arg(1).text())? {
+            let wanted = conditions(&arg(0), &arg(1))?;
+            return Ok(match seen::with_properties(rt, Some(p), &wanted)? {
                 Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
-                _ => missing(format!("{} = {}", arg(0).text(), arg(1).text())),
+                _ => missing(told(&wanted)),
             });
         }
-        "find" | "findchild" => return find_child(rt, Some(p), &arg(0).text(), &arg(1).text()),
+        "find" | "findchild" => return find_child(rt, Some(p), &conditions(&arg(0), &arg(1))?),
         // The item with the focus, which in a list without a selection is not the selected one.
         "wfocus" if is(rt, p, &[Kind::ListBox]) => {
             return Ok(Value::Int(send(describe(rt, p)?.window, LB_GETCARETINDEX, 0, 0) as i32 as i64));
@@ -1835,28 +1854,61 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
 }
 
 /// First control, at any depth, whose property has the value.
-fn find_child(rt: &Runtime, from: Option<Place>, property: &str, wanted: &str) -> Res<Value> {
+/// What `FindChild` is asked for: the name of a property and its value, or a list of each.
+fn conditions(names: &Value, values: &Value) -> Res<Vec<(String, String)>> {
+    let list = |v: &Value| match v {
+        Value::List(l) => l.iter().map(Value::text).collect(),
+        v => vec![v.text()],
+    };
+    let (names, values): (Vec<String>, Vec<String>) = (list(names), list(values));
+    if names.len() != values.len() {
+        return fail(format!("{} properties and {} values: each one needs its own", names.len(), values.len()));
+    }
+    Ok(names.into_iter().zip(values).collect())
+}
+
+fn told(wanted: &[(String, String)]) -> String {
+    wanted.iter().map(|(n, v)| format!("{n} = {v}")).collect::<Vec<_>>().join(", ")
+}
+
+/// What the step "Find Object" looks for, waiting for it as for any other object.
+pub fn find_object(rt: &Runtime, parent: &Rc<dyn Object>, wanted: &[(String, String)]) -> Res<Rc<dyn Object>> {
+    let list = |f: fn(&(String, String)) -> &String| Value::List(Rc::new(wanted.iter().map(|w| Value::str(f(w))).collect()));
+    let asked = [list(|w| &w.0), list(|w| &w.1)];
+    let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());
+    loop {
+        if let Value::Obj(o) = parent.invoke(rt, "FindChild", &asked)? && !o.as_any().is::<Missing>() {
+            return Ok(o);
+        }
+        if Instant::now() >= limit || rt.log.late() {
+            return fail(format!("{} has nothing with {}", parent.describe(), told(wanted)));
+        }
+        pause();
+    }
+}
+
+fn find_child(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Value> {
     let children = |o: Val| ask(rt, vec![s("children"), o]).map(|v| v.list().to_vec());
     let mut level = children(match from { Some(Place::Delphi(o)) => Val::Obj(o), _ => Val::Nil })?;
     while !level.is_empty() {
         let mut next = Vec::new();
         for c in level {
             let Val::Obj(o) = c else { continue };
-            if get(rt, o, property, &[]).is_ok_and(|v| matches_pattern(wanted, &v.text())) {
+            if wanted.iter().all(|(property, wanted)| get(rt, o, property, &[]).is_ok_and(|v| matches_pattern(wanted, &v.text()))) {
                 return Ok(Value::obj(Native(o)));
             }
             next.extend(children(Val::Obj(o))?);
         }
         level = next;
     }
-    Ok(missing(format!("{property} = {wanted}")))
+    Ok(missing(told(wanted)))
 }
 
 fn assign(rt: &Runtime, me: &dyn Object, name: &str, a: &[Value], value: Value) -> Res<()> {
     finish(rt);
     let p = locate_ref(rt, me)?;
     let text = matches!(value, Value::Str(_));
-    rt.log.action(|| {
+    rt.action(|| {
         let spot = describe(rt, p).ok().filter(|s| s.width > 0 && s.height > 0);
         crate::report::Action {
             text: format!("{}.{name} = {}", shown(rt, me), if text && hides(rt, p) { "…".into() } else { value.text() }), detail: format!("Object:\n{}", full_name(rt, me)),
@@ -2077,7 +2129,8 @@ impl Process {
     fn close(&self, rt: &Runtime, time: Duration) {
         finish(rt);
         let Some(pid) = self.open() else { return };
-        for h in windows_of_process(pid) {
+        // Only to one: with two orders, a program that asks whether to close would ask it twice.
+        if let Some(h) = main_window(pid) {
             post(h, WM_CLOSE, 0, 0);
         }
         process::ends(pid, rt.config.patient(time));
@@ -2140,9 +2193,29 @@ impl Object for Process {
             }
             "find" | "findchild" => {
                 self.reach(rt)?;
-                return find_child(rt, None, &arg(0).text(), &arg(1).text());
+                let wanted = conditions(&arg(0), &arg(1))?;
+                if !foreign(rt) {
+                    return find_child(rt, None, &wanted);
+                }
+                return Ok(match seen::with_properties(rt, None, &wanted)? {
+                    Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
+                    Some(Place::Window(h)) => Value::obj(Window(h)),
+                    _ => missing(told(&wanted)),
+                });
             }
             "refresh" => {}
+            "index" => {
+                let own = self.open();
+                let same = process::all().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(process::name_of(&self.name)));
+                return Ok(Value::Int(same.map(|p| Some(p.0)).position(|p| p == own).map_or(1, |i| i as i64 + 1)));
+            }
+            _ if process::KNOWN.contains(&low.as_str()) => {
+                let pid = self.open().unwrap_or(0);
+                return process::said(pid, &low).map(|s| match s {
+                    process::Said::Text(t) => Value::str(t),
+                    process::Said::Number(n) => Value::Int(n),
+                }).map_err(|e| Flow::Error(format!("{}.{name}: {e}", self.name)));
+            }
             _ => return fail(format!("the process {} has no '{name}'", self.name)),
         }
         Ok(Value::Empty)
@@ -2153,7 +2226,8 @@ impl Object for Process {
 const CLOSING: Duration = Duration::from_secs(5);
 
 /// What a process can do here.
-pub const OF_PROCESS: [&str; 15] = [
+pub const OF_PROCESS: [&str; 27] = [
+    "path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "index", "memusage", "priority", "processtype", "threadcount", "username",
     "close", "terminate", "exists", "waitproperty", "name", "fullname", "processname", "window", "find", "findchild", "vclobject", "uiaobject", "winformsobject", "wpfobject", "refresh",
 ];
 
@@ -2190,17 +2264,23 @@ pub fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             }
             Ok(Value::obj(p))
         }
-        "findchild" | "find" if arg(0).eq_ignore_ascii_case("ProcessName") => {
-            let found = process::all().into_iter().find(|(_, n)| matches_pattern(&arg(1), n));
-            Ok(found.map_or_else(|| missing(arg(1)), |(pid, name)| Value::obj(Process { name, pid: Some(pid) })))
-        }
+        // The programs that are open: what is not a property of one of them is not found.
+        "findchild" | "find" => conditions(a.first().unwrap_or(&Value::Empty), a.get(1).unwrap_or(&Value::Empty)).map(|wanted| {
+            let found = process::all().into_iter().map(|(pid, name)| Process { name, pid: Some(pid) }).find(|p| {
+                // Its name goes first: asking the rest to all of them takes long.
+                let (names, others): (Vec<_>, Vec<_>) = wanted.iter().partition(|w| w.0.eq_ignore_ascii_case("ProcessName"));
+                names.iter().all(|w| matches_pattern(&w.1, &p.name)) && others.iter().all(|(n, v)| OF_PROCESS.contains(&n.to_ascii_lowercase().as_str()) && !["close", "terminate"].contains(&n.to_ascii_lowercase().as_str())
+                    && p.invoke(rt, n, &[]).is_ok_and(|x| matches_pattern(v, &x.text())))
+            });
+            found.map_or_else(|| missing(told(&wanted)), Value::obj)
+        }),
         "desktop" => Ok(Value::obj(Desktop)),
         "keys" => {
             // To the window in use.
             let top = windows_of(rt, None).into_iter().next();
             match top {
                 Some(h) => {
-                    rt.log.action(|| crate::report::Action { text: format!("Sys.Keys({})", arg(0)), ..Default::default() });
+                    rt.action(|| crate::report::Action { text: format!("Sys.Keys({})", arg(0)), ..Default::default() });
                     crate::secret::typed(a.first().unwrap_or(&Value::Empty)).and_then(|t| keys(rt, Place::Window(h.0 as isize), &t)).map(|_| rest(rt)).map(|_| Value::Empty)
                 }
                 None => fail("the application is not running"),
@@ -2295,7 +2375,7 @@ pub fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value> {
     let how = if parameters.is_empty() { String::new() } else { format!(" with {parameters}") };
     rt.log.as_testcomplete(|| Some(crate::said::started(&exe.display().to_string(), &parameters)));
     // For TestComplete it is a message.
-    rt.log.add(Level::Message, format!("{process} running{how} (process {pid}){}", if before { ". Another one was open already" } else { "" }), "");
+    rt.note(Level::Message, format!("{process} running{how} (process {pid}){}", if before { ". Another one was open already" } else { "" }), "");
     // Another program does not take the place of the one that is being tested; and, if it is one that opens it, it may still come.
     if tested && !before {
         use_program(rt, agent);
@@ -2315,10 +2395,10 @@ fn run_script(rt: &Runtime, script: &Path, parameters: &str, work: &Path) -> Res
     }
     let work = if work.is_dir() { work } else { Path::new("") };
     let opened = process::Opened::new(&format!("cmd.exe /c \"\"{}\" {parameters}\"", script.display()), work, NEW_CONSOLE).map_err(|e| Flow::Error(format!("{}: {e}", script.display())))?;
-    rt.log.add(Level::Event, format!("{} running", script.display()), "");
+    rt.note(Level::Event, format!("{} running", script.display()), "");
     match opened.code(rt.config.patient(rt.config.auto_wait.get())) {
         Some(0) => {}
-        Some(code) => rt.log.add(Level::Warning, format!("{} ended with code {}", script.display(), code as i32), ""),
+        Some(code) => rt.note(Level::Warning, format!("{} ended with code {}", script.display(), code as i32), ""),
         None => rt.log.add(Level::Message, format!("{} is still running", script.display()), ""),
     }
     Ok(())

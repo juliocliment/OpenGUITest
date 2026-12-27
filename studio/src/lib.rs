@@ -17,4 +17,4 @@ pub mod tclog;
 pub mod trace;
 pub mod updates;
 
-pub use openguitest_formats::{apps, around, create, describe, edit, keys, keyword, lang, lists, mapping, namemap, properties, regions, rename, script, steps, suite, syntax, table, xml};
+pub use openguitest_formats::{apps, around, complete, create, describe, edit, events, keys, keyword, lang, lists, mapping, namemap, properties, regions, rename, rows, script, steps, suite, syntax, table, xml, xmls};

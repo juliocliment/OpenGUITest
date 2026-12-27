@@ -62,6 +62,10 @@ fn of(v: &Value) -> Option<&Password> {
     }
 }
 
+pub fn is(v: &Value) -> bool {
+    of(v).is_some()
+}
+
 /// What has to be typed for a value.
 pub fn typed(v: &Value) -> Res<String> {
     of(v).map_or_else(|| Ok(v.text()), Password::open)

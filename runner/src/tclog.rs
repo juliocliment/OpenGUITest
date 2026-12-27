@@ -3,7 +3,7 @@
 //!   .tclogx  a ZIP with `Description.tcLog`, the totals, and `Summary.dat`, the projects and tests
 //!   .htmlx   a ZIP with the page it shows, `index.htm`, and its pictures
 
-use crate::report::{Entry, Level, Log, Source, TestResult};
+use crate::report::{Entry, Level, Link, Log, Source, TestResult};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -14,7 +14,7 @@ fn status(r: &TestResult) -> usize {
 
 /// These files have no state for it, and leaving it out or right would hide it: with a warning.
 fn not_run((project, name): &(String, String)) -> TestResult {
-    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None };
+    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, link: None };
     TestResult { project: project.clone(), name: name.clone(), source: Source::default(), begun: crate::dates::now(), seconds: 0.0, entries: vec![warning] }
 }
 
@@ -158,6 +158,7 @@ pub struct Keeper {
     /// File of each test. Those that have ended are not written again.
     tests: Vec<String>,
     pictures: HashMap<String, String>,
+    files: usize,
     done: usize,
 }
 
@@ -170,7 +171,7 @@ impl Keeper {
         let of = key_of(suite);
         Keeper {
             whole: suite.extension().is_some_and(|e| e.eq_ignore_ascii_case("pjs")), suite: suite.into(), folder: if together { results.into() } else { home.join(stamp(begun)) }, key: new_id(), of: of.unwrap_or_else(|| NOTHING.into()), id: new_id(), begun,
-            tests: vec![], pictures: HashMap::new(), done: 0,
+            tests: vec![], pictures: HashMap::new(), files: 0, done: 0,
         }
     }
 
@@ -196,17 +197,32 @@ impl Keeper {
         own
     }
 
+    /// A file of the results, next to the log and called as those of TestComplete.
+    fn file(&mut self, name: &str, results: &Path) -> String {
+        let own = format!("File{}{}", self.files, Path::new(name).extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy())));
+        self.files += 1;
+        let (from, to) = (results.join(name), self.folder.join(&own));
+        // Another program may change the first one: it is a copy.
+        let _ = std::fs::copy(from, to);
+        own
+    }
+
     fn message(&mut self, r: &TestResult, i: usize, owner: Option<usize>, results: &Path) -> String {
         let e: &Entry = &r.entries[i];
+        let seen = e.picture.as_ref().map(|p| self.picture(p, results, e.mark.is_some()));
         let level = if e.level == Level::Folder {
             // A folder looks as the worst that it has.
             let inside = r.entries[i + 1..].iter().take_while(|x| x.depth > e.depth);
             inside.map(|x| match x.level { Level::Error => 3, Level::Warning => 2, _ => 0 }).max().unwrap_or(0)
         } else {
-            match e.level { Level::Event => 1, Level::Warning => 2, Level::Error => 3, Level::Checkpoint => 7, _ => 0 }
+            match e.level { _ if e.link.is_some() => 5, Level::Message if seen.is_some() && e.mark.is_none() => 4, Level::Event => 1, Level::Warning => 2, Level::Error => 3, Level::Checkpoint => 7, _ => 0 }
         };
         let when = r.begun + e.at / 86400.0;
-        let seen = e.picture.as_ref().map(|p| self.picture(p, results, e.mark.is_some()));
+        let link = match &e.link {
+            Some(Link::File(f)) => self.file(f, results),
+            Some(Link::To(to)) => to.clone(),
+            None => String::new(),
+        };
         let mut out = String::new();
         // With what was done and where, that is drawn on the picture.
         if let (Some(m), Some(p)) = (&e.mark, &seen) {
@@ -225,8 +241,8 @@ impl Keeper {
         };
         let alone = seen.filter(|_| e.mark.is_none()).unwrap_or_default();
         out += &[
-            prp("linkmessage", 'S', ""), prp("picture", 'S', &alone), prp("message", 'S', text), prp("remarks", 'S', &remarks), prp("link", 'S', ""), prp("unit id", 'I', 0), prp("child index", 'I', -1),
-            prp("priority", 'I', 300), prp("owner id", 'I', owner.map_or(-1, |o| o as i64)), prp("type", 'I', level), prp("pictype", 'I', if alone.is_empty() { 0 } else { 2 }), prp("as html", 'B', 0),
+            prp("linkmessage", 'S', if let Some(Link::To(to)) = &e.link { to } else { "" }), prp("picture", 'S', &alone), prp("message", 'S', text), prp("remarks", 'S', &remarks), prp("link", 'S', &link), prp("unit id", 'I', 0), prp("child index", 'I', -1),
+            prp("priority", 'I', 300), prp("owner id", 'I', owner.map_or(-1, |o| o as i64)), prp("type", 'I', level), prp("pictype", 'I', if alone.is_empty() || level == 4 { 0 } else { 2 }), prp("as html", 'B', 0),
             prp("date", 'D', when), prp("id", 'I', i), prp("line no", 'I', 1),
         ].concat();
         node(&format!("message {i}"), &out)
@@ -492,7 +508,7 @@ fn crc(data: &[u8]) -> u32 {
 }
 
 /// ZIP without compression.
-fn zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+pub fn zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     let (mut out, mut directory) = (Vec::new(), Vec::new());
     for (name, data) in entries {
         let at = out.len() as u32;

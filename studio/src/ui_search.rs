@@ -44,6 +44,8 @@ pub(super) fn look_of(of: Of) -> (&'static str, Color32, &'static str) {
         Of::Plan => (icon::PROJECT, look().warn, t!("execution plan")),
         Of::Programs(_) => (icon::APPS, look().accent, t!("programs")),
         Of::Regions(_) => (icon::PICTURE, look().accent, t!("pictures")),
+        Of::Files(_) => (icon::PAGE, look().accent, t!("files")),
+        Of::Events(_) => (icon::ACT, look().accent, t!("events")),
     }
 }
 
@@ -454,7 +456,7 @@ impl Studio {
                 let i = x.files(kind).iter().position(|f| file_id(&f.path) == file)?;
                 Some(if kind == ListKind::Keywords { Chosen::Keyword(p, i) } else { Chosen::Part(p, kind, i) })
             }),
-            Of::Programs(_) | Of::Regions(_) => projects().find_map(|(p, x)| Some(Chosen::Extra(p, x.extras.iter().position(|e| file_id(&e.path) == file)?))),
+            Of::Programs(_) | Of::Regions(_) | Of::Files(_) | Of::Events(_) => projects().find_map(|(p, x)| Some(Chosen::Extra(p, x.extras.iter().position(|e| file_id(&e.path) == file)?))),
         }
     }
 }

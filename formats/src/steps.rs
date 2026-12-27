@@ -6,6 +6,7 @@ use crate::namemap::Map;
 use crate::suite::{Listed, Project};
 use crate::syntax::{self, Expr, Literal, Unit};
 use crate::xml::{Doc, escape};
+use std::collections::HashMap;
 use std::path::Path;
 
 const TEMPLATES: &str = include_str!("templates.xml");
@@ -14,7 +15,7 @@ const TEMPLATES: &str = include_str!("templates.xml");
 /// Identifier, name in TestComplete and what it does.
 pub type Offer = (&'static str, &'static str, &'static str);
 
-pub const MENU: [(&str, &[Offer]); 5] = [
+pub const MENU: [(&str, &[Offer]); 6] = [
     (n!("On-screen action"), &[
         ("click", "Click", n!("Click¦grid")), ("button", "ClickButton", n!("Press a button")), ("double-click", "DblClick", n!("Double-click¦grid")), ("write", "SetText", n!("Type a text")),
         ("keys", "Keys", n!("Press keys¦menu")), ("choose", "ClickItem", n!("Choose an item")), ("check-box", n!("ClickButton with state"), n!("Check a check box")), ("tab", "ClickTab", n!("Open a tab")),
@@ -24,38 +25,66 @@ pub const MENU: [(&str, &[Offer]); 5] = [
         ("focus", "SetFocus", n!("Set the focus")), ("unfocus", "RemoveFocus", n!("Remove the focus")), ("clear", "Clear", n!("Empty it")), ("set-checked", "SetChecked", n!("Check or uncheck")),
         ("front", "BringToFront", n!("Bring to the front")), ("activate", "Activate", n!("Activate the window")), ("close", "Close", n!("Close the window")),
         ("wait-property", "WaitProperty", n!("Wait for a property")),
-        ("run-app", "Run TestedApp", n!("Open a program of the project")),
+        ("run-app", "Run TestedApp", n!("Open a program of the project")), ("close-process", "Close Process", n!("Close a program")),
+        ("find-object", "Find Object", n!("Look for an object by its properties")),
     ]),
-    (n!("Check¦group"), &[("check-property", "Property Checkpoint", n!("Check a property")), ("check-table", "Table Checkpoint", n!("Compare with a table")), ("check-picture", "Region Checkpoint", n!("Compare with a picture"))]),
+    (n!("Check¦group"), &[("check-property", "Property Checkpoint", n!("Check a property")), ("check-table", "Table Checkpoint", n!("Compare with a table")), ("check-picture", "Region Checkpoint", n!("Compare with a picture")),
+        ("compare", "Compare Properties", n!("Compare two values")), ("check-file", "File Checkpoint", n!("Compare with a file")), ("check-xml", "XML Checkpoint", n!("Compare with an XML document"))]),
     ("Control", &[
         ("if", "If", n!("If a condition is met")), ("if-object", "If Object", n!("If an object is visible")), ("else", "Else", n!("If not")), ("while", "While", n!("While it is met")),
-        ("for", "For", n!("Repeat counting")), ("stop", "Stop Execution", n!("Stop the test")), ("return", "Return", n!("End and return a value")),
+        ("for", "For", n!("Repeat counting")), ("data-loop", "Data-Driven Loop", n!("Repeat with each row of some data")), ("label", "Label", n!("A place to jump to")), ("go-to", "Go to Label", n!("Jump to a label")), ("stop", "Stop Execution", n!("Stop the test")), ("return", "Return", n!("End and return a value")),
+        ("try", "Try", n!("Try, whatever goes wrong")), ("catch", "Catch", n!("Do only when the Try goes wrong")), ("finally", "Finally", n!("Always do, after a Try")),
     ]),
     (n!("Data and waits"), &[("set-variable", "Set Variable", n!("Store in a variable")), ("delay", "Delay", n!("Wait for some time")), ("code", "Code Snippet", n!("Run code"))]),
+    (n!("Files, requests and times"), &[
+        ("load-file", "Load from File", n!("Read a text file")),
+        ("save-file", "Save to File", n!("Write a text file")),
+        ("compare-files", "Compare Files", n!("Compare two files")),
+        ("request", "Send Request", n!("Make an HTTP request")),
+        ("counter-start", "Performance - Start", n!("Begin to count time")),
+        ("counter-check", "Performance - Check", n!("Check the time that has passed")),
+        ("counter-value", "Performance - Get Value", n!("Take the time that has passed")),
+        ("group-time", "Performance - Group Check", n!("Do some steps in less than a time")),
+        ("excel-read", "Excel - Read Value", n!("Read a cell of an Excel file")),
+        ("excel-write", "Excel - Write Value", n!("Write a cell of an Excel file")),
+        ("excel-row", "Excel - Add Row", n!("Add a row to an Excel file")),
+        ("check-excel", "Excel Checkpoint", n!("Compare with an Excel file")),
+    ]),
     (n!("Notes and log"), &[
         ("comment", "Comment", n!("Comment")), ("group", "Group", n!("Group")), ("message", "Log Message", n!("Write in the log¦menu")), ("event", "Log Event", n!("Write an event")),
         ("warning", "Log Warning", n!("Give a warning")), ("error", "Log Error", n!("Give an error")), ("open-folder", "Append Log Folder", n!("Open a log folder")),
         ("close-folder", "Pop Log Folder", n!("Close the log folder")),
+        ("screenshot", "Post Screenshot", n!("Put a picture in the log")), ("log-attributes", "Log Attributes", n!("How the messages of the log look from here on")),
     ]),
 ];
 
 /// What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on
 /// an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
-pub const KINDS: [Offer; 23] = [
+pub const KINDS: [Offer; 48] = [
     ("click", "On-Screen Action", n!("Do something in a control: click, type, choose…")),
     ("menu", "Menu Action", n!("Choose in the popup menu")),
     ("test", "Run Keyword Test", n!("Do another test")),
     ("routine", "Run Script Routine", n!("Run a script routine")),
     ("run-app", "Run TestedApp", n!("Open a program of the project")),
+    ("close-process", "Process Action", n!("Close a program, or ask something about it")),
     ("code", "Run Code Snippet", n!("Run code")),
     ("check-property", "Property Checkpoint", n!("Check a property")),
     ("check-table", "Table Checkpoint", n!("Compare with a table")),
     ("check-picture", "Region Checkpoint", n!("Compare with a picture")),
+    ("check-file", "File Checkpoint", n!("Compare with a file")),
+    ("check-xml", "XML Checkpoint", n!("Compare with an XML document")),
+    ("compare", "Compare Properties", n!("Compare two values")),
     ("if-object", "If Object", n!("If an object is visible")),
     ("if", "If ... Then", n!("If a condition is met")),
     ("else", "Else", n!("If not")),
     ("while", "While Loop", n!("While it is met")),
     ("for", "For Loop", n!("Repeat counting")),
+    ("data-loop", "Data-Driven Loop", n!("Repeat with each row of some data")),
+    ("label", "Label", n!("A place to jump to")),
+    ("go-to", "Go to Label", n!("Jump to a label")),
+    ("try", "Try", n!("Try, whatever goes wrong")),
+    ("catch", "Catch", n!("Do only when the Try goes wrong")),
+    ("finally", "Finally", n!("Always do, after a Try")),
     ("set-variable", "Set Variable Value", n!("Store in a variable")),
     ("delay", "Delay", n!("Wait for some time")),
     ("comment", "Comment", n!("Comment")),
@@ -65,7 +94,65 @@ pub const KINDS: [Offer; 23] = [
     ("close-folder", "Pop Log Folder", n!("Close the log folder")),
     ("stop", "Stop Execution", n!("Stop the test")),
     ("return", "Return", n!("End and return a value")),
+    ("load-file", "Load from File", n!("Read a text file")),
+    ("save-file", "Save to File", n!("Write a text file")),
+    ("compare-files", "Compare Files", n!("Compare two files")),
+    ("request", "Send Request", n!("Make an HTTP request")),
+    ("counter-start", "Performance - Start", n!("Begin to count time")),
+    ("counter-check", "Performance - Check", n!("Check the time that has passed")),
+    ("counter-value", "Performance - Get Value", n!("Take the time that has passed")),
+    ("group-time", "Performance - Group Check", n!("Do some steps in less than a time")),
+    ("excel-read", "Excel - Read Value", n!("Read a cell of an Excel file")),
+    ("excel-write", "Excel - Write Value", n!("Write a cell of an Excel file")),
+    ("excel-row", "Excel - Add Row", n!("Add a row to an Excel file")),
+    ("check-excel", "Excel Checkpoint", n!("Compare with an Excel file")),
+    ("find-object", "Find Object", n!("Look for an object by its properties")),
+    ("screenshot", "Post Screenshot", n!("Put a picture in the log")),
+    ("log-attributes", "Log Attributes", n!("How the messages of the log look from here on")),
 ];
+
+/// The groups of `KINDS`, with the names and the order of TestComplete.
+pub const GROUPS: [(&str, &[&str]); 8] = [
+    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "code", "find-object", "if-object"]),
+    ("Logging", &["message", "open-folder", "close-folder", "screenshot", "log-attributes"]),
+    ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "compare", "compare-files"]),
+    ("Statements", &["if", "else", "for", "while", "label", "go-to", "set-variable", "stop", "return", "try", "catch", "finally", "group"]),
+    ("Miscellaneous", &["comment", "delay"]),
+    ("Performance", &["counter-start", "counter-check", "counter-value", "group-time"]),
+    ("Data Access", &["data-loop", "load-file", "save-file", "request"]),
+    ("Excel", &["excel-read", "excel-write", "excel-row", "check-excel"]),
+];
+
+/// Each group with its kinds of step.
+pub fn groups() -> impl Iterator<Item = (&'static str, Vec<&'static Offer>)> {
+    GROUPS.iter().map(|(name, ids)| (*name, ids.iter().filter_map(|id| KINDS.iter().find(|k| k.0 == *id)).collect()))
+}
+
+/// How many of the kinds of step that are offered first there are always.
+pub const FREQUENT: usize = 10;
+
+/// The kinds of step to offer first: the last ones that were used; then, those that are more times in a test and in its suite, and at the end any other,
+/// until there are `FREQUENT`.
+pub fn frequent(last: &[String], test: &HashMap<&'static str, usize>, suite: &HashMap<&'static str, usize>) -> Vec<&'static Offer> {
+    let by_times = |times: &HashMap<&'static str, usize>| {
+        let mut all: Vec<&'static Offer> = KINDS.iter().filter(|k| times.contains_key(k.0)).collect();
+        // The order of the list, when they are the same times.
+        all.sort_by_key(|k| std::cmp::Reverse(times[k.0]));
+        all
+    };
+    let mut out: Vec<&'static Offer> = Vec::new();
+    for k in last.iter().filter_map(|id| KINDS.iter().find(|k| k.0 == id)).chain(by_times(test)).chain(by_times(suite)).chain(&KINDS) {
+        if out.len() < FREQUENT && !out.iter().any(|o| o.0 == k.0) {
+            out.push(k);
+        }
+    }
+    out
+}
+
+/// How many steps of each kind a test has.
+pub fn count_kinds(test: &crate::keyword::KeywordTest, times: &mut HashMap<&'static str, usize>) {
+    test.visit(&mut |s| if let Some(id) = kind_of(&s.kind) { *times.entry(id).or_default() += 1 });
+}
 
 /// The one of `KINDS` that a step is.
 pub fn kind_of(kind: &Kind) -> Option<&'static str> {
@@ -73,7 +160,32 @@ pub fn kind_of(kind: &Kind) -> Option<&'static str> {
         Kind::Action { .. } => "click",
         Kind::Menu => "menu",
         Kind::RunApp(_) => "run-app",
-        Kind::CheckProperty | Kind::CompareProperty => "check-property",
+        Kind::CheckProperty => "check-property",
+        Kind::CompareProperty => "compare",
+        Kind::CheckFile(_) => "check-file",
+        Kind::CheckXml(_) => "check-xml",
+        Kind::Process { .. } => "close-process",
+        Kind::FindObject { .. } => "find-object",
+        Kind::Screenshot => "screenshot",
+        Kind::LogAttributes => "log-attributes",
+        Kind::Try => "try",
+        Kind::Load => "load-file",
+        Kind::Save => "save-file",
+        Kind::CompareFiles => "compare-files",
+        Kind::Request => "request",
+        Kind::CounterStart => "counter-start",
+        Kind::CounterCheck => "counter-check",
+        Kind::CounterValue => "counter-value",
+        Kind::GroupTime => "group-time",
+        Kind::ExcelRead => "excel-read",
+        Kind::ExcelWrite => "excel-write",
+        Kind::ExcelRow => "excel-row",
+        Kind::CheckExcel(_) => "check-excel",
+        Kind::DataLoop(_) => "data-loop",
+        Kind::Label(_) => "label",
+        Kind::GoTo(_) => "go-to",
+        Kind::Catch => "catch",
+        Kind::Finally => "finally",
         Kind::CheckTable(_) => "check-table",
         Kind::CheckPicture(_) => "check-picture",
         Kind::If => "if",
@@ -104,7 +216,7 @@ pub fn named(o: &Offer) -> &'static str {
 
 /// Operations that a step on an object can do, to change one for another: those of the first group that need only the object.
 pub fn methods() -> impl Iterator<Item = &'static Offer> {
-    MENU[0].1.iter().filter(|o| !["run-app", "menu"].contains(&o.0))
+    MENU[0].1.iter().filter(|o| !["run-app", "menu", "close-process", "find-object"].contains(&o.0))
 }
 
 /// What a new step takes from the place where it is added.
@@ -118,6 +230,16 @@ pub struct Near {
     pub picture: Option<String>,
     /// First program of the project.
     pub app: Option<String>,
+    /// First file of the project.
+    pub file: Option<String>,
+    /// First XML document of the project.
+    pub xml: Option<String>,
+    /// First variable that is a table, first label, and how a new one can be called.
+    pub rows: Option<String>,
+    pub label: Option<String>,
+    pub new_label: Option<String>,
+    /// Name of the process of a program.
+    pub process: Option<String>,
 }
 
 /// A new step as text, without indentation.
@@ -133,6 +255,12 @@ pub fn create(id: &str, near: &Near) -> Result<String, String> {
         ("@name", &near.table, Some(t!("the project has no tables"))),
         ("@picture", &near.picture, Some(t!("the project has no pictures in Regions"))),
         ("@app", &near.app, Some(t!("the project has no programs in TestedApps"))),
+        ("@file", &near.file, Some(t!("the project has no files in Files"))),
+        ("@rows", &near.rows, Some(t!("the test needs first a variable with data: it is added in the \"Variables\" tab, with \"Data…\""))),
+        ("@label", &near.label, Some(t!("the test has no labels: a \"Label\" step has to be added first"))),
+        ("@new", &near.new_label.clone().or(Some("Label1".into())), None),
+        ("@xml", &near.xml, Some(t!("the project has no documents in XML"))),
+        ("@process", &near.process, Some(t!("the project has no programs in TestedApps"))),
     ] {
         if text.contains(mark) {
             let value = match (value, missing) {
@@ -144,6 +272,46 @@ pub fn create(id: &str, near: &Near) -> Result<String, String> {
         }
     }
     Ok(text)
+}
+
+/// What a step can ask to a process, as TestComplete offers it: its name, how TestComplete describes it and what it is here. Those that only say something end
+/// in `[Get]` there.
+pub const OF_PROCESS: [Offer; 14] = [
+    ("Close", "", n!("Close a program")),
+    ("Terminate", "Terminates the process.", n!("End it, without asking")),
+    ("CommandLine", "The command line passed to the process at the moment of the process creation.", n!("With which command line it was opened")),
+    ("CPUUsage", "The approximate percentage of time the CPU is currently spending for the process execution.", n!("How much of the processor it uses, in %")),
+    ("FileVersionInfo", "Specifies the version information of the executable that started the process.", n!("Version of its file")),
+    ("HandleCount", "Returns the number of used handles in the process.", n!("Handles that it has open")),
+    ("Index", "Indicates the process index among other processes started by the same application.", n!("Its number among those of the same program")),
+    ("MemUsage", "The amount of memory (in kilobytes) the process is currently using.", n!("Memory that it uses, in kB")),
+    ("Path", "The path to the executable that started the process.", n!("Path of its file")),
+    ("Priority", "Returns the process priority within the operating system.", n!("Its priority in Windows")),
+    ("ProcessName", "Returns the process name which TestComplete uses to address the process.", n!("Its name")),
+    ("ProcessType", "Specifies the code type of the process (x64 or x86).", n!("Whether it is x64 or x86")),
+    ("ThreadCount", "Returns the number of active threads in the process.", n!("Threads that it has")),
+    ("UserName", "The name of the user account that started the process.", n!("Who opened it")),
+];
+
+/// A new step on a process, that does something else than closing it.
+pub fn of_process(name: &str, action: &str) -> Result<String, String> {
+    if action.eq_ignore_ascii_case("Close") {
+        return create("close-process", &Near { process: Some(name.into()), ..Default::default() });
+    }
+    let (own, does, _) = OF_PROCESS.iter().find(|a| a.0.eq_ignore_ascii_case(action)).ok_or(t!("unknown step"))?;
+    let kind = if *own == "Terminate" { "" } else { " InvokeKind=\"1\"" };
+    Ok(format!("<Operation Type=\"{{180A2D9C-07CF-406C-A3AD-F5F88281A719}}\">\n\t<Data Description=\"{}\" Action=\"{own}\"{kind} Process=\"{}\" Index=\"1\" />\n</Operation>", escape(does), escape(name)))
+}
+
+/// A new step that looks for an object and does with it what the step `id`, of those of `methods`, does; without `id`, it asks whether it exists.
+pub fn found(id: Option<&str>, object: &str) -> Result<String, String> {
+    let near = Near { object: Some(object.into()), ..Default::default() };
+    let own = create("find-object", &near)?;
+    let Some(id) = id else { return Ok(own) };
+    let action = create(id, &near)?;
+    let list = own.find("\t\t<PropertyList>").zip(own.find("\t</Data>")).map(|(a, b)| &own[a..b]).ok_or(t!("malformed step"))?;
+    let kind = |t: &str| t.split('"').nth(1).unwrap_or("").to_string();
+    Ok(action.replacen(&kind(&action), &kind(&own), 1).replacen("\t</Data>", &format!("{list}\t</Data>"), 1))
 }
 
 /// Value for a parameter of a new step.
@@ -340,4 +508,29 @@ impl Catalog {
 /// Parameters of a test that is not open.
 pub fn declared(path: &Path) -> Result<Vec<Declared>, String> {
     Ok(crate::keyword::KeywordTest::read(&Doc::open(path)?)?.parameters)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_ones_are_the_last_used_and_then_the_usual_ones() {
+        let ids = |last: &[&str], test: &[(&'static str, usize)], suite: &[(&'static str, usize)]| {
+            let last: Vec<String> = last.iter().map(|l| l.to_string()).collect();
+            frequent(&last, &test.iter().copied().collect(), &suite.iter().copied().collect()).iter().map(|k| k.0).collect::<Vec<_>>()
+        };
+        let all = ids(&["try", "lost", "delay"], &[("delay", 9), ("click", 2), ("if", 5)], &[("click", 90), ("for", 3), ("code", 40)]);
+        assert_eq!((all.len(), &all[..6]), (FREQUENT, &["try", "delay", "if", "click", "code", "for"][..]));
+        assert_eq!(ids(&[], &[], &[]).len(), FREQUENT);
+    }
+
+    #[test]
+    fn every_kind_is_in_one_group() {
+        let mut all: Vec<&str> = GROUPS.iter().flat_map(|g| g.1).copied().collect();
+        let mut kinds: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
+        all.sort_unstable();
+        kinds.sort_unstable();
+        assert_eq!(all, kinds);
+    }
 }

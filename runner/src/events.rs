@@ -1,0 +1,413 @@
+//! `Events`: the tests and the routines of a project that answer what happens while it runs. What is written in the log goes through here, because
+//! they can change it or keep it out.
+
+use crate::keyword;
+use crate::project::Target;
+use crate::report::{Action, Due, Level, Link};
+use crate::runtime::Runtime;
+use crate::value::{Flow, Object, Res, Value, fail};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Instant;
+
+/// `LogParams`: something that is going to be written.
+#[derive(Default)]
+pub struct LogParams {
+    text: RefCell<String>,
+    more: RefCell<String>,
+    pub locked: Cell<bool>,
+    /// Its colours, its font and its priority: they are kept, and nobody follows them.
+    others: RefCell<HashMap<String, Value>>,
+}
+
+impl LogParams {
+    pub fn new(text: &str, more: &str) -> Rc<LogParams> {
+        Rc::new(LogParams { text: RefCell::new(text.into()), more: RefCell::new(more.into()), ..Default::default() })
+    }
+
+    pub fn text(&self) -> String {
+        self.text.borrow().clone()
+    }
+}
+
+impl Object for LogParams {
+    fn describe(&self) -> String {
+        "LogParams".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        let low = name.to_ascii_lowercase();
+        Ok(match low.as_str() {
+            "messagetext" | "str" => Value::str(self.text()),
+            "additionaltext" | "strex" => Value::str(self.more.borrow().clone()),
+            "locked" => Value::Bool(self.locked.get()),
+            "priority" => self.others.borrow().get(&low).cloned().unwrap_or(Value::Int(300)),
+            "color" | "fontcolor" => self.others.borrow().get(&low).cloned().unwrap_or(Value::Int(0)),
+            // An object of its own, that takes what it is given.
+            "fontstyle" => self.others.borrow_mut().entry(low).or_insert_with(|| Value::obj(Facts { name: "FontStyle", of: Default::default(), open: true })).clone(),
+            _ => return fail(format!("LogParams has no '{name}'")),
+        })
+    }
+    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        let low = name.to_ascii_lowercase();
+        match low.as_str() {
+            "messagetext" | "str" => *self.text.borrow_mut() = value.text(),
+            "additionaltext" | "strex" => *self.more.borrow_mut() = value.text(),
+            "locked" => self.locked.set(value.truthy()?),
+            "priority" | "color" | "fontcolor" | "fontstyle" => drop(self.others.borrow_mut().insert(low, value)),
+            _ => return fail(format!("LogParams has no '{name}'")),
+        }
+        Ok(())
+    }
+}
+
+/// An object with what it is given: `Sender`, or what is known of a test.
+struct Facts {
+    name: &'static str,
+    of: RefCell<HashMap<String, Value>>,
+    /// It can be given more.
+    open: bool,
+}
+
+fn facts(name: &'static str, of: &[(&str, Value)]) -> Value {
+    Value::obj(Facts { name, of: RefCell::new(of.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect()), open: false })
+}
+
+/// `LogFileParams`: where a file comes from and where it is going to be kept.
+fn file_params(source: &str, copy: Option<std::path::PathBuf>) -> Value {
+    let of = [("sourcefilename", Value::str(source)), ("destfilename", Value::str(copy.map(|c| c.display().to_string()).unwrap_or_default()))];
+    Value::obj(Facts { name: "LogFileParams", of: RefCell::new(of.into_iter().map(|(n, v)| (n.to_string(), v)).collect()), open: true })
+}
+
+impl Object for Facts {
+    fn describe(&self) -> String {
+        self.name.into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        match self.of.borrow().get(&name.to_lowercase()) {
+            Some(v) => Ok(v.clone()),
+            None if self.open => Ok(Value::Bool(false)),
+            None => fail(format!("{} has no '{name}'", self.name)),
+        }
+    }
+    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        if !self.open {
+            return fail(format!("{}: '{name}' cannot be assigned", self.name));
+        }
+        self.of.borrow_mut().insert(name.to_lowercase(), value);
+        Ok(())
+    }
+}
+
+/// `Params` of `OnTimeout`.
+struct TimeoutParams {
+    source: &'static str,
+    name: String,
+    stops: Cell<bool>,
+}
+
+impl Object for TimeoutParams {
+    fn describe(&self) -> String {
+        "Params".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        Ok(match name.to_ascii_lowercase().as_str() {
+            "source" => Value::str(self.source),
+            "name" => Value::str(&self.name),
+            "break" => Value::Bool(self.stops.get()),
+            _ => return fail(format!("Params has no '{name}'")),
+        })
+    }
+    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        if !name.eq_ignore_ascii_case("break") {
+            return fail(format!("Params: '{name}' cannot be assigned"));
+        }
+        self.stops.set(value.truthy()?);
+        Ok(())
+    }
+}
+
+/// A test case that has begun: where it is in the log.
+pub struct Case {
+    name: String,
+    from: usize,
+    begun: Instant,
+}
+
+/// How many times an event can be answered inside of its own handler: as in TestComplete, then the run ends.
+const DEEPEST: usize = 10;
+
+/// What the events of a run need to remember.
+#[derive(Default)]
+pub struct Events {
+    /// Those that are being answered, the outermost first.
+    busy: RefCell<Vec<String>>,
+    /// A handler has called `Runner.Stop`: the test ends at its next step.
+    stop: Cell<Option<bool>>,
+    cases: RefCell<Vec<Case>>,
+    /// Entry of the plan in progress.
+    item: RefCell<String>,
+    /// It has gone over its time: it does not run again.
+    pub cut: Cell<bool>,
+    /// The same, of its project.
+    pub closed: Cell<bool>,
+}
+
+fn event_of(level: Level) -> &'static str {
+    match level {
+        Level::Message => "OnLogMessage",
+        Level::Event => "OnLogEvent",
+        Level::Checkpoint => "OnLogCheckpoint",
+        Level::Warning => "OnLogWarning",
+        Level::Error => "OnLogError",
+        Level::Folder => "OnLogCreateNode",
+    }
+}
+
+impl Runtime {
+    /// Whether somebody answers an event now.
+    pub fn answers(&self, event: &str) -> bool {
+        self.project.handlers.iter().any(|h| h.1.event.eq_ignore_ascii_case(event))
+    }
+
+    /// Tells an event to all those that answer it, in the order of the project. What goes wrong in one of them is an error of the test, that goes on.
+    pub fn tell(&self, event: &'static str, given: &[(&str, Value)]) {
+        if !self.answers(event) {
+            return;
+        }
+        if self.events.busy.borrow().iter().filter(|b| b.eq_ignore_ascii_case(event)).count() >= DEEPEST {
+            // Once: from here, nothing else is told.
+            if self.events.stop.get().is_none() {
+                self.log.add(Level::Error, format!("the handler of {event} does what makes it happen again and again: the run ends here"), "");
+                self.events.stop.set(Some(true));
+            }
+            return;
+        }
+        self.events.busy.borrow_mut().push(event.into());
+        for (control, h) in self.project.handlers.iter().filter(|h| h.1.event.eq_ignore_ascii_case(event)) {
+            let sender = facts("Sender", &[("Name", Value::str(control))]);
+            match self.answer(h, sender, given) {
+                Ok(()) | Err(Flow::Exit | Flow::Break | Flow::Continue | Flow::Jump(_)) => {}
+                Err(Flow::Error(m)) => self.log.add(Level::Error, format!("{event}, in {}: {m}", h.name), ""),
+                Err(Flow::Stop { all }) => self.events.stop.set(Some(all || self.events.stop.get().unwrap_or(false))),
+            }
+        }
+        self.events.busy.borrow_mut().pop();
+    }
+
+    fn answer(&self, h: &openguitest_formats::events::Handler, sender: Value, given: &[(&str, Value)]) -> Res<()> {
+        match self.project.target(&h.moniker) {
+            Some(Target::Routine(unit, name)) => {
+                let r = self.find_routine(Some(&unit), &name).ok_or_else(|| Flow::Error(format!("{unit}.{name} does not exist")))?;
+                let all = std::iter::once(sender).chain(given.iter().map(|g| g.1.clone())).take(r.params.len()).collect();
+                self.call(&r, all).map(drop)
+            }
+            Some(Target::Keyword(name)) => {
+                let test = self.project.keywords.get(&name.to_lowercase()).cloned().ok_or_else(|| Flow::Error(format!("the test '{name}' does not exist")))?;
+                // By their names: it may not have all of them.
+                let of = |n: &String| if n.eq_ignore_ascii_case("Sender") { Some(sender.clone()) } else { given.iter().find(|g| g.0.eq_ignore_ascii_case(n)).map(|g| g.1.clone()) };
+                keyword::run(self, &name, test.params.iter().map(|(n, _)| of(n)).collect()).map(drop)
+            }
+            None => fail("it is no longer in the project"),
+        }
+    }
+
+    /// What somebody has asked in a handler, or the end of the time of the test.
+    pub fn over(&self) -> Res<()> {
+        if let Some(all) = self.events.stop.take() {
+            return Err(Flow::Stop { all });
+        }
+        let Some(due) = self.log.due() else { return if self.log.stopping() { Err(Flow::Stop { all: false }) } else { Ok(()) } };
+        let (said, source) = match due {
+            Due::Run => ("the run went over its longest time: it is cut here, and nothing else is run", None),
+            Due::Project => ("the project went over the longest time that its suite gives it", Some(("Project Suite", self.project.name.clone()))),
+            Due::Item => ("the test went over the longest time that the plan gives it", Some(("Project", self.events.item.borrow().clone()))),
+            Due::Test => ("the test went over its longest time and is cut here", None),
+        };
+        if source.is_some() {
+            self.log.as_testcomplete(|| Some("The execution timeout has expired.".into()));
+        }
+        self.log.add(Level::Error, said, "");
+        // The clock is what ends it.
+        self.log.stopping();
+        // In TestComplete it is only an error, and the test goes on, unless whoever answers it says that it has to end.
+        if let Some((source, name)) = source {
+            let p = Rc::new(TimeoutParams { source, name, stops: Cell::new(false) });
+            self.tell("OnTimeout", &[("Params", Value::Obj(p.clone()))]);
+            if let Some(all) = self.events.stop.take() {
+                return Err(Flow::Stop { all });
+            }
+            if !p.stops.get() {
+                self.log.stopping();
+                return Ok(());
+            }
+        }
+        self.events.cut.set(true);
+        if matches!(due, Due::Project) {
+            self.events.closed.set(true);
+        }
+        Err(Flow::Stop { all: false })
+    }
+
+    /// What is left of an entry after telling it, or nothing when it is kept out.
+    fn told(&self, event: &'static str, text: String, more: String, also: &[(&str, Value)]) -> Option<(String, String)> {
+        if !self.log.enabled.get() || !self.answers(event) {
+            return Some((text, more));
+        }
+        // The sentence of TestComplete is for this one, and not for what the handler writes.
+        let said = self.log.hold();
+        let p = LogParams::new(&text, &more);
+        let mut given = vec![("LogParams", Value::Obj(p.clone()))];
+        given.extend(also.iter().cloned());
+        self.tell(event, &given);
+        if p.locked.get() {
+            return None;
+        }
+        let now = (p.text(), p.more.borrow().clone());
+        // With another text it is not what TestComplete would say.
+        if now.0 == text {
+            self.log.as_testcomplete(|| said);
+        }
+        Some(now)
+    }
+
+    /// Something for the log that TestComplete would write too: it is told before.
+    pub fn note(&self, level: Level, text: impl Into<String>, more: impl Into<String>) {
+        if let Some((text, more)) = self.told(event_of(level), text.into(), more.into(), &[]) {
+            self.log.add(level, text, more);
+        }
+    }
+
+    pub fn note_table(&self, text: String, table: Option<String>) {
+        if let Some((text, _)) = self.told("OnLogError", text, String::new(), &[]) {
+            self.log.add_table(text, table);
+        }
+    }
+
+    pub fn note_picture(&self, text: String, more: String, picture: &crate::screen::Picture) -> String {
+        let file = file_params("", self.log.place_of(std::path::Path::new("x.png")).map(|p| p.1));
+        self.told("OnLogPicture", text, more, &[("LogFileParams", file)]).map_or(String::new(), |(text, more)| self.log.add_picture(text, more, picture))
+    }
+
+    /// `Log.File`: a copy of a file goes with the results. Says where it is, or nothing when this run keeps none.
+    pub fn note_file(&self, source: &str, text: String, more: String) -> std::io::Result<String> {
+        if !self.log.enabled.get() {
+            return Ok(String::new());
+        }
+        let given = file_params(source, self.log.place_of(&crate::settings::expanded(source)).map(|p| p.1));
+        let Some((text, more)) = self.told("OnLogFile", text, more, &[("LogFileParams", given.clone())]) else { return Ok(String::new()) };
+        // Whoever answers it can leave another one.
+        let source = match &given {
+            Value::Obj(o) => o.invoke(self, "SourceFileName", &[]).map(|v| v.text()).unwrap_or_default(),
+            _ => source.into(),
+        };
+        let from = crate::settings::expanded(&source);
+        // After the handler: it may have written something too.
+        let place = self.log.place_of(&from);
+        if let Some((_, to)) = &place {
+            std::fs::create_dir_all(to.parent().unwrap_or(to))?;
+            std::fs::copy(&from, to)?;
+        } else {
+            std::fs::metadata(&from)?;
+        }
+        let name = from.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if text.is_empty() {
+            // There it has no message, only the file.
+            self.log.as_testcomplete(|| Some(String::new()));
+        }
+        self.log.add_link(if text.is_empty() { name } else { text }, more, place.as_ref().map(|p| Link::File(p.0.clone())));
+        Ok(place.map(|p| p.1.display().to_string()).unwrap_or_default())
+    }
+
+    /// `Log.Link`: only where it is.
+    pub fn note_link(&self, to: &str, text: String, more: String) {
+        if let Some((text, more)) = self.told("OnLogLink", text, more, &[("LogLink", Value::str(to))]) {
+            let to = openguitest_formats::apps::expanded(to, None);
+            if text.is_empty() {
+                self.log.as_testcomplete(|| Some(String::new()));
+            }
+            self.log.add_link(if text.is_empty() { to.clone() } else { text }, more, Some(Link::To(to)));
+        }
+    }
+
+    /// Something that is going to be done in the program.
+    pub fn action(&self, said: impl FnOnce() -> Action) {
+        if !self.log.enabled.get() || !self.answers("OnLogEvent") {
+            return self.log.action(said);
+        }
+        let a = said();
+        self.log.as_testcomplete(|| a.said.clone());
+        match self.told("OnLogEvent", a.text.clone(), a.detail.clone(), &[]) {
+            Some((text, detail)) => {
+                let said = a.said.filter(|_| text == a.text);
+                self.log.action(|| Action { text, detail, said, ..a });
+            }
+            None => self.log.quiet_action(),
+        }
+    }
+
+    /// Opens a folder in the log. Whether it has been opened: only then it has to be closed.
+    pub fn open_folder(&self, name: &str) -> bool {
+        let told = self.told("OnLogCreateNode", name.into(), String::new(), &[]);
+        told.iter().for_each(|(name, _)| self.log.push_folder(name));
+        told.is_some()
+    }
+
+    pub fn close_folder(&self) {
+        if self.told("OnLogCloseNode", String::new(), String::new(), &[]).is_some() {
+            self.log.pop_folder();
+        }
+    }
+
+    pub fn begin_case(&self, name: &str) {
+        self.events.cases.borrow_mut().push(Case { name: name.into(), from: self.log.results.borrow().last().map_or(0, |r| r.entries.len()), begun: Instant::now() });
+        self.tell("OnStartTestCase", &[("StartTestCaseParams", facts("StartTestCaseParams", &[("Name", Value::str(name))]))]);
+    }
+
+    pub fn end_case(&self) {
+        let Some(case) = self.events.cases.borrow_mut().pop() else { return };
+        if !self.answers("OnStopTestCase") {
+            return;
+        }
+        let first = |level: Level| self.log.results.borrow().last().and_then(|r| r.entries.iter().skip(case.from).find(|e| e.level == level).map(|e| e.text.clone()));
+        let (error, warning) = (first(Level::Error), first(Level::Warning));
+        let (status, said) = if error.is_some() { (2, "Error") } else if warning.is_some() { (1, "Warning") } else { (0, "Ok") };
+        let text = |t: Option<String>| Value::str(t.unwrap_or_default());
+        self.tell("OnStopTestCase", &[("StopTestCaseParams", facts("StopTestCaseParams", &[
+            ("Name", Value::str(&case.name)), ("Status", Value::Int(status)), ("StatusAsText", Value::str(said)), ("Duration", Value::Int(case.begun.elapsed().as_millis() as i64)),
+            ("FirstErrorMessage", text(error)), ("FirstWarningMessage", text(warning)),
+        ]))]);
+    }
+
+    /// Before the first step of an entry of the plan. A handler can end it here.
+    pub fn begin_test(&self, name: &str, case: bool) -> Res<()> {
+        self.events.stop.set(None);
+        self.events.cut.set(false);
+        *self.events.item.borrow_mut() = name.into();
+        self.events.cases.borrow_mut().clear();
+        self.tell("OnStartTest", &[]);
+        if case {
+            self.begin_case(name);
+        }
+        self.over()
+    }
+
+    /// After its last one, whatever has happened. Whether nothing else has to run.
+    pub fn end_test(&self) -> bool {
+        // Those of `aqTestCase` that were left open too.
+        while !self.events.cases.borrow().is_empty() {
+            self.end_case();
+        }
+        self.tell("OnStopTest", &[]);
+        self.events.stop.take() == Some(true)
+    }
+}

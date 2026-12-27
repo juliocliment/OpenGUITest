@@ -127,10 +127,10 @@ impl Session {
         stores.as_deref().and_then(Path::parent).map_or_else(|| project.with_file_name("Stores"), Path::to_path_buf)
     }
 
-    /// The list of pictures of a project, as its files are now.
-    pub(super) fn regions_of(&self, project: &Path) -> Option<PathBuf> {
+    /// The list of pictures, or of files, of a project, as its files are now.
+    pub(super) fn stored_of(&self, project: &Path, what: crate::regions::Stored) -> Option<PathBuf> {
         let inside = |list: &Path, extension: &str| self.list_now(list).into_iter().map(|l| l.path).find(|p| suite::has_extension(p, extension));
-        let list = inside(&inside(project, "tcStores")?, "tcRegions")?;
+        let list = inside(&inside(project, "tcStores")?, what.extension())?;
         (!self.files.get(&file_id(&list)).is_some_and(|o| o.doc.is_empty())).then_some(list)
     }
 
@@ -187,7 +187,7 @@ impl Session {
     }
 
     /// Text of a file as it is now, to know whether it has to be opened.
-    pub(super) fn text_now(&self, path: &Path) -> Option<String> {
+    pub(crate) fn text_now(&self, path: &Path) -> Option<String> {
         match self.files.get(&file_id(path)) {
             Some(open) => Some(open.doc.text().to_string()),
             None => crate::xml::read_text(path).ok(),
@@ -291,6 +291,14 @@ impl Session {
                     let edits = rename::in_plan(self.doc(&b.project)?, &entry.key, &old, &new);
                     if !edits.is_empty() {
                         changes.push((b.project.clone(), edits));
+                    }
+                    // And in what it answers.
+                    for events in self.list_now(&b.project).into_iter().map(|l| l.path).filter(|f| suite::has_extension(f, "tcAX") && (f.is_file() || self.files.contains_key(&file_id(f)))).collect::<Vec<_>>() {
+                        self.open_list(&events)?;
+                        let edits = crate::events::rename_test(self.doc(&events)?, &entry.key, &new);
+                        if !edits.is_empty() {
+                            changes.push((events, edits));
+                        }
                     }
                 }
             }
@@ -438,7 +446,18 @@ impl Session {
 
     /// A project is not open until something of it changes; a test is, since it is shown.
     pub(super) fn open_declaring(&mut self, file: &Path) -> Result<(), String> {
-        if self.project_at(file).is_some() { self.open_list(file) } else { Ok(()) }
+        if self.project_at(file).is_some() || self.is_suite(file) { self.open_list(file) } else { Ok(()) }
+    }
+
+    /// How many steps of each kind the tests of the suite have.
+    pub fn steps_used(&self) -> HashMap<&'static str, usize> {
+        let (mut seen, mut out) = (std::collections::HashSet::new(), HashMap::new());
+        for k in self.suite.iter().flat_map(|s| &s.projects).flat_map(|p| &p.keywords) {
+            if seen.insert(file_id(&k.path)) && let Some(t) = self.test_now(&k.path) {
+                crate::steps::count_kinds(&t, &mut out);
+            }
+        }
+        out
     }
 
     /// Tests and scripts of a project that use one of its variables.
@@ -449,6 +468,69 @@ impl Session {
         let tests = project.keywords.iter().filter(named).filter(|k| self.test_now(&k.path).is_some_and(|t| rename::variable_in_test(&t, name, "_").is_ok_and(|e| !e.is_empty())));
         let scripts = project.scripts.iter().filter(named).filter(|s| self.script_text(&s.path).is_some_and(|t| rename::variable_in_code(&t, name, "_").is_some()));
         tests.chain(scripts).cloned().collect()
+    }
+
+    /// Tests and scripts of the projects of the suite that use one of its variables.
+    pub fn uses_of_suite_variable(&self, name: &str) -> Vec<Listed> {
+        let mut seen = std::collections::HashSet::new();
+        let low = name.to_lowercase();
+        self.suite.iter().flat_map(|s| &s.projects).flat_map(|p| p.keywords.iter().chain(&p.scripts)).filter(|l| {
+            if !seen.insert(file_id(&l.path)) || !self.text_now(&l.path).is_some_and(|t| t.to_lowercase().contains(&low)) {
+                return false;
+            }
+            if l.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sd")) {
+                return self.script_text(&l.path).is_some_and(|t| rename::suite_variable_in_code(&t, name, "_").is_some());
+            }
+            let mut found = false;
+            if let Some(t) = self.test_now(&l.path) {
+                t.visit(&mut |s| found |= s.fields.iter().any(|f| f.of_suite && f.variable().is_some_and(|v| v.eq_ignore_ascii_case(name)) || matches!(f.format, Format::Code | Format::Snippet) && rename::suite_variable_in_code(&f.value, name, "_").is_some()));
+            }
+            found
+        }).cloned().collect()
+    }
+
+    /// Another name for a variable of the suite, also where its projects use it. Not when one of them is in another suite, that has its own variables.
+    pub(super) fn rename_suite_variable(&mut self, index: usize, old: &str, new: &str) -> Result<usize, String> {
+        let own = self.suite.as_ref().ok_or(t!("no suite is open"))?.path.clone();
+        let mut changes = vec![(own.clone(), edit::rename_declared(self.doc(&own)?, true, index, new)?)];
+        let users = if old.eq_ignore_ascii_case(new) { vec![] } else { self.uses_of_suite_variable(old) };
+        if !users.is_empty() {
+            let belongings = self.belongings();
+            for other in crate::around::around(&own).suites.iter().filter(|s| file_id(s) != file_id(&own)) {
+                let projects: Vec<PathBuf> = suite::listed(other).unwrap_or_default().iter().map(|l| file_id(&l.path)).collect();
+                let files = || belongings.iter().filter(|b| projects.contains(&file_id(&b.project))).flat_map(|b| &b.lists).flat_map(|l| &l.2);
+                if let Some(u) = users.iter().find(|u| files().any(|l| file_id(&l.path) == file_id(&u.path))) {
+                    return Err(tf!("{} uses {old}, and is also in the suite {}: changing it here would break it there", u.name, stem(other); old = old));
+                }
+            }
+        }
+        for u in &users {
+            let edits = if u.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sd")) {
+                self.open_script(&u.path)?;
+                let text = self.script(&u.path).unwrap_or_default();
+                rename::suite_variable_in_code(&text, old, new).map(|t| self.files[&file_id(&u.path)].doc.retype(&t)).unwrap_or_default()
+            } else {
+                self.open_test(&u.path)?;
+                let (mut edits, mut wrong) = (Vec::new(), None);
+                self.test(&u.path).ok_or(t!("a test cannot be read"))?.visit(&mut |s| {
+                    for f in s.fields.iter().filter(|f| f.of_suite || matches!(f.format, Format::Code | Format::Snippet)) {
+                        let now = if f.of_suite { f.value.eq_ignore_ascii_case(old).then(|| new.to_string()) } else { rename::suite_variable_in_code(&f.value, old, new) };
+                        match now.map(|c| f.set(&c)) {
+                            Some(Ok(e)) => edits.extend(e),
+                            Some(Err(e)) => wrong = Some(e),
+                            None => {}
+                        }
+                    }
+                });
+                if let Some(e) = wrong {
+                    return Err(e);
+                }
+                edits
+            };
+            changes.push((u.path.clone(), edits));
+        }
+        self.apply(changes)?;
+        Ok(users.len())
     }
 
     pub(super) fn rename_project_variable(&mut self, p: usize, index: usize, old: &str, new: &str) -> Result<usize, String> {
@@ -570,6 +652,9 @@ impl Session {
         let project = self.project(p)?;
         let part = project.files(kind).get(index).ok_or(t!("it is no longer there"))?.clone();
         let list = project.list(kind).ok_or(t!("it is no longer there"))?.clone();
+        if let Some((_, events)) = self.answered_by(project, &part.path, None) {
+            return Err(tf!("{} answers {} in Events", part.name, events.join(", ")));
+        }
         let (tests, scripts) = (project.keywords.clone(), project.scripts.clone());
         for t in tests {
             self.open_test(&t.path)?;

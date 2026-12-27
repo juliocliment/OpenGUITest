@@ -16,26 +16,8 @@ use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, GetDiskFree
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime, TzSpecificLocalTimeToSystemTime};
 use windows::core::HSTRING;
 
-/// What each object has here, in lower case: `check` says which ones are missing without running anything.
-pub const MEMBERS: &[(&str, &str)] = &[
-    ("aqstring", "addlistitem changelistitem compare concat contains deletelistitem find findlast format getchar getlength getlistitem getlistlength insert listseparator quote quotesymbol \
-        remove replace stall stleading strmatches sttrailing substring tolower toupper trim unquote"),
-    ("aqconvert", "currencytoformatstr currencytostr datetimetoformatstr datetimetostr floattostr inttostr strtocurrency strtodate strtodatetime strtofloat strtoint strtoint64 strtotime \
-        timeintervaltostr vartobool vartodatetime vartofloat vartoint vartostr"),
-    ("aqdatetime", "adddays addhours addminutes addmonths addseconds addtime compare getday getdayofweek getdayofyear gethours getminutes getmonth getseconds getyear isleapyear now \
-        setdateelements setdatetimeelements settimeelements time timeinterval today"),
-    ("aqfile", "compare copy create ctansi ctunicode ctutf8 delete exists faread fareadwrite fawrite getcreationtime getfileattributes getlastaccesstime getlastwritetime getsize move \
-        opentextfile readwholetextfile rename setcreationtime setfileattributes setlastaccesstime setlastwritetime writetotextfile"),
-    ("aqfilesystem", "changeattributes checkattributes copyfile copyfolder createfolder createtempfilename deletefile deletefolder drives excludetrailingbackslash exists expandfilename \
-        expanduncfilename faarchive fahidden fanormal fanotcontentindexed faoffline fareadonly fasystem fatemporary fattrfree fattrinvert fattrset findfiles findfolders getcurrentfolder \
-        getdriveinfo getfiledrive getfileextension getfilefolder getfileinfo getfilename getfilenamewithoutextension getfolderinfo getrelativepath getshortpathname \
-        includetrailingbackslash movefile movefolder renamefile renamefolder setcurrentfolder"),
-    ("aqobject", "callmethod checkproperty compareproperty emptyobject emptyvariant getpropertyvalue getvartype setpropertyvalue"),
-    ("aqenvironment", "getenvironmentvariable getwinmajorversion getwinminorversion getwinplatform getwinversionbuild"),
-    ("aqutils", "beep delay isvalidident syserrormessage"),
-    ("aqperformance", "check start value"),
-    ("aqtestcase", "begin currenttestcase end"),
-];
+/// `check` says which ones are missing without running anything.
+pub use openguitest_formats::members::HELPERS as MEMBERS;
 
 /// Whether one of those objects has a member. Nothing for the other objects.
 pub fn has(object: &str, member: &str) -> Option<bool> {
@@ -58,7 +40,7 @@ fn name_of(p: &Path) -> String {
 
 /// Says why something has not been done, as TestComplete: the test goes on, with a `False`.
 fn done(rt: &Runtime, r: std::io::Result<()>, what: &str) -> bool {
-    r.inspect_err(|e| rt.log.add(Level::Message, format!("{what}: {e}"), "")).is_ok()
+    r.inspect_err(|e| rt.note(Level::Message, format!("{what}: {e}"), "")).is_ok()
 }
 
 /// The code of Windows of what has gone wrong, or 0.
@@ -147,7 +129,7 @@ fn transfer(rt: &Runtime, a: &[Value], folders: bool, moving: bool) -> Res<Value
     let all = if several { found(rt, &from, folders, false) } else { Some(readable(rt, from.trim_end_matches('\\'))).filter(|f| if folders { f.is_dir() } else { f.is_file() }).into_iter().collect() };
     if all.is_empty() {
         if !several {
-            rt.log.add(Level::Message, format!("{from}: does not exist"), "");
+            rt.note(Level::Message, format!("{from}: does not exist"), "");
         }
         return Ok(Value::Bool(several));
     }
@@ -191,14 +173,19 @@ fn relative(from: &str, to: &str) -> String {
 
 // ---- texts ----------------------------------------------------------------------------------------
 
-const ANSI: i64 = 20;
-const UNICODE: i64 = 21;
-const UTF8: i64 = 22;
+pub const ANSI: i64 = 20;
+pub const UNICODE: i64 = 21;
+pub const UTF8: i64 = 22;
 
 /// What Windows writes from 0x80 to 0x9f in its western code page.
 const WESTERN: &str = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ";
 
-fn encoded(text: &str, coding: i64) -> Vec<u8> {
+/// A text in the western code page of Windows.
+pub fn from_ansi(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| if (0x80..0xa0).contains(b) { WESTERN.chars().nth(usize::from(b - 0x80)).unwrap_or('?') } else { char::from(*b) }).collect()
+}
+
+pub fn encoded(text: &str, coding: i64) -> Vec<u8> {
     match coding {
         ANSI => text.chars().map(|c| match (WESTERN.chars().position(|w| w == c), u32::from(c)) { (Some(i), _) => 0x80 + i as u8, (_, n @ 0..=0xff) => n as u8, _ => b'?' }).collect(),
         UNICODE => [0xff, 0xfe].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
@@ -206,7 +193,7 @@ fn encoded(text: &str, coding: i64) -> Vec<u8> {
     }
 }
 
-fn read(path: &Path) -> Res<String> {
+pub fn read(path: &Path) -> Res<String> {
     let bytes = io(std::fs::read(path), &path.to_string_lossy())?;
     if let Some(wide) = bytes.strip_prefix(&[0xff, 0xfe]) {
         return Ok(String::from_utf16_lossy(&wide.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()));
@@ -655,26 +642,29 @@ pub fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<
                 let c = counter(0);
                 let before = rt.counters.borrow_mut().insert(c.to_lowercase(), std::time::Instant::now()).is_some();
                 if before && yes(a, 1, true)? {
-                    rt.log.add(Level::Warning, format!("the counter '{c}' was already running: it starts again"), "");
+                    rt.log.as_testcomplete(|| Some(format!("The performance counter '{c}' was started earlier.")));
+                    rt.note(Level::Warning, format!("the counter '{c}' was already running: it starts again"), "");
                 }
                 Value::Empty
             }
             ("aqperformance", "value") => Value::Int(passed(&counter(0))?),
             ("aqperformance", "check") => {
                 let (most, c) = (int(a, 0)?, counter(2));
-                let (now, what) = (passed(&c)?, a.get(1).filter(|v| !v.is_empty()).map_or(most.to_string(), Value::text));
+                let (now, what) = (passed(&c)?, a.get(1).map(Value::text).filter(|t| !t.is_empty()).unwrap_or(most.to_string()));
                 let right = now <= most;
                 rt.log.as_testcomplete(|| Some(format!("The checkpoint '{what}' for the performance counter '{c}' {}.", if right { "passed" } else { "failed" })));
-                rt.log.add(if right { Level::Checkpoint } else { Level::Error }, format!("{what}: {now} ms in the counter '{c}', of {most} at most"), "");
+                rt.note(if right { Level::Checkpoint } else { Level::Error }, format!("{what}: {now} ms in the counter '{c}', of {most} at most"), "");
                 Value::Bool(right)
             }
             // In the log, a folder with that name.
             ("aqtestcase", "begin") => {
-                rt.log.push_folder(&text(a, 0));
+                rt.open_folder(&text(a, 0));
+                rt.begin_case(&text(a, 0));
                 Value::Empty
             }
             ("aqtestcase", "end") => {
-                rt.log.pop_folder();
+                rt.end_case();
+                rt.close_folder();
                 Value::Empty
             }
             ("aqtestcase", "currenttestcase") => Value::obj(TestCase(rt.log.results.borrow().last().map(|r| r.name.clone()).unwrap_or_default())),

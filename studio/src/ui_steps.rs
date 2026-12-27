@@ -66,6 +66,12 @@ pub(super) fn offered(search: &str) -> Vec<(&'static str, &'static str, &'static
     addable().into_iter().filter(|(id, name, does, _)| if words.is_empty() { *id != "operation" } else { fits(folded(&format!("{name} {does}"))) }).collect()
 }
 
+/// The process of a program, by its file.
+fn name_of_program(file: &str) -> String {
+    let name = file.rsplit(['\\', '/']).next().unwrap_or("");
+    name.rsplit_once('.').map_or(name, |n| n.0).into()
+}
+
 /// Name of a part of the form of a step.
 fn section(ui: &mut Ui, name: &str) {
     ui.add_space(10.0);
@@ -82,18 +88,31 @@ pub(super) fn kind_look(id: &str) -> (&'static str, Color32) {
     match id {
         "click" | "operation" => (icon::MOUSE, color(Category::Action)),
         "menu" => (icon::LIST, color(Category::Action)),
+        "close-process" => (icon::STOP, color(Category::Action)),
         "run-app" => (icon::PLAY, color(Category::Action)),
         "test" => (icon::TEST, color(Category::Call)),
         "routine" | "code" => (icon::CODE, color(Category::Call)),
-        "check-property" => (icon::DONE, color(Category::Check)),
+        "check-property" | "compare" => (icon::DONE, color(Category::Check)),
         "check-table" => (icon::TABLE, color(Category::Check)),
         "check-picture" => (icon::PICTURE, color(Category::Check)),
+        "check-file" | "check-xml" | "compare-files" => (icon::PAGE, color(Category::Check)),
+        "check-excel" => (icon::TABLE, color(Category::Check)),
+        "counter-check" => (icon::TIMER, color(Category::Check)),
+        "find-object" => (icon::SEARCH, color(Category::Action)),
+        "label" => (icon::TAG, color(Category::Flow)),
+        "go-to" => (icon::RIGHT, color(Category::Flow)),
+        "group-time" => (icon::TIMER, color(Category::Flow)),
+        "load-file" | "save-file" => (icon::PAGE, color(Category::Data)),
+        "request" => (icon::OUT, color(Category::Data)),
+        "excel-read" | "excel-write" | "excel-row" => (icon::TABLE, color(Category::Data)),
+        "screenshot" => (icon::PICTURE, look().dim),
+        "try" | "catch" | "finally" => (icon::SHIELD, color(Category::Flow)),
         "if" | "if-object" | "else" => (icon::QUESTION, color(Category::Flow)),
-        "while" | "for" => (icon::REPEAT, color(Category::Flow)),
+        "while" | "for" | "data-loop" => (icon::REPEAT, color(Category::Flow)),
         "stop" | "return" => (icon::STOP, color(Category::Flow)),
         "set-variable" => (icon::TAG, color(Category::Data)),
-        "delay" => (icon::TIMER, color(Category::Data)),
-        "message" => (icon::INFO, look().dim),
+        "delay" | "counter-start" | "counter-value" => (icon::TIMER, color(Category::Data)),
+        "message" | "log-attributes" => (icon::INFO, look().dim),
         "group" => (icon::GROUP, look().accent),
         "open-folder" | "close-folder" => (icon::FOLDER, look().dim),
         _ => (icon::COMMENT, look().dim),
@@ -208,6 +227,10 @@ impl Studio {
         self.folded = self.folded.iter().map(|f| shifted(f, &parent, index, now.range.len() as isize)).collect();
         self.search.clear();
         self.select(&now);
+        let first = [&now.parent[..], &[now.range.start]].concat();
+        if let Some(id) = self.session.test(file).and_then(|t| t.step(&first)).and_then(|s| steps::kind_of(&s.kind)) {
+            self.recent.use_operation(id);
+        }
         Ok(())
     }
 
@@ -283,7 +306,7 @@ impl Studio {
             Action::Add(id) => {
                 let near = self.near(file);
                 let text = steps::create(id, &near)?;
-                self.insert(file, &text, id == "else")?;
+                self.insert(file, &text, ["else", "catch", "finally"].contains(&id))?;
                 if id == "group" {
                     self.name_group(file);
                 }
@@ -629,7 +652,16 @@ impl Studio {
             });
             first
         });
-        steps::Near { object, variable, table: self.catalog().and_then(|c| c.tables.first().cloned()), picture: self.picture_names().into_iter().next(), app: self.app_names().into_iter().next() }
+        // That of its first program or, without them, the one of the object.
+        let app = self.session.suite.as_ref().and_then(|s| s.projects.get(self.test.as_ref()?.1)?.extras.iter().find(|x| x.kind == suite::ExtraKind::Apps)?.entries.first()?.fields.get(openguitest_studio::apps::PROGRAM).map(|f| f.value.clone()));
+        let process = app.as_deref().map(name_of_program).or_else(|| object.as_deref()?.strip_prefix("Aliases.")?.split('.').next().map(Into::into)).filter(|n: &String| !n.is_empty());
+        let (mut labels, mut rows) = (Vec::new(), None);
+        if let Some(t) = self.session.test(file) {
+            t.visit(&mut |s| if let Kind::Label(l) = &s.kind { labels.push(l.clone()) });
+            rows = t.variables.iter().find(|v| v.data.is_some() || v.kind == "Table").map(|v| v.field.name.clone());
+        }
+        let new_label = (1..).map(|n| format!("Label{n}")).find(|n| !labels.iter().any(|l| l.eq_ignore_ascii_case(n)));
+        steps::Near { rows, new_label, label: labels.into_iter().next(), xml: self.xml_names().into_iter().next(), file: self.file_names().into_iter().next(), process, object, variable, table: self.catalog().and_then(|c| c.tables.first().cloned()), picture: self.picture_names().into_iter().next(), app: self.app_names().into_iter().next() }
     }
 
     /// Something that will not work when the test runs, or that may not.
@@ -775,10 +807,13 @@ impl Studio {
         // With what it works, and how that is called.
         let first = |title: &'static str| (!step.fields.is_empty()).then_some((0, title));
         let main = at("Object").map(|i| (i, t!("Object"))).or_else(|| match &step.kind {
-            Kind::SetVariable(_) => first("Variable"),
+            Kind::SetVariable(_) | Kind::DataLoop(_) => first("Variable"),
+            Kind::Label(_) | Kind::GoTo(_) => first(t!("Label")),
             Kind::CheckTable(_) => first(t!("Table")),
             Kind::CheckPicture(_) => first(t!("Picture")),
-            Kind::RunApp(_) => first(t!("Program")),
+            Kind::RunApp(_) | Kind::Process { .. } => first(t!("Program")),
+            Kind::CheckFile(_) | Kind::CheckExcel(_) => first(t!("File")),
+            Kind::CheckXml(_) => first("XML"),
             Kind::CompareProperty => at("Property").map(|i| (i, t!("Object"))),
             Kind::For => at("Loop Variable").map(|i| (i, "Variable")),
             _ => None,
@@ -832,6 +867,46 @@ impl Studio {
                 ui.label(RichText::new(t!("It is a whole number: the decimals on the screen do not count. For them to count, change it to a decimal")).small().color(look().dim));
             }
         }
+        // As many headers and columns as are needed.
+        if let Kind::FindObject { .. } = step.kind && !locked {
+            use openguitest_studio::keyword::WHERE;
+            ui.horizontal_wrapped(|ui| {
+                let r = ui.add(TextEdit::singleline(&mut self.new_header).hint_text(t!("Name of a property")).desired_width(150.0));
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                if (ui.add_enabled(!self.new_header.trim().is_empty(), Button::new(t!("Look also at it"))).clicked() || enter) && !self.new_header.trim().is_empty() {
+                    done = Some(Setting::Given(format!("{WHERE}{}", std::mem::take(&mut self.new_header).trim())));
+                }
+                for f in step.fields.iter().filter(|f| f.name.starts_with(WHERE)) {
+                    if ui.button(tf!("Remove {}", &f.name[WHERE.len()..])).clicked() {
+                        done = Some(Setting::Taken(f.name.clone()));
+                    }
+                }
+            });
+        }
+        if !locked && matches!(step.kind, Kind::Request | Kind::ExcelRow) {
+            let own = |n: &str| if step.kind == Kind::Request { n.starts_with("Header:") } else { n.starts_with("Column") };
+            ui.horizontal_wrapped(|ui| {
+                if step.kind == Kind::Request {
+                    let r = ui.add(TextEdit::singleline(&mut self.new_header).hint_text(t!("Name of a header")).desired_width(150.0));
+                    let enter = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                    if (ui.add_enabled(!self.new_header.trim().is_empty(), Button::new(t!("Add header"))).clicked() || enter) && !self.new_header.trim().is_empty() {
+                        done = Some(Setting::Given(format!("Header:{}", std::mem::take(&mut self.new_header).trim())));
+                    }
+                } else if ui.button(t!("Add column")).clicked() {
+                    // The one after the last, with one letter: a row that is written by hand has no more.
+                    let last = step.fields.iter().filter_map(|f| f.name.strip_prefix("Column")).filter_map(|c| c.bytes().next().filter(|_| c.len() == 1)).max();
+                    let next = last.map_or(b'A', |l| l.to_ascii_uppercase() + 1);
+                    if next <= b'Z' {
+                        done = Some(Setting::Given(format!("Column{}", next as char)));
+                    }
+                }
+                for f in step.fields.iter().filter(|f| own(&f.name)) {
+                    if ui.button(tf!("Remove {}", describe::label(step, f))).clicked() {
+                        done = Some(Setting::Taken(f.name.clone()));
+                    }
+                }
+            });
+        }
         if let Some(cond) = step.cond.as_ref().filter(|_| !locked) {
             ui.horizontal_wrapped(|ui| {
                 if ui.button(t!("Add comparison")).clicked() {
@@ -851,9 +926,13 @@ impl Studio {
             let result = match d {
                 Setting::Check(c) => self.session.set_check(file, path, c),
                 Setting::More => self.session.add_comparison(file, path),
+                Setting::Given(name) => self.session.add_argument(file, path, &name),
+                Setting::Taken(name) => self.session.remove_argument(file, path, &name),
                 Setting::Less(i) => self.session.remove_comparison(file, path, i),
                 Setting::Wait(ms) => self.session.set_wait(file, path, ms),
                 Setting::Method(id) => self.session.set_method(file, path, id),
+                Setting::OfProcess(action) => self.session.set_process_action(file, path, action),
+                Setting::Found(id) => self.session.set_found_action(file, path, id),
                 Setting::Kind("test") | Setting::Another(true) => {
                     self.picker = Some(Picker { instead: true, ..Picker::new(Choice::Test) });
                     Ok(())
@@ -879,13 +958,27 @@ impl Studio {
         let now = steps::kind_of(&step.kind);
         let name = steps::KINDS.iter().find(|k| Some(k.0) == now).map_or(t!("Other"), |k| k.1);
         ui.add_enabled_ui(!locked && now.is_some(), |ui| {
-            ComboBox::from_id_salt("kind").selected_text(name).width(ui.available_width()).height(660.0).show_ui(ui, |ui| {
+            ComboBox::from_id_salt("kind").selected_text(name).width(ui.available_width()).height(800.0).show_ui(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                for (id, name, does) in steps::KINDS {
-                    if ui.selectable_label(Some(id) == now, name).on_hover_text(t!(does)).clicked() && Some(id) != now {
-                        *done = Some(Setting::Kind(id));
+                // In two columns, to see all of them at once.
+                let all: Vec<_> = steps::groups().collect();
+                ui.horizontal_top(|ui| {
+                    for part in [&all[..3], &all[3..]] {
+                        ui.vertical(|ui| {
+                            ui.set_width(200.0);
+                            for (group, kinds) in part {
+                                ui.add_space(3.0);
+                                ui.label(RichText::new(*group).font(FontId::new(12.0, theme::bold())).color(look().accent));
+                                for (id, name, does) in kinds {
+                                    if ui.selectable_label(Some(*id) == now, *name).on_hover_text(t!(does)).clicked() && Some(*id) != now {
+                                        *done = Some(Setting::Kind(id));
+                                        ui.close();
+                                    }
+                                }
+                            }
+                        });
                     }
-                }
+                });
             });
         });
     }
@@ -913,6 +1006,15 @@ impl Studio {
             Kind::Action { method, .. } => {
                 section(ui, t!("Operation"));
                 list(ui, method, &mut steps::methods().map(|o| (Setting::Method(o.0), steps::named(o), t!(o.2))), done);
+            }
+            Kind::Process { action, .. } => {
+                section(ui, t!("Operation"));
+                list(ui, action, &mut steps::OF_PROCESS.iter().map(|o| (Setting::OfProcess(o.0), o.0, t!(o.2))), done);
+            }
+            Kind::FindObject { action, .. } => {
+                section(ui, t!("Operation"));
+                let exists = std::iter::once((Setting::Found(None), "Exists", t!("Only whether it is there")));
+                list(ui, action, &mut exists.chain(steps::methods().map(|o| (Setting::Found(Some(o.0)), steps::named(o), t!(o.2)))), done);
             }
             Kind::Message(kind) => {
                 section(ui, t!("Operation"));
@@ -992,10 +1094,10 @@ impl Studio {
             return;
         };
         let mut picked = None;
-        let button = Button::new(RichText::new(short(f)).small().color(if matches!(now, Source::Parameter | Source::Variable | Source::Code | Source::LastResult) { look().violet } else { look().dim }));
+        let button = Button::new(RichText::new(short(f)).small().color(if matches!(now, Source::Parameter | Source::Variable | Source::ProjectVariable | Source::SuiteVariable | Source::Code | Source::LastResult | Source::Column) { look().violet } else { look().dim }));
         let r = ui.push_id((place, "source"), |ui| egui::containers::menu::MenuButton::from_button(button.min_size(vec2(58.0, 22.0))).ui(ui, |ui| {
             ui.label(RichText::new(t!("Where the value comes from")).small().color(look().dim));
-            for s in Source::ALL {
+            for s in f.sources() {
                 if ui.selectable_label(s == now, source_name(s)).clicked() {
                     picked = Some(s).filter(|s| *s != now);
                     ui.close();
@@ -1019,7 +1121,10 @@ impl Studio {
             list.iter().find(|d| d.field.name.eq_ignore_ascii_case(&old)).or(list.first()).map(|d| d.field.name.clone())
         };
         let test = self.session.test(file).ok_or(t!("that test is no longer open"))?;
+        let suite = self.session.suite.as_ref();
         Ok(match source {
+            Source::ProjectVariable => known(suite.and_then(|s| s.projects.get(self.test.as_ref()?.1)).map_or(&[], |p| &p.variables)).ok_or(t!("the project has no variables: add one in its \"Variables\" tab"))?,
+            Source::SuiteVariable => known(suite.map_or(&[], |s| &s.variables)).ok_or(t!("the suite has no variables: add one in its \"Variables\" tab"))?,
             Source::Parameter => known(&test.parameters).ok_or(t!("the test has no parameters: add one in the \"Parameters\" tab"))?,
             Source::Variable => known(&test.variables).ok_or(t!("the test has no variables: add one in the \"Variables\" tab"))?,
             Source::Int => if old.trim().parse::<i64>().is_ok() { old } else { "0".into() },
@@ -1032,7 +1137,15 @@ impl Studio {
                 Format::Int | Format::Float | Format::Bool | Format::Code => old,
                 _ => "''".into(),
             },
-            Source::Text => old,
+            Source::Text | Source::File => old,
+            Source::Column => {
+                let project = suite.and_then(|s| s.projects.get(self.test.as_ref()?.1));
+                let lists = [(&test.variables[..], Source::Variable), (project.map_or(&[][..], |p| &p.variables), Source::ProjectVariable), (suite.map_or(&[][..], |s| &s.variables), Source::SuiteVariable)];
+                let some = lists.iter().find_map(|(l, of)| self.known_columns(l, *of).into_iter().next()
+                    // Those of a database are not known: its name has to be typed.
+                    .or_else(|| l.iter().find(|d| d.data.is_some()).map(|d| Column { of: *of, variable: d.field.name.clone(), name: "Column".into() }.to_string())));
+                some.ok_or(t!("the test has no variables with data: add one in the \"Variables\" tab"))?
+            }
             Source::LastResult | Source::Empty => String::new(),
         })
     }
@@ -1043,10 +1156,16 @@ enum Setting {
     /// Another operation, by its identifier, or another kind of step.
     Method(&'static str),
     Kind(&'static str),
+    /// What is asked to a process, and what is done with what has been found.
+    OfProcess(&'static str),
+    Found(Option<&'static str>),
     /// Another test (`true`) or another routine.
     Another(bool),
     More,
     Less(usize),
+    /// Another value, or one less, by its name.
+    Given(String),
+    Taken(String),
     Wait(&'static str),
 }
 
@@ -1059,10 +1178,14 @@ pub(super) fn short(f: &Field) -> &'static str {
         Some(Source::Bool) => t!("yes/no"),
         Some(Source::Parameter) => t!("param."),
         Some(Source::Variable) => "var.",
+        Some(Source::ProjectVariable) => t!("v. proj."),
+        Some(Source::SuiteVariable) => t!("v. suite"),
         Some(Source::Object) => t!("object"),
         Some(Source::Property) => "prop.",
         Some(Source::Code) => "expr.",
         Some(Source::LastResult) => t!("last"),
+        Some(Source::Column) => "col.",
+        Some(Source::File) => t!("file"),
         Some(Source::Empty) => t!("empty"),
         // It cannot come from another place.
         None => "",
@@ -1077,10 +1200,14 @@ fn source_name(s: Source) -> &'static str {
         Source::Bool => t!("yes/no"),
         Source::Parameter => t!("parameter"),
         Source::Variable => "variable",
+        Source::ProjectVariable => t!("project variable"),
+        Source::SuiteVariable => t!("suite variable"),
         Source::Object => t!("object"),
         Source::Property => t!("property"),
         Source::Code => t!("expression"),
         Source::LastResult => t!("last result"),
+        Source::Column => t!("column of some data"),
+        Source::File => t!("name of a file"),
         Source::Empty => t!("no value"),
     }
 }

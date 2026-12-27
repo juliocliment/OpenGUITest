@@ -16,6 +16,8 @@ pub(super) enum Side {
 
 enum Do {
     Add,
+    /// The window of the data, for a new variable or for one that already is.
+    Data(Option<usize>),
     Up,
     Down,
     Remove,
@@ -62,6 +64,7 @@ impl Studio {
             Some(Chosen::Project(p) | Chosen::Item(p, _)) => self.session.suite.as_ref().and_then(|s| s.projects.get(*p)),
             _ => None,
         };
+        let suite = self.session.suite.as_ref().filter(|_| self.chosen == Some(Chosen::Suite));
         let list = match (test, project) {
             (Some(t), _) => vec![
                 (Side::Steps, icon::LIST, t!("Steps").to_string()),
@@ -73,7 +76,10 @@ impl Studio {
                 (Side::Variables, icon::TAG, format!("Variables ({})", p.variables.len())),
                 (Side::Properties, icon::SLIDERS, t!("Properties").to_string()),
             ],
-            _ => return,
+            _ => match suite {
+                Some(s) => vec![(Side::Steps, icon::LIST, t!("Projects of the suite").to_string()), (Side::Variables, icon::TAG, format!("Variables ({})", s.variables.len()))],
+                None => return,
+            },
         };
 
         ui.horizontal(|ui| {
@@ -122,18 +128,25 @@ impl Studio {
         self.declared_view(ui, &file, true);
     }
 
+    pub(super) fn suite_variables(&mut self, ui: &mut Ui) {
+        let Some((name, file)) = self.session.suite.as_ref().map(|s| (s.name.clone(), s.path.clone())) else { return };
+        heading(ui, icon::SUITE, look().accent, &name, self.session.is_modified(&file), |_| {});
+        self.declared_view(ui, &file, true);
+    }
+
     /// Variables or parameters of a test, in a table where everything is changed in its place.
     pub(super) fn declared_view(&mut self, ui: &mut Ui, file: &Path, variable: bool) {
         let Some(list) = self.session.declared(file, variable) else { return };
         let group = if variable { "Variables" } else { "Parameters" };
+        let of_suite = self.session.is_suite(file);
         let project = self.session.project_at(file);
         let rows: Vec<(String, &'static str, usize)> = match (self.session.test(file), project) {
             (Some(test), _) => list.iter().map(|d| (d.field.name.clone(), d.kind, test.uses(&d.field.name, group))).collect(),
-            (_, Some(p)) => {
+            (_, p) if p.is_some() || of_suite => {
                 // It takes reading all the tests of the project: only when it is entered, or its variables change.
                 let names: Vec<String> = list.iter().map(|d| d.field.name.clone()).collect();
                 if !self.variable_uses.as_ref().is_some_and(|u| u.0 == file && u.1 == names) {
-                    let uses = names.iter().map(|n| self.session.uses_of_variable(p, n).len()).collect();
+                    let uses = names.iter().map(|n| p.map_or_else(|| self.session.uses_of_suite_variable(n), |p| self.session.uses_of_variable(p, n)).len()).collect();
                     self.variable_uses = Some((file.into(), names, uses));
                 }
                 let uses = self.variable_uses.as_ref().map_or(&[][..], |u| &u.2);
@@ -141,6 +154,8 @@ impl Studio {
             }
             _ => return,
         };
+        // A table is not changed into something else.
+        let tables: Vec<bool> = list.iter().map(|d| d.data.is_some()).collect();
         let hidden: Vec<Option<String>> = list.iter().map(|d| d.secret.then(|| d.field.value.clone())).collect();
         self.declared_row = self.declared_row.min(rows.len().saturating_sub(1));
         let locked = self.session.locked(file);
@@ -150,6 +165,9 @@ impl Studio {
             if !locked {
                 if ui.add(theme::button(icon::ADD, if variable { t!("Add variable") } else { t!("Add parameter") })).clicked() {
                     done = Some(Do::Add);
+                }
+                if variable && self.session.test(file).is_some() && ui.add(theme::button(icon::TABLE, t!("Data…"))).on_hover_text(t!("A variable with the rows of a file or of a database, for a \"Data-Driven Loop\"")).clicked() {
+                    done = Some(Do::Data(None));
                 }
                 let (at, some) = (self.declared_row, !rows.is_empty());
                 for (symbol, name, on, d) in [
@@ -162,7 +180,7 @@ impl Studio {
                 }
                 ui.add_space(8.0);
             }
-            let hint = if project.is_some() { t!("Values that all the tests of the project share") } else if variable { t!("Values that change while the test runs") } else { t!("What the test receives from whoever calls it, or from the plan of the project") };
+            let hint = if of_suite { t!("Values that all the projects of the suite share, in the code: ProjectSuite.Variables.Name") } else if project.is_some() { t!("Values that all the tests of the project share") } else if variable { t!("Values that change while the test runs") } else { t!("What the test receives from whoever calls it, or from the plan of the project") };
             ui.add(egui::Label::new(RichText::new(hint).small().color(look().dim)).truncate());
         });
         ui.add_space(4.0);
@@ -190,7 +208,7 @@ impl Studio {
         ScrollArea::vertical().id_salt((file, variable)).auto_shrink(false).show(ui, |ui| {
             if rows.is_empty() {
                 ui.add_space(6.0);
-                ui.label(RichText::new(if project.is_some() { t!("This project has no variables") } else if variable { t!("This test has no variables") } else { t!("This test has no parameters") }).color(look().dim));
+                ui.label(RichText::new(if of_suite { t!("This suite has no variables") } else if project.is_some() { t!("This project has no variables") } else if variable { t!("This test has no variables") } else { t!("This test has no parameters") }).color(look().dim));
             }
             ui.spacing_mut().item_spacing.y = 4.0;
             for (i, (name, kind, uses)) in rows.iter().enumerate() {
@@ -204,7 +222,7 @@ impl Studio {
                     });
                     cell(ui, 1, &mut |ui| self.input(ui, &Place::DeclaredName(file.into(), variable, i), f32::INFINITY));
                     cell(ui, 2, &mut |ui| {
-                        ui.add_enabled_ui(!locked && hidden[i].is_none(), |ui| {
+                        ui.add_enabled_ui(!locked && hidden[i].is_none() && !tables[i], |ui| {
                             ComboBox::from_id_salt(("kind", variable, i)).selected_text(*kind).width(sizes[2]).show_ui(ui, |ui| {
                                 for t in Type::ALL {
                                     if ui.selectable_label(type_name(t) == *kind, type_name(t)).clicked() && type_name(t) != *kind {
@@ -227,13 +245,18 @@ impl Studio {
                     });
                     cell(ui, 4, &mut |ui| match &hidden[i] {
                         Some(written) => self.password(ui, &value, file, written),
-                        None => self.input(ui, &value, f32::INFINITY),
+                        None => {
+                            if tables[i] && !locked && theme::tool(ui, icon::EDIT, t!("Where the data come from"), "", true) {
+                                done = Some(Do::Data(Some(i)));
+                            }
+                            self.input(ui, &value, f32::INFINITY);
+                        }
                     });
                     cell(ui, 5, &mut |ui| self.input(ui, &Place::DeclaredNote(file.into(), variable, i), f32::INFINITY));
                     cell(ui, 6, &mut |ui| {
                         if *uses == 0 {
                             ui.label(RichText::new(t!("unused")).small().color(look().faint));
-                        } else if ui.link(RichText::new(if project.is_some() { plan_ui::count(*uses, t!("file"), t!("files")) } else { plan_ui::count(*uses, t!("step"), t!("steps")) }).small()).on_hover_text(t!("See where")).clicked() {
+                        } else if ui.link(RichText::new(if project.is_some() || of_suite { plan_ui::count(*uses, t!("file"), t!("files")) } else { plan_ui::count(*uses, t!("step"), t!("steps")) }).small()).on_hover_text(t!("See where")).clicked() {
                             done = Some(Do::Uses(name.clone()));
                         }
                     });
@@ -266,6 +289,17 @@ impl Studio {
                     ctx.request_repaint();
                 })
             }
+            Do::Data(index) => {
+                let data = index.and_then(|i| self.session.declared(file, variable)?.get(i)?.data.clone());
+                // What is not understood would be lost.
+                match data.as_ref().filter(|d| !d.more.is_empty() || d.from == openguitest_studio::keyword::Origin::Unknown) {
+                    Some(d) => Err(tf!("The connection has something that Studio does not know, and that would be lost: {}", if d.more.is_empty() { t!("where its rows come from").into() } else { d.more.join(", ") })),
+                    None => {
+                        self.asking_data = Some(data_ui::AskingData::new(file, index, data.as_ref()));
+                        Ok(())
+                    }
+                }
+            }
             Do::Up => self.session.move_declared(file, variable, at, true).map(|_| self.declared_row = at.saturating_sub(1)),
             Do::Down => self.session.move_declared(file, variable, at, false).map(|_| self.declared_row = (at + 1).min(count.saturating_sub(1))),
             Do::Remove => if variable { self.session.remove_variable(file, at) } else { self.session.remove_parameter(file, at) }.map_err(|e| tf!("Not removed: {e}"; e = e)),
@@ -279,7 +313,7 @@ impl Studio {
                     }
                 })
             }
-            Do::Uses(name) if self.session.project_at(file).is_some() => {
+            Do::Uses(name) if self.session.project_at(file).is_some() || self.session.is_suite(file) => {
                 self.search_for(&name);
                 Ok(())
             }

@@ -37,9 +37,12 @@ pub struct Runtime {
     pub seen: RefCell<Option<crate::uia::Seen>>,
     /// `Project.Variables`, shared by all the tests of the project.
     pub variables: RefCell<HashMap<String, Value>>,
+    /// `ProjectSuite.Variables`, shared by all the projects of the suite.
+    pub suite: Rc<crate::project::Suite>,
     /// Parameters and variables of the keyword tests in progress.
     pub keyword_frames: RefCell<Vec<KeywordFrame>>,
     pub exception: RefCell<String>,
+    pub events: crate::events::Events,
     pub list_separator: RefCell<String>,
     /// The one of `aqString.Quote`.
     pub quote: RefCell<String>,
@@ -121,10 +124,15 @@ impl debug::Scope for Inside<'_, '_, '_> {
 }
 
 impl Runtime {
-    /// Variables of the project, for a pause.
+    /// Variables of the project and of its suite, for a pause.
     pub fn project_values(&self) -> Vec<debug::Shown> {
-        let now = self.variables.borrow();
-        self.project.variables.iter().filter_map(|(n, _)| Some(debug::shown("project", n, now.get(&n.to_lowercase())?))).collect()
+        let of = |scope, declared: &[(String, Value)], now: &RefCell<HashMap<String, Value>>| {
+            let now = now.borrow();
+            declared.iter().filter_map(|(n, _)| Some(debug::shown(scope, n, now.get(&n.to_lowercase())?))).collect::<Vec<_>>()
+        };
+        let mut out = of("project", &self.project.variables, &self.variables);
+        out.extend(of("suite", &self.suite.declared, &self.suite.variables));
+        out
     }
 
     /// Another value for what `project_values` and those of the test in progress show.
@@ -137,6 +145,7 @@ impl Runtime {
         };
         match scope {
             "project" => change(&mut self.variables.borrow_mut()),
+            "suite" => change(&mut self.suite.variables.borrow_mut()),
             "variable" | "parameter" => {
                 let mut frames = self.keyword_frames.borrow_mut();
                 let f = frames.last_mut().ok_or("no test is running")?;
@@ -149,9 +158,9 @@ impl Runtime {
     pub fn new(project: Project, config: Config, log: Log) -> Runtime {
         let variables = project.variables.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
         Runtime {
-            variables: RefCell::new(variables),
+            variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), keyword_frames: Default::default(),
-            exception: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), globals: Default::default(), depth: Cell::new(0),
+            exception: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), globals: Default::default(), depth: Cell::new(0),
         }
     }
 
@@ -197,7 +206,7 @@ impl Runtime {
             return fail(format!("{}: too many parameters ({} of {})", routine.name, args.len(), routine.params.len()));
         }
         if self.depth.get() > 200 {
-            return fail(format!("{}: demasiadas llamadas anidadas", routine.name));
+            return fail(format!("{}: too many nested calls", routine.name));
         }
         let mut f = Frame { routine: Some(routine), vars: HashMap::new(), result: Value::Empty, with: vec![] };
         let mut args = args.into_iter();
@@ -235,9 +244,7 @@ impl Runtime {
             (Err(Flow::Error(m)), Some(r)) if !m.contains(" [") => Err(Flow::Error(format!("{m} [{}.{}:{line}]", r.unit, r.name))),
             (r, _) => r,
         };
-        if self.log.ends() {
-            return Err(Flow::Stop { all: false });
-        }
+        self.over()?;
         if let (Stmt::Expr(_, line) | Stmt::Assign(_, _, line) | Stmt::At(line, _), Some(r)) = (s, f.routine) {
             if let Some(last) = self.calls.borrow_mut().last_mut() {
                 last.1 = *line;

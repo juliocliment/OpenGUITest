@@ -338,12 +338,9 @@ that table no longer exists	esa tabla ya no existe
 that table is not open	esa tabla no está abierta
 choose the file of the program	elige el archivo del programa
 the project {} already has a name mapping	el proyecto {} ya tiene mapa de nombres
-the picture could not be copied: {e}	no se ha podido copiar la imagen: {e}
 that picture has no file	esa imagen no tiene archivo
 the picture could not be written: {e}	no se ha podido escribir la imagen: {e}
 that list is no longer there	esa lista ya no está
-that picture is no longer there	esa imagen ya no está
-that picture cannot be changed	esa imagen no se puede cambiar
 there is already a picture called {new}	ya hay una imagen que se llama {new}
 the script {} names {old}: change it there first	el script {} nombra {old}: cámbialo antes ahí
 {} uses it and belongs to several projects ({}): in the others it would still be called {old}	{} la usa y es de varios proyectos ({}): en los demás se seguiría llamando {old}
@@ -695,8 +692,6 @@ Add…	Añadir…
 New group…	Grupo nuevo…
 it cannot be added here	aquí no se puede añadir
 {n} of {} added. 	Añadidos {n} de {}. 
-{} added	{} añadido
-{} items added	{} elementos añadidos
 a suite	una suite
 a project	un proyecto
 a test	un test
@@ -1254,10 +1249,7 @@ Run what is chosen	Ejecutar lo elegido
 Run the project	Ejecutar el proyecto
 Double-click to open a test	Doble clic para abrir un test
 The test that {} runs was not found	No se encuentra el test que ejecuta {}
-It cannot be changed here	Aquí no se puede cambiar
-Events that can be answered with a routine. The file does not say that any has one	Eventos a los que se puede responder con una rutina. El archivo no dice que ninguno tenga una
 Files to compare others with	Archivos con los que se comparan otros
-There is nothing	No hay nada
 It runs with the suite	Se ejecuta con la suite
    of them, auxiliary	   de ellos, auxiliares
 unused keyword test	keyword test sin usar
@@ -1609,7 +1601,6 @@ other	otro
 Drag	Arrastrar
 Empty it	Vaciar
 Bring to the front	Traer al frente
-Events	Eventos
 File	Archivo
 picture	imagen
 table	tabla
@@ -1797,3 +1788,265 @@ number	decimal
 date	fecha
 list	lista
 Another run is in progress.	Hay otra tanda en marcha.
+Close a program	Cerrar un programa
+Compare two values	Comparar dos valores
+Compare with a file	Comparar con un archivo
+Try, whatever goes wrong	Intentar, aunque algo falle
+Always do, after a Try	Hacer siempre, después de un Try
+the project has no files in Files	el proyecto no tiene archivos en Files
+Compared with the file	Comparado con el archivo
+Bytes that may be different	Bytes que pueden ser distintos
+If it is not met	Si no se cumple
+nothing is said	no se dice nada
+write a message	anotar un mensaje
+give a warning	dar un aviso
+give an error	dar un error
+This "Finally" does not have a "Try" just before	Este «Finally» no tiene un «Try» justo antes
+Projects of the suite	Proyectos de la suite
+This suite has no variables	Esta suite no tiene variables
+Values that all the projects of the suite share, in the code: ProjectSuite.Variables.Name	Valores que comparten todos los proyectos de la suite, en el código: ProjectSuite.Variables.Nombre
+Ctrl+Space	Ctrl+Espacio
+Script: names that can be typed	Script: nombres que se pueden escribir
+Of the suite	De la suite
+A file of any kind to compare others with	Un archivo de cualquier tipo, para comparar otros con él
+Add a file	Añadir un archivo
+a file	un archivo
+{} added. It has to be saved	{} añadido. Falta guardarlo
+{} items added. They have to be saved	{} elementos añadidos. Falta guardarlos
+All the files\0*.*\0	Todos los archivos\0*.*\0
+{} is not a file	{} no es un archivo
+it could not be copied: {e}	no se ha podido copiar: {e}
+it cannot be changed	no se puede cambiar
+there is already a file called {new}	ya hay un archivo llamado {new}
+The file {} is missing. {used}	Falta el archivo {}. {used}
+The suite does not have the variable {n}: it will fail unless the command line gives it	La suite no tiene la variable {n}: fallará si no la da la línea de órdenes
+{} uses {old}, and is also in the suite {}: changing it here would break it there	{} usa {old}, y también está en la suite {}: cambiarla aquí la rompería allí
+Add a file…	Añadir un archivo…
+Copies it next to the others and puts it in the list	Lo copia junto a los demás y lo pone en la lista
+This project has no files	Este proyecto no tiene archivos
+Open the file	Abrir el archivo
+Remove it from the list	Quitarlo de la lista
+{} is used in {}: change it there first	{} se usa en {}: cámbialo allí primero
+{} removed from the list. Its file is still in its folder	{} quitado de la lista. Su archivo sigue en su carpeta
+Do only when the Try goes wrong	Hacer solo cuando el Try falla
+a "Catch" or a "Finally" cannot be separated from its "Try": choose them together	un «Catch» o un «Finally» no se puede separar de su «Try»: elígelos juntos
+This "Catch" does not have a "Try" just before	Este «Catch» no tiene un «Try» justo antes
+suite variable {}	variable de la suite {}
+Store in the suite variable 	Guardar en la variable de la suite 
+in the suite any variable	en la suite ninguna variable
+list of events with an unknown form	lista de eventos con una forma desconocida
+{event} is not an event of TestComplete	{event} no es un evento de TestComplete
+A test of the plan begins	Empieza un test del plan
+A test of the plan ends, also when it fails	Acaba un test del plan, también cuando falla
+A test case begins: a test of the plan, or aqTestCase.Begin	Empieza un caso de prueba: un test del plan, o aqTestCase.Begin
+A test case ends: its result and its first error are given	Acaba un caso de prueba: se dan su resultado y su primer error
+A message is going to be written in the log	Se va a escribir un mensaje en el registro
+Something done in the program is going to be written in the log	Se va a escribir en el registro algo hecho en el programa
+A warning is going to be written in the log	Se va a escribir un aviso en el registro
+An error is going to be written in the log	Se va a escribir un error en el registro
+A check that has gone well is going to be written in the log	Se va a escribir en el registro una comprobación que ha ido bien
+A picture is going to be put in the log	Se va a poner una imagen en el registro
+A file is going to be put in the log	Se va a poner un archivo en el registro
+A link is going to be put in the log	Se va a poner un enlace en el registro
+A folder of the log is going to be opened	Se va a abrir una carpeta del registro
+A folder of the log is going to be closed	Se va a cerrar una carpeta del registro
+A window that nobody expected is in the way	Estorba una ventana que nadie esperaba
+Another window covers the control that is needed	Otra ventana tapa el control que hace falta
+The time of a test or of the project is over	Se acaba el tiempo de un test o del proyecto
+While the project runs, the test or the routine of each event is called when it happens. It can change what goes to the log, or keep it out	Mientras se ejecuta el proyecto, cuando ocurre cada evento se llama a su test o a su rutina. Puede cambiar lo que va al registro, o dejarlo fuera
+It is not told yet when the suite is run without TestComplete	Todavía no se avisa de él al ejecutar la suite sin TestComplete
+{text} is no longer in the project	{text} ya no está en el proyecto
+Answer it with…	Responder con…
+Nobody answers it	Nadie responde
+It is given {}	Recibe {}
+A new routine in	Una rutina nueva en
+A test	Un test
+A routine	Una rutina
+Nothing: do not answer it	Nada: no responder
+Answer its events…	Responder a sus eventos…
+A test or a routine that is called when something happens while it runs: a test begins, an error is written…	Un test o una rutina que se llama cuando ocurre algo mientras se ejecuta: empieza un test, se escribe un error…
+{}, which answers {}, is no longer in the project	{}, que responde a {}, ya no está en el proyecto
+answers are missing	faltan respuestas
+   event	   evento
+{} answers {} in Events	{} responde a {} en Events
+Add events…	Añadir eventos…
+All of them are already here	Ya están todos
+There are no events yet. Add those that have to call a test or a routine	Todavía no hay eventos. Añade los que tengan que llamar a un test o a una rutina
+Event	Evento
+When it happens	Cuándo ocurre
+What answers it	Qué responde
+Change what answers it	Cambiar lo que responde
+Go to {}	Ir a {}
+Take {} out	Quitar {}
+{} removed from Events. What answered it is still in the project	{} quitado de Events. Lo que respondía sigue en el proyecto
+Add events to {}	Añadir eventos a {}
+Mark those that have to call a test or a routine. Which one is chosen afterwards, in the table	Marca los que tengan que llamar a un test o a una rutina. Cuál se elige después, en la tabla
+Search by name or by what happens	Buscar por el nombre o por lo que ocurre
+None is like that	Ninguno es así
+Add {}	Añadir {}
+It cannot be opened from here: {}	No se puede abrir desde aquí: {}
+it has to be a variable	tiene que ser una variable
+{tag} cannot be a tag	{tag} no puede ser una etiqueta
+Tags	Etiquetas
+To choose which tests run, with --tags: @fast @web	Para elegir qué tests se ejecutan, con --tags: @rapido @web
+the project has no variables: add one in its "Variables" tab	el proyecto no tiene variables: añade una en su pestaña «Variables»
+the suite has no variables: add one in its "Variables" tab	la suite no tiene variables: añade una en su pestaña «Variables»
+v. proj.	v. proy.
+v. suite	v. suite
+project variable	variable del proyecto
+suite variable	variable de la suite
+Compare with the XML 	Comparar con el XML 
+Document	Documento
+Compare with an XML document	Comparar con un documento XML
+the project has no documents in XML	el proyecto no tiene documentos en XML
+The project does not have the XML document {name}	El proyecto no tiene el documento XML {name}
+{} is not a right XML: {}	{} no es un XML correcto: {}
+An XML document to compare others with, node by node	Un documento XML con el que comparar otros, nodo a nodo
+Add an XML document	Añadir un documento XML
+an XML document	un documento XML
+Add an XML document…	Añadir un documento XML…
+In any order	En cualquier orden
+Without attributes	Sin atributos
+Without namespace declarations	Sin declaraciones de espacios de nombres
+Without prefixes	Sin prefijos
+Only a part of the other one	Solo una parte del otro
+The test does not have the label {label}	El test no tiene la etiqueta {label}
+The variable {name} is not a table: it has no rows	La variable {name} no es una tabla: no tiene filas
+Label	Etiqueta
+Label 	Etiqueta 
+Go to the label 	Ir a la etiqueta 
+For each row of 	Para cada fila de 
+rows {} to {}	filas {} a {}
+from row {}	desde la fila {}
+up to row {}	hasta la fila {}
+Repeat with each row of some data	Repetir con cada fila de unos datos
+A place to jump to	Un sitio al que saltar
+Jump to a label	Saltar a una etiqueta
+the test has no labels: a "Label" step has to be added first	el test no tiene etiquetas: hay que añadir antes un paso «Label»
+this step has no values	este paso no tiene valores
+the step already has {name}	el paso ya tiene {name}
+Read a text file	Leer un archivo de texto
+Write a text file	Escribir un archivo de texto
+Compare two files	Comparar dos archivos
+Make an HTTP request	Hacer una petición HTTP
+Begin to count time	Empezar a contar el tiempo
+Check the time that has passed	Comprobar el tiempo que ha pasado
+Take the time that has passed	Tomar el tiempo que ha pasado
+Do some steps in less than a time	Hacer unos pasos en menos de un tiempo
+Read a cell of an Excel file	Leer una celda de un Excel
+Write a cell of an Excel file	Escribir una celda de un Excel
+Add a row to an Excel file	Añadir una fila a un Excel
+Compare with an Excel file	Comparar con un Excel
+Files, requests and times	Archivos, peticiones y tiempos
+Read the file 	Leer el archivo 
+Write 	Escribir 
+ in the file 	 en el archivo 
+Compare the file 	Comparar el archivo 
+Request 	Petición 
+Begin to count time in 	Empezar a contar el tiempo en 
+Check that no more than 	Comprobar que no han pasado más de 
+ ms have passed in 	 ms en 
+Take the time that has passed in 	Tomar el tiempo que ha pasado en 
+In less than 	En menos de 
+Read 	Leer 
+Add a row to 	Añadir una fila a 
+Compare with the Excel 	Comparar con el Excel 
+If they are different	Si son distintos
+Encoding	Codificación
+What is written	Lo que se escribe
+File, or its name in Files	Archivo, o su nombre en Files
+The other one	El otro
+Say it when they are different	Decirlo cuando sean distintos
+User	Usuario
+Password	Contraseña
+Status code (0, from 200 to 206; -1, any)	Código de estado (0, de 200 a 206; -1, cualquiera)
+Body	Cuerpo
+Counter	Contador
+Warn if it is already running	Avisar si ya está en marcha
+Longest time (ms)	Tiempo máximo (ms)
+Name in the log	Nombre en el registro
+Cell, as Sheet1!B2	Celda, como Hoja1!B2
+Sheet	Hoja
+Header {}	Cabecera {}
+Name of a header	Nombre de una cabecera
+Add header	Añadir cabecera
+Add column	Añadir columna
+Allowed difference (HashValue)	Diferencia permitida (HashValue)
+ for what has 	 lo que tenga 
+A variable with the rows of a file or of a database, for a "Data-Driven Loop"	Una variable con las filas de un archivo o de una base de datos, para un «Data-Driven Loop»
+Accept	Aceptar
+All the rows of a table or a view	Todas las filas de una tabla o una vista
+Background	Fondo
+Bold	Negrita
+Browse…	Examinar…
+CSV file	Archivo CSV
+Close a program, or ask something about it	Cerrar un programa, o preguntar algo de él
+Colour of the letters	Color de la letra
+Columns: {}	Columnas: {}
+Connection string	Cadena de conexión
+Database query	Consulta a una base de datos
+Database table	Tabla de una base de datos
+Data…	Datos…
+End it, without asking	Terminarlo, sin preguntar
+Excel sheet	Hoja de Excel
+File with the data	Archivo con los datos
+From here on, the log in 	Desde aquí, el registro en 
+Handles that it has open	Identificadores que tiene abiertos
+How much of the processor it uses, in %	Cuánto procesador usa, en %
+How the messages of the log look from here on	Cómo se ven los mensajes del registro desde aquí
+It is stored in the test as it is written, also a password. The provider has to be installed, and be of 64 bits for the runner	Se guarda en el test tal como se escribe, también una contraseña. El proveedor tiene que estar instalado, y ser de 64 bits para el ejecutor
+Italic	Cursiva
+Its name	Su nombre
+Its number among those of the same program	Su número entre los del mismo programa
+Its priority in Windows	Su prioridad en Windows
+Its rows feed a "Data-Driven Loop": the steps inside of it take their values from the columns	Sus filas alimentan un «Data-Driven Loop»: los pasos de dentro toman sus valores de las columnas
+Look also at it	Mirarla también
+Look for an object by its properties	Buscar un objeto por sus propiedades
+Look in 	Buscar en 
+Memory that it uses, in kB	Memoria que usa, en kB
+Name of a property	Nombre de una propiedad
+Only whether it is there	Solo si está
+Path of its file	Ruta de su archivo
+Put a picture in the log	Poner una captura en el registro
+Put in the log the picture 	Poner en el registro la captura 
+Query	Consulta
+Remarks as plain text (if not, HTML)	Notas como texto sin formato (si no, HTML)
+Separator	Separador
+Several separators together are only one	Varios separadores seguidos son uno solo
+Strikeout	Tachado
+Table or view	Tabla o vista
+The connection has something that Studio does not know, and that would be lost: {}	La conexión tiene algo que Studio no conoce, y que se perdería: {}
+The first row has the names of the columns	La primera fila tiene los nombres de las columnas
+The rows of a sheet of an Excel file	Las filas de una hoja de un archivo de Excel
+The rows of a text file with separators	Las filas de un archivo de texto con separadores
+The texts can be between quotes	Los textos pueden ir entre comillas
+Threads that it has	Hilos que tiene
+Underline	Subrayado
+Variable with data	Variable con datos
+Version of its file	Versión de su archivo
+What a query to a database gives	Lo que da una consulta a una base de datos
+What it leaves as the last result	Qué deja como último resultado
+Where the data come from	De dónde salen los datos
+Whether it is x64 or x86	Si es x64 o x86
+Who opened it	Quién lo abrió
+With which command line it was opened	Con qué línea de comandos se abrió
+With {}	Con {}
+bold	negrita
+column of some data	columna de unos datos
+column {}	columna {}
+comma	coma
+it has to be a variable with data and one of its columns, as People.Name	tiene que ser una variable con datos y una de sus columnas, como People.Name
+it is not said where its rows come from	no se dice de dónde salen sus filas
+italic	cursiva
+name of a file	nombre de un archivo
+remarks in HTML	notas en HTML
+semicolon	punto y coma
+strikeout	tachado
+tab	tabulador
+the test has no variables with data: add one in the "Variables" tab	el test no tiene variables con datos: añade una en la pestaña «Variables»
+the test needs first a variable with data: it is added in the "Variables" tab, with "Data…"	el test necesita antes una variable con datos: se añade en la pestaña «Variables», con «Datos…»
+underline	subrayado
+vertical bar	barra vertical
+where its rows come from	de dónde salen sus filas
+{} does not have the sheet {}	{} no tiene la hoja {}
+{} on {}	{} sobre {}

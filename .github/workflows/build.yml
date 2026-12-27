@@ -1,5 +1,5 @@
 # Builds and tests every change of develop, where the work is done, and of main. What arrives to main is also published, with its zip, as a new
-# version: tools/version.ps1 says which one.
+# version: tools/version.ps1 says which one. What arrives to develop is published as a pre-release, and only the last ones are kept.
 name: Build
 
 on:
@@ -86,4 +86,35 @@ jobs:
         # It makes the tag too. When it is there already, it has been built again.
         run: |
           gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" && exit 0
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --generate-notes OpenGUITest-*/*.zip
+          # The changes are those since the last version, and not since the last one of develop.
+          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName || true)
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --generate-notes ${last:+--notes-start-tag "$last"} OpenGUITest-*/*.zip
+
+  preview:
+    if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.build.outputs.version }}
+      # How many of develop are kept.
+      KEEP: 5
+    steps:
+      - uses: actions/download-artifact@v4
+      # An editor of develop looks for them; that of a release does not.
+      - name: Publish
+        run: |
+          gh release view "v$VERSION" && exit 0
+          last=$(gh release view --json tagName --jq .tagName || true)
+          gh release create "v$VERSION" --prerelease --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --generate-notes ${last:+--notes-start-tag "$last"} OpenGUITest-*/*.zip
+      # Their tags go too. Those of main have neither the mark nor that name.
+      - name: Remove the old ones
+        run: |
+          gh release list --limit 100 --json tagName,isPrerelease,publishedAt \
+            --jq "map(select(.isPrerelease and (.tagName | test(\"^v[0-9.]+-dev([.]|\$)\")))) | sort_by(.publishedAt) | reverse | .[$KEEP:] | .[].tagName" |
+          while read -r tag; do
+            gh release delete "$tag" --cleanup-tag --yes
+          done

@@ -23,6 +23,8 @@ pub enum Format {
     /// Name of a variable of the test or of the project.
     Variable,
     LastResult,
+    /// Column of a variable with data, in the row that it is at, as `Column` writes it.
+    Column,
     /// Not given.
     Empty,
 }
@@ -36,18 +38,25 @@ pub enum Source {
     Bool,
     Parameter,
     Variable,
+    /// A variable of the project, and one of the suite.
+    ProjectVariable,
+    SuiteVariable,
     Object,
     /// Property of an object on the screen.
     Property,
     Code,
     LastResult,
+    /// Column of a variable with data: what TestComplete calls "Table Data".
+    Column,
+    /// Name of a file.
+    File,
     Empty,
 }
 
 impl Source {
-    pub const ALL: [Source; 11] = [
-        Source::Text, Source::Int, Source::Float, Source::Bool, Source::Parameter, Source::Variable, Source::Object, Source::Property,
-        Source::Code, Source::LastResult, Source::Empty,
+    pub const ALL: [Source; 15] = [
+        Source::Text, Source::Int, Source::Float, Source::Bool, Source::Parameter, Source::Variable, Source::ProjectVariable, Source::SuiteVariable, Source::Object, Source::Property,
+        Source::Code, Source::LastResult, Source::Column, Source::File, Source::Empty,
     ];
 }
 
@@ -57,6 +66,34 @@ const CODE: &str = "{2B146992-A675-4CF3-9B71-7EE4A1CA11B2}";
 const PARAMETER: &str = "{91E40FC5-34AB-4B37-B86A-789030413699}";
 const VARIABLE: &str = "{83D6F80C-4323-4034-92E3-FD2A65D2E6FC}";
 const LAST_RESULT: &str = "{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}";
+const TABLE_DATA: &str = "{874735FC-322E-4380-A0DD-AB0206EE8AA0}";
+const FILE_NAME: &str = "{A6C17AFB-EA54-4E23-8160-6C3EF6C97F0F}";
+
+/// A column of a variable with data: `People.Name`, `Project.People.Name` or `ProjectSuite.People.Name`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column {
+    /// Whose the variable is: `Variable`, `ProjectVariable` or `SuiteVariable`.
+    pub of: Source,
+    pub variable: String,
+    pub name: String,
+}
+
+impl Column {
+    /// The name of a variable has no points; that of a column may have them.
+    pub fn read(text: &str) -> Option<Column> {
+        let (of, rest) = [("Project.", Source::ProjectVariable), ("ProjectSuite.", Source::SuiteVariable)].into_iter()
+            .find_map(|(p, of)| Some((of, text.strip_prefix(p).filter(|r| r.contains('.'))?))).unwrap_or((Source::Variable, text));
+        let (variable, name) = rest.split_once('.').filter(|(v, n)| !v.trim().is_empty() && !n.is_empty())?;
+        Some(Column { of, variable: variable.trim().into(), name: name.into() })
+    }
+}
+
+impl std::fmt::Display for Column {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let of = match self.of { Source::ProjectVariable => "Project.", Source::SuiteVariable => "ProjectSuite.", _ => "" };
+        write!(f, "{of}{}.{}", self.variable, self.name)
+    }
+}
 
 /// How a text is stored.
 #[derive(Debug, Clone, PartialEq)]
@@ -86,12 +123,25 @@ pub struct Field {
     pub property: bool,
     /// The variable is one of the project, and not of the test: both may have the same name.
     pub of_project: bool,
+    /// The same, of the suite.
+    pub of_suite: bool,
     span: Option<Range<usize>>,
     store: Store,
     /// Other attributes that say the same, with `%` where the value goes.
     also: Vec<(Range<usize>, &'static str)>,
     /// Attributes that say where the value comes from, when that can be changed.
     source: Option<(Source, Range<usize>)>,
+    target: bool,
+}
+
+/// How a variable of each place is told apart.
+fn kind_of_variable(source: Source) -> Option<u8> {
+    match source {
+        Source::SuiteVariable => Some(1),
+        Source::ProjectVariable => Some(2),
+        Source::Variable => Some(4),
+        _ => None,
+    }
 }
 
 impl Field {
@@ -103,7 +153,43 @@ impl Field {
     /// The changes that take the value from another place. `value` is checked like any other.
     pub fn assign(&self, source: Source, value: &str) -> Result<Vec<Edit>, String> {
         let (_, range) = self.source.as_ref().ok_or(t!("this value always comes from the same place"))?;
+        if self.only_variables() {
+            let kind = kind_of_variable(source).ok_or(t!("it has to be a variable"))?;
+            return Ok(vec![Edit { range: range.clone(), text: format!("VariableType=\"{kind}\" VariableName=\"{}\"", xml::escape(&check(Format::Variable, value)?)) }]);
+        }
         Ok(vec![Edit { range: range.clone(), text: value_attributes(source, value)? }])
+    }
+
+    /// Where a step leaves something: it can only be a variable, of one place or another.
+    pub fn only_variables(&self) -> bool {
+        self.target
+    }
+
+    /// The places where the value can come from.
+    pub fn sources(&self) -> Vec<Source> {
+        Source::ALL.into_iter().filter(|s| !self.target || kind_of_variable(*s).is_some()).collect()
+    }
+
+    /// Name of the variable that it uses: the whole of it, or one of its columns.
+    pub fn variable(&self) -> Option<String> {
+        match self.format {
+            Format::Variable => Some(self.value.clone()),
+            Format::Column => Column::read(&self.value).map(|c| c.variable),
+            _ => None,
+        }
+    }
+
+    /// The same value when its variable has another name.
+    pub fn with_variable(&self, name: &str) -> String {
+        match Column::read(&self.value).filter(|_| self.format == Format::Column) {
+            Some(c) => Column { variable: name.into(), ..c }.to_string(),
+            None => name.into(),
+        }
+    }
+
+    /// A variable that is neither of the project nor of the suite.
+    pub fn is_local(&self) -> bool {
+        !self.of_project && !self.of_suite
     }
 
     pub fn editable(&self) -> bool {
@@ -113,8 +199,15 @@ impl Field {
     /// The changes to the file that give it another value.
     pub fn set(&self, value: &str) -> Result<Vec<Edit>, String> {
         let span = self.span.clone().ok_or(t!("this value cannot be changed yet"))?;
+        if self.format == Format::Column {
+            // It is in several attributes.
+            return self.assign(Source::Column, value);
+        }
         if let Store::Optional(attribute) | Store::OptionalHex(attribute) = self.store {
-            // Without a value there is no attribute, and the span is where it would go.
+            // Without a value there is no attribute, and the span is where it would go. One that is not there and stays the same is not written.
+            if span.is_empty() && value == self.value {
+                return Ok(vec![]);
+            }
             let written = if self.store == Store::Optional(attribute) { xml::escape(value) } else { xml::encode_hex(value) };
             let text = if value.is_empty() { String::new() } else { format!(" {attribute}=\"{written}\"") };
             return Ok(vec![Edit { range: span, text }]);
@@ -142,14 +235,15 @@ impl Field {
         let a = n.attribute_node(attribute)?;
         Some(Field {
             name: name.into(), value: a.value().into(), format, choices: vec![], default: None, unset: false, property: false,
-            of_project: format == Format::Variable && n.attribute("VariableType") == Some("2"),
-            span: Some(moved(a.range_value(), offset)), store: Store::Plain, also: vec![], source: None,
+            // 4, of the test.
+            of_project: format == Format::Variable && n.attribute("VariableType") == Some("2"), of_suite: format == Format::Variable && n.attribute("VariableType") == Some("1"),
+            span: Some(moved(a.range_value(), offset)), store: Store::Plain, also: vec![], source: None, target: false,
         })
     }
 
     /// A value that the file does not have: it is seen, but not changed.
     pub(crate) fn missing(name: &str) -> Field {
-        Field { name: name.into(), value: String::new(), format: Format::Empty, choices: vec![], default: None, unset: false, property: false, of_project: false, span: None, store: Store::Plain, also: vec![], source: None }
+        Field { name: name.into(), value: String::new(), format: Format::Empty, choices: vec![], default: None, unset: false, property: false, of_project: false, of_suite: false, span: None, store: Store::Plain, also: vec![], source: None, target: false }
     }
 
     /// A literal: one attribute with its type and another one with its value.
@@ -193,12 +287,29 @@ impl Field {
             field.span = None;
         }
         field.property = kind == Some(PROPERTY);
+        if kind == Some(TABLE_DATA) && let Some(name) = n.attribute("ColumnName") {
+            let of = if field.of_project { Source::ProjectVariable } else if field.of_suite { Source::SuiteVariable } else { Source::Variable };
+            let column = Column { of, variable: field.value, name: name.into() };
+            (field.format, field.value) = (Format::Column, column.to_string());
+            // One that would be read as another is shown, but not touched.
+            if Column::read(&field.value) != Some(column) {
+                field.span = None;
+            }
+        }
+        let file = kind == Some(FILE_NAME);
+        if file {
+            field = Field::attribute(n, offset, "FileName", name, Format::Text).unwrap_or(field);
+        }
         let source = match field.format {
             Format::Int => Source::Int,
             Format::Float | Format::FloatComma => Source::Float,
             Format::Bool => Source::Bool,
+            Format::Text if file => Source::File,
             Format::Text => Source::Text,
+            Format::Column => Source::Column,
             Format::Parameter => Source::Parameter,
+            Format::Variable if field.of_project => Source::ProjectVariable,
+            Format::Variable if field.of_suite => Source::SuiteVariable,
             Format::Variable => Source::Variable,
             Format::LastResult => Source::LastResult,
             Format::Empty => Source::Empty,
@@ -208,7 +319,7 @@ impl Field {
                 _ => Source::Code,
             },
         };
-        const VALUE: [&str; 8] = ["VarType", "ValueType", "ValueValue", "ParamType", "VariableType", "VariableName", "Parameter", "Expression"];
+        const VALUE: [&str; 10] = ["VarType", "ValueType", "ValueValue", "ParamType", "VariableType", "VariableName", "ColumnName", "FileName", "Parameter", "Expression"];
         let mut attributes = n.attributes().filter(|a| VALUE.contains(&a.name())).map(|a| a.range());
         // Some values only admit one kind of source: the variable of a loop.
         let fixed = n.children().any(|c| c.has_tag_name("Restrictions"));
@@ -282,6 +393,10 @@ pub(crate) fn check(format: Format, value: &str) -> Result<String, String> {
         Format::Parameter | Format::Variable if trimmed.is_empty() => return Err(t!("the name is missing").into()),
         Format::Parameter | Format::Variable => trimmed,
         Format::Text => value,
+        Format::Column => {
+            Column::read(value).ok_or(t!("it has to be a variable with data and one of its columns, as People.Name"))?;
+            value
+        }
         Format::LastResult | Format::Empty => return Err(t!("this value cannot be written").into()),
     }.into())
 }
@@ -298,13 +413,27 @@ pub(crate) fn value_attributes(source: Source, value: &str) -> Result<String, St
         Source::Bool => literal(11, 7, Format::Bool),
         Source::Empty => Ok("VarType=\"12\" ValueType=\"0\" ValueValue=\"0\"".into()),
         Source::Parameter => Ok(format!("ParamType=\"{PARAMETER}\" Parameter=\"{}\"", xml::escape(&check(Format::Parameter, value)?))),
-        Source::Variable => Ok(format!("ParamType=\"{VARIABLE}\" VariableType=\"4\" VariableName=\"{}\"", xml::escape(&check(Format::Variable, value)?))),
+        Source::Variable | Source::ProjectVariable | Source::SuiteVariable => {
+            let kind = kind_of_variable(source).unwrap_or(4);
+            Ok(format!("ParamType=\"{VARIABLE}\" VariableType=\"{kind}\" VariableName=\"{}\"", xml::escape(&check(Format::Variable, value)?)))
+        }
+        Source::Column => {
+            let c = Column::read(&check(Format::Column, value)?).expect("just checked");
+            Ok(format!("ParamType=\"{TABLE_DATA}\" VariableType=\"{}\" VariableName=\"{}\" ColumnName=\"{}\"", kind_of_variable(c.of).unwrap_or(4), xml::escape(&c.variable), xml::escape(&c.name)))
+        }
+        Source::File => Ok(format!("ParamType=\"{FILE_NAME}\" FileName=\"{}\"", xml::escape(value))),
         Source::Object => code(OBJECT),
         Source::Property => code(PROPERTY),
         Source::Code => code(CODE),
         Source::LastResult => Ok(format!("ParamType=\"{LAST_RESULT}\"")),
     }
 }
+
+/// The colours that TestComplete offers for the log, in its order: blue, green and red of Windows, and the name.
+pub const COLOURS: [(u32, &str); 16] = [
+    (0, "Black"), (0x000080, "Maroon"), (0x008000, "Green"), (0x008080, "Olive"), (0x800000, "Navy"), (0x800080, "Purple"), (0x808000, "Teal"), (0x808080, "Gray"),
+    (0xC0C0C0, "Silver"), (0x0000FF, "Red"), (0x00FF00, "Lime"), (0x00FFFF, "Yellow"), (0xFF0000, "Blue"), (0xFF00FF, "Fuchsia"), (0xFFFF00, "Aqua"), (0xFFFFFF, "White"),
+];
 
 fn moved(r: Range<usize>, offset: usize) -> Range<usize> {
     r.start + offset..r.end + offset
@@ -339,17 +468,45 @@ pub enum Kind {
     CheckTable(String),
     CheckPicture(String),
     CheckFile(String),
+    CheckXml(String),
+    /// Its steps, once for each row of a variable that is a table.
+    DataLoop(String),
+    Label(String),
+    GoTo(String),
+    /// A text file is read, or written.
+    Load,
+    Save,
+    CompareFiles,
+    /// An HTTP request.
+    Request,
+    CounterStart,
+    CounterCheck,
+    CounterValue,
+    /// Its steps, that cannot take longer than what it says.
+    GroupTime,
+    ExcelRead,
+    ExcelWrite,
+    ExcelRow,
+    CheckExcel(String),
     Message(u8),
     PushFolder,
     PopFolder,
     Delay,
     Code,
     RunApp(String),
+    /// What an action does, on what is found inside an object by the values of some properties: its fields are called `WHERE` and the name of each one.
+    FindObject { action: String, property: bool },
+    /// A picture of something goes to the log.
+    Screenshot,
+    /// How the messages of the log look from there on.
+    LogAttributes,
     /// A method of a process, or one of its properties; `index` tells apart those of the same program, from 1.
     Process { name: String, action: String, index: usize },
     Stop,
     Return,
     Try,
+    /// What is done when something goes wrong inside the `Try`, that goes no further.
+    Catch,
     Finally,
     Indicator,
     /// Kept and shown, but not understood.
@@ -388,6 +545,93 @@ impl Step {
     }
 }
 
+/// How the fields of `Kind::FindObject` that say what is looked for begin.
+pub const WHERE: &str = "Where:";
+
+/// What a `Catch` leaves as the last result, as TestComplete numbers it. It is the description when it is not said.
+pub const CAUGHT: [&str; 3] = ["Error Code", "Description", "Full information"];
+
+/// Where a variable of the type `DB Table` takes its rows from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Data {
+    /// Empty when they are of a database.
+    pub file: String,
+    pub from: Origin,
+    /// What the file says of the connection and is not understood: it is told, and not used.
+    pub more: Vec<String>,
+}
+
+/// The four places where TestComplete can take the rows of a variable from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Origin {
+    Csv(Csv),
+    /// A sheet of an Excel file, with its `$` at the end as it is stored. `header`: the first row has the names of the columns.
+    Sheet { name: String, header: bool },
+    /// A table of a database, by its connection string.
+    Table { connection: String, name: String },
+    Query { connection: String, text: String },
+    /// None has been chosen.
+    Nothing,
+    Unknown,
+}
+
+/// How a CSV file is written.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Csv {
+    pub separators: String,
+    /// Several separators together are only one.
+    pub united: bool,
+    pub quote: Option<char>,
+    /// The first row has the names of the columns.
+    pub header: bool,
+}
+
+const CSV: &str = "{CE6E0605-AE4F-45D5-8174-7C99555F214B}";
+const SHEET: &str = "{94ACFE87-8AC5-4220-8268-52323FBEB9FB}";
+const TABLE: &str = "{E41F84FB-BBB7-46FA-9587-43A7135BCA8D}";
+const QUERY: &str = "{002E9C22-1E7F-4CEC-AFD0-5C1ACCB5BA1F}";
+
+fn data_of(n: Node) -> Option<Data> {
+    if n.attribute("Type") != Some("DB Table") {
+        return None;
+    }
+    let value = child(n, "DefValue")?;
+    let from = child(value, "ConnectionInfo");
+    let said = |a: &str| from.and_then(|f| f.attribute(a)).unwrap_or("");
+    let header = said("HasColumnNames") == "True";
+    let (from_, known): (Origin, &[&str]) = match value.attribute("Kind") {
+        Some(CSV) => (
+            Origin::Csv(Csv { separators: said("Delimiters").into(), united: said("UniteDelimiters") == "True", quote: said("TextQualifier").chars().next(), header }),
+            &["FileName", "UseOLEDB", "Delimiters", "UniteDelimiters", "HasColumnNames", "TextQualifier"],
+        ),
+        Some(SHEET) => (Origin::Sheet { name: said("Table").into(), header }, &["FileName", "Table", "HasColumnNames"]),
+        Some(TABLE) => (Origin::Table { connection: said("ConnectionString").into(), name: said("Table").into() }, &["ConnectionString", "Table"]),
+        Some(QUERY) => (Origin::Query { connection: said("ConnectionString").into(), text: said("Query").into() }, &["ConnectionString", "Query"]),
+        None if from.is_none() => (Origin::Nothing, &[]),
+        _ => (Origin::Unknown, &["FileName"]),
+    };
+    let more = from.into_iter().flat_map(|f| f.attributes()).map(|a| a.name()).filter(|n| !known.contains(n)).map(Into::into).collect();
+    Some(Data { file: said("FileName").into(), from: from_, more })
+}
+
+/// The initial value of a variable with data, as TestComplete writes it. Without indentation.
+pub(crate) fn data_value(data: &Data) -> Result<String, String> {
+    let e = xml::escape;
+    let truth = |b: bool| if b { "True" } else { "False" };
+    let (kind, info) = match &data.from {
+        Origin::Csv(c) => {
+            let separators = c.separators.chars().map(|c| if c == '\t' { "&#9;".to_string() } else { e(&c.to_string()) }).collect::<String>();
+            let quote = c.quote.map(|q| e(&q.to_string())).unwrap_or_default();
+            (CSV, format!("FileName=\"{}\" UseOLEDB=\"False\" Delimiters=\"{separators}\" UniteDelimiters=\"{}\" HasColumnNames=\"{}\" TextQualifier=\"{quote}\"", e(&data.file), truth(c.united), truth(c.header)))
+        }
+        Origin::Sheet { name, header } => (SHEET, format!("FileName=\"{}\" Table=\"{}\" HasColumnNames=\"{}\"", e(&data.file), e(name), truth(*header))),
+        Origin::Table { connection, name } => (TABLE, format!("ConnectionString=\"{}\" Table=\"{}\"", e(connection), e(name))),
+        Origin::Query { connection, text } => (QUERY, format!("ConnectionString=\"{}\" Query=\"{}\"", e(connection), text.split('\n').map(|l| e(l.trim_end_matches('\r'))).collect::<Vec<_>>().join("&#13;&#10;"))),
+        Origin::Nothing | Origin::Unknown => return Err(t!("it is not said where its rows come from").into()),
+    };
+    Ok(format!("<DefValue Kind=\"{kind}\">\n\t<ConnectionInfo {info} />\n</DefValue>"))
+}
+
 /// A parameter or a variable of the test.
 #[derive(Debug, Clone)]
 pub struct Declared {
@@ -400,12 +644,18 @@ pub struct Declared {
     pub note: Field,
     /// Whether a parameter can be left out.
     pub optional: Option<Field>,
+    /// The file with its rows, when it is a table that comes from one.
+    pub data: Option<Data>,
     /// A password: its value is as `secrets` writes it.
     pub secret: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct KeywordTest {
+    /// Those that choose it in a run, without their `@`.
+    pub tags: Vec<String>,
+    /// All of them as the file has them, to change them.
+    pub tag_list: Field,
     pub parameters: Vec<Declared>,
     pub variables: Vec<Declared>,
     pub steps: Vec<Step>,
@@ -417,6 +667,8 @@ impl KeywordTest {
             let data = child(root, "TestData").ok_or(t!("it is not a keyword test"))?;
             let parameters = child(root, "Parameters").into_iter().flat_map(|p| p.children()).filter(Node::is_element);
             Ok(KeywordTest {
+                tags: data.attribute("Tags").unwrap_or("").split_whitespace().filter_map(|t| t.strip_prefix('@')).filter(|t| !t.is_empty()).map(Into::into).collect(),
+                tag_list: tag_list(data, offset),
                 parameters: parameters.map(|n| parameter(n, offset)).collect(),
                 variables: child(root, "Variables").map(|v| variables(v, offset)).unwrap_or_default(),
                 steps: steps(data, offset),
@@ -439,7 +691,8 @@ impl KeywordTest {
                     let text = f.value.to_lowercase();
                     text.match_indices(&written).any(|(i, m)| !text[i + m.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_'))
                 }
-                other => other == format && !f.of_project && f.value.eq_ignore_ascii_case(name),
+                Format::Column => format == Format::Variable && f.is_local() && f.variable().is_some_and(|v| v.eq_ignore_ascii_case(name)),
+                other => other == format && f.is_local() && f.value.eq_ignore_ascii_case(name),
             }));
         });
         count
@@ -462,6 +715,23 @@ impl KeywordTest {
     }
 }
 
+/// Without tags there is no attribute: it goes after the key, as TestComplete puts it.
+fn tag_list(data: Node, offset: usize) -> Field {
+    let mut f = Field { format: Format::Text, store: Store::Optional("Tags"), ..Field::missing("Tags") };
+    let there = data.attribute_node("Tags");
+    f.value = there.map_or("", |a| a.value()).into();
+    f.span = match (there, data.attribute_node("Key")) {
+        (Some(a), _) => Some(moved(a.range().start - 1..a.range().end, offset)),
+        (None, Some(k)) => Some(moved(k.range().end..k.range().end, offset)),
+        // One without a key, right after its name.
+        _ => {
+            let at = data.range().start + "<TestData".len();
+            Some(moved(at..at, offset))
+        }
+    };
+    f
+}
+
 fn child<'a, 'b>(n: Node<'a, 'b>, tag: &str) -> Option<Node<'a, 'b>> {
     n.children().find(|c| c.has_tag_name(tag))
 }
@@ -477,7 +747,7 @@ fn parameter(n: Node, offset: usize) -> Declared {
     let field = Field::literal(n, offset, n.attribute("Name").unwrap_or(""), "DefValueType", "DefValueValue");
     let own = |a: &str, format| Field::attribute(n, offset, a, a, format).unwrap_or_else(|| Field::missing(a));
     let (name, note) = (own("Name", Format::Text), own("Description", Format::Text));
-    Declared { kind, field, description: note.value.clone(), name, note, optional: Field::attribute(n, offset, "IsOptional", "IsOptional", Format::Bool), secret: false }
+    Declared { kind, field, description: note.value.clone(), name, note, optional: Field::attribute(n, offset, "IsOptional", "IsOptional", Format::Bool), data: None, secret: false }
 }
 
 /// How the older versions of TestComplete wrote that a variable is a text. Its value is in hexadecimal.
@@ -486,8 +756,14 @@ const TEXT_TYPE: &str = "{123F0C0F-44B4-4BAF-B0E6-F3F89FD873B5}";
 fn variable(n: Node, offset: usize) -> Declared {
     let name = n.attribute("Name").unwrap_or("");
     let value = child(n, "DefValue");
+    let data = data_of(n);
     let formats = [("StrValue", Format::Text), ("IntValue", Format::Int), ("FloatValue", Format::Float), ("BoolValue", Format::Bool)];
     let field = value.and_then(|d| formats.iter().find_map(|(a, f)| Field::attribute(d, offset, a, name, *f)));
+    // What is seen of a table is its file, or what is asked to the database.
+    let field = field.or_else(|| {
+        let from = child(value.filter(|_| data.is_some())?, "ConnectionInfo")?;
+        ["FileName", "Query", "Table"].iter().find_map(|a| Field::attribute(from, offset, a, name, Format::Text))
+    });
     let field = field.or_else(|| {
         // An empty text is not written.
         let d = value.filter(|_| matches!(n.attribute("Type"), Some("String" | "Password" | TEXT_TYPE)))?;
@@ -495,6 +771,8 @@ fn variable(n: Node, offset: usize) -> Declared {
     });
     let kind = match (n.attribute("Type"), field.as_ref().map(|f| f.format)) {
         (Some("Password"), _) => t!("password"),
+        (Some("DB Table"), _) => "DB Table",
+        (Some("Table"), _) => "Table",
         (Some("String"), _) | (_, Some(Format::Text)) => t!("text"),
         (Some("Integer"), _) | (_, Some(Format::Int)) => t!("whole number"),
         (Some("Double"), _) | (_, Some(Format::Float)) => "decimal",
@@ -502,7 +780,7 @@ fn variable(n: Node, offset: usize) -> Declared {
         _ => t!("other"),
     };
     let mut field = field.unwrap_or_else(|| Field::literal(n, offset, name, "", ""));
-    if field.format == Format::Text {
+    if field.format == Format::Text && data.is_none() {
         if let Some(d) = value {
             let decoded = (n.attribute("Type") == Some(TEXT_TYPE)).then(|| xml::decode_hex(&field.value).or_else(|| field.value.is_empty().then(String::new))).flatten();
             field.store = if decoded.is_some() { Store::OptionalHex("StrValue") } else { Store::Optional("StrValue") };
@@ -524,7 +802,7 @@ fn variable(n: Node, offset: usize) -> Declared {
         None => n.attributes().last().map(|a| a.range().end + offset).map(|at| at..at),
     };
     let own = Field::attribute(n, offset, "Name", "Name", Format::Text).unwrap_or_else(|| Field::missing("Name"));
-    Declared { kind, field, description: note.value.clone(), name: own, note, optional: None, secret: n.attribute("Type") == Some("Password") }
+    Declared { kind, field, description: note.value.clone(), name: own, note, optional: None, data, secret: n.attribute("Type") == Some("Password") }
 }
 
 /// Variables of a project or of a test, in their element of the file.
@@ -578,6 +856,22 @@ fn step(n: Node, offset: usize) -> Step {
         "29FFF95E" => Kind::CheckTable(attr("Checkpoint")),
         "5006C6DA" => Kind::CheckPicture(attr("Checkpoint")),
         "BC54211C" => Kind::CheckFile(attr("Checkpoint")),
+        "94838C49" => Kind::DataLoop(attr("VariableName")),
+        "F503A89E" => Kind::Label(attr("Name")),
+        "6F092AB6" => Kind::GoTo(attr("LabelName")),
+        "7A60DEB5" => Kind::Load,
+        "1CF89744" => Kind::Save,
+        "2ED75FE4" => Kind::CompareFiles,
+        "4D7C45F6" => Kind::Request,
+        "1DAB76D5" => Kind::CounterStart,
+        "7600E387" => Kind::CounterCheck,
+        "CC79E703" => Kind::CounterValue,
+        "E83005D2" => Kind::GroupTime,
+        "23822434" => Kind::ExcelRead,
+        "51174C35" => Kind::ExcelWrite,
+        "9D363D3E" => Kind::ExcelRow,
+        "75CEBD0F" => Kind::CheckExcel(attr("Checkpoint")),
+        "FDA9DF5F" => Kind::CheckXml(attr("Checkpoint")),
         "BFB3C418" => Kind::Message(attr("MessageType").parse().unwrap_or(0)),
         "28D3E73B" => Kind::PushFolder,
         "56B7409E" => Kind::PopFolder,
@@ -588,21 +882,72 @@ fn step(n: Node, offset: usize) -> Step {
         "792A19F3" => Kind::Stop,
         "80DF6CF2" => Kind::Return,
         "457A3880" => Kind::Try,
-        "DA0842B1" => Kind::Finally,
+        "DA0842B1" => Kind::Catch,
+        "4B9A062D" => Kind::Finally,
         "B4307B61" => Kind::Indicator,
+        "1C967ED8" => Kind::FindObject { action: attr("Action"), property: data.has_attribute("InvokeKind") },
+        "FB11A755" => Kind::Screenshot,
+        // Those of a plug-in are said by its name.
+        "" if n.attribute("Moniker").is_some_and(|m| m.ends_with("Log Attributes")) => Kind::LogAttributes,
         _ => Kind::Unknown(id.into()),
     };
     match kind {
         Kind::Comment => fields.extend(own("Comment", "Comment", Format::Text)),
         Kind::Group => fields.extend(own("GroupName", "GroupName", Format::Text)),
-        Kind::SetVariable(_) => fields.extend(own("VariableName", "VariableName", Format::Variable)),
-        Kind::CheckTable(_) | Kind::CheckPicture(_) => fields.extend(own("Checkpoint", "Checkpoint", Format::Text)),
+        Kind::Label(_) => fields.extend(own("Name", "Name", Format::Text)),
+        Kind::GoTo(_) => fields.extend(own("LabelName", "LabelName", Format::Text)),
+        Kind::SetVariable(_) | Kind::DataLoop(_) => {
+            let mut to = own("VariableName", "VariableName", Format::Variable);
+            if let (Some(f), Some(a), Some(b)) = (&mut to, data.attribute_node("VariableType"), data.attribute_node("VariableName")) {
+                let source = if f.of_project { Source::ProjectVariable } else if f.of_suite { Source::SuiteVariable } else { Source::Variable };
+                // They are together, in this order.
+                if a.range().end <= b.range().start {
+                    (f.source, f.target) = (Some((source, moved(a.range().start..b.range().end, offset))), true);
+                }
+            }
+            fields.extend(to);
+            if let Some(records) = child(data, "Records") {
+                let all = [("FromBegin", Format::Bool), ("StartRecord", Format::Int), ("ToEnd", Format::Bool), ("StopIndex", Format::Int)];
+                fields.extend(all.into_iter().filter_map(|(a, format)| Field::attribute(records, offset, a, a, format)));
+            }
+        }
+        Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) => fields.extend(own("Checkpoint", "Checkpoint", Format::Text)),
         Kind::RunApp(_) => {
             let mut app = own("TestedApp", "TestedApp", Format::Text);
             if let Some(f) = &mut app {
                 f.copied(data, offset, "Description", "Runs the \"%\" tested application.");
             }
             fields.extend(app);
+        }
+        Kind::Process { .. } => fields.extend(own("Process", "Process", Format::Text)),
+        Kind::Catch => {
+            let there = data.attribute_node("CatchLastResultType");
+            let at = data.range().start + "<Data".len();
+            let end = data.attributes().last().map_or(at, |a| a.range().end);
+            fields.push(Field {
+                value: there.map_or("1", |a| a.value()).into(), format: Format::Int, store: Store::Optional("CatchLastResultType"),
+                choices: CAUGHT.iter().enumerate().map(|(i, n)| (i.to_string(), n.to_string())).collect(), default: Some("1".into()),
+                span: Some(there.map_or(moved(end..end, offset), |a| moved(a.range().start - 1..a.range().end, offset))), ..Field::missing("CatchLastResultType")
+            });
+        }
+        Kind::FindObject { .. } => {
+            let list = child(data, "PropertyList").into_iter().flat_map(|p| p.children()).filter(|i| i.has_tag_name("Item"));
+            fields.extend(list.filter_map(|i| Field::attribute(i, offset, "Value", &format!("{WHERE}{}", i.attribute("Name").unwrap_or("")), Format::Text)));
+        }
+        Kind::LogAttributes => {
+            let list = child(data, "Data").into_iter().flat_map(|d| d.children()).filter(|c| c.is_element() && !c.has_tag_name("Description"));
+            fields.extend(list.filter_map(|c| {
+                let (name, format) = (c.tag_name().name(), if c.attribute("ValueType") == Some("7") { Format::Bool } else { Format::Int });
+                let mut f = Field::attribute(c, offset, "ValueValue", name, format)?;
+                if name.ends_with("Color") {
+                    f.choices = COLOURS.iter().map(|(v, n)| (v.to_string(), n.to_string())).collect();
+                    // Another one is said as it is.
+                    if !f.choices.iter().any(|c| c.0 == f.value) {
+                        f.choices.push((f.value.clone(), f.value.clone()));
+                    }
+                }
+                Some(f)
+            }));
         }
         Kind::Code => fields.extend(own("CodeExpression", "CodeExpression", Format::Snippet)),
         _ => {}

@@ -15,11 +15,13 @@ pub(super) struct Disk {
     known: Option<(PathBuf, Stamps)>,
     /// Those that have changes here too, and nobody has decided about.
     pub doubts: Vec<PathBuf>,
+    /// How many times the files have been looked at.
+    pub looks: u64,
 }
 
 impl Default for Disk {
     fn default() -> Disk {
-        Disk { on: !cfg!(test), pause: Duration::from_secs(3), asked: None, answer: None, known: None, doubts: vec![] }
+        Disk { on: !cfg!(test), pause: Duration::from_secs(3), asked: None, answer: None, known: None, doubts: vec![], looks: 0 }
     }
 }
 
@@ -66,10 +68,17 @@ impl Studio {
     }
 
     fn compare_disk(&mut self, suite: PathBuf, mut now: Stamps) {
-        let Some((_, before)) = self.disk.known.take().filter(|k| k.0 == suite) else {
+        self.disk.looks += 1;
+        let Some((_, mut before)) = self.disk.known.take().filter(|k| k.0 == suite) else {
             self.disk.known = Some((suite, now));
             return;
         };
+        // One that was seen half written goes on changing while it is asked about: the answer is for what it has at the end.
+        if let Some(Ask::Changed(f)) = &self.ask {
+            if let Some(s) = now.get(f) {
+                before.insert(f.clone(), *s);
+            }
+        }
         let mut changed: Vec<PathBuf> = now.iter().filter(|(f, s)| before.get(*f).is_some_and(|b| b != *s)).map(|(f, _)| f.clone()).collect();
         // Not while something is being written, or answered: they are seen again in the next look.
         if !changed.is_empty() && (self.typing.is_some() || self.ask.is_some() || !self.commit_script()) {

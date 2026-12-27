@@ -8,7 +8,7 @@ use openguitest_formats::names::NameMap;
 use openguitest_formats::suite::{self, ExtraKind};
 use openguitest_formats::syntax::{self, Expr, Stmt, Unit};
 use openguitest_formats::xml::Doc;
-use openguitest_formats::{apps, table};
+use openguitest_formats::{apps, events, table, tags};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -20,10 +20,14 @@ pub use openguitest_formats::xml::read_text;
 pub type P<T> = Result<T, String>;
 
 pub struct SuiteItem {
+    /// The suite it is run with.
+    pub suite: Option<PathBuf>,
     pub project: PathBuf,
     pub enabled: bool,
     /// Nothing else of the suite runs after it when it fails.
     pub stops: bool,
+    /// Its longest time, in minutes; 0, without it.
+    pub timeout: u64,
 }
 
 /// Projects of a suite, in execution order.
@@ -31,7 +35,7 @@ pub fn load_suite(path: &Path) -> P<Vec<SuiteItem>> {
     let order = suite::order(&Doc::open(path)?);
     Ok(order.into_iter().map(|p| {
         let on = |f: Option<Field>| f.is_some_and(|f| f.value == "True");
-        SuiteItem { project: p.path, enabled: on(p.enabled), stops: on(p.stops) }
+        SuiteItem { suite: Some(path.into()), project: p.path, enabled: on(p.enabled), stops: on(p.stops), timeout: p.timeout }
     }).collect())
 }
 
@@ -44,6 +48,10 @@ pub enum Arg {
     Variable(String),
     /// Of the project, even if the test has one with the same name.
     ProjectVariable(String),
+    /// The same, of the suite.
+    SuiteVariable(String),
+    /// Column of a variable with data, in the row that it is at.
+    Column(Box<Arg>, String),
     LastResult,
     /// Left at its default or not given.
     Missing,
@@ -74,12 +82,20 @@ pub enum Kind {
     Else,
     While(Cond),
     For { var: String, from: Arg, to: Arg, step: Arg },
-    SetVariable { name: String, project: bool, value: Arg },
+    SetVariable { name: String, project: bool, suite: bool, value: Arg },
     CheckProperty(Vec<Named>),
     CompareProperty(Vec<Named>),
     CheckTable(String),
     CheckPicture(String, Vec<Named>),
     CheckFile(String, Vec<Named>),
+    CheckXml(String, Vec<Named>),
+    /// The variable, and the first and the last row, from 1, when they are not all.
+    DataLoop { rows: Arg, from: usize, to: Option<usize> },
+    Label(String),
+    GoTo(String),
+    /// One of those that only need their values.
+    Plain(keyword::Kind, Vec<Named>),
+    GroupTime(Vec<Named>),
     Message(u8, Vec<Named>),
     PushFolder(Vec<Named>),
     PopFolder,
@@ -89,7 +105,13 @@ pub enum Kind {
     Process { name: String, method: String, index: usize, args: Vec<Named> },
     Stop(Vec<Named>),
     Return(Vec<Named>),
+    /// What is looked for inside an object, by the values of its properties, and what is done with it.
+    FindObject { object: Rc<Expr>, wanted: Vec<(String, String)>, action: String, args: Vec<Named> },
+    Screenshot(Vec<Named>),
+    LogAttributes,
     Try,
+    /// What it leaves as the last result: 0, a code; 1, what has happened, and 2, both.
+    Catch(u8),
     Finally,
     Indicator,
 }
@@ -105,6 +127,7 @@ pub struct Op {
 #[derive(Debug)]
 pub struct KeywordTest {
     pub name: String,
+    pub tags: Vec<String>,
     pub params: Vec<(String, Value)>,
     pub variables: Vec<(String, Value)>,
     pub ops: Vec<Op>,
@@ -116,6 +139,9 @@ pub struct TestItem {
     pub enabled: bool,
     pub group: bool,
     pub count: u32,
+    pub case: bool,
+    /// In minutes; 0, without it.
+    pub timeout: u64,
     /// Its own «On error», when it is not that of the project.
     pub on_error: Option<OnError>,
     pub moniker: String,
@@ -223,10 +249,23 @@ fn shown_date(stored: &str) -> Option<String> {
     Some(format!("{d}/{m}/{y} {}", time.get(..8)?))
 }
 
+/// A test or a routine that can be run without being in the plan.
+#[derive(Clone)]
+pub struct Loose {
+    /// `KeywordTests|Name` or `Script|Unit|Routine`.
+    pub path: String,
+    pub item: TestItem,
+    pub tags: Vec<String>,
+    /// A parameter of a routine that somebody would have to give.
+    pub needs: Option<String>,
+}
+
 pub struct Project {
     pub name: String,
     pub dir: PathBuf,
     pub items: Vec<TestItem>,
+    /// All its tests and routines, in the order of their files.
+    pub loose: Vec<Loose>,
     pub variables: Vec<(String, Value)>,
     pub units: HashMap<String, Rc<Unit>>,
     /// Its key in the suites.
@@ -235,6 +274,10 @@ pub struct Project {
     pub keywords: HashMap<String, Rc<KeywordTest>>,
     pub keyword_keys: HashMap<String, String>,
     pub apps: Vec<TestedApp>,
+    /// What answers its events, with the name of their control.
+    pub handlers: Vec<(String, events::Handler)>,
+    /// Checkpoints of XML documents, by their name.
+    pub xmls: HashMap<String, PathBuf>,
     pub tables: HashMap<String, PathBuf>,
     /// Stored pictures and files, by name.
     pub pictures: HashMap<String, PathBuf>,
@@ -268,8 +311,14 @@ fn arg(f: &Field) -> P<Arg> {
         Format::Code | Format::Snippet => Arg::Expr(expression(&f.value)?),
         Format::Parameter => Arg::Parameter(f.value.clone()),
         Format::Variable if f.of_project => Arg::ProjectVariable(f.value.clone()),
+        Format::Variable if f.of_suite => Arg::SuiteVariable(f.value.clone()),
         Format::Variable => Arg::Variable(f.value.clone()),
         Format::LastResult => Arg::LastResult,
+        Format::Column => {
+            let c = keyword::Column::read(&f.value).ok_or_else(|| format!("'{}' is not a column of a variable", f.value))?;
+            let of = match c.of { keyword::Source::ProjectVariable => Arg::ProjectVariable(c.variable), keyword::Source::SuiteVariable => Arg::SuiteVariable(c.variable), _ => Arg::Variable(c.variable) };
+            Arg::Column(Box::new(of), c.name)
+        }
         Format::Empty => Arg::Missing,
         _ => Arg::Value(literal(f)),
     })
@@ -312,19 +361,34 @@ fn operation(s: &Step) -> P<Op> {
             let mut next = || a.next().map(|n| n.arg).unwrap_or(Arg::Missing);
             let var = match next() {
                 Arg::Variable(v) | Arg::ProjectVariable(v) => v,
+                Arg::SuiteVariable(_) => return Err("loop on a variable of the suite, not implemented".into()),
                 _ => return Err("loop without a variable".into()),
             };
             Kind::For { var, from: next(), to: next(), step: next() }
         }
         keyword::Kind::SetVariable(name) => {
             let value = args()?.into_iter().next().map(|n| n.arg).unwrap_or(Arg::Missing);
-            Kind::SetVariable { name: name.clone(), project: s.field("VariableName").is_some_and(|f| f.of_project), value }
+            Kind::SetVariable { name: name.clone(), project: s.field("VariableName").is_some_and(|f| f.of_project), suite: s.field("VariableName").is_some_and(|f| f.of_suite), value }
         }
         keyword::Kind::CheckProperty => Kind::CheckProperty(args()?),
         keyword::Kind::CompareProperty => Kind::CompareProperty(args()?),
         keyword::Kind::CheckTable(name) => Kind::CheckTable(name.clone()),
         keyword::Kind::CheckPicture(name) => Kind::CheckPicture(name.clone(), args()?),
         keyword::Kind::CheckFile(name) => Kind::CheckFile(name.clone(), args()?),
+        keyword::Kind::DataLoop(_) => {
+            let said = |n: &str| s.field(n).map_or("", |f| f.value.as_str());
+            let row = |n: &str| said(n).parse().map_err(|_| format!("{n} is not a row"));
+            Kind::DataLoop {
+                rows: arg(s.field("VariableName").ok_or("a loop on data without its variable")?)?,
+                from: if said("FromBegin") == "False" { row("StartRecord")? } else { 1 }, to: if said("ToEnd") == "False" { Some(row("StopIndex")?) } else { None },
+            }
+        }
+        keyword::Kind::Load | keyword::Kind::Save | keyword::Kind::CompareFiles | keyword::Kind::Request | keyword::Kind::CounterStart | keyword::Kind::CounterCheck | keyword::Kind::CounterValue
+        | keyword::Kind::ExcelRead | keyword::Kind::ExcelWrite | keyword::Kind::ExcelRow | keyword::Kind::CheckExcel(_) => Kind::Plain(s.kind.clone(), args()?),
+        keyword::Kind::GroupTime => Kind::GroupTime(args()?),
+        keyword::Kind::Label(name) => Kind::Label(name.clone()),
+        keyword::Kind::GoTo(name) => Kind::GoTo(name.clone()),
+        keyword::Kind::CheckXml(name) => Kind::CheckXml(name.clone(), args()?),
         keyword::Kind::Message(kind) => Kind::Message(*kind, args()?),
         keyword::Kind::PushFolder => Kind::PushFolder(args()?),
         keyword::Kind::PopFolder => Kind::PopFolder,
@@ -338,6 +402,12 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::Stop => Kind::Stop(args()?),
         keyword::Kind::Return => Kind::Return(args()?),
         keyword::Kind::Try => Kind::Try,
+        keyword::Kind::Catch => Kind::Catch(text("CatchLastResultType").parse().ok().filter(|n| *n < 3).ok_or("a Catch with an unknown last result")?),
+        keyword::Kind::FindObject { action, .. } => Kind::FindObject {
+            object: object()?, wanted: s.fields.iter().filter_map(|f| Some((f.name.strip_prefix(keyword::WHERE)?.to_string(), f.value.clone()))).collect(), action: action.clone(), args: args()?,
+        },
+        keyword::Kind::Screenshot => Kind::Screenshot(args()?),
+        keyword::Kind::LogAttributes => Kind::LogAttributes,
         keyword::Kind::Finally => Kind::Finally,
         keyword::Kind::Indicator => Kind::Indicator,
         keyword::Kind::Unknown(id) => return Err(format!("unknown kind of operation {id}")),
@@ -346,11 +416,58 @@ fn operation(s: &Step) -> P<Op> {
     Ok(Op { kind, wait, children: s.children.iter().map(operation).collect::<P<_>>()? })
 }
 
+/// The variables of a suite, that its projects share while it runs.
+#[derive(Default)]
+pub struct Suite {
+    pub file: Option<PathBuf>,
+    /// As the suite declares them.
+    pub declared: Vec<(String, Value)>,
+    pub variables: std::cell::RefCell<HashMap<String, Value>>,
+}
+
+impl Suite {
+    pub fn load(path: &Path) -> P<Suite> {
+        let list = declared(&suite::variables(&Doc::open(path)?));
+        let now: HashMap<_, _> = list.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
+        Ok(Suite { file: Some(path.into()), declared: list, variables: now.into() })
+    }
+}
+
+/// `name=value`, as the command line gives a variable.
+pub fn given_variable(text: &str) -> P<(String, String)> {
+    let (name, value) = text.split_once('=').ok_or_else(|| format!("'{text}' is not a variable with its value, such as user=john"))?;
+    let letters = name.chars().all(|c| c.is_alphanumeric() || c == '_') && !name.starts_with(|c: char| c.is_numeric()) && !name.is_empty();
+    if !letters {
+        return Err(format!("'{name}' cannot be the name of a variable"));
+    }
+    Ok((name.into(), value.into()))
+}
+
+/// A value of the command line for a variable: in the type that it has, or a text if it does not exist.
+pub fn put_variable(all: &mut HashMap<String, Value>, name: &str, text: &str) -> P<()> {
+    let key = name.to_lowercase();
+    let wrong = |what: &str| format!("the variable {name} is {what}, and '{text}' is not");
+    let value = match all.get(&key) {
+        Some(Value::Int(_)) => Value::Int(text.trim().parse().map_err(|_| wrong("a whole number"))?),
+        Some(Value::Float(_)) => Value::Float(text.trim().replace(',', ".").parse().map_err(|_| wrong("a number"))?),
+        Some(Value::Bool(_)) => Value::Bool(match text.trim().to_lowercase().as_str() {
+            "true" | "1" | "-1" => true,
+            "false" | "0" => false,
+            _ => return Err(wrong("True or False")),
+        }),
+        // `put` keeps the passwords as such. Of the others, a text says nothing.
+        Some(o @ Value::Obj(_)) if !crate::secret::is(o) => return Err(format!("the variable {name} is a table or an object: it cannot be given in the command line")),
+        _ => Value::str(text),
+    };
+    crate::secret::put(all, key, value);
+    Ok(())
+}
+
 /// Names and initial values.
 fn declared(list: &[Declared]) -> Vec<(String, Value)> {
     list.iter().map(|d| {
         let name = &d.name.value;
-        (name.clone(), if d.secret { crate::secret::Password::declared(name, d.field.value.clone()) } else { literal(&d.field) })
+        (name.clone(), if d.secret { crate::secret::Password::declared(name, d.field.value.clone()) } else if let Some(from) = &d.data { Value::obj(crate::data::DataVariable::new(from.clone())) } else if d.kind == "Table" { Value::obj(crate::data::TableVariable::default()) } else { literal(&d.field) })
     }).collect()
 }
 
@@ -358,14 +475,14 @@ pub fn load_keyword(name: &str, path: &Path) -> P<KeywordTest> {
     let read = || {
         let t = keyword::KeywordTest::read(&Doc::open(path)?)?;
         let ops = t.steps.iter().map(operation).collect::<P<_>>()?;
-        Ok(KeywordTest { name: name.into(), params: declared(&t.parameters), variables: declared(&t.variables), ops })
+        Ok(KeywordTest { name: name.into(), tags: t.tags, params: declared(&t.parameters), variables: declared(&t.variables), ops })
     };
     read().map_err(|e: String| format!("{}: {e}", path.display()))
 }
 
 fn test_item(i: &suite::TestItem) -> TestItem {
     TestItem {
-        name: i.name.clone(), enabled: i.is_enabled(), group: i.group, count: i.count, on_error: i.on_error.and_then(on_error), moniker: i.moniker.clone(),
+        name: i.name.clone(), enabled: i.is_enabled(), group: i.group, count: i.count, case: i.case, timeout: i.timeout, on_error: i.on_error.and_then(on_error), moniker: i.moniker.clone(),
         params: i.parameters.iter().map(|f| (f.name.clone(), literal(f))).collect(), children: i.children.iter().map(test_item).collect(),
     }
 }
@@ -388,8 +505,8 @@ impl Project {
     pub fn empty() -> Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
-            items: vec![], variables: vec![], units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: vec![], tables: HashMap::new(), pictures: HashMap::new(), map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            items: vec![], loose: vec![], variables: vec![], units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
+            keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -403,9 +520,18 @@ impl Project {
             name: read.name, dir: path.parent().unwrap_or(Path::new("")).into(), items: read.items.iter().map(test_item).collect(),
             variables: declared(&read.variables), key, wait, playback, problems: read.problems, ..Project::empty()
         };
+        let loose = |path: String, name: String, moniker: String, tags, needs| Loose {
+            path, tags, needs, item: TestItem { name, enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, moniker, params: vec![], children: vec![] },
+        };
+        p.loose = read.keywords.iter().map(|l| loose(format!("KeywordTests|{}", l.name), l.name.clone(), format!("KDT\\{}", l.key), vec![], None)).collect();
         for l in &read.scripts {
-            match read_text(&l.path).and_then(|s| syntax::parse_unit(&l.name, &s).map_err(|e| format!("{}: {e}", l.path.display()))) {
-                Ok(u) => {
+            match read_text(&l.path).and_then(|s| syntax::parse_unit(&l.name, &s).map(|u| (u, tags::of_script(&s))).map_err(|e| format!("{}: {e}", l.path.display()))) {
+                Ok((u, tagged)) => {
+                    p.loose.extend(u.routines.iter().map(|r| loose(
+                        format!("Script|{}|{}", l.name, r.name), format!("{}.{}", l.name, r.name), format!("{}{}", l.key, r.name),
+                        tagged.iter().find(|t| t.0.eq_ignore_ascii_case(&r.name)).map(|t| t.1.clone()).unwrap_or_default(),
+                        r.params.iter().find(|p| p.default.is_none()).map(|p| p.name.clone()),
+                    )));
                     p.units.insert(l.name.to_lowercase(), Rc::new(u));
                     p.unit_keys.insert(l.key.clone(), l.name.clone());
                 }
@@ -415,6 +541,8 @@ impl Project {
         for l in &read.keywords {
             match load_keyword(&l.name, &l.path) {
                 Ok(k) => {
+                    let path = format!("KeywordTests|{}", l.name);
+                    p.loose.iter_mut().filter(|x| x.path == path).for_each(|x| x.tags = k.tags.clone());
                     p.keywords.insert(l.name.to_lowercase(), Rc::new(k));
                     p.keyword_keys.insert(l.key.clone(), l.name.clone());
                 }
@@ -430,11 +558,18 @@ impl Project {
         }
         p.tables = read.tables.iter().map(|l| (l.name.to_lowercase(), l.path.clone())).collect();
         for extra in read.extras {
+            if extra.kind == ExtraKind::Events {
+                match Doc::open(&extra.path) {
+                    Ok(d) => p.handlers.extend(events::of(&d).into_iter().flat_map(|c| c.handlers.into_iter().map(move |h| (c.name.clone(), h)))),
+                    Err(e) => p.problems.push(e),
+                }
+            }
             for e in extra.entries {
                 let value = |i: usize| e.fields.get(i).map(|f| f.value.clone()).unwrap_or_default();
                 match extra.kind {
                     ExtraKind::Apps => p.apps.push(TestedApp { name: e.name.clone(), file: value(apps::PROGRAM), folder: value(apps::FOLDER), parameters: value(apps::PARAMETERS), work: value(apps::WORK_FOLDER) }),
                     ExtraKind::Regions | ExtraKind::Files => p.pictures.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
+                    ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Events => {}
                 }
             }

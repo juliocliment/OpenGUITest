@@ -7,6 +7,9 @@ use eframe::egui::{Area, Id, Order, Pos2, Rect, Stroke, pos2, vec2};
 /// Width that the steps need to have the bar at their side.
 pub(super) const ROOM: f32 = 600.0;
 
+/// The group of those that are offered first, as TestComplete calls it.
+const FREQUENTLY: &str = "Frequently Used";
+
 /// Where a step would go: inside which one, in which place, the mark that says it, and whether it is inside the one below the mouse.
 pub(super) type Target = (Vec<usize>, usize, Rect, bool);
 
@@ -32,24 +35,73 @@ pub(super) fn paint_target(ui: &Ui, (_, _, mark, inside): &Target) {
 impl Studio {
     // ---- the bar with what can be added ---------------------------------------------------------
 
-    /// What can be added to a test, in one list. It is dragged to its place, or added below the chosen step with a double click.
+    /// The name of a group of operations, that folds and unfolds it. Whether it has been pressed.
+    fn group_of_operations(ui: &mut Ui, name: &str, open: bool) -> bool {
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), egui::Sense::click());
+        let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let band = rect.shrink2(vec2(0.0, 1.0));
+        ui.painter().rect_filled(band, 4.0, if r.hovered() { look().hover } else { look().raised });
+        theme::fold_mark(ui.painter(), pos2(rect.left() + 12.0, rect.center().y), open);
+        ui.painter().text(pos2(rect.left() + 24.0, rect.center().y), egui::Align2::LEFT_CENTER, name, FontId::new(12.5, theme::bold()), look().text);
+        r.clicked()
+    }
+
+    /// The groups that are folded. At the beginning, all but the first one, as in TestComplete: the names of all are seen without moving the bar.
+    /// `known`, whether there is something to know which ones are used; without it, in a suite without steps, the actions are open instead.
+    pub(super) fn folded_operations(&self, known: bool) -> Vec<String> {
+        let open = if known { FREQUENTLY } else { steps::GROUPS[0].0 };
+        self.recent.folded_operations.clone().unwrap_or_else(|| std::iter::once(FREQUENTLY).chain(steps::GROUPS.iter().map(|g| g.0)).filter(|g| *g != open).map(Into::into).collect())
+    }
+
+    /// What can be added to a test, in the groups of TestComplete; while something is looked for, in one list. It is dragged to its place, or added below the chosen step with a double click.
     pub(super) fn palette(&mut self, ui: &mut Ui) {
         ui.add(TextEdit::singleline(&mut self.palette_search).id(find_box("palette")).background_color(look().field_over_back).hint_text(t!("Search")).desired_width(f32::INFINITY));
         ui.add_space(4.0);
         let all = offered(&self.palette_search);
         let mut add = None;
+        // Once for each suite: they do not change so much.
+        if self.usual.version.is_none() {
+            self.usual.follow(&self.session, ui.ctx(), Session::steps_used);
+        }
+        let mut own = HashMap::new();
+        if let Some(t) = self.test.as_ref().and_then(|t| self.session.test(&t.0)) {
+            steps::count_kinds(t, &mut own);
+        }
+        // Until the suite has been read, it may have some.
+        let known = !self.recent.used_operations.is_empty() || !own.is_empty() || !self.usual.value.is_empty() || self.usual.version.is_none();
+        let mut folded_now = self.folded_operations(known);
+        let first = steps::frequent(&self.recent.used_operations, &own, &self.usual.value);
+        // In their groups, or all of them in one without a name.
+        let groups: Vec<(&str, Vec<_>)> = if self.palette_search.trim().is_empty() {
+            std::iter::once((FREQUENTLY, first)).chain(steps::groups()).map(|(name, kinds)| (name, kinds.iter().filter_map(|k| all.iter().find(|a| a.0 == k.0)).collect())).collect()
+        } else {
+            vec![("", all.iter().collect())]
+        };
         ScrollArea::vertical().id_salt("palette").auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            for (id, name, does, action) in &all {
-                let mut line = Line::default();
-                line.plain(name, look().text);
-                let r = theme::row(ui, Row::flat(kind_look(id).0, kind_look(id).1, line)).response;
-                if r.drag_started() {
-                    self.adding = Some((action.clone(), name.to_string()));
-                } else if r.double_clicked() {
-                    add = Some(action.clone());
+            for (group, kinds) in &groups {
+                if !group.is_empty() {
+                    let open = !folded_now.iter().any(|f| f == group);
+                    if Self::group_of_operations(ui, group, open) {
+                        if open { folded_now.push(group.to_string()) } else { folded_now.retain(|f| f != group) }
+                        self.recent.folded_operations = Some(folded_now.clone());
+                        self.recent.save();
+                    }
+                    if !open {
+                        continue;
+                    }
                 }
-                r.on_hover_text(tf!("{does}\nDrag it to its place in the test, or double-click to put it below the chosen step"; does = does)).on_hover_cursor(egui::CursorIcon::Grab);
+                for (id, name, does, action) in kinds {
+                    let mut line = Line::default();
+                    line.plain(name, look().text);
+                    let r = theme::row(ui, Row::flat(kind_look(id).0, kind_look(id).1, line)).response;
+                    if r.drag_started() {
+                        self.adding = Some((action.clone(), name.to_string()));
+                    } else if r.double_clicked() {
+                        add = Some(action.clone());
+                    }
+                    r.on_hover_text(tf!("{does}\nDrag it to its place in the test, or double-click to put it below the chosen step"; does = does)).on_hover_cursor(egui::CursorIcon::Grab);
+                }
             }
             if all.is_empty() {
                 ui.label(RichText::new(t!("Nothing is called that")).color(look().dim));
@@ -60,8 +112,8 @@ impl Studio {
         }
     }
 
-    /// One of the bar over the test: where it would go, and it goes there when it is let go.
-    pub(super) fn drag_new(&mut self, ui: &mut Ui, file: &Path, visible: &[(Vec<usize>, Rect, bool)]) {
+    /// One of the bar over the test: where it would go, and it goes there when it is let go. `area`, where the steps are seen.
+    pub(super) fn drag_new(&mut self, ui: &mut Ui, file: &Path, visible: &[(Vec<usize>, Rect, bool)], area: Rect) {
         let Some((action, name)) = self.adding.clone() else { return };
         let (pointer, down, escape) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_down(), i.key_pressed(Key::Escape)));
         let Some(p) = pointer.filter(|_| !escape) else {
@@ -69,7 +121,6 @@ impl Studio {
             return;
         };
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        let area = ui.clip_rect();
         let push = if !area.x_range().contains(p.x) { 0.0 } else if p.y < area.top() + ROW { ROW / 2.0 } else if p.y > area.bottom() - ROW { -ROW / 2.0 } else { 0.0 };
         if push != 0.0 && !visible.is_empty() {
             ui.scroll_with_delta(vec2(0.0, push));
@@ -88,7 +139,7 @@ impl Studio {
             paint_target(ui, t);
         }
         Area::new(Id::unique("new step")).order(Order::Tooltip).fixed_pos(p + vec2(14.0, 10.0)).interactable(false).show(ui.ctx(), |ui| {
-            Frame::popup(ui.style()).show(ui, |ui| ui.label(RichText::new(&name).color(look().strong)));
+            Frame::popup(ui.style()).show(ui, |ui| ui.add(egui::Label::new(RichText::new(&name).color(look().strong)).extend()));
         });
         if down {
             return;

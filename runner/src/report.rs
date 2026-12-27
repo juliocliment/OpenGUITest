@@ -3,7 +3,7 @@
 use crate::settings::Pictures;
 use crate::shots::Shots;
 use std::cell::{Cell, RefCell};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -34,6 +34,16 @@ pub struct Entry {
     pub mark: Option<Mark>,
     /// What a control had when it was not as its stored table, in JSON.
     pub table: Option<String>,
+    pub link: Option<Link>,
+}
+
+/// What an entry points to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Link {
+    /// A file that is kept, from the folder of the results.
+    File(String),
+    /// An address or a path, as the test says it.
+    To(String),
 }
 
 /// A control and the place where it is clicked.
@@ -68,6 +78,19 @@ pub struct Source {
 
 /// Folder with the pictures.
 pub const PICTURES: &str = "pictures";
+
+/// The same, with the files that the tests leave with `Log.File`.
+pub const FILES: &str = "files";
+
+/// What has gone over its time.
+pub enum Due {
+    Run,
+    /// A project, by what its suite says.
+    Project,
+    /// An entry of the plan, by what the plan says.
+    Item,
+    Test,
+}
 
 /// Errors with a picture in each test: the first ones explain the rest.
 const FIRST: usize = 3;
@@ -110,6 +133,10 @@ pub struct Log {
     pub until: Cell<Option<Instant>>,
     /// When the whole run has to end, and whether it has been said.
     pub limit: Cell<Option<Instant>>,
+    /// When the project in progress has to end, by what its suite says.
+    pub project: Cell<Option<Instant>>,
+    /// The same, of the entry of the plan in progress.
+    pub item: Cell<Option<Instant>>,
     over: Cell<bool>,
     /// Project and test of those that did not run because another one failed.
     pub skipped: RefCell<Vec<(String, String)>>,
@@ -119,6 +146,8 @@ pub struct Log {
     pictures: Cell<Pictures>,
     /// Without them, there is nowhere to leave the pictures.
     shots: RefCell<Option<Shots>>,
+    /// The folder of the results, when something is kept there.
+    folder: RefCell<Option<PathBuf>>,
     /// How they are run, when it is not as usual: with the real mouse, in a slow computer.
     pub how: RefCell<String>,
     quiet: bool,
@@ -126,13 +155,14 @@ pub struct Log {
 
 impl Log {
     pub fn new(quiet: bool) -> Log {
-        Log { results: Default::default(), depth: Cell::new(0), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), quiet }
+        Log { results: Default::default(), depth: Cell::new(0), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), quiet }
     }
 
     /// When there are pictures, and the folder of the results.
     pub fn keep_pictures(&self, when: Pictures, folder: &Path) {
         self.pictures.set(when);
         *self.shots.borrow_mut() = Some(Shots::new(folder));
+        *self.folder.borrow_mut() = Some(folder.into());
     }
 
     /// Removes the pictures of this run, and nothing else that there may be in their folder.
@@ -140,12 +170,29 @@ impl Log {
         for p in self.results.borrow().iter().flat_map(|r| &r.entries).filter_map(|e| e.picture.as_ref()) {
             let _ = std::fs::remove_file(folder.join(p));
         }
-        let _ = std::fs::remove_dir(folder.join(PICTURES));
+        for f in self.results.borrow().iter().flat_map(|r| &r.entries).filter_map(|e| if let Some(Link::File(f)) = &e.link { Some(f) } else { None }) {
+            let _ = std::fs::remove_file(folder.join(f));
+        }
+        for d in [PICTURES, FILES] {
+            let _ = std::fs::remove_dir(folder.join(d));
+        }
     }
 
     /// How TestComplete says what comes next, when its log is written.
     pub fn as_testcomplete(&self, said: impl FnOnce() -> Option<String>) {
         *self.said.borrow_mut() = if self.keeper.borrow().is_some() { said() } else { None };
+    }
+
+    /// Takes what `as_testcomplete` left, for what comes later.
+    pub fn hold(&self) -> Option<String> {
+        self.said.take()
+    }
+
+    /// Something is going to be done in the program and nothing is written: the last picture is not of now any more.
+    pub fn quiet_action(&self) {
+        if let Some(s) = &mut *self.shots.borrow_mut() {
+            s.stale();
+        }
     }
 
     /// Something that is going to be done in the program. It has its picture only when each step has it.
@@ -205,7 +252,7 @@ impl Log {
         if !self.enabled.get() {
             return;
         }
-        let entry = Entry { level, text, said, detail, depth: self.depth.get(), at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None,
+        let entry = Entry { level, text, said, detail, depth: self.depth.get(), at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, link: None,
             steps: if level == Level::Error { self.failed.take().unwrap_or_else(|| self.steps.borrow().clone()) } else { vec![] } };
         crate::status::log(&format!("{:.1} {:?} {}", entry.at, level, entry.text));
         if level == Level::Error {
@@ -253,6 +300,23 @@ impl Log {
         file.map(|f| f.display().to_string()).unwrap_or_default()
     }
 
+    /// Where the next file of the test would be kept, from the folder of the results and whole; nothing when this run keeps none.
+    pub fn place_of(&self, source: &Path) -> Option<(String, PathBuf)> {
+        let all = self.results.borrow();
+        let extension = source.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
+        let name = format!("{FILES}/{}-{}{extension}", all.len().checked_sub(1)?, all.last()?.entries.len());
+        let whole = self.folder.borrow().as_ref()?.join(&name);
+        Some((name, whole))
+    }
+
+    /// A message that points to something.
+    pub fn add_link(&self, text: String, detail: String, link: Option<Link>) {
+        self.write(Level::Message, text, detail, None, false);
+        if self.enabled.get() && let Some(e) = self.results.borrow_mut().last_mut().and_then(|r| r.entries.last_mut()) {
+            e.link = link;
+        }
+    }
+
     /// Whether the test in progress, or the whole run, has gone over its longest time.
     pub fn late(&self) -> bool {
         self.until.get().is_some_and(|t| Instant::now() > t) || self.expired()
@@ -263,20 +327,26 @@ impl Log {
         self.limit.get().is_some_and(|t| Instant::now() > t)
     }
 
-    /// Whether the test has to end now. Only once: what it does to clean up afterwards still runs.
-    pub fn ends(&self) -> bool {
+    /// What has gone over its time. Only once each: what the test does to clean up afterwards still runs.
+    pub fn due(&self) -> Option<Due> {
+        let gone = |t: &Cell<Option<Instant>>| t.get().is_some_and(|t| Instant::now() > t) && t.take().is_some();
         if self.expired() && !self.over.replace(true) {
             self.until.set(None);
-            self.add(Level::Error, "the run went over its longest time: it is cut here, and nothing else is run", "");
-            self.stopping.set(false);
-            return true;
+            self.project.set(None);
+            Some(Due::Run)
+        } else if gone(&self.project) {
+            Some(Due::Project)
+        } else if gone(&self.item) {
+            Some(Due::Item)
+        } else if gone(&self.until) {
+            Some(Due::Test)
+        } else {
+            None
         }
-        if self.until.get().is_some_and(|t| Instant::now() > t) {
-            self.until.set(None);
-            self.add(Level::Error, "the test went over its longest time and is cut here", "");
-            self.stopping.set(false);
-            return true;
-        }
+    }
+
+    /// Whether an error has to end the test. Once.
+    pub fn stopping(&self) -> bool {
         self.stopping.replace(false)
     }
 
@@ -374,7 +444,7 @@ fn plain(results: &[TestResult], skipped: &[(String, String)]) -> String {
 /// The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
 pub fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> Vec<(String, Vec<u8>)> {
     // The same one may be in several places.
-    let files: std::collections::BTreeSet<&String> = results.iter().flat_map(|r| &r.entries).filter_map(|e| e.picture.as_ref()).collect();
+    let files: std::collections::BTreeSet<&String> = results.iter().flat_map(|r| &r.entries).flat_map(|e| [e.picture.as_ref(), if let Some(Link::File(f)) = &e.link { Some(f) } else { None }]).flatten().collect();
     let pictures = files.into_iter().filter_map(|f| Some((f.clone(), std::fs::read(folder.join(f)).ok()?)));
     std::iter::once(("index.htm".to_string(), html(results, skipped, title, "").into_bytes())).chain(pictures).collect()
 }
@@ -442,6 +512,11 @@ fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, fold
             if let Some(p) = &e.picture {
                 log += &format!("[[ATTACHMENT|{}]]\n", folder.join(p.replace('/', "\\")).display());
             }
+            match &e.link {
+                Some(Link::File(f)) => log += &format!("[[ATTACHMENT|{}]]\n", folder.join(f.replace('/', "\\")).display()),
+                Some(Link::To(to)) => log += &format!("{to}\n"),
+                None => {}
+            }
         }
         out += &format!("    <system-out>{}</system-out>\n  </testcase>\n", esc(&log));
     }
@@ -449,6 +524,15 @@ fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, fold
         out += &format!("  <testcase classname=\"{}.{}\" name=\"{}\" time=\"0\"><skipped message=\"not run because another one failed\"/></testcase>\n", esc(title), esc(project), esc(name));
     }
     out + "</testsuite>\n"
+}
+
+/// What a page can open: an address, or a file by its whole path. Anything else is only said.
+fn address(to: &str) -> Option<String> {
+    let low = to.to_ascii_lowercase();
+    if ["http://", "https://", "file://"].iter().any(|p| low.starts_with(p)) {
+        return Some(to.into());
+    }
+    Path::new(to).is_absolute().then(|| format!("file:///{}", to.replace('\\', "/").replace('%', "%25").replace('#', "%23").replace(' ', "%20")))
 }
 
 fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, how: &str) -> String {
@@ -472,6 +556,11 @@ fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, how: 
             out += &format!("<div class=\"e {:?}\" style=\"margin-left:{}em\"{title}><span class=\"t\">{:.2}</span> {}</div>", e.level, e.depth * 2, e.at, esc(&e.text));
             if !e.steps.is_empty() {
                 out += &format!("<div class=\"e t\" style=\"margin-left:{}em\">in {}</div>", e.depth * 2 + 2, esc(&steps(&e.steps, 1, ".", " → ")));
+            }
+            if let Some(link) = &e.link {
+                let (to, shown) = match link { Link::File(f) => (Some(f.clone()), f), Link::To(t) => (address(t), t) };
+                let shown = esc(shown);
+                out += &format!("<div class=\"e t\" style=\"margin-left:{}em\">{}</div>", e.depth * 2 + 2, to.map_or(shown.clone(), |to| format!("<a href=\"{}\">{shown}</a>", esc(&to))));
             }
             // Once, when several entries see the same.
             if let Some(p) = e.picture.as_ref().filter(|p| before != Some(*p)) {

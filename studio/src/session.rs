@@ -2,18 +2,20 @@
 
 use crate::edit::{self, Steps, Type};
 use crate::apps;
-use crate::keyword::{Declared, Field, Format, KeywordTest, Kind, ObjectCheck, Source};
+use crate::keyword::{Csv, Data, Declared, Field, Format, KeywordTest, Kind, ObjectCheck, Origin, Source};
 use crate::settings::Settings;
 use crate::lists;
 use crate::mapping;
 use crate::properties;
-use crate::regions;
+use crate::regions::{self, Stored};
 use crate::script;
 use crate::table::{self, Table};
 use crate::suite::{self, ListKind, Listed, Listing, Project, Suite, file_id};
 use crate::xml::{Doc, Edit, SaveError};
 #[path = "session_disk.rs"]
 pub mod disk;
+#[path = "session_events.rs"]
+pub mod answers;
 #[path = "session_files.rs"]
 pub mod files;
 #[path = "session_map.rs"]
@@ -36,6 +38,8 @@ pub enum Place {
     DeclaredName(PathBuf, bool, usize),
     DeclaredNote(PathBuf, bool, usize),
     Optional(PathBuf, usize),
+    /// Tags of a test.
+    Tags(PathBuf),
     /// Control of a table, and one of its cells: row and column.
     TableObject(PathBuf),
     /// A value of a program: list, program and which one.
@@ -240,7 +244,7 @@ impl Session {
 
     fn file_of(&self, place: &Place) -> Option<PathBuf> {
         match place {
-            Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) => Some(f.clone()),
+            Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) | Place::Tags(f) => Some(f.clone()),
             Place::Step(f, ..) | Place::Parameter(f, _) | Place::Variable(f, _) | Place::TableObject(f) | Place::Cell(f, ..) | Place::App(f, ..) | Place::AppPath(f, _) | Place::Property(f, _) => Some(f.clone()),
             Place::ProjectEnabled(_) | Place::ProjectStops(_) => Some(self.suite.as_ref()?.path.clone()),
             Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemParameter(p, ..) => Some(self.suite.as_ref()?.projects.get(*p)?.path.clone()),
@@ -256,6 +260,7 @@ impl Session {
             Place::DeclaredName(f, v, i) => Some(&self.declared(f, *v)?.get(*i)?.name),
             Place::DeclaredNote(f, v, i) => Some(&self.declared(f, *v)?.get(*i)?.note),
             Place::Optional(f, i) => self.test(f)?.parameters.get(*i)?.optional.as_ref(),
+            Place::Tags(f) => Some(&self.test(f)?.tag_list),
             Place::TableObject(f) => self.table(f)?.object.as_ref(),
             Place::App(f, i, n) => self.programs(f)?.get(*i)?.fields.get(*n),
             Place::AppPath(f, i) => self.programs(f)?.get(*i)?.whole.as_ref(),
@@ -281,6 +286,8 @@ impl Session {
             let same = self.table(file).and_then(|t| t.rows.get(*r)?.get(*c)).is_some_and(|c| c.text == value);
             return if same { Ok(()) } else { self.edit_table(file, |d, _| table::set_cell(d, *r, *c, value)) };
         }
+        let tags = if matches!(place, Place::Tags(_)) { openguitest_formats::tags::written(value)? } else { String::new() };
+        let value = if matches!(place, Place::Tags(_)) { &tags } else { value };
         let field = self.field(place).ok_or(t!("that value is no longer there"))?;
         if field.value == value {
             return Ok(());
@@ -292,7 +299,7 @@ impl Session {
             return self.rename_declared(file, *variable, *i, value).map(drop);
         }
         if let Place::App(file, i, regions::NAME) = place {
-            if suite::has_extension(file, "tcRegions") {
+            if suite::has_extension(file, "tcRegions") || suite::has_extension(file, "tcFiles") {
                 return self.rename_region(file, *i, value);
             }
         }
@@ -459,6 +466,16 @@ impl Session {
         self.apply(vec![(file.into(), edits)])
     }
 
+    pub fn add_argument(&mut self, file: &Path, path: &[usize], name: &str) -> Result<(), String> {
+        let edits = edit::add_argument(self.doc(file)?, path, name)?;
+        self.apply(vec![(file.into(), edits)])
+    }
+
+    pub fn remove_argument(&mut self, file: &Path, path: &[usize], name: &str) -> Result<(), String> {
+        let edits = edit::remove_argument(self.doc(file)?, path, name)?;
+        self.apply(vec![(file.into(), edits)])
+    }
+
     pub fn remove_comparison(&mut self, file: &Path, path: &[usize], index: usize) -> Result<(), String> {
         let edits = edit::remove_comparison(self.doc(file)?, path, index)?;
         self.apply(vec![(file.into(), edits)])
@@ -470,9 +487,64 @@ impl Session {
         self.apply(vec![(file.into(), edits)])
     }
 
+    /// A variable that goes through the rows of a CSV file. Its name.
+    pub fn add_csv(&mut self, file: &Path, csv: &Path) -> Result<String, String> {
+        self.open_declaring(file)?;
+        let text = crate::xml::read_text(csv)?;
+        let head = text.lines().next().unwrap_or("");
+        // The one that is more times in the names of the columns.
+        let separator = [',', ';', '\t'].into_iter().max_by_key(|s| (head.matches(*s).count(), *s == ',')).unwrap_or(',');
+        let own = Csv { separators: separator.to_string(), united: false, quote: Some('"'), header: true };
+        self.add_data(file, &Data { file: csv.display().to_string(), from: Origin::Csv(own), more: vec![] })
+    }
+
+    /// A variable with the rows of a file or of a database, called as the file, the sheet or the table. Returns its name.
+    pub fn add_data(&mut self, file: &Path, data: &Data) -> Result<String, String> {
+        self.open_declaring(file)?;
+        let called = match &data.from {
+            Origin::Table { name, .. } => name.clone(),
+            Origin::Query { .. } => "Query".into(),
+            _ => stem(Path::new(&data.file)),
+        };
+        let base: String = called.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+        let base = if base.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') { base } else { format!("Data_{base}") };
+        let taken = |n: &String| self.declared(file, true).unwrap_or_default().iter().any(|d| d.field.name.eq_ignore_ascii_case(n));
+        let name = std::iter::once(base.clone()).chain((1..).map(|n| format!("{base}{n}"))).find(|n| !taken(n)).unwrap();
+        let edits = edit::add_data(self.doc(file)?, &name, data, &new_id())?;
+        self.apply(vec![(file.into(), edits)])?;
+        Ok(name)
+    }
+
+    /// Another place for the rows of one of the variables.
+    pub fn set_data(&mut self, file: &Path, index: usize, data: &Data) -> Result<(), String> {
+        self.open_declaring(file)?;
+        let edits = edit::set_data(self.doc(file)?, index, data)?;
+        self.apply(vec![(file.into(), edits)])
+    }
+
+    /// Something else for a step on a process: another method, or a property.
+    pub fn set_process_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String> {
+        let name = self.test(file).and_then(|t| t.step(path)).and_then(|s| s.field("Process")).map(|f| f.value.clone()).unwrap_or_default();
+        self.change_step(file, path, &crate::steps::of_process(&name, action)?)
+    }
+
+    /// Something else for what a step looks for: what the step `id` does, or only whether it is there.
+    pub fn set_found_action(&mut self, file: &Path, path: &[usize], id: Option<&str>) -> Result<(), String> {
+        let object = self.test(file).and_then(|t| t.step(path)).and_then(|s| s.field("Object")).map(|f| f.value.clone()).unwrap_or_default();
+        self.change_step(file, path, &crate::steps::found(id, &object)?)
+    }
+
     /// Only the variables that nobody uses can go.
     pub fn remove_variable(&mut self, file: &Path, index: usize) -> Result<(), String> {
         self.open_declaring(file)?;
+        if self.is_suite(file) {
+            let name = self.declared_name(file, true, index)?;
+            if let Some(user) = self.uses_of_suite_variable(&name).first() {
+                return Err(tf!("the variable {name} is used in {}", user.name; name = name));
+            }
+            let edits = edit::remove_variable(self.doc(file)?, index)?;
+            return self.apply(vec![(file.into(), edits)]);
+        }
         if let Some(p) = self.project_at(file) {
             let name = self.declared_name(file, true, index)?;
             if let Some(user) = self.uses_of_variable(p, &name).first() {
@@ -556,10 +628,15 @@ impl Session {
         self.suite.as_ref()?.projects.iter().position(|p| file_id(&p.path) == id)
     }
 
-    /// Variables or parameters of a test. A project has variables too.
+    pub fn is_suite(&self, file: &Path) -> bool {
+        self.suite.as_ref().is_some_and(|s| file_id(&s.path) == file_id(file))
+    }
+
+    /// Variables or parameters of a test. A project and a suite have variables too.
     pub fn declared(&self, file: &Path, variable: bool) -> Option<&[Declared]> {
         match self.test(file) {
             Some(t) => Some(if variable { &t.variables[..] } else { &t.parameters[..] }),
+            None if variable && self.is_suite(file) => Some(&self.suite.as_ref()?.variables[..]),
             None => Some(&self.suite.as_ref()?.projects[self.project_at(file).filter(|_| variable)?].variables[..]),
         }
     }
@@ -591,6 +668,9 @@ impl Session {
         if let Some(p) = self.project_at(file) {
             return self.rename_project_variable(p, index, &old, &new);
         }
+        if self.is_suite(file) {
+            return self.rename_suite_variable(index, &old, &new);
+        }
         let mut own = edit::rename_declared(self.doc(file)?, variable, index, &new)?;
         let names = self.names(file);
         let group = if variable { "Variables" } else { "Parameters" };
@@ -609,7 +689,8 @@ impl Session {
             for f in &s.fields {
                 let changed = match f.format {
                     Format::Code | Format::Snippet => Some(recoded(&f.value, &names, group, &old, &new)).filter(|n| *n != f.value),
-                    other if other == format && !f.of_project && f.value.eq_ignore_ascii_case(&old) => Some(new.clone()),
+                    Format::Column if variable && f.is_local() && f.variable().is_some_and(|v| v.eq_ignore_ascii_case(&old)) => Some(f.with_variable(&new)),
+                    other if other == format && f.is_local() && f.value.eq_ignore_ascii_case(&old) => Some(new.clone()),
                     _ => None,
                 };
                 match changed.map(|c| f.set(&c)) {
@@ -751,7 +832,7 @@ impl Session {
             open.test = KeywordTest::read(&open.doc).ok();
             return;
         }
-        if id.extension().is_some_and(|e| e == "tctas" || e == "tcregions") {
+        if id.extension().is_some_and(|e| e == "tctas" || e == "tcax" || e == "tcregions" || e == "tcfiles" || e == "tcxmls") {
             for x in self.suite.iter_mut().flat_map(|s| &mut s.projects).flat_map(|p| &mut p.extras).filter(|x| file_id(&x.path) == id) {
                 x.entries = suite::extra_entries(x.kind, &open.doc);
             }
@@ -776,20 +857,21 @@ impl Session {
         let own: Vec<_> = self.suite.iter().flat_map(|s| &s.projects).enumerate().filter(|(_, p)| file_id(&p.path) == id).map(|(i, p)| (i, self.list_now(&p.path))).collect();
         for (i, parts) in own {
             let of = |extension: &str| parts.iter().map(|l| l.path.clone()).filter(|f| suite::has_extension(f, extension)).collect::<Vec<_>>();
-            let programs: Vec<suite::Extra> = of("tcTAs").into_iter().map(|path| {
+            let now = [(suite::ExtraKind::Apps, "tcTAs"), (suite::ExtraKind::Events, "tcAX")].map(|(kind, extension)| (kind, of(extension).into_iter().map(|path| {
                 let entries = match self.files.get(&file_id(&path)) {
-                    Some(open) => suite::extra_entries(suite::ExtraKind::Apps, &open.doc),
-                    None => Doc::open(&path).map(|d| suite::extra_entries(suite::ExtraKind::Apps, &d)).unwrap_or_default(),
+                    Some(open) => suite::extra_entries(kind, &open.doc),
+                    None => Doc::open(&path).map(|d| suite::extra_entries(kind, &d)).unwrap_or_default(),
                 };
-                suite::Extra { kind: suite::ExtraKind::Apps, path, entries }
-            }).collect();
+                suite::Extra { kind, path, entries }
+            }).collect::<Vec<_>>()));
             let p = &mut self.suite.as_mut().unwrap().projects[i];
             p.maps = of("tcNM");
             // In their place: what is chosen in the tree is known by it.
-            let had = p.extras.iter().filter(|x| x.kind == suite::ExtraKind::Apps).count();
-            if had != programs.len() {
-                p.extras.retain(|x| x.kind != suite::ExtraKind::Apps);
-                p.extras.extend(programs);
+            for (kind, all) in now {
+                if p.extras.iter().filter(|x| x.kind == kind).count() != all.len() {
+                    p.extras.retain(|x| x.kind != kind);
+                    p.extras.extend(all);
+                }
             }
         }
         // Its first table brings a list that was not there, and undoing it takes the list away.
@@ -797,21 +879,23 @@ impl Session {
         let near = |p: &Project| file_id(&p.path) == id || stores && p.path.parent().is_some_and(|h| id.starts_with(file_id(h)));
         let found: Vec<_> = self.suite.iter().flat_map(|s| &s.projects).enumerate().filter(|(_, p)| near(p)).map(|(i, p)| (i, self.tables_of(&p.path))).collect();
         for (i, tables) in found {
-            // The same with its first picture.
-            let list = self.regions_of(&self.suite.as_ref().unwrap().projects[i].path);
-            let pictures = list.map(|path| {
-                let entries = match self.files.get(&file_id(&path)) {
-                    Some(open) => suite::extra_entries(suite::ExtraKind::Regions, &open.doc),
-                    None => Doc::open(&path).map(|d| suite::extra_entries(suite::ExtraKind::Regions, &d)).unwrap_or_default(),
-                };
-                suite::Extra { kind: suite::ExtraKind::Regions, path, entries }
-            });
-            let p = &mut self.suite.as_mut().unwrap().projects[i];
-            let had = p.extras.iter().find(|x| x.kind == suite::ExtraKind::Regions).map(|x| file_id(&x.path));
-            if had != pictures.as_ref().map(|x| file_id(&x.path)) {
-                p.extras.retain(|x| x.kind != suite::ExtraKind::Regions);
-                p.extras.extend(pictures);
+            // The same with its first picture, and with its first file.
+            for (kind, what) in [(suite::ExtraKind::Regions, Stored::Picture), (suite::ExtraKind::Files, Stored::File), (suite::ExtraKind::Xml, Stored::Xml)] {
+                let now = self.stored_of(&self.suite.as_ref().unwrap().projects[i].path, what).map(|path| {
+                    let entries = match self.files.get(&file_id(&path)) {
+                        Some(open) => suite::extra_entries(kind, &open.doc),
+                        None => Doc::open(&path).map(|d| suite::extra_entries(kind, &d)).unwrap_or_default(),
+                    };
+                    suite::Extra { kind, path, entries }
+                });
+                let p = &mut self.suite.as_mut().unwrap().projects[i];
+                let had = p.extras.iter().find(|x| x.kind == kind).map(|x| file_id(&x.path));
+                if had != now.as_ref().map(|x| file_id(&x.path)) {
+                    p.extras.retain(|x| x.kind != kind);
+                    p.extras.extend(now);
+                }
             }
+            let p = &mut self.suite.as_mut().unwrap().projects[i];
             let had = p.list(ListKind::Tables).map(|l| file_id(l));
             if had != tables.as_ref().map(|t| file_id(&t.0)) {
                 p.lists.retain(|l| l.0 != ListKind::Tables);
@@ -985,6 +1069,13 @@ impl Session {
                 out.push(Use { name: s.name.clone(), file: s.path.clone(), steps: vec![], lines });
             }
         }
+        // What it answers has neither steps nor lines.
+        for p in self.suite.iter().flat_map(|s| &s.projects) {
+            let script = p.scripts.iter().find(|s| s.name.eq_ignore_ascii_case(unit));
+            if let Some((list, events)) = script.and_then(|s| self.answered_by(p, &s.path, Some(routine))) {
+                out.push(Use { name: format!("{} · {}", p.name, events.join(", ")), file: list, steps: vec![], lines: vec![] });
+            }
+        }
         out.sort_by_key(|u| (u.lines.is_empty(), u.name.to_lowercase()));
         out
     }
@@ -1129,37 +1220,91 @@ impl Session {
     /// Puts a picture in a project, that gets its list when it has none, and copies its file next to the others. The copy is there
     /// at once, and the list when it is saved. Returns the list and the name of the picture.
     pub fn add_region(&mut self, p: usize, picture: &Path) -> Result<(PathBuf, String), String> {
-        let bytes = picture_bytes(picture)?;
+        picture_bytes(picture)?;
+        self.add_stored(p, Stored::Picture, picture)
+    }
+
+    /// The same with a file of any kind, to compare others with it.
+    pub fn add_file(&mut self, p: usize, file: &Path) -> Result<(PathBuf, String), String> {
+        self.add_stored(p, Stored::File, file)
+    }
+
+    /// An XML document to compare others with, that is copied. It has to be right: with another one nothing could be compared.
+    pub fn add_xml(&mut self, p: usize, file: &Path) -> Result<(PathBuf, String), String> {
+        let text = crate::xml::read_text(file)?;
+        if !text.contains('\0') {
+            roxmltree::Document::parse_with_options(&text, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|e| tf!("{} is not a right XML: {}", file.display(), e))?;
+        }
+        self.add_stored(p, Stored::Xml, file)
+    }
+
+    /// How an XML document is compared, as it is now, saved or not.
+    pub fn xml_options(&self, checkpoint: &Path) -> Vec<Field> {
+        match self.files.get(&file_id(checkpoint)) {
+            Some(open) => openguitest_formats::xmls::fields(&open.doc),
+            None => Doc::open(checkpoint).map(|d| openguitest_formats::xmls::fields(&d)).unwrap_or_default(),
+        }
+    }
+
+    pub fn set_xml_option(&mut self, checkpoint: &Path, option: usize, on: bool) -> Result<(), String> {
+        self.open_list(checkpoint)?;
+        let edits = self.xml_options(checkpoint).get(option).ok_or(t!("that value is no longer there"))?.set(if on { "True" } else { "False" })?;
+        self.apply(vec![(checkpoint.into(), edits)])
+    }
+
+    pub fn uses_of_xmls(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>> {
+        self.uses_in(p, "xml", names)
+    }
+
+    fn add_stored(&mut self, p: usize, what: Stored, source: &Path) -> Result<(PathBuf, String), String> {
+        if !source.is_file() {
+            return Err(tf!("{} is not a file", source.display()));
+        }
         let project = self.project(p)?;
         let own = project.path.clone();
-        let there = project.extras.iter().find(|x| x.kind == suite::ExtraKind::Regions).map(|x| x.path.clone());
-        let list = there.clone().unwrap_or_else(|| self.place_of_stores(&own).join("Regions.tcRegions"));
-        let folder = list.with_extension("");
-        let name = {
+        let there = project.extras.iter().find(|x| x.kind == match what { Stored::File => suite::ExtraKind::Files, Stored::Xml => suite::ExtraKind::Xml, Stored::Picture => suite::ExtraKind::Regions }).map(|x| x.path.clone());
+        let xml = what == Stored::Xml;
+        // Those of XML have a folder for the list, and another one for each of them.
+        let stores = if xml { self.place_of_stores(&own).join(what.list()) } else { self.place_of_stores(&own) };
+        let list = there.clone().unwrap_or_else(|| stores.join(format!("{}.{}", what.list(), what.extension())));
+        let folder = if xml { list.with_file_name("") } else { list.with_extension("") };
+        let (name, file) = {
             let all = self.programs(&list).unwrap_or_default();
-            let base: String = stem(picture).chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
-            let base = if base.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') { base } else { format!("Region_{base}") };
+            let base: String = stem(source).chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+            let base = if base.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') { base } else { format!("{}_{base}", what.list().trim_end_matches('s')) };
+            let extension = source.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
             // One that is already in the folder, and of no picture of the list, is taken as it is.
             let free = |n: &String| {
-                let f = folder.join(format!("{n}.png"));
+                let f = if xml { folder.join(n).join(format!("{n}.xml")) } else { folder.join(format!("{n}{extension}")) };
                 let taken = all.iter().any(|e| e.name.eq_ignore_ascii_case(n) || e.file.as_ref().is_some_and(|x| file_id(x) == file_id(&f)));
-                !taken && (file_id(&f) == file_id(picture) || !f.exists())
+                !taken && (file_id(&f) == file_id(source) || !f.exists())
             };
-            std::iter::once(base.clone()).chain((1..).map(|n| format!("{base}{n}"))).find(free).unwrap()
+            let name = std::iter::once(base.clone()).chain((1..).map(|n| format!("{base}{n}"))).find(free).unwrap();
+            let file = if xml { folder.join(&name).join(format!("{name}.xml")) } else { folder.join(format!("{name}{extension}")) };
+            (name, file)
         };
-        let file = folder.join(format!("{name}.png"));
-        let way = lists::relative(&list, &file);
-        let (new, changes) = if there.is_some() {
+        let checkpoint = file.with_extension("tcXmlCheckpoint");
+        let way = lists::relative(&list, if xml { &checkpoint } else { &file });
+        let (mut new, changes) = if there.is_some() {
             self.open_list(&list)?;
             (vec![], vec![(list.clone(), regions::add(self.doc(&list)?, &name, &way, &new_id())?)])
         } else {
-            self.list_in_stores(&own, &list, lists::new_regions(), &|d| regions::add(d, &name, &way, &new_id()), lists::add_regions)?
+            let (text, add): (String, fn(&Doc, &str, &Path) -> Result<Vec<Edit>, String>) = match what {
+                Stored::Picture => (lists::new_regions(), lists::add_regions),
+                Stored::File => (lists::new_files_list(), lists::add_files_list),
+                Stored::Xml => (lists::new_xmls_list(), lists::add_xmls_list),
+            };
+            self.list_in_stores(&own, &list, text, &|d| regions::add(d, &name, &way, &new_id()), add)?
         };
         if let Some((f, _)) = changes.iter().find(|c| self.read_only(&c.0)) {
             return Err(tf!("{} is read-only", f.display()));
         }
-        if file_id(&file) != file_id(picture) {
-            std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&file, bytes)).map_err(|e| tf!("the picture could not be copied: {e}"; e = e))?;
+        if file_id(&file) != file_id(source) {
+            std::fs::create_dir_all(file.parent().unwrap_or(&folder)).and_then(|_| std::fs::copy(source, &file)).map_err(|e| tf!("it could not be copied: {e}"; e = e))?;
+        }
+        if xml {
+            // Before the list that names it.
+            new.insert(0, (checkpoint, openguitest_formats::xmls::new_checkpoint(source)));
         }
         self.apply_new(&new, changes)?;
         Ok((list, name))
@@ -1185,12 +1330,13 @@ impl Session {
 
     /// Another name, also in the steps that compare with it. Its file is called as before.
     fn rename_region(&mut self, list: &Path, index: usize, new: &str) -> Result<(), String> {
-        let new = lists::valid_name(t!("picture"), new)?.to_string();
+        let what = Stored::of_list(list);
+        let new = lists::valid_name(if what == Stored::File { t!("file") } else { t!("picture") }, new)?.to_string();
         let all = self.programs(list).ok_or(t!("that list is no longer there"))?;
-        let entry = all.get(index).ok_or(t!("that picture is no longer there"))?;
-        let (old, field) = (entry.name.clone(), entry.fields.first().ok_or(t!("that picture cannot be changed"))?.clone());
+        let entry = all.get(index).ok_or(t!("it is no longer there"))?;
+        let (old, field) = (entry.name.clone(), entry.fields.first().ok_or(t!("it cannot be changed"))?.clone());
         if all.iter().enumerate().any(|(i, e)| i != index && e.name.eq_ignore_ascii_case(&new)) {
-            return Err(tf!("there is already a picture called {new}"; new = new));
+            return Err(if what == Stored::File { tf!("there is already a file called {new}"; new = new) } else { tf!("there is already a picture called {new}"; new = new) });
         }
         if !self.files.contains_key(&file_id(list)) {
             self.open_list(list)?;
@@ -1199,7 +1345,7 @@ impl Session {
         let id = file_id(list);
         let p = self.suite.as_ref().and_then(|s| s.projects.iter().position(|p| p.extras.iter().any(|x| file_id(&x.path) == id))).ok_or(t!("that project is no longer there"))?;
         let mut changes = vec![(list.to_path_buf(), field.set(&new)?)];
-        for u in self.uses_in(p, "regions", &[&old]).remove(0) {
+        for u in self.uses_in(p, &what.list().to_lowercase(), &[&old]).remove(0) {
             if !u.lines.is_empty() {
                 return Err(tf!("the script {} names {old}: change it there first", u.name; old = old));
             }
@@ -1208,7 +1354,7 @@ impl Session {
                 return Err(tf!("{} uses it and belongs to several projects ({}): in the others it would still be called {old}", u.name, users.join(", "); old = old));
             }
             self.open_test(&u.file)?;
-            let edits = regions::rename_in_test(self.doc(&u.file)?, &old, &new)?;
+            let edits = regions::rename_in_test(what, self.doc(&u.file)?, &old, &new)?;
             let steps = edits.len();
             if steps < u.steps.len() {
                 return Err(tf!("{} names {old} in a parameter or in code: change it there first", u.name; old = old));
@@ -1216,6 +1362,10 @@ impl Session {
             changes.push((u.file, edits));
         }
         self.apply(changes)
+    }
+
+    pub fn uses_of_files(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>> {
+        self.uses_in(p, "files", names)
     }
 
     pub fn uses_of_regions(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>> {
@@ -1247,6 +1397,8 @@ impl Session {
         let fits = |s: &crate::keyword::Step| match &s.kind {
             Kind::RunApp(n) => group == "testedapps" && n.eq_ignore_ascii_case(name),
             Kind::CheckPicture(n) if group == "regions" => n.eq_ignore_ascii_case(name),
+            Kind::CheckFile(n) | Kind::CheckExcel(n) if group == "files" => n.eq_ignore_ascii_case(name),
+            Kind::CheckXml(n) if group == "xml" => n.eq_ignore_ascii_case(name),
             Kind::Script { .. } => s.fields.iter().any(|f| f.format == Format::Text && f.value.eq_ignore_ascii_case(name) || has(&f.value)),
             _ => s.fields.iter().any(|f| matches!(f.format, Format::Code | Format::Snippet) && has(&f.value)),
         };

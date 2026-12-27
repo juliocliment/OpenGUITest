@@ -125,12 +125,13 @@ fn lost_variables(steps: &[Step], from: &[usize], to: Option<&Vec<usize>>) -> Ve
     let mut out: Vec<String> = Vec::new();
     for (path, s) in all.iter().filter(|(p, _)| p[..] < *from) {
         let Kind::SetVariable(name) = &s.kind else { continue };
-        if s.fields.first().is_some_and(|f| f.of_project) || from.starts_with(path) {
+        if s.fields.first().is_some_and(|f| !f.is_local()) || from.starts_with(path) {
             continue;
         }
         let written = format!(".variables.{}", name.to_lowercase());
         let uses = |s: &Step| s.fields.iter().enumerate().any(|(i, f)| match f.format {
-            Format::Variable => !f.of_project && f.value.eq_ignore_ascii_case(name) && !(i == 0 && matches!(s.kind, Kind::SetVariable(_))),
+            Format::Column => f.is_local() && f.variable().is_some_and(|v| v.eq_ignore_ascii_case(name)),
+            Format::Variable => f.is_local() && f.value.eq_ignore_ascii_case(name) && !(i == 0 && matches!(s.kind, Kind::SetVariable(_))),
             Format::Code | Format::Snippet => f.value.to_lowercase().contains(&written),
             _ => false,
         });
@@ -296,7 +297,7 @@ impl Studio {
         let (from, last) = (at(steps.range.start), at(steps.range.end - 1));
         let above = (1..from.len()).filter_map(|n| test.step(&from[..n]));
         for s in above {
-            if matches!(s.kind, Kind::While | Kind::For) {
+            if matches!(s.kind, Kind::While | Kind::For | Kind::DataLoop(_)) {
                 return Err(t!("It is inside a loop: begin at the loop").into());
             }
             if s.disabled {

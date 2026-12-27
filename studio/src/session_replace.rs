@@ -65,7 +65,7 @@ impl Session {
             Of::List(ListKind::Keywords, _) => Contents::Test(Box::new(self.test_now(&g.file).ok_or(t!("it cannot be read¦reason"))?)),
             Of::List(ListKind::Scripts, _) => Contents::Script(self.script_text(&g.file).ok_or(t!("it cannot be read¦reason"))?.lines().map(Into::into).collect()),
             Of::List(ListKind::Tables, _) => Contents::Table(self.table_now(&g.file).ok_or(t!("it cannot be read¦reason"))?),
-            Of::Plan | Of::Programs(_) | Of::Regions(_) => Contents::Other,
+            Of::Plan | Of::Programs(_) | Of::Regions(_) | Of::Files(_) | Of::Events(_) => Contents::Other,
         })
     }
 
@@ -124,11 +124,18 @@ impl Session {
     /// The name of a variable, a parameter or a table in a step: the new one has to exist.
     fn exists(&self, g: &Group, f: &Field, new: &str, now: &Contents) -> Result<(), String> {
         let Contents::Test(t) = now else { return Ok(()) };
+        // Of a column, only its variable.
+        let column = (f.format == Format::Column).then(|| crate::keyword::Column::read(new));
+        if let Some(None) = column {
+            return Err(t!("it has to be a variable with data and one of its columns, as People.Name").into());
+        }
+        let new = column.flatten().map_or(new.to_string(), |c| c.variable);
         let is = |n: &str| n.eq_ignore_ascii_case(new.trim());
         let project = self.suite.as_ref().and_then(|s| s.projects.get(g.project));
         let (what, there) = match f.format {
-            Format::Variable if f.of_project => (t!("in the project any variable"), project.is_some_and(|p| p.variables.iter().any(|v| is(&v.field.name)))),
-            Format::Variable => (t!("in the test any variable"), t.variables.iter().any(|v| is(&v.field.name))),
+            Format::Variable | Format::Column if f.of_suite => (t!("in the suite any variable"), self.suite.as_ref().is_some_and(|s| s.variables.iter().any(|v| is(&v.field.name)))),
+            Format::Variable | Format::Column if f.of_project => (t!("in the project any variable"), project.is_some_and(|p| p.variables.iter().any(|v| is(&v.field.name)))),
+            Format::Variable | Format::Column => (t!("in the test any variable"), t.variables.iter().any(|v| is(&v.field.name))),
             Format::Parameter => (t!("in the test any parameter"), t.parameters.iter().any(|v| is(&v.field.name))),
             Format::Text if f.name == "Checkpoint" => (t!("in the project any table"), project.is_some_and(|p| p.tables.iter().any(|v| is(&v.name)))),
             _ => return Ok(()),
@@ -202,7 +209,7 @@ impl Session {
                 Of::List(ListKind::Keywords, _) => self.open_test(&g.file)?,
                 Of::List(ListKind::Tables, _) => self.open_table(&g.file)?,
                 Of::List(ListKind::Scripts, _) => self.open_script(&g.file)?,
-                Of::Plan | Of::Programs(_) | Of::Regions(_) => self.open_list(&g.file)?,
+                Of::Plan | Of::Programs(_) | Of::Regions(_) | Of::Files(_) | Of::Events(_) => self.open_list(&g.file)?,
             }
             let now = self.contents(g)?;
             let doc = self.doc(&g.file)?;

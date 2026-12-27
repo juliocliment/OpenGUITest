@@ -19,6 +19,10 @@ pub fn choose_picture(title: &str, folder: Option<&Path>) -> Option<PathBuf> {
     choose(title, t!("Pictures (*.png)\0*.png\0"), folder)
 }
 
+pub fn choose_any(title: &str, folder: Option<&Path>) -> Option<PathBuf> {
+    choose(title, t!("All the files\0*.*\0"), folder)
+}
+
 pub fn choose_log(folder: Option<&Path>) -> Option<PathBuf> {
     choose(t!("Open the log of a run"), t!("Logs (junit.xml, Description.tcLog)\0junit.xml;*.tcLog\0All\0*.*\0"), folder)
 }

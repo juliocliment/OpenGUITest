@@ -26,6 +26,8 @@ pub enum Flow {
     Break,
     Continue,
     Exit,
+    /// `Go to Label`, until the steps that have it.
+    Jump(String),
     /// `Runner.Stop`: ends the current test, or the whole run when `all`.
     Stop { all: bool },
 }
@@ -159,8 +161,9 @@ impl fmt::Debug for Value {
 
 /// Spanish regional settings, like the machines where the suites run: decimal comma.
 fn format_float(f: f64) -> String {
-    let text = format!("{}", (f * 1e10).round() / 1e10);
-    text.replace('.', ",")
+    // Fifteen figures, as TestComplete: more would show the noise of the last ones.
+    let round: f64 = format!("{f:.14e}").parse().unwrap_or(f);
+    round.to_string().replace('.', ",")
 }
 
 pub fn parse_float(s: &str) -> Option<f64> {

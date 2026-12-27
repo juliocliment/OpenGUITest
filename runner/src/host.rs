@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml",
 ];
 
 pub struct Global(&'static str);
@@ -70,7 +70,8 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         "mkset" => Ok(Value::List(Rc::new(a.to_vec()))),
         // An empty value is zero as a number and nothing as a text.
         "inttostr" | "floattostr" if arg(a, 0).is_empty() => Ok(Value::str("0")),
-        "inttostr" | "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(text(a, 0))),
+        "inttostr" | "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&arg(a, 0)))),
+        "vartype" => Ok(Value::Int(match arg(a, 0) { Value::Empty => 0, Value::Null => 1, Value::Int(_) => 3, Value::Float(_) => 5, Value::Date(_) => 7, Value::Str(_) => 8, Value::Obj(_) => 9, Value::Bool(_) => 11, Value::List(_) => 0x200c })),
         "strtoint" | "vartoint" => match arg(a, 0) {
             Value::Str(s) if s.trim().is_empty() => fail("'' is not a whole number"),
             v => v.to_int().map(Value::Int),
@@ -163,7 +164,7 @@ fn format(pattern: &str, args: &[Value]) -> Res<Value> {
                     None => out += &v,
                 }
             }
-            other => return fail(format!("formato %{} no admitido", other.unwrap_or(' '))),
+            other => return fail(format!("the format %{} is not implemented", other.unwrap_or(' '))),
         }
     }
     Ok(Value::str(out))
@@ -336,8 +337,16 @@ impl Object for Global {
             "sys" => app::sys(rt, &low, a),
             "project" => match low.as_str() {
                 "path" => Some(Ok(Value::str(format!("{}\\", rt.project.dir.display())))),
-                "variables" => Some(Ok(Value::obj(ProjectVariables))),
+                "filename" => Some(Ok(Value::str(rt.project.dir.join(format!("{}.mds", rt.project.name)).to_string_lossy()))),
+                "variables" => Some(Ok(Value::obj(Variables { suite: false }))),
                 "name" => Some(Ok(Value::str(&rt.project.name))),
+                _ => None,
+            },
+            "projectsuite" => match (low.as_str(), &rt.suite.file) {
+                ("variables", _) => Some(Ok(Value::obj(Variables { suite: true }))),
+                ("path" | "filename", None) => Some(fail("the project is run without its suite: it has no path")),
+                ("path", Some(f)) => Some(Ok(Value::str(format!("{}\\", f.parent().unwrap_or(Path::new("")).display())))),
+                ("filename", Some(f)) => Some(Ok(Value::str(f.to_string_lossy()))),
                 _ => None,
             },
             "testedapps" => app::tested_app(rt, if low == "items" { text(a, 0) } else { name.into() }),
@@ -364,6 +373,7 @@ impl Object for Global {
             "wshshell" => (low == "specialfolders").then(|| special_folder(rt, &text(a, 0))),
             "tables" => crate::keyword::table_object(rt, name),
             "files" => crate::keyword::files(rt, name, a),
+            "xml" => crate::keyword::xmls(rt, name),
             "regions" if low == "createregioninfo" => Some((|| {
                 let Value::Obj(of) = arg(a, 0) else { return fail("CreateRegionInfo needs a control") };
                 let n = |i: usize| arg(a, i).to_int().map(|n| n as i32);
@@ -386,24 +396,31 @@ fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             return Some(match app::log_picture(rt, &arg(a, 0), text(a, 1), text(a, 2)) {
                 // The script goes on: it was only to be looked at.
                 Err(Flow::Error(m)) => {
-                    rt.log.add(Level::Error, format!("the picture '{}' could not be kept: {m}", text(a, 1)), "");
+                    rt.note(Level::Error, format!("the picture '{}' could not be kept: {m}", text(a, 1)), "");
                     Ok(Value::str(""))
                 }
                 r => r,
             });
         }
+        "file" => {
+            return Some(rt.note_file(&text(a, 0), text(a, 1), text(a, 2)).map(Value::str).map_err(|e| Flow::Error(format!("the file '{}' could not be kept: {e}", text(a, 0)))));
+        }
+        "link" => {
+            rt.note_link(&text(a, 0), text(a, 1), text(a, 2));
+            return Some(Ok(Value::Empty));
+        }
         "appendfolder" | "createfolder" => {
-            rt.log.push_folder(&text(a, 0));
+            rt.open_folder(&text(a, 0));
             return Some(Ok(Value::Int(0)));
         }
         "poplogfolder" => {
-            rt.log.pop_folder();
+            rt.close_folder();
             return Some(Ok(Value::Empty));
         }
         "enabled" => return Some(Ok(Value::Bool(rt.log.enabled.get()))),
         _ => return None,
     };
-    rt.log.add(level, text(a, 0), text(a, 1));
+    rt.note(level, text(a, 0), text(a, 1));
     Some(Ok(Value::Empty))
 }
 
@@ -509,10 +526,15 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     }
 }
 
+/// As TestComplete turns a value into a text: `true`, though in the log it is `True`.
+fn converted(v: &Value) -> String {
+    if let Value::Bool(b) = v { b.to_string() } else { v.text() }
+}
+
 fn convert(name: &str, a: &[Value]) -> Option<Res<Value>> {
     let v = arg(a, 0);
     Some(match name {
-        "vartostr" | "inttostr" | "floattostr" | "datetimetostr" | "currencytostr" => Ok(Value::str(v.text())),
+        "vartostr" | "inttostr" | "floattostr" | "datetimetostr" | "currencytostr" => Ok(Value::str(converted(&v))),
         "vartoint" | "strtoint" | "strtoint64" => match &v {
             Value::Str(s) if s.trim().is_empty() => Ok(Value::Int(0)),
             v => v.to_int().map(Value::Int),
@@ -621,9 +643,9 @@ fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     let ok = check_condition(code, &actual, &expected, a.get(3).map_or(Ok(true), |v| v.truthy())?)?;
     let level = [Level::Message, Level::Message, Level::Warning, Level::Error].get(a.get(4).map_or(Ok(2), Value::to_int)? as usize).copied().unwrap_or(Level::Warning);
     if ok {
-        report_check(rt, ok, "valor", code, &actual, &expected, Level::Message);
+        report_check(rt, ok, "value", code, &actual, &expected, Level::Message);
     } else {
-        rt.log.add(level, format!("value is {actual:?} and should be {} {expected:?}", condition_name(code)), "");
+        rt.note(level, format!("value is {actual:?} and should be {} {expected:?}", condition_name(code)), "");
     }
     Ok(Value::Bool(ok))
 }
@@ -632,43 +654,117 @@ pub fn report_check(rt: &Runtime, ok: bool, what: &str, code: i64, actual: &Valu
     if ok {
         // Right, but it is not what is seen on the screen.
         let whole = in_type_of(actual, expected).filter(|w| code <= 5 && matches!(w, Value::Int(_)) && !w.same(actual)).map_or(String::new(), |_| format!(" (it is {actual:?}; compared as a whole number)"));
-        rt.log.add(good, format!("{what} {} {expected:?}{whole}", condition_name(code)), "");
+        rt.note(good, format!("{what} {} {expected:?}{whole}", condition_name(code)), "");
     } else {
-        rt.log.add(Level::Error, format!("{what} is {actual:?} and should be {} {expected:?}", condition_name(code)), "");
+        rt.note(Level::Error, format!("{what} is {actual:?} and should be {} {expected:?}", condition_name(code)), "");
     }
 }
 
-struct ProjectVariables;
+/// What a new variable of a type has.
+fn empty_variable(name: &str, kind: &str) -> Value {
+    match kind.to_ascii_lowercase().as_str() {
+        "table" => Value::obj(crate::data::TableVariable::default()),
+        "password" => crate::secret::Password::given(name, String::new()),
+        "string" => Value::str(""),
+        "integer" => Value::Int(0),
+        "double" => Value::Float(0.0),
+        "boolean" => Value::Bool(false),
+        _ => Value::Empty,
+    }
+}
 
-impl Object for ProjectVariables {
+/// How TestComplete calls the type of a variable. It is known by what it has.
+fn type_of_variable(v: &Value) -> &'static str {
+    match v {
+        Value::Int(_) => "Integer",
+        Value::Float(_) | Value::Date(_) => "Double",
+        Value::Bool(_) => "Boolean",
+        Value::Str(_) => "String",
+        Value::Obj(o) if o.as_any().is::<crate::data::TableVariable>() => "Table",
+        v if crate::secret::is(v) => "Password",
+        _ => "Object",
+    }
+}
+
+/// Those of the project, or those of its suite.
+struct Variables {
+    suite: bool,
+}
+
+impl Variables {
+    fn all<'a>(&self, rt: &'a Runtime) -> &'a RefCell<std::collections::HashMap<String, Value>> {
+        if self.suite { &rt.suite.variables } else { &rt.variables }
+    }
+
+    /// Their names: first the declared ones, in their order, and then those added while running.
+    fn names(&self, rt: &Runtime) -> Vec<String> {
+        let declared = if self.suite { &rt.suite.declared } else { &rt.project.variables };
+        let now = self.all(rt).borrow();
+        let mut out: Vec<String> = declared.iter().map(|d| d.0.clone()).filter(|n| now.contains_key(&n.to_lowercase())).collect();
+        let mut added: Vec<String> = now.keys().filter(|k| !out.iter().any(|n| n.to_lowercase() == **k)).cloned().collect();
+        added.sort();
+        out.extend(added);
+        out
+    }
+
+    /// The one that is asked for by its name, or by its number from 0.
+    fn asked(&self, rt: &Runtime, which: &Value) -> Res<String> {
+        let names = self.names(rt);
+        let found = match which {
+            Value::Int(i) => usize::try_from(*i).ok().and_then(|i| names.get(i)),
+            _ => names.iter().find(|n| n.eq_ignore_ascii_case(&which.text())),
+        };
+        found.cloned().ok_or_else(|| self.missing(&which.text()))
+    }
+
+    fn missing(&self, name: &str) -> Flow {
+        Flow::Error(format!("the {} variable '{name}' does not exist", if self.suite { "suite" } else { "project" }))
+    }
+}
+
+impl Object for Variables {
     fn describe(&self) -> String {
-        "Project.Variables".into()
+        if self.suite { "ProjectSuite.Variables" } else { "Project.Variables" }.into()
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
     fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         let key = text(a, 0).to_lowercase();
-        let mut vars = rt.variables.borrow_mut();
+        match name.to_ascii_lowercase().as_str() {
+            "getvariablename" => return self.asked(rt, &Value::Int(arg(a, 0).to_int()?)).map(Value::str),
+            "getvariabletype" => {
+                let name = self.asked(rt, &arg(a, 0))?;
+                return Ok(Value::str(type_of_variable(&self.all(rt).borrow()[&name.to_lowercase()])));
+            }
+            "getvariabledefaultvalue" => {
+                let name = self.asked(rt, &arg(a, 0))?;
+                let declared = if self.suite { &rt.suite.declared } else { &rt.project.variables };
+                let first = declared.iter().find(|d| d.0.eq_ignore_ascii_case(&name)).map(|d| d.1.clone());
+                return Ok(first.unwrap_or_else(|| empty_variable(&name, type_of_variable(&self.all(rt).borrow()[&name.to_lowercase()]))));
+            }
+            _ => {}
+        }
+        let mut vars = self.all(rt).borrow_mut();
         match name.to_ascii_lowercase().as_str() {
             "variableexists" => Ok(Value::Bool(vars.contains_key(&key))),
             "removevariable" => Ok(Value::Bool(vars.remove(&key).is_some())),
             "addvariable" => {
-                let empty = match text(a, 1).to_ascii_lowercase().as_str() {
-                    "table" => Value::obj(crate::data::TableVariable::default()),
-                    "password" => crate::secret::Password::given(&text(a, 0), String::new()),
-                    _ => Value::Empty,
-                };
-                vars.insert(key, empty);
+                // As TestComplete: it has to be removed before.
+                if vars.contains_key(&key) {
+                    return fail(format!("there is already a variable called '{}'", text(a, 0)));
+                }
+                vars.insert(key, empty_variable(&text(a, 0), &text(a, 1)));
                 Ok(Value::Empty)
             }
-            "variablebyname" => vars.get(&key).cloned().ok_or_else(|| Flow::Error(format!("the project variable '{key}' does not exist"))),
-            other => vars.get(other).cloned().ok_or_else(|| Flow::Error(format!("the project variable '{name}' does not exist"))),
+            "variablecount" => Ok(Value::Int(vars.len() as i64)),
+            "variablebyname" => vars.get(&key).cloned().ok_or_else(|| self.missing(&key)),
+            other => vars.get(other).cloned().ok_or_else(|| self.missing(name)),
         }
     }
     fn assign(&self, rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
         let key = if name.eq_ignore_ascii_case("variablebyname") { text(a, 0) } else { name.into() };
-        crate::secret::put(&mut rt.variables.borrow_mut(), key.to_lowercase(), value);
+        crate::secret::put(&mut self.all(rt).borrow_mut(), key.to_lowercase(), value);
         Ok(())
     }
 }
@@ -836,19 +932,23 @@ impl Object for Options {
     }
 }
 
-struct HttpRequest {
+pub struct HttpRequest {
     method: String,
     url: String,
     headers: RefCell<Vec<(String, String)>>,
 }
 
 impl HttpRequest {
-    fn new(method: String, url: String) -> HttpRequest {
+    pub fn new(method: String, url: String) -> HttpRequest {
         HttpRequest { method, url, headers: Default::default() }
     }
 
+    pub fn header(&self, name: &str, value: &str) {
+        self.headers.borrow_mut().push((name.into(), value.into()));
+    }
+
     /// Through Windows, as any program.
-    fn send(&self, rt: &Runtime, body: &str) -> Res<HttpResponse> {
+    pub fn send(&self, rt: &Runtime, body: &str) -> Res<HttpResponse> {
         if rt.config.settings.away.network {
             guard::check_url(&self.url).map_err(Flow::Error)?;
         }
@@ -863,11 +963,17 @@ impl HttpRequest {
             Flow::Error(m) => Flow::Error(format!("{}: {}", self.url, m.trim())),
             other => other,
         })?;
-        let response = HttpResponse { status: request.get("Status", &[])?.to_int()?, body: request.get("ResponseText", &[])?.text() };
+        let response = HttpResponse { status: request.get("Status", &[])?.to_int()?, body: request.get("ResponseText", &[])?.text(), said: request.get("StatusText", &[])?.text(), headers: request.get("GetAllResponseHeaders", &[])?.text() };
         rt.log.as_testcomplete(|| Some(crate::said::request(&self.method, &self.url, Some(response.status))));
         rt.log.add(Level::Event, format!("answer {} from {}", response.status, self.url), &response.body);
         Ok(response)
     }
+}
+
+/// What there is in an address.
+pub fn fetched(rt: &Runtime, url: &str) -> Res<String> {
+    let answer = HttpRequest::new("GET".into(), url.into()).send(rt, "")?;
+    if answer.status == 200 { Ok(answer.body) } else { fail(format!("{url} answered {}", answer.status)) }
 }
 
 impl Object for HttpRequest {
@@ -891,9 +997,11 @@ impl Object for HttpRequest {
     }
 }
 
-struct HttpResponse {
-    status: i64,
-    body: String,
+pub struct HttpResponse {
+    pub status: i64,
+    pub body: String,
+    said: String,
+    headers: String,
 }
 
 impl Object for HttpResponse {
@@ -903,10 +1011,22 @@ impl Object for HttpResponse {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         match name.to_ascii_lowercase().as_str() {
             "statuscode" => Ok(Value::Int(self.status)),
             "text" => Ok(Value::str(&self.body)),
+            "statustext" => Ok(Value::str(&self.said)),
+            "allheaders" => Ok(Value::str(&self.headers)),
+            "getheader" => {
+                let wanted = text(a, 0);
+                let found = self.headers.lines().filter_map(|l| l.split_once(':')).find(|(n, _)| n.trim().eq_ignore_ascii_case(wanted.trim()));
+                Ok(Value::str(found.map_or("", |(_, v)| v.trim())))
+            }
+            "savetofile" => {
+                let path = text(a, 0);
+                io(std::fs::write(writable(rt, &path)?, &self.body), &path)?;
+                Ok(Value::Empty)
+            }
             _ => fail(format!("an HTTP answer has no '{name}'")),
         }
     }

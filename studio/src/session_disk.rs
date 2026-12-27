@@ -62,7 +62,7 @@ impl Session {
         } else if !path.is_file() {
             self.version += 1;
             return Ok(Outside::Gone);
-        } else if ["pjs", "mds", "tcKDT", "tcScript", "tcTbls", "tcStores", "tcTAs", "tcRegions"].iter().any(|e| suite::has_extension(path, e)) {
+        } else if ["pjs", "mds", "tcKDT", "tcScript", "tcTbls", "tcStores", "tcTAs", "tcRegions", "tcFiles"].iter().any(|e| suite::has_extension(path, e)) {
             // What is known of the suite comes from them.
             self.open_list(path)?;
         }

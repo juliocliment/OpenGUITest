@@ -9,21 +9,23 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 
 ## Summary
 
-| Section | ✅ | 🟡 | ❌ | Total |
-|---|---|---|---|---|
-| Technologies | 2 | 6 | 8 | 16 |
-| Project items | 3 | 4 | 11 | 18 |
-| Steps: running them | 27 | 3 | 52 | 82 |
-| Steps: creating them in the editor | 23 | 1 | 58 | 82 |
-| Languages | 1 | 0 | 6 | 7 |
-| Script objects | 6 | 20 | 19 | 45 |
-| Everyday work ◦ | 9 | 6 | 7 | 22 |
-| Exporting results | 3 | 0 | 3 | 6 |
-| Command line | 6 | 6 | 26 | 38 |
-| Integrations | 0 | 5 | 11 | 16 |
-| Intelligent Quality | 0 | 1 | 6 | 7 |
+| Section | ✅ | 🟡 | ❌ | Total | Full | Full or partly | |
+|---|--:|--:|--:|--:|--:|--:|---|
+| Technologies | 2 | 6 | 8 | 16 | **13 %** | 50 % | █▒▒▒▒░░░░░ |
+| Project items | 3 | 4 | 11 | 18 | **17 %** | 39 % | ██▒▒░░░░░░ |
+| Steps: running them | 46 | 4 | 32 | 82 | **56 %** | 61 % | ██████░░░░ |
+| Steps: creating them in the editor | 47 | 2 | 33 | 82 | **57 %** | 60 % | ██████░░░░ |
+| Languages | 1 | 0 | 6 | 7 | **14 %** | 14 % | █░░░░░░░░░ |
+| Script objects | 6 | 22 | 17 | 45 | **13 %** | 62 % | █▒▒▒▒▒░░░░ |
+| Everyday work ◦ | 11 | 6 | 5 | 22 | **50 %** | 77 % | █████▒▒▒░░ |
+| Exporting results | 3 | 0 | 3 | 6 | **50 %** | 50 % | █████░░░░░ |
+| Command line | 11 | 7 | 20 | 38 | **29 %** | 47 % | ███▒▒░░░░░ |
+| Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
+| Intelligent Quality | 0 | 1 | 6 | 7 | **0 %** | 14 % | ▒░░░░░░░░░ |
 
-The numbers count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope.
+In the bars, █ is full support, ▒ is partial and ░ is missing.
+
+The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 72 % of the operations, and the editor creates 73 %.**
 
 OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests and DelphiScript, and has its deepest support for 32-bit Delphi (VCL) applications.
 It does not support web or mobile testing, or projects with scripts in other languages.
@@ -61,9 +63,9 @@ To find out whether a suite uses unsupported features, `runner check <suite>` re
 | Keyword Testing | ✅ | Created, recorded, edited, run and debugged. Its steps are below |
 | Name Mapping | ✅ | Edited, filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects |
 | Script | 🟡 | Only DelphiScript |
-| Stores | 🟡 | `Tables`, `Regions` and `Files`. `Files` are compared when running, but not edited. The others, such as those of databases, XML or PDF, are missing. Tables of version 14 are run, but not edited |
+| Stores | 🟡 | `Tables`, `Regions`, `Files` and `XML`. The others, such as those of databases or PDF, are missing. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. The other ways of launching them, such as with another user, are not there |
-| Events | 🟡 | They are seen in the tree. They are not handled when running |
+| Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
 | Image Repository | ❌ | |
 | Scenarios (BDD, Gherkin) | ❌ | |
 | User Forms | ❌ | |
@@ -89,13 +91,13 @@ but it can be done with code.
 | Call Object Method | ✅ | 🟡 | Created as an On-Screen Action |
 | Menu Action | ✅ | ✅ | Popup menus and main menu. That of Delphi, not tested |
 | If Object | 🟡 | ✅ | Exists, visible, not visible and enabled |
-| Process Action | 🟡 | ❌ | Close, terminate, wait, see whether it exists and search in it. Any other one is an error and does not touch the program |
+| Process Action | 🟡 | 🟡 | Closing, terminating, waiting, searching in it and what it says of itself: path, command line, version, memory… Without `SaveDumpToFile` |
 | Run Keyword Test | ✅ | ✅ | |
 | Run Script Routine | ✅ | ✅ | |
 | Run Code Snippet | ✅ | ✅ | DelphiScript |
 | Run TestedApp | ✅ | ✅ | |
 | Run Test | ❌ | ❌ | |
-| Find Object | ❌ | ❌ | From a script, with `Find` and `FindChild` |
+| Find Object | ✅ | ✅ | With as many properties as are needed |
 | Image Based Action | ❌ | ❌ | |
 | **Statements** | | | |
 | If... Then | ✅ | ✅ | |
@@ -106,21 +108,21 @@ but it can be done with code.
 | Set Variable Value | ✅ | ✅ | |
 | Return | ✅ | ✅ | |
 | Stop Execution | ✅ | ✅ | |
-| Try | ✅ | ❌ | |
-| Finally | ✅ | ❌ | |
-| Catch | ❌ | ❌ | From a script, with `try … except` |
-| Label | ❌ | ❌ | |
-| Go to Label | ❌ | ❌ | |
+| Try | ✅ | ✅ | |
+| Finally | ✅ | ✅ | |
+| Catch | ✅ | ✅ | With its three last results. The code is always that of an error in a script |
+| Label | ✅ | ✅ | |
+| Go to Label | ✅ | ✅ | |
 | **Checkpoints** | | | |
 | Property Checkpoint | ✅ | ✅ | Also created when recording and from the inspector |
 | Table Checkpoint | ✅ | ✅ | With key columns, and cells that are not compared |
 | Region Checkpoint | ✅ | ✅ | |
-| Compare Properties | ✅ | ❌ | |
-| File Checkpoint | ✅ | ❌ | |
-| Compare Files | ❌ | ❌ | From a script, with `Files.Compare` |
+| Compare Properties | ✅ | ✅ | |
+| File Checkpoint | ✅ | ✅ | |
+| Compare Files | ✅ | ✅ | Without calculating `HashValue`, the difference that is allowed |
 | Compare Pictures | ❌ | ❌ | |
 | Database Table Checkpoint | ❌ | ❌ | |
-| XML Checkpoint | ❌ | ❌ | |
+| XML Checkpoint | ✅ | ✅ | |
 | Web Service Checkpoint | ❌ | ❌ | |
 | Web Accessibility Checkpoint | ❌ | ❌ | |
 | Web Comparison Checkpoint | ❌ | ❌ | |
@@ -129,28 +131,28 @@ but it can be done with code.
 | Log Message | ✅ | ✅ | Message, event, warning and error |
 | Append Log Folder | ✅ | ✅ | |
 | Pop Log Folder | ✅ | ✅ | |
-| Log Attributes | ❌ | ❌ | |
-| Post Screenshot | ❌ | ❌ | From a script, with `Log.Picture`. The runner also takes pictures by itself, as `--pictures` says |
+| Log Attributes | 🟡 | ✅ | It is done without failing, but the results are shown with their usual letters and colours, and say so |
+| Post Screenshot | ✅ | ✅ | The runner also takes pictures by itself, as `--pictures` says |
 | **Miscellaneous** | | | |
 | Comment | ✅ | ✅ | |
 | Delay | ✅ | ✅ | |
 | Push Indicator Text | 🟡 | ❌ | The step that changes the text of the indicator is recognised, and does nothing |
 | Pop Indicator Text | ❌ | ❌ | |
 | **Data Access** | | | |
-| Data-Driven Loop | ❌ | ❌ | From a script, with `DDT` |
-| Load from File | ❌ | ❌ | From a script, with `aqFile` |
-| Save to File | ❌ | ❌ | From a script, with `aqFile` |
-| Send Request | ❌ | ❌ | From a script, with `aqHttp` |
+| Data-Driven Loop | ✅ | ✅ | CSV, Excel without needing it, tables and queries of a database, and `Table` variables. For a database, its provider has to be of 64 bits |
+| Load from File | ✅ | ✅ | |
+| Save to File | ✅ | ✅ | |
+| Send Request | ✅ | ✅ | |
 | **Excel** | | | |
-| Excel - Add Row | ❌ | ❌ | |
-| Excel - Read Value | ❌ | ❌ | From a script, with `DDT.ExcelDriver` |
-| Excel - Write Value | ❌ | ❌ | |
-| Excel Checkpoint | ❌ | ❌ | |
+| Excel - Add Row | ✅ | ✅ | Only `.xlsx`. Excel is not needed |
+| Excel - Read Value | ✅ | ✅ | |
+| Excel - Write Value | ✅ | ✅ | Only `.xlsx`. Excel is not needed |
+| Excel Checkpoint | ✅ | ✅ | The values of the cells, not their format |
 | **Performance** | | | |
-| Start | ❌ | ❌ | From a script, with `aqPerformance` |
-| Check | ❌ | ❌ | From a script, with `aqPerformance` |
-| Get Value | ❌ | ❌ | From a script, with `aqPerformance` |
-| Group Check | ❌ | ❌ | |
+| Start | ✅ | ✅ | |
+| Check | ✅ | ✅ | |
+| Get Value | ✅ | ✅ | |
+| Group Check | ✅ | ✅ | |
 | **AI** | | | |
 | OCR Action | ❌ | ❌ | |
 | OCR Checkpoint | ❌ | ❌ | |
@@ -224,11 +226,11 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqPerformance ◦ | 🟡 | `Start`, `Value` and `Check` |
 | aqTestCase ◦ | ✅ | |
 | Sys | 🟡 | Processes, searching for a process, keys and OLE objects. Without data of the computer |
-| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders and pictures. Without files or links |
+| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links. Without their attributes |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
-| Project | 🟡 | Path, name and variables, that can be added and removed |
-| ProjectSuite | ❌ | |
+| Project | 🟡 | Path, file, name and variables, that can be added and removed |
+| ProjectSuite | 🟡 | Path, file and variables. Without `ConfigPath` or `TestItems` |
 | Runner | 🟡 | Only `Stop` |
 | Options | 🟡 | Only the timeout, to read it or change it during the test |
 | ADO | 🟡 | Connection, command, query and recordset |
@@ -239,7 +241,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | HISUtils | 🟡 | `StopWatch` and `RegExpr` |
 | JavaClasses | 🟡 | Only reading the text of a PDF with PDFBox |
 | WshShell | 🟡 | Only `SpecialFolders` |
-| XML | ❌ | |
+| XML | 🟡 | `Check` of a stored document |
 | OCR | ❌ | |
 | Objects | ❌ | |
 | Indicator | ❌ | |
@@ -257,7 +259,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | AQtimeIntegration | ❌ | |
 | ManualTestBuilder | ❌ | |
 
-The exact list of what there is of the `aq…` objects is in `runner/src/aq.rs`, and `runner check` says what a script uses and is missing.
+The exact list of what there is of the `aq…` objects is in `formats/src/members.rs`, and `runner check` says what a script uses and is missing.
 
 ## Creating, running and seeing results
 
@@ -271,18 +273,18 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Object Browser and Object Spy | ✅ | The inspector: tree, properties, methods, picture, pointing and highlighting |
 | Debugging | ✅ | Breakpoints, step by step, call stack, changing values, evaluating and watching, in tests and in scripts |
 | Running from a step | ✅ | To the end, or only some steps. Not inside a loop |
-| Script editor | 🟡 | Colours, errors, routines, who uses them and folding. Without code completion |
+| Script editor | 🟡 | Colours, errors, routines, who uses them, folding and code completion. Of a control it offers what is usual in its class, and not what a program adds |
 | Find and replace in the whole suite | ✅ | Shows each change before making it |
 | Variables and parameters of a test | ✅ | |
 | Project variables | ✅ | Also `Password` |
-| Suite variables | ❌ | |
-| Data from Excel and CSV | 🟡 | Only from a script |
+| Suite variables | ✅ | Edited in Studio, and shared by the projects of a run. Chosen as the value of a step, or as where it stores something |
+| Data from Excel, CSV and databases | ✅ | With a variable and a "Data-Driven Loop", whose columns are the value of any step, or from a script |
 | Generating test data | ❌ | |
 | Playback settings of the project | 🟡 | The seven that change most. "On object recognition error" is not told apart, nor is the test run again with "Stop and rerun current item" |
 | Real mouse and keyboard | ✅ | `--input physical`. By default they are sent to the application, and the computer is free |
 | Running again the tests that fail | ✅ | `--retry`, and it says which ones are unstable |
-| Time limit of a test | 🟡 | One for all of them, with `--max-test`, and another one for the whole run, with `--max-run` |
-| Tags | ❌ | |
+| Time limit of a test | 🟡 | That of each entry of the plan and of each project of the suite, one for all, with `--max-test`, and another one for the whole run, with `--max-run`. Those of the groups are not followed, and they are not edited |
+| Tags | 🟡 | Of keyword tests and of routines, to choose what runs. They cannot be given to an entry of the plan |
 | Running tests in parallel | ❌ | One run at a time in each computer |
 | Distributing tests among computers | ❌ | |
 | Self-healing | ❌ | A control that is not in the map is looked for by its Delphi name, and nothing else |
@@ -309,14 +311,14 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | file_name | ✅ | `.pjs` and `.mds` |
 | /run | ✅ | |
 | /project | ✅ | |
-| /projectitem | ❌ | |
-| /test | 🟡 | Those of the plan. Neither loose tests nor `@tags` |
-| /unit | ❌ | |
-| /routine | ❌ | |
-| /tags | ❌ | |
+| /projectitem | 🟡 | Only a keyword test |
+| /test | 🟡 | Those of the plan, loose keyword tests and routines, and `@tags`. Not those of other kinds, such as scenarios |
+| /unit | ✅ | |
+| /routine | ✅ | |
+| /tags | ✅ | |
 | /SelfHealing | ❌ | |
-| /PSVar | ❌ | |
-| /PrjVar | ❌ | |
+| /PSVar | ✅ | |
+| /PrjVar | ✅ | |
 | /ExportLog | 🟡 | `.tclogx` and `.htmlx`. Without `.mht` |
 | /ExportLogToXMLAlso | ❌ | |
 | /SkipVisualizerData | ❌ | `--pictures` says which pictures are taken |

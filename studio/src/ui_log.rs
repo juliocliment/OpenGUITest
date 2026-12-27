@@ -637,6 +637,13 @@ fn log_detail(ui: &mut Ui, v: &mut LogView, go: &mut Option<(usize, usize)>, acc
             if seen && theme::tool(ui, icon::UNFOLD, t!("Enlarge the picture"), "", true) {
                 v.viewer = Some(Default::default());
             }
+            if let Some(to) = &l.link {
+                // Only what can be opened: an address of a page, or a file that is there.
+                let page = ["http://", "https://"].iter().any(|p| to.to_ascii_lowercase().starts_with(p));
+                if ui.add_enabled(page || Path::new(to).is_file(), theme::button(icon::OPEN, if page { t!("Open") } else { t!("See the folder") })).on_hover_text(to).on_disabled_hover_text(tf!("It cannot be opened from here: {}", to)).clicked() {
+                    if page { run_ui::open_outside(Path::new(to)) } else { run_ui::show_in_folder(Path::new(to)) }
+                }
+            }
             if l.level == "Error" && ui.add(theme::main_button(icon::TEST, t!("Go to the step"))).on_hover_text(t!("Also with a double click on the error")).clicked() {
                 *go = Some((t, i));
             }

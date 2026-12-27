@@ -60,6 +60,19 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
                     *all.problems.entry(format!("the table {name} could not be read: {e}")).or_default() += 1;
                 }
             }
+            for (_, h) in &p.handlers {
+                let there = match p.target(&h.moniker) {
+                    Some(Target::Keyword(_)) => true,
+                    Some(Target::Routine(u, r)) => p.units[&u.to_lowercase()].routines.iter().any(|x| x.name.eq_ignore_ascii_case(&r)),
+                    None => false,
+                };
+                if !there {
+                    *all.problems.entry(format!("{}: {}, which answers {}, is missing", p.name, h.name, h.event)).or_default() += 1;
+                }
+                if !openguitest_formats::events::find(&h.event).is_some_and(|e| e.told) {
+                    *all.later.entry(format!("event {}  [{}]", h.event, h.name)).or_default() += 1;
+                }
+            }
             let mut c = Checker { p: &p, out: &mut all, names: HashSet::new(), place: String::new() };
             for k in p.keywords.values() {
                 keywords += 1;
@@ -103,6 +116,11 @@ impl Checker<'_> {
     fn keyword(&mut self, k: &KeywordTest) {
         self.names.clear();
         self.place = k.name.clone();
+        for (n, v) in &k.variables {
+            if let Value::Obj(o) = v && o.as_any().downcast_ref::<crate::data::DataVariable>().is_some_and(|d| !d.known()) {
+                *self.out.later.entry(format!("variable {n}, with data that are not of a CSV file  [{}]", k.name)).or_default() += 1;
+            }
+        }
         let vars: HashSet<String> = k.params.iter().chain(&k.variables).map(|(n, _)| n.to_lowercase()).collect();
         self.ops(&k.ops, &k.name, &vars);
     }
@@ -144,6 +162,7 @@ impl Checker<'_> {
                 }
                 Kind::For { from, to, step, .. } => [from, to, step].iter().for_each(|a| self.arg(a, test, vars)),
                 Kind::SetVariable { value, .. } => self.arg(value, test, vars),
+                Kind::DataLoop { rows, .. } => self.arg(rows, test, vars),
                 Kind::CheckProperty(a) | Kind::CompareProperty(a) | Kind::Message(_, a) | Kind::PushFolder(a) | Kind::Delay(a)
                 | Kind::Stop(a) | Kind::Return(a) => args.extend(a),
                 Kind::CheckTable(t) if !self.p.tables.contains_key(&t.to_lowercase()) => self.problem(format!("{}: the table {t} is missing (used by {test})", self.p.name)),
@@ -151,6 +170,25 @@ impl Checker<'_> {
                     match self.p.pictures.get(&t.to_lowercase()) {
                         None => self.problem(format!("{}: the picture or file {t} is missing (used by {test})", self.p.name)),
                         Some(f) if !f.is_file() => self.problem(format!("{}: {t} is in the list, but its file is missing, {} (used by {test})", self.p.name, f.display())),
+                        _ => {}
+                    }
+                    args.extend(a);
+                }
+                Kind::GroupTime(a) | Kind::Screenshot(a) => args.extend(a),
+                Kind::FindObject { object, args: a, .. } => {
+                    self.expr(object);
+                    args.extend(a);
+                }
+                Kind::Plain(what, a) => {
+                    if let openguitest_formats::keyword::Kind::CheckExcel(t) = what && !self.p.pictures.get(&t.to_lowercase()).is_some_and(|f| f.is_file()) {
+                        self.problem(format!("{}: the file {t} is missing (used by {test})", self.p.name));
+                    }
+                    args.extend(a);
+                }
+                Kind::CheckXml(t, a) => {
+                    match self.p.xmls.get(&t.to_lowercase()) {
+                        None => self.problem(format!("{}: the XML document {t} is missing (used by {test})", self.p.name)),
+                        Some(f) if !f.is_file() || !openguitest_formats::xmls::document(f).is_file() => self.problem(format!("{}: {t} is in the list, but its file is missing, {} (used by {test})", self.p.name, f.display())),
                         _ => {}
                     }
                     args.extend(a);
@@ -178,6 +216,7 @@ impl Checker<'_> {
     fn arg(&mut self, a: &Arg, test: &str, vars: &HashSet<String>) {
         match a {
             Arg::Expr(e) => self.expr(e),
+            Arg::Column(of, _) => self.arg(of, test, vars),
             Arg::Parameter(n) if !vars.contains(&n.to_lowercase()) => self.problem(format!("{test}: the parameter {n} does not exist")),
             _ => {}
         }
@@ -300,7 +339,7 @@ impl Checker<'_> {
     fn name(&mut self, n: &str) {
         let key = n.to_lowercase();
         let functions = [
-            "exceptionmessage", "delay", "mkset", "inttostr", "vartostr", "floattostr", "datetimetostr", "strtoint", "vartoint", "strtofloat",
+            "exceptionmessage", "delay", "mkset", "inttostr", "vartostr", "vartype", "floattostr", "datetimetostr", "strtoint", "vartoint", "strtofloat",
             "strtodatetime", "strtodate", "trim", "lowercase", "uppercase", "length", "copy", "pos", "sametext", "quotedstr",
             "getenvironmentvariable", "now", "date", "inc", "dec", "random", "randomize",
         ];
