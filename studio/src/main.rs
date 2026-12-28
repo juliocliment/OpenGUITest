@@ -40,11 +40,11 @@ fn main() {
     let graphics = settings.graphics.clone();
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("OpenGUITest Studio")
+            .with_title(ui::TITLE)
             .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../icon.png")).unwrap_or_default())
             .with_inner_size(recent.size.unwrap_or([1400.0, 820.0]))
             .with_maximized(recent.maximized && !background)
-            .with_min_inner_size([980.0, 540.0])
+            .with_min_inner_size([820.0, 480.0])
             .with_active(!background),
         ..Default::default()
     };

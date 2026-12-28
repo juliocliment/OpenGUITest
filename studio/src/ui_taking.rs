@@ -156,7 +156,7 @@ impl Studio {
         let name = if has(&base) { (1..).map(|i| format!("{base}{i}")).find(|n| !has(n)).unwrap() } else { base };
         let step = self.test_open().is_some();
         self.asking = Some(Asking::Part {
-            project: p, kind: ListKind::Tables, copy_of: None, name, folder: 0, folders, object: alias, size: (columns, shown.rows.len().min(MOST)), taken: Some(Taken { shown, chain, step }), fresh: true, error: None,
+            project: p, kind: ListKind::Tables, language: None, copy_of: None, name, folder: 0, folders, object: alias, size: (columns, shown.rows.len().min(MOST)), taken: Some(Taken { shown, chain, step }), fresh: true, error: None,
         });
         Ok(())
     }

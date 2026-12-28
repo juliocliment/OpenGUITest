@@ -85,7 +85,7 @@ impl Studio {
     }
 
     pub(super) fn accept_offer(&mut self) {
-        if !self.commit() {
+        if !self.commit_all() {
             return;
         }
         let Some(o) = self.offer.take() else { return };
@@ -129,7 +129,7 @@ impl Studio {
             bring = ui.button(t!("Put all those rows")).on_hover_text(t!("Also those that the table does not look at. Removes the ones that the control did not have")).clicked();
         });
         ui.add_space(8.0);
-        if bring && self.commit() {
+        if bring && self.set_aside() {
             let shown = shown_of(&self.failed_table);
             self.bring_into(file, &shown, true);
         }

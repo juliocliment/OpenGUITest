@@ -162,6 +162,11 @@ impl Debugger {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Whether something that was asked for in a pause is running.
+    pub fn is_asking(&self) -> bool {
+        self.state().asking
+    }
+
     pub fn paused(&self) -> Option<Paused> {
         self.paused.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -227,104 +232,159 @@ pub fn shown(scope: &'static str, name: &str, v: &Value) -> Shown {
     Shown { scope, name: name.into(), kind, value: v.text().chars().take(2000).collect() }
 }
 
-/// Before a step or a line. `quiet`, it does nothing: it stops there only when it has been told to.
-pub fn before(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool, scope: &mut dyn Scope) -> Res<()> {
-    let Some(d) = &rt.debug else { return Ok(()) };
-    let mut s = d.state();
-    if s.asking {
-        return Ok(());
-    }
-    if s.gone {
-        return Ok(());
-    }
-    let (at, depth) = (at(), rt.log.steps.borrow().len() + rt.calls.borrow().len());
-    let told = s.breaks.contains(&at) || s.to.as_ref() == Some(&at);
-    let stops = told || !quiet && match s.mode {
-        Mode::Go => false,
-        Mode::Into => true,
-        Mode::Over(n) => depth <= n,
-        Mode::Out(n) => depth < n,
-    };
-    if !stops {
-        return Ok(());
-    }
-    s.to = None;
-    s.orders.clear();
-    drop(s);
-    let begun = Instant::now();
-    let mut answer = None;
-    let done = loop {
-        let (turn, watched) = {
-            let mut s = d.state();
-            s.turn += 1;
-            s.asking = true;
-            (s.turn, s.watched.clone())
+/// Whether it may stop at a place, before knowing how deep it is. What has been asked for in a pause does not stop.
+pub fn may_stop(rt: &Runtime, at: &Place) -> bool {
+    rt.debug.as_ref().is_some_and(|d| {
+        let s = d.state();
+        !s.asking && !s.gone && (s.mode != Mode::Go || s.breaks.contains(at) || s.to.as_ref() == Some(at))
+    })
+}
+
+/// A run that is stopped. Whoever makes it says what there is to see and answers what is asked for.
+pub struct Pause {
+    debugger: Arc<Debugger>,
+    depth: usize,
+    begun: Instant,
+    pub answer: Option<(String, String, bool)>,
+}
+
+/// What to do in a pause.
+pub enum Next {
+    End(Res<()>),
+    Set(String, String, String),
+    Eval(String),
+    /// Everything has to be shown again.
+    Again,
+}
+
+impl Pause {
+    /// It stops before a step or a line, if it has to.
+    pub fn begin(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool) -> Option<Pause> {
+        let d = rt.debug.as_ref()?;
+        let mut s = d.state();
+        if s.asking || s.gone {
+            return None;
+        }
+        let (at, depth) = (at(), rt.log.steps.borrow().len() + rt.calls.borrow().len());
+        let told = s.breaks.contains(&at) || s.to.as_ref() == Some(&at);
+        let stops = told || !quiet && match s.mode {
+            Mode::Go => false,
+            Mode::Into => true,
+            Mode::Over(n) => depth <= n,
+            Mode::Out(n) => depth < n,
         };
-        let mut values: Vec<Shown> = watched.iter().map(|w| match scope.eval(w) {
-            Ok(v) => shown("watch", w, &v),
-            Err(Flow::Error(e)) => Shown { scope: "watch", name: w.clone(), kind: "error", value: e },
-            Err(_) => shown("watch", w, &Value::Empty),
-        }).collect();
-        d.state().asking = false;
-        values.extend(scope.values());
+        if !stops {
+            return None;
+        }
+        s.to = None;
+        s.orders.clear();
+        drop(s);
+        Some(Pause { debugger: d.clone(), depth, begun: Instant::now(), answer: None })
+    }
+
+    /// What is calculated each time.
+    pub fn watched(&self) -> Vec<String> {
+        self.debugger.state().watched.clone()
+    }
+
+    /// While something is calculated, it does not stop inside.
+    pub fn asking(&self, yes: bool) {
+        self.debugger.state().asking = yes;
+    }
+
+    pub fn watch(name: &str, v: Res<Value>) -> Shown {
+        match v {
+            Ok(v) => shown("watch", name, &v),
+            Err(Flow::Error(e)) => Shown { scope: "watch", name: name.into(), kind: "error", value: e },
+            Err(_) => shown("watch", name, &Value::Empty),
+        }
+    }
+
+    /// What the code that was asked for gives.
+    pub fn answered(&mut self, code: String, v: Res<Value>) -> Res<()> {
+        self.answer = Some(match v {
+            Ok(v) => (code, shown("", "", &v).value, false),
+            Err(Flow::Error(e)) => (code, e, true),
+            Err(e @ Flow::Stop { .. }) => return Err(e),
+            Err(_) => (code, String::new(), false),
+        });
+        Ok(())
+    }
+
+    /// Shows how it is and waits for an order.
+    pub fn next(&self, rt: &Runtime, values: Vec<Shown>) -> Next {
+        let d = &self.debugger;
         let mut stack: Vec<_> = rt.log.steps.borrow().iter().map(|(t, p)| (t.clone(), Ok(p.clone()))).collect();
         stack.extend(rt.calls.borrow().iter().map(|(r, line)| (r.clone(), Err(*line))));
-        let paused = Paused { turn, stack, values, answer: answer.clone() };
+        let turn = {
+            let mut s = d.state();
+            s.turn += 1;
+            s.turn
+        };
         status::action(|| "paused".into());
-        d.show(Some(paused));
+        d.show(Some(Paused { turn, stack, values, answer: self.answer.clone() }));
         let mut s = d.state();
         let o = loop {
             if s.gone {
-                break None;
+                return Next::End(Err(Flow::Stop { all: true }));
             }
             if let Some(o) = s.orders.pop_front() {
-                break Some(o);
+                break o;
             }
             s = d.signal.wait(s).unwrap_or_else(|e| e.into_inner());
         };
-        let mode = match o {
-            None => break Err(Flow::Stop { all: true }),
-            Some(Order::Go) => Mode::Go,
-            Some(Order::Into) => Mode::Into,
-            Some(Order::Over) => Mode::Over(depth),
-            Some(Order::Out) => Mode::Out(depth),
-            Some(Order::To(p)) => {
+        s.mode = match o {
+            Order::Go => Mode::Go,
+            Order::Into => Mode::Into,
+            Order::Over => Mode::Over(self.depth),
+            Order::Out => Mode::Out(self.depth),
+            Order::To(p) => {
                 s.to = Some(p);
                 Mode::Go
             }
-            Some(Order::Set(kind, name, text)) => {
-                drop(s);
-                answer = scope.set(&kind, &name, &text).err().map(|e| (name, e, true));
-                continue;
-            }
-            Some(Order::Eval(code)) => {
-                s.asking = true;
-                drop(s);
-                let v = scope.eval(&code);
-                d.state().asking = false;
-                answer = Some(match v {
-                    Ok(v) => (code, shown("", "", &v).value, false),
-                    Err(Flow::Error(e)) => (code, e, true),
-                    Err(e @ Flow::Stop { .. }) => break Err(e),
-                    Err(_) => (code, String::new(), false),
-                });
-                continue;
-            }
-            Some(Order::Watch(w)) => {
+            Order::Set(kind, name, text) => return Next::Set(kind, name, text),
+            Order::Eval(code) => return Next::Eval(code),
+            Order::Watch(w) => {
                 s.watched = w;
-                continue;
+                return Next::Again;
             }
-            Some(Order::Breaks(_) | Order::Pause) => continue,
+            Order::Breaks(_) | Order::Pause => return Next::Again,
         };
-        s.mode = mode;
-        break Ok(());
+        Next::End(Ok(()))
+    }
+
+    /// It goes on. The time that somebody looks at it is not of the test.
+    pub fn end(self, rt: &Runtime) {
+        for clock in [&rt.log.until, &rt.log.item, &rt.log.project, &rt.log.limit] {
+            clock.set(clock.get().map(|t| t + self.begun.elapsed()));
+        }
+        self.debugger.show(None);
+    }
+}
+
+/// Before a step or a line. `quiet`, it does nothing: it stops there only when it has been told to.
+pub fn before(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool, scope: &mut dyn Scope) -> Res<()> {
+    let Some(mut p) = Pause::begin(rt, at, quiet) else { return Ok(()) };
+    let done = loop {
+        p.asking(true);
+        let mut values: Vec<Shown> = p.watched().iter().map(|w| Pause::watch(w, scope.eval(w))).collect();
+        p.asking(false);
+        values.extend(scope.values());
+        match p.next(rt, values) {
+            Next::End(done) => break done,
+            Next::Set(kind, name, text) => p.answer = scope.set(&kind, &name, &text).err().map(|e| (name, e, true)),
+            Next::Eval(code) => {
+                p.asking(true);
+                let v = scope.eval(&code);
+                p.asking(false);
+                if let Err(e) = p.answered(code, v) {
+                    break Err(e);
+                }
+            }
+            Next::Again => {}
+        }
     };
-    // The time that somebody looks at it is not of the test.
-    rt.log.until.set(rt.log.until.get().map(|t| t + begun.elapsed()));
-    rt.log.item.set(rt.log.item.get().map(|t| t + begun.elapsed()));
-    rt.log.project.set(rt.log.project.get().map(|t| t + begun.elapsed()));
-    rt.log.limit.set(rt.log.limit.get().map(|t| t + begun.elapsed()));
-    d.show(None);
+    p.end(rt);
     done
 }
 

@@ -102,6 +102,9 @@ pub(super) fn checked(rt: &Runtime, p: Place) -> Res<i64> {
     if let Place::Seen(n) = p {
         return seen::checked(rt, n);
     }
+    if let Place::Java(n) = p {
+        return fx::checked(rt, n);
+    }
     let Place::Delphi(o) = p else { return fail("check box of another kind of application, not implemented") };
     match get(rt, o, "State", &[]) {
         Ok(Value::Int(n)) => Ok(n),
@@ -246,6 +249,7 @@ impl Object for Menu {
 fn control_size(rt: &Runtime, o: &Rc<dyn Object>) -> Res<(usize, usize)> {
     let p = locate(rt, o)?;
     match p {
+        Place::Java(n) => fx::whole_table(rt, n).map(|t| (t.1.len(), t.0.len())),
         Place::Seen(n) => seen::whole_table(rt, n).map(|t| (t.1.len(), t.0.len().max(t.1.first().map_or(0, Vec::len)))),
         Place::Delphi(ptr) if is(rt, p, &[Kind::Grid]) => {
             let columns = get(rt, ptr, "ColCount", &[])?.to_int()? - origin(rt, ptr)?.1;
@@ -262,6 +266,7 @@ fn control_columns(rt: &Runtime, o: &Rc<dyn Object>, columns: usize) -> Res<Vec<
     let p = locate(rt, o)?;
     match p {
         Place::Seen(n) => seen::whole_table(rt, n).map(|t| t.0),
+        Place::Java(n) => fx::whole_table(rt, n).map(|t| t.0),
         Place::Delphi(ptr) if is(rt, p, &[Kind::Grid]) => {
             let (first_row, first_column) = origin(rt, ptr)?;
             // Seen in the stored tables: without fixed columns it leaves them unnamed, even if there is a header.
@@ -304,6 +309,9 @@ pub fn control_rows(rt: &Runtime, o: &Rc<dyn Object>, columns: usize) -> Res<Vec
     let p = locate(rt, o)?;
     if let Place::Seen(n) = p {
         return seen::whole_table(rt, n).map(|t| t.1);
+    }
+    if let Place::Java(n) = p {
+        return fx::whole_table(rt, n).map(|t| t.1);
     }
     let Place::Delphi(ptr) = p else { return fail("control of another kind of application, not implemented") };
     if !is(rt, p, &[Kind::Grid]) {

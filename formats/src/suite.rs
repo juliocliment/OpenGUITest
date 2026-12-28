@@ -3,7 +3,7 @@
 use crate::around::around;
 use crate::keyword::{self, Declared, Field, Format};
 use crate::properties::{self, Property};
-use crate::xml::Doc;
+use crate::xml::{Doc, Edit};
 use roxmltree::Node;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -33,6 +33,8 @@ pub enum ListKind {
 pub struct Project {
     pub name: String,
     pub path: PathBuf,
+    /// That of its scripts and of the code of its tests. Nothing is DelphiScript.
+    pub language: Option<crate::languages::Language>,
     pub enabled: bool,
     /// Where the suite says it.
     pub enabled_field: Option<Field>,
@@ -206,11 +208,16 @@ pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
     })
 }
 
+/// Where the path of an item is: in itself or, as TestComplete 11 wrote it, in its `data`.
+pub(crate) fn placed<'a, 'b>(n: Node<'a, 'b>) -> Node<'a, 'b> {
+    if n.has_attribute("path") { n } else { child(n, "data").filter(|d| d.has_attribute("path")).unwrap_or(n) }
+}
+
 /// Files of a list.
 pub fn list_of(doc: &Doc) -> Vec<Listed> {
     doc.read(|root, _| {
         root.descendants().filter(|n| n.has_tag_name("child")).filter_map(|n| {
-            Some(Listed { name: n.attribute("name")?.into(), key: n.attribute("key")?.to_uppercase(), path: resolve(&doc.path, n.attribute("path")?), folder: folders(n) })
+            Some(Listed { name: n.attribute("name")?.into(), key: n.attribute("key")?.to_uppercase(), path: resolve(&doc.path, placed(n).attribute("path")?), folder: folders(n) })
         }).collect()
     })
 }
@@ -329,7 +336,7 @@ pub fn keys(project: &Path, text: &dyn Fn(&Path) -> Option<String>) -> Vec<(Stri
             let Some(key) = n.attribute("key") else { continue };
             let name = n.attribute("name").or_else(|| child(n, "config")?.attribute("nodeName")).unwrap_or("?");
             let name = if place.is_empty() { name.to_string() } else { format!("{place} | {name}") };
-            if let Some(way) = n.attribute("path") {
+            if let Some(way) = placed(n).attribute("path") {
                 pending.push((resolve(&file, way), name.clone()));
             }
             out.push((key.to_uppercase(), name));
@@ -398,26 +405,31 @@ fn test_items(parent: Node, offset: usize) -> Vec<TestItem> {
             label: Field::attribute(n, offset, "name", "name", Format::Text),
             enabled: Field::attribute(n, offset, "enabled", "enabled", Format::Bool),
             on_error: n.attribute("stopOnError").and_then(|v| v.parse().ok()).filter(|v| *v < 3),
-            parameters: parameters.filter_map(|p| {
-                let format = match (p.attribute("type"), p.attribute("varType")) {
-                    (Some("0"), _) | (Some("3"), Some("2" | "3")) => Format::Int,
-                    (Some("2"), _) => Format::Bool,
-                    (Some("3"), Some("4" | "5")) => Format::FloatComma,
-                    _ => Format::Text,
-                };
-                Field::attribute(p, offset, "value", p.attribute("name").unwrap_or(""), format)
-            }).collect(),
+            parameters: parameters.filter_map(|p| Field::planned(p, offset)).collect(),
             children: test_items(n, offset),
         }
     }).collect()
 }
 
+/// The language of a project.
+pub fn language(doc: &Doc) -> Option<crate::languages::Language> {
+    doc.read(|root, _| root.children().find(|n| n.has_tag_name("config")).and_then(|c| crate::languages::Language::of_id(c.attribute("language")?)))
+}
+
+/// Another language for a project.
+pub fn with_language(doc: &Doc, language: Option<crate::languages::Language>) -> Result<Vec<Edit>, String> {
+    let place = doc.read(|root, offset| root.children().find(|n| n.has_tag_name("config")).and_then(|c| c.attribute_node("language")).map(|a| a.range_value()).map(|r| r.start + offset..r.end + offset));
+    let range = place.ok_or(t!("the project does not say its language"))?;
+    Ok(vec![Edit { range, text: crate::languages::Language::id(language).into() }])
+}
+
 impl Project {
     pub fn load(path: &Path, enabled: bool) -> Project {
-        let mut p = Project { name: stem(path), path: path.into(), enabled, enabled_field: None, stops_field: None, items: vec![], variables: vec![], properties: vec![], keywords: vec![], scripts: vec![], tables: vec![], maps: vec![], extras: vec![], lists: vec![], problems: vec![] };
+        let mut p = Project { name: stem(path), path: path.into(), language: None, enabled, enabled_field: None, stops_field: None, items: vec![], variables: vec![], properties: vec![], keywords: vec![], scripts: vec![], tables: vec![], maps: vec![], extras: vec![], lists: vec![], problems: vec![] };
         match Doc::open(path) {
             Ok(doc) => {
                 p.items = items(&doc);
+                p.language = language(&doc);
                 p.variables = variables(&doc);
                 p.properties = properties::all(&doc);
             }

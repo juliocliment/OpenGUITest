@@ -26,7 +26,7 @@ What its documentation does not say, or says in another way, and was seen in Tes
 - **Go to Label** goes to any place of the test, also into a condition that is not met or into a loop: what is left of those steps is done, once, and the test goes on after them. Leaving a `Try` in this way does **not** do its `Finally`. A label that does not exist is an exception.
 - **Data-Driven Loop:** the rows are counted from 1. A column can also be used before the loop, and is that of the first row; after the loop there is no row, and it is an exception.
 - **Catch** leaves the description, unless it says another thing. The error code of anything that goes wrong in a script is -2147418113, and other steps have others. "Full information" is `Exception(-2147418113)`, a new line and the description. `ExceptionMessage` is empty there.
-  An object that does not exist is not an exception: it is an error in the log, the test goes on and the `Catch` is not done, also inside of a script. *Here, in a script, it is an exception; and the code is always -2147418113.*
+  An object that does not exist is not an exception: it is an error in the log, the test goes on and the `Catch` is not done, also inside of a script. *Here the code is always -2147418113.*
 - **Find Object** looks at all the levels below the object, and not only at the first one. The values have wildcards and their case does not count, but the `&` of a caption does. All the properties have to be met. When nothing is found, after the longest wait, it is an
   exception that ends the test, unless a `Try` catches it: *No child objects of "…" were found using the specified criteria.*, with each property and its value in the remarks.
 - **Process Action** on a process that is not there is an error, and the test goes on. A property that a process does not have ends the test. `Priority` is the number of Windows (32, normal), `MemUsage` is in kB, `ProcessType` is `x86` or `x64`, and `FileVersionInfo` is an object whose text is the version.
@@ -64,12 +64,87 @@ read without any provider, and those of databases have to be of 64 bits.*
 - A decimal is written with fifteen figures at most: `0,333333333333333`.
 - `VarType`: 3 a whole number, 5 a decimal, 7 a date, 8 a text, 9 an object, 11 a boolean.
 
+## Scripts of other languages
+
+Measured on 28 December 2026 with a suite that has the same questions in JavaScript, JScript, VBScript, Python and DelphiScript. The runner does the same, unless something else is said.
+
+**In all of them**
+
+- A project has scripts of only one language, that of `config language` in its `.mds`: all its units are read as if they were of it, whatever the ending of their file. One of another language is a syntax error.
+- Before running anything, TestComplete reads all the units of the suite. One with a syntax error, although nobody uses it, and nothing runs (code 3). *Here it is a warning, and the rest runs.*
+- The code out of the routines runs once in the whole run of the project, before its first test, and the variables keep their value from one test to the next one.
+- The routines and the variables of a unit of `USEUNIT` are used with its name or without it, and another value can be given to them. The names of a unit that is not in `USEUNIT` are not there; its own name is. In Python, only with `import`, that can be in any place.
+- `Runner.CallMethod("Unit.Routine", …)` reaches any unit.
+- An object that does not exist is not an exception: `Sys.Process("none")` writes an error, `Exists` is `False`, and each method or property of it writes another error, gives an empty object and goes on; a `try` does not catch it. In a condition it is false, and as a number, zero. The same in DelphiScript. More, in the next table.
+- `Trim`, `UpperCase`, `CompareText`, `IntToHex`, `Chr`, `FileExists`, `DateToStr`… go without an object. `MkSet` gives a number with a bit for each value. `IntToStr(3.7)` is `4`. `VarToFloat("1.5")` is 15 with Windows in Spanish. *Here, 1.5.*
+- With more or fewer parameters than a method has, it is an error. *Here those that are left over are not looked at, and those that are missing are empty.*
+- `Aliases`, `NameMapping`, `KeywordTests`, `Files`, `Regions` and `XML` are only there when the project has that item. *Here, always.*
+- The error of a script says its kind, unless it is of an object of TestComplete: `TypeError: Cannot read property 'y' of null`. *Here the words are those of the engine of Windows.*
+
+**Objects that do not exist**, in the five languages. The looking lasts as long as the longest wait of the project; using what was not found takes half a second more.
+
+| In a script | In the log | What it gives |
+|---|---|---|
+| `Sys.Process("X")` | *The process "X" was not found.* | An object, that is false, zero and an empty text. In JavaScript and JScript it is an object like any other, so it is true; in Python, using it as a text or in a condition is an exception, *and here it is an empty text and true* |
+| `….Exists` after it | The same, once | `False` |
+| Another property or method, or giving a value to one | Also *The object "Process("X")" does not exist.* | The same as the first one; `Name`, the text `Non-existent object` |
+| `….Window("A").Window("C").Caption` | Only the last one: *The object "Window("C")" does not exist.* | The same |
+| `Window("A", "b", 1)` of a program that is open, also with `Exists` | *Cannot obtain the window with the window class 'A', window caption 'b' and index 1.* | The same |
+| `WaitWindow`, `WaitProcess` | Nothing | The same; `Exists` is `False` |
+| `Aliases.App.Form.Exists`, when the alias is in the name mapping and the program does not have it | Nothing | `False` |
+| Any other use of that alias, also `Visible` | *The object "Form" does not exist.*, with its own name and not the whole path | The same as the first one; `Name` and `FullName`, the text |
+| `Aliases.App.WaitAliasChild("Form", 100)` | Nothing | The same; `Exists` is `False` |
+| A name that a program or a control does not have, as `Aliases.App.Form.NoMember`, or an alias that is not in the mapping | *Unable to find the object NoMember.* | The same |
+| `aqObject.CheckProperty` of a property that a control does not have | *Unable to perform a property checkpoint, because the object does not have a property named "NoMember".* | `False` |
+| `aqObject.IsSupported` | Nothing | Of an object that does not exist, `True` |
+| `aqObject.CheckProperty` of it | *Unable to verify a value with the property checkpoint, because the target object does not exist.* | `False` |
+
+*Here, these are different: `Aliases.X`, when the first name is not in the mapping, is an exception, and in JavaScript of TestComplete it is `undefined`; `WaitProperty` of another property than `Exists`, on an object that is not there, is false without an error; and `Exists` answers as soon as the program has nothing left to do, without using up the longest wait.*
+
+**JavaScript.** It is of 2017: `2 ** 3`, `Object.entries` and `async`, but not `?.`, `??`, `{...a}`, `flat` nor `catch` without its parameter. No `console`, `setTimeout`, `process` nor `Intl`.
+
+- `require` only knows the units of the project, whatever their capitals: neither files nor packages.
+- What an `async` routine leaves runs before the next test, but **an error in it after its first `await` is lost**: the test goes well. *Here it is a warning, and the test goes on too.*
+- A `Date` is not a date for the objects of TestComplete: it is an error. The other way, `new Date(ours)` works.
+- `$get` and `$set` read and write a property with parameters, `getActiveXObject` makes an object of Windows, and `equal` and `strictEqual` compare. `ActiveXObject` is not there. A list of Windows has `length`, `[i]` and `toArray()`.
+- A member that does not exist is `undefined`. *Here, an error.*
+
+**JScript** is the engine of Windows, with its messages in the language of Windows. A unit has `ActiveXObject`, `Enumerator` and `VBArray`, and does not have what is only of JavaScript.
+
+**VBScript** is that of Windows too. A parameter goes by reference unless it says `ByVal`, also from one unit to another and with `Runner.CallMethod`, and also the values of a list. `Log` is the object, and not the logarithm. TestComplete reads the code with a parser of its own, that refuses some things that VBScript admits, as
+`Log.Message 1.5` without brackets.
+
+**Python** is 3.13, inside of TestComplete. The objects are in every module without importing them. A property with parameters goes with square brackets, `Sys.OleObject["…"]`, `d.Item["a"]`; *here, with round ones too*. A method without brackets is the method. Dates are `datetime`. What goes wrong in an object is a `COMException`, and a member that does not exist,
+an `AttributeError`; *here, always the first one*. `print` writes nowhere, `sys.exit` is an error of the test, and the folder of the project is the current one. A routine that the plan runs without giving its parameters receives them empty, although they have a default; *here, their default*.
+
 ## Events
 
 - When two controls answer the same event both are called, and their order changes from one run to another. *Here, that of the file.*
 - What goes wrong in a handler is an error, what it was answering is written, and the test goes on.
 - What a handler writes can call it again. After ten times, one inside of another, TestComplete says that it is a recursive call and ends the run.
 - In `OnStopTestCase`, `StatusAsText` is `Ok`, `Warning` or `Error`.
+
+## JavaFX
+
+Measured on 28 December 2026 with `runner/sample/FxSample.java`, Java 25 and JavaFX 25.
+
+- **The tree** is `Process`, the windows (`Stage`), their `Scene` and, inside, only what is a `Control`. A container (`VBox`, `StackPane`, `Group`…), a drawing or a `Text` is not there, and what it has inside goes up to the nearest control or to the scene. The parts of a control that are controls are there: the cells of a list, its scroll bars, the titles of the tabs.
+- **`Child(0)` is the last one**, and `JavaFXObject('Button', 'Add')`, when there are several, gives the last one too.
+- **`JavaFXObjectName`** is the `id`. **`JavaFXObjectText`** is the text of what is `Labeled` (labels, buttons, check boxes, cells) and the title of a `Stage`; that of a text box is empty, and what is written in it is `wText`. **`JavaFXObjectIndex`** counts, from 0, those of the same class before it in the same place of the tree, whatever their text.
+- **The name** of an object is `JavaFXObject("id")`; without an id, `JavaFXObject("Button", "Add")`, and with its index as a third parameter only when another one has the same class and text. The end of a line is written `\n`. The class of an anonymous one is `ListViewSkin$2`.
+- **`Visible`** is that of the object itself: a button inside of a hidden container is visible.
+- With the screen at 150 %, it mixes the pixels of the window with the units of JavaFX: the positions are wrong and `VisibleOnScreen` is always false. *Here they are right.*
+- **Menus:** a `MenuBar` has `JavaFXMenu`, and any control `JavaFXPopupMenu`, that is null when it has none, also in a `MenuButton` (*here, its own*). Both have `Count`, `Items`, `Click`, `Check`, `Select` and `Close`; each item, `Caption`, `Id`, `Position`, `Enabled`, `Checked`, `SubMenu`, `IsRadioCheck` and `IsSeparator`. The caption has its `_`, and without it the item is not found. A separator says that it is not one (*here, that it is*). An item that is disabled, or that is not there, is an error.
+- A property as `text` gives the object of the property, not its value. *Here, its value.* `wText` and `wItemCount` are only in the controls that have them; *here a label has `wText` too.*
+
+## How a click is made, and how long it takes
+
+Measured on 28 December 2026 on a label of WinForms, from a script, with *Delay between events* at 0 and the real mouse being watched.
+
+- It uses the real mouse: the pointer goes at once to the point, without going through what is between, presses, and stays there.
+- A click takes some 60 ms, and moving the mouse over a control, 17. The first one of a window takes some 800, that is brought to the front.
+- After a click in the same point it waits, so that the two are not a double one: then each one takes some 700 ms. *`--input physical` waits too, and by default nothing has to be waited for.*
+- *Here, a click takes some 100 ms by default, without moving the mouse, and some 150 with `--input physical`.*
 
 ## Longest times
 
@@ -96,4 +171,5 @@ and *Visual Testing*, besides those that are used most. Those that need somethin
   The properties are shown with `[Get]`.
 - **The list of parameters** has a button in each one that opens *Edit Parameter*, with its mode: *Constant, Code Expression, Variable, Last Operation Result, Test Parameter, Onscreen Object, Table Data, Object Property* and *File Name*. A line below explains the chosen one. *Table Data*
   shows the variables with data and, inside of each one, its columns.
+- **Test Parameters**, of an entry of the plan, is a table: *#, Name, Type* and *Value*. The type is that of the parameter or *Variable*, and then the value is chosen among all the variables of the project and of the suite, of any kind. The variable is read when the test begins, each time that it is repeated, and keeps its own kind. When it does not exist the parameter is empty, and nothing is said; *Studio warns of it*.
 - **The table of steps** has *Item, Operation, Value* and *Description*. A step that was found is called `Find child of Sys`, a loop says `Var2 [Local] (All records)`, and the attributes, `Font: Black, Bold; Background: White; Remarks: Plain text`.

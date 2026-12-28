@@ -80,6 +80,20 @@ fn read(b: &mut &[u8]) -> Option<Val> {
     })
 }
 
+/// Sends a request and gives its answer, both with their length before.
+pub fn exchange(pipe: &mut File, request: &Val) -> std::io::Result<Val> {
+    let mut body = Vec::new();
+    write(request, &mut body);
+    let mut all = (body.len() as u32).to_le_bytes().to_vec();
+    all.append(&mut body);
+    pipe.write_all(&all)?;
+    let mut head = [0u8; 4];
+    pipe.read_exact(&mut head)?;
+    let mut body = vec![0u8; u32::from_le_bytes(head) as usize];
+    pipe.read_exact(&mut body)?;
+    read(&mut &body[..]).ok_or_else(|| std::io::Error::other("the answer is not valid"))
+}
+
 pub struct Agent {
     pipe: Option<File>,
     process: HANDLE,
@@ -90,6 +104,8 @@ pub struct Agent {
     closed: bool,
     /// It is not of Delphi: its controls are seen through the accessibility of Windows.
     pub foreign: bool,
+    /// The agent inside of a program with JavaFX, once it has been needed.
+    pub java: Option<crate::jvm::Link>,
     /// What it has to keep away, while it has not been told.
     away: Option<Away>,
 }
@@ -128,7 +144,7 @@ impl Agent {
     }
 
     fn of(process: HANDLE, pid: u32) -> Agent {
-        let mut out = Agent { pipe: None, process, pid, name: String::new(), closed: false, foreign: false, away: None };
+        let mut out = Agent { pipe: None, process, pid, name: String::new(), closed: false, foreign: false, java: None, away: None };
         out.name = out.exe().map(|e| crate::process::name_of(&e.to_string_lossy()).to_string()).unwrap_or_default();
         let mut small = windows::core::BOOL(0);
         out.closed = unsafe { IsWow64Process(process, &mut small) }.is_ok() && !small.as_bool();
@@ -232,17 +248,25 @@ impl Agent {
     }
 
     fn exchange(&mut self, request: &Val) -> std::io::Result<Val> {
-        let pipe = self.pipe.as_mut().unwrap();
-        let mut body = Vec::new();
-        write(request, &mut body);
-        let mut all = (body.len() as u32).to_le_bytes().to_vec();
-        all.append(&mut body);
-        pipe.write_all(&all)?;
-        let mut head = [0u8; 4];
-        pipe.read_exact(&mut head)?;
-        let mut body = vec![0u8; u32::from_le_bytes(head) as usize];
-        pipe.read_exact(&mut body)?;
-        read(&mut &body[..]).ok_or_else(|| std::io::Error::other("the answer is not valid"))
+        exchange(self.pipe.as_mut().unwrap(), request)
+    }
+
+    /// The same as `ask`, to the agent that a program with JavaFX has inside.
+    pub fn ask_java(&mut self, request: Vec<Val>) -> Result<Val, Trouble> {
+        if !self.alive() {
+            return Err(Trouble::Gone);
+        }
+        if self.java.is_none() {
+            self.java = Some(crate::jvm::Link::open(self.process, self.pid, !self.closed)?);
+        }
+        let answer = self.java.as_mut().unwrap().ask(request);
+        if matches!(answer, Err(Trouble::Gone)) {
+            self.java = None;
+            if self.alive() {
+                return Err(Trouble::Failed("the connection with the agent of Java was lost".into()));
+            }
+        }
+        answer
     }
 
     fn open_pipe(&mut self) -> bool {

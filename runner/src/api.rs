@@ -10,21 +10,34 @@ use std::time::Duration;
 
 pub const PORT: u16 = 11437;
 
+/// How it says that it is not in the usual port. Studio looks for this line.
+pub const ELSEWHERE: &str = "status port: ";
+
+/// In its port or, when some other program has it, in any that is free.
 pub fn open() {
-    match TcpListener::bind(("127.0.0.1", PORT)) {
-        Ok(l) => {
+    match listen(PORT) {
+        Ok((l, port)) => {
+            if port != PORT {
+                eprintln!("{ELSEWHERE}{port} ({PORT} is taken by another program)");
+            }
             std::thread::spawn(move || {
                 for c in l.incoming().flatten() {
                     // Apart: a picture waits for a program that does not respond.
-                    std::thread::spawn(move || attend(c));
+                    std::thread::spawn(move || attend(c, port));
                 }
             });
         }
-        Err(e) => eprintln!("warning: no status API on port {PORT}: {e}"),
+        Err(e) => eprintln!("warning: no status API: {e}"),
     }
 }
 
-fn attend(mut c: TcpStream) -> std::io::Result<()> {
+fn listen(port: u16) -> std::io::Result<(TcpListener, u16)> {
+    let l = TcpListener::bind(("127.0.0.1", port)).or_else(|_| TcpListener::bind(("127.0.0.1", 0)))?;
+    let port = l.local_addr()?.port();
+    Ok((l, port))
+}
+
+fn attend(mut c: TcpStream, port: u16) -> std::io::Result<()> {
     c.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut lines = BufReader::new(c.try_clone()?).lines();
     let first = lines.next().transpose()?.unwrap_or_default();
@@ -40,7 +53,7 @@ fn attend(mut c: TcpStream) -> std::io::Result<()> {
         }
     }
     // A web page cannot reach it under another name.
-    let local = [format!("127.0.0.1:{PORT}"), format!("localhost:{PORT}")].contains(&host);
+    let local = [format!("127.0.0.1:{port}"), format!("localhost:{port}")].contains(&host);
     let path = first.strip_prefix("GET ").and_then(|r| r.split(' ').next()).unwrap_or("");
     let (code, kind, body) = match path {
         _ if !local => ("403 Forbidden", "text/plain", vec![]),
@@ -77,9 +90,9 @@ fn status_json() -> String {
     status::with(|s| {
         let finished = s.finished.iter().map(|f| format!("{{\"test\":{},\"errors\":{},\"seconds\":{:.1}}}", text(&f.test), f.errors, f.seconds));
         format!(
-            "{{\"ended\":{},\"suite\":{},\"test\":{},\"number\":{},\"total\":{},\"passed\":{},\"failed\":{},\"action\":{},\"action_seconds\":{:.1},\
+            "{{\"program\":\"{}\",\"ended\":{},\"suite\":{},\"test\":{},\"number\":{},\"total\":{},\"passed\":{},\"failed\":{},\"action\":{},\"action_seconds\":{:.1},\
              \"test_seconds\":{:.1},\"total_seconds\":{:.1},\"app_pid\":{},\"finished\":{},\"recent\":{},\"paused\":{}}}",
-            s.ended, text(&s.suite), text(&s.test), s.number, s.total, s.passed, s.failed, text(&s.action), s.action_begun.elapsed().as_secs_f64(),
+            openguitest_formats::NAME, s.ended, text(&s.suite), text(&s.test), s.number, s.total, s.passed, s.failed, text(&s.action), s.action_begun.elapsed().as_secs_f64(),
             s.test_begun.elapsed().as_secs_f64(), s.begun.elapsed().as_secs_f64(), s.pid, list(finished), list(s.recent.iter().map(|l| text(l))), crate::debug::current().and_then(|d| d.paused()).as_ref().map_or("null".into(), paused_json),
         )
     }).unwrap_or_else(|| "null".into())
@@ -111,5 +124,25 @@ mod tests {
     #[test]
     fn json_text_is_escaped() {
         assert_eq!(super::text("a\"b\\c\nñ"), r#""a\"b\\c\u000añ""#);
+    }
+
+    #[test]
+    fn a_port_that_is_taken_is_not_a_problem() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        let other = TcpListener::bind("127.0.0.1:0").unwrap();
+        let taken = other.local_addr().unwrap().port();
+        let (l, port) = super::listen(taken).unwrap();
+        assert_ne!(port, taken);
+        std::thread::spawn(move || l.incoming().flatten().for_each(|c| drop(super::attend(c, port))));
+        let ask = |host: u16| {
+            let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            c.write_all(format!("GET /nothing HTTP/1.1\r\nHost: localhost:{host}\r\n\r\n").as_bytes()).unwrap();
+            let mut out = String::new();
+            c.read_to_string(&mut out).unwrap();
+            out
+        };
+        // The name has to be that of its own port.
+        assert!(ask(port).contains("404") && ask(taken).contains("403"));
     }
 }

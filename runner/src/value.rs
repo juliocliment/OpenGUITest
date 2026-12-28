@@ -47,6 +47,10 @@ pub trait Object {
         fail(format!("{}: '{}' cannot be assigned", self.describe(), name))
     }
     fn as_any(&self) -> &dyn std::any::Any;
+    /// One that was looked for and is not there.
+    fn is_absent(&self) -> bool {
+        false
+    }
     /// Whether `with` must look for this name in the object.
     fn has(&self, _name: &str) -> bool {
         false
@@ -89,12 +93,14 @@ impl Value {
             Value::Date(d) => crate::dates::format_default(*d),
             Value::Str(s) => s.to_string(),
             Value::List(l) => l.iter().map(|v| v.text()).collect::<Vec<_>>().join(","),
+            Value::Obj(o) if o.is_absent() => String::new(),
             Value::Obj(o) => o.describe(),
         }
     }
     pub fn number(&self) -> Option<f64> {
         match self {
             Value::Empty => Some(0.0),
+            Value::Obj(o) if o.is_absent() => Some(0.0),
             Value::Bool(b) => Some(if *b { -1.0 } else { 0.0 }),
             Value::Int(i) => Some(*i as f64),
             Value::Float(f) | Value::Date(f) => Some(*f),
@@ -123,6 +129,13 @@ impl Value {
     /// Variant equality: a number and its text are the same value.
     pub fn same(&self, other: &Value) -> bool {
         use Value::*;
+        // Compared with something, it is as nothing.
+        if let Obj(o) = self && o.is_absent() && !matches!(other, Obj(_)) {
+            return Empty.same(other);
+        }
+        if matches!(other, Obj(o) if o.is_absent()) && !matches!(self, Obj(_)) {
+            return other.same(self);
+        }
         match (self, other) {
             (Empty | Null, Empty | Null) => true,
             (Empty | Null, Str(s)) | (Str(s), Empty | Null) => s.is_empty(),

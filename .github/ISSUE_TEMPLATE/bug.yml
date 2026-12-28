@@ -1,0 +1,55 @@
+name: Something does not work
+description: The runner or the editor does something wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This is public.** Do not attach suites, logs or pictures of your company, nor names of servers, users or passwords: use a small example with invented names.
+  - type: dropdown
+    id: program
+    attributes:
+      label: Program
+      options: [Studio, Runner, Both]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: In Studio, Help > About. For both, the file version.txt that is next to the programs.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: The smallest example
+      description: A step, a piece of script or a small suite, with invented names.
+  - type: textarea
+    id: testcomplete
+    attributes:
+      label: What TestComplete does with the same
+      description: If you know it, with its version.
+  - type: input
+    id: application
+    attributes:
+      label: Kind of application that is tested
+      placeholder: Delphi 32-bit, WinForms, WPF, Win32…
+  - type: input
+    id: windows
+    attributes:
+      label: Version of Windows and its language
+  - type: checkboxes
+    id: clean
+    attributes:
+      label: Before sending it
+      options:
+        - label: There is nothing confidential in it.
+          required: true

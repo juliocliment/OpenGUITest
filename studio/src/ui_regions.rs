@@ -128,11 +128,13 @@ impl Studio {
             r.uses = Some((version, self.session.uses_of_regions(p, &all.iter().map(|x| x.0.as_str()).collect::<Vec<_>>())));
         }
         let gone = all.iter().filter(|x| r.known.get(&x.1).is_some_and(|f| !f.there)).count();
-        heading(ui, icon::PICTURE, look().accent, "Regions", modified, |ui| {
-            ui.label(RichText::new(plan_ui::count(all.len(), t!("picture"), t!("pictures"))).color(look().dim)).on_hover_text(t!("Pictures to compare the screen with"));
-            if gone > 0 {
-                ui.label(theme::symbol(icon::WARNING, 13.0, look().warn));
-                ui.label(RichText::new(tf!("{gone} without their file"; gone = gone)).color(look().warn));
+        let about = plan_ui::count(all.len(), t!("picture"), t!("pictures"));
+        heading(ui, icon::PICTURE, look().accent, "Regions", modified, &about, |ui| {
+            beside(ui, &about, look().dim).map(|r| r.on_hover_text(t!("Pictures to compare the screen with")));
+            if gone > 0 && ui.available_width() > 16.0 {
+                let said = tf!("{gone} without their file"; gone = gone);
+                ui.label(theme::symbol(icon::WARNING, 13.0, look().warn)).on_hover_text(&said);
+                beside(ui, &said, look().warn);
             }
         });
         let mut done = None;
@@ -174,7 +176,7 @@ impl Studio {
             });
         }
         self.regions = r;
-        if let Some(d) = done.filter(|_| self.commit()) {
+        if let Some(d) = done.filter(|_| self.set_aside()) {
             self.region_done(p, &all, d);
         }
     }

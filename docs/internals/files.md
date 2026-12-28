@@ -18,6 +18,7 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `.tcKDT`, `.tcScript` | Lists of keyword tests and of scripts | `suite.rs`, `lists.rs` |
 | `.tcKDTest` | A keyword test | `keyword.rs` |
 | `.sd` | A unit of DelphiScript | `syntax.rs`, `script.rs` |
+| `.js`, `.sj`, `.svb`, `.py` | A unit of JavaScript, JScript, VBScript or Python. A project has them of one language, that of `config language` in its `.mds`; the steps of its tests say it too, in `LangId` | `languages.rs`: which routines and variables it has; `stops.rs`: where a run can stop |
 | `.tcNM` | The name mapping: the real objects, and the aliases that point to them | `namemap.rs`, `names.rs`, `mapping.rs` |
 | `.tcTAs` | The tested applications | `apps.rs` |
 | `.tcAX` | The events | `events.rs` |
@@ -30,6 +31,8 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 **What something runs** is said in the same way everywhere, in the plan and in the events: `KDT\{key of the test}`, or `{key of the script}Routine`. It is called a *moniker*.
 
 **An entry of the plan** (`testItem`): `enabled`, `count`, `timeout` in minutes (0, without limit), `stopOnError` (0 continues, 1 stops the project, 2 the entry, 3 what the project says), `testCase`, and the parameters that it gives.
+
+**What it gives to a parameter** (`param0`, `param1`…) is in `value`, and `type` says of which kind: 0 a whole number, 1 a text, 2 yes or no, and 3 another one, with `varType` (5, a decimal, with a comma). With a variable, `localVarName` has its name and `localVarLevel` where it is, 0 in the suite and 1 in the project; then `value` is empty, `type` is still the same and there is no `varType`. Without one, `localVarName` is empty and there is no `localVarLevel`.
 
 ## A keyword test
 

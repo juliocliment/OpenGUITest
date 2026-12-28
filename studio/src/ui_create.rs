@@ -28,7 +28,7 @@ impl New {
             New::Suite => (icon::SUITE, look().accent, "Project Suite", t!("Several projects that run in order"), "Suite"),
             New::Project => (icon::PROJECT, look().warn, "Project", t!("A project, with its plan, its name mapping and its programs"), "Project"),
             New::Test => (icon::TEST, look().accent, "Keyword Test", t!("A test made of steps, which are added, dragged or recorded"), "Test"),
-            New::Script => (icon::CODE, look().violet, "Script Unit", t!("A script with routines, in DelphiScript"), "Unit"),
+            New::Script => (icon::CODE, look().violet, "Script Unit", t!("A script with routines, in the language of the project"), "Unit"),
             New::Table => (icon::TABLE, look().good, "Table", t!("A table with what there has to be in a grid or a list"), "Table"),
             New::App => (icon::APPS, look().accent, "Tested Application", t!("A program that the tests open: the tested one, or another one that is needed"), ""),
             New::Region => (icon::PICTURE, look().accent, "Region", t!("A .png picture to compare the screen with"), ""),
@@ -439,7 +439,7 @@ impl Studio {
         let name = match a.now {
             New::Project => t!("Projects"),
             New::Test => "Keyword tests",
-            New::Script => t!("DelphiScript scripts"),
+            New::Script => t!("Scripts"),
             New::Table => t!("Tables"),
             _ => t!("Name mappings"),
         };
@@ -504,7 +504,7 @@ impl Studio {
                     }
                 }),
                 Some(p) if is("tcKDTest") => self.list_test(p, file, plan.then(|| at.clone())).map(|_| at.1 += 1),
-                Some(p) if is("sd") => self.add_part(p, ListKind::Scripts, file),
+                Some(p) if openguitest_studio::languages::is_script(file) => self.add_part(p, ListKind::Scripts, file),
                 Some(p) if is("tcTbl") => self.add_part(p, ListKind::Tables, file),
                 Some(p) if is("tcNM") => self.rearrange(|s| s.session.add_map(p, file)).map(|_| {
                     self.catalog = None;
@@ -592,7 +592,7 @@ fn extensions(kind: New) -> &'static [&'static str] {
         New::Suite => &["pjs", "mds"],
         New::Project => &["mds"],
         New::Test => &["tcKDTest"],
-        New::Script => &["sd"],
+        New::Script => &["sd", "js", "sj", "svb", "py"],
         New::Table => &["tcTbl"],
         New::App => &["exe", "bat", "cmd"],
         New::Region => &["png"],

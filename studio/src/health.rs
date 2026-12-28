@@ -2,6 +2,7 @@
 //! with nothing to run.
 
 use crate::keyword::{Declared, Format, KeywordTest, Kind, Step};
+use crate::languages::{self, Language};
 use crate::namemap::Map;
 use crate::script::{self, Piece};
 use crate::search::{Of, Spot};
@@ -220,7 +221,10 @@ struct Named {
 
 impl Named {
     fn code(&mut self, code: &str) {
-        let pieces = script::pieces(code);
+        self.pieces(script::pieces(code), code);
+    }
+
+    fn pieces(&mut self, pieces: Vec<(std::ops::Range<usize>, Piece)>, code: &str) {
         let text = |i: usize| pieces.get(i).map_or("", |p| &code[p.0.clone()]);
         let mut listed = false;
         for (i, (_, kind)) in pieces.iter().enumerate() {
@@ -290,7 +294,7 @@ impl Session {
             for s in &project.scripts {
                 read.entry(file_id(&s.path)).or_insert_with(|| {
                     let mut n = Named::default();
-                    self.script_text(&s.path).iter().for_each(|t| n.code(t));
+                    self.script_text(&s.path).iter().for_each(|t| n.pieces(languages::pieces(&s.path, t), t));
                     n
                 });
             }
@@ -335,7 +339,7 @@ impl Session {
         // The variables of the suite that some code makes: any other one may find them.
         let mut made: HashSet<String> = HashSet::new();
         for l in projects.iter().flat_map(|(_, p)| p.keywords.iter().chain(&p.scripts)) {
-            let text = if crate::suite::has_extension(&l.path, "sd") { self.script_text(&l.path) } else { self.text_now(&l.path) };
+            let text = if languages::is_script(&l.path) { self.script_text(&l.path) } else { self.text_now(&l.path) };
             if let Some(t) = text.filter(|t| t.contains("ProjectSuite")) {
                 // In a test the quotes are written in another way.
                 made.extend(crate::rename::suite_variables_of(&t.replace("&apos;", "'").replace("&quot;", "\"")).1.into_iter().map(|n| n.to_lowercase()));
@@ -400,6 +404,15 @@ impl Session {
             if let Some(text) = missing {
                 plan.push(Trouble { spot: Spot::Item(path.to_vec()), level: Level::Error, text, more: vec![] });
             }
+            // The test runs, with nothing in that parameter.
+            let declared = |list: &[Declared], n: &str| list.iter().any(|d| d.field.name.eq_ignore_ascii_case(n));
+            for f in item.parameters.iter().filter(|f| f.format == Format::Variable) {
+                let there = if f.of_suite { self.suite.as_ref().is_some_and(|s| declared(&s.variables, &f.value)) || made.contains(&f.value.to_lowercase()) } else { declared(&project.variables, &f.value) };
+                if !there {
+                    let text = if f.of_suite { tf!("{}: the suite does not have the variable {}, and {} will be empty", item.name, f.value, f.name) } else { tf!("{}: the project does not have the variable {}, and {} will be empty", item.name, f.value, f.name) };
+                    plan.push(Trouble { spot: Spot::Item(path.to_vec()), level: Level::Warning, text, more: vec![] });
+                }
+            }
         });
         add(Of::Plan, &project.name, &project.path, project.enabled, plan);
         // What answers its events runs with it.
@@ -457,10 +470,15 @@ impl Session {
             let troubles = match self.script_text(&s.path) {
                 None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: t!("It cannot be read").into(), more: vec![] }],
                 Some(text) => {
-                    let mut all: Vec<Trouble> = script::problems(&s.name, &text, &units).into_iter()
+                    // Of the other languages, only their engine knows.
+                    let said = match Language::of(&s.path) {
+                        Some(l) => crate::engines::problems(&self.settings.runner_folder(), l, &text),
+                        None => script::problems(&s.name, &text, &units),
+                    };
+                    let mut all: Vec<Trouble> = said.into_iter()
                         .map(|x| Trouble { spot: Spot::Line(x.line), level: if x.warning { Level::Warning } else { Level::Error }, text: x.text, more: vec![] }).collect();
                     // Names of the map, line by line: outside of the comments.
-                    let pieces = script::pieces(&text);
+                    let pieces = languages::pieces(&s.path, &text);
                     let comment = |at: usize| pieces.binary_search_by(|(r, _)| if r.end <= at { std::cmp::Ordering::Less } else if r.start > at { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }).is_ok_and(|i| pieces[i].1 == Piece::Comment);
                     let mut start = 0;
                     for (n, l) in text.split_inclusive('\n').enumerate() {

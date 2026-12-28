@@ -1,4 +1,4 @@
-//! Which Java a program runs with, from outside: what is needed to know before an agent for it exists. The first test of one is in `tools/java/`.
+//! Which Java a program runs with, from outside, and what its windows are made with. What is done with the ones of JavaFX is in `jvm.rs` and `app/fx.rs`.
 
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{CloseHandle, HMODULE};
@@ -49,6 +49,11 @@ pub fn of(pid: u32) -> Option<Java> {
     let kinds = [("glass.dll", "JavaFX"), ("swt", "SWT"), ("awt.dll", "Swing or AWT")];
     let windows = kinds.iter().filter(|(l, _)| if *l == "swt" { all.iter().any(|p| starts(p, "swt-")) } else { named(l).is_some() }).map(|k| k.1).collect();
     Some(Java { home, version, vendor, small, windows })
+}
+
+/// Whether its controls can be seen from the inside: with JavaFX.
+pub fn seen_inside(pid: u32) -> bool {
+    of(pid).is_some_and(|j| j.windows.contains(&"JavaFX"))
 }
 
 fn starts(p: &Path, text: &str) -> bool {

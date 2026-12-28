@@ -354,8 +354,6 @@ no suite is open	no hay ninguna suite abierta
 the project already has another test called {}: {}	el proyecto ya tiene otro test que se llama {}: {}
 that test cannot be read	ese test no se puede leer
 that test is no longer there	ese test ya no está
-{} is in the execution plan: remove it from there first	{} está en la lista de ejecución: quítalo antes de ella
-{} uses the test {}	{} usa el test {}
 the suite already has that project	la suite ya tiene ese proyecto
 {} and {} have items with the same key, and TestComplete does not open a suite like that: {}	{} y {} tienen elementos con la misma clave, y TestComplete no abre una suite así: {}
 that file is not in any project	ese archivo no está en ningún proyecto
@@ -472,7 +470,6 @@ Several steps are chosen: this is the last one that was clicked	Hay varios pasos
 In the plan of {}	En el plan de {}
 Enabled	Activado
 Name in the list	Nombre en la lista
-Values with which it runs	Valores con los que se ejecuta
 See in the inspector	Ver en el inspector
 How it is recognised and where it is used	Cómo se reconoce y dónde se usa
 Search	Buscar
@@ -634,8 +631,6 @@ What to run and how	Qué ejecutar y cómo
 {} of {}	{} de {}
 Application in use: {} · {} of {}	Aplicación en uso: {} · {} de {}
 Show or hide the run	Ver u ocultar la ejecución
-Dark theme	Tema oscuro
-Light theme	Tema claro
 Run¦noun	Ejecución
 Run: follow the one in progress	Ejecución: seguir la que esté en marcha
 Problems: none in what the suite runs	Problemas: ninguno en lo que ejecuta la suite
@@ -649,7 +644,7 @@ Description	Descripción
 Several projects that run in order	Varios proyectos que se ejecutan en orden
 A project, with its plan, its name mapping and its programs	Un proyecto, con su plan, su mapa de nombres y sus programas
 A test made of steps, which are added, dragged or recorded	Un test hecho con pasos, que se añaden, se arrastran o se graban
-A script with routines, in DelphiScript	Un script con rutinas, en DelphiScript
+A script with routines, in the language of the project	Un script con rutinas, en el lenguaje del proyecto
 A table with what there has to be in a grid or a list	Una tabla con lo que tiene que haber en una rejilla o una lista
 A program that the tests open: the tested one, or another one that is needed	Un programa que abren los tests: el que se prueba, o uno que haga falta
 A .png picture to compare the screen with	Una imagen .png con la que se compara la pantalla
@@ -683,7 +678,6 @@ Add them to the execution plan too	Añadirlos también a la lista de ejecución
 If not checked, only other tests can use them	Sin marcar, solo los pueden usar otros tests
 Add a picture	Añadir una imagen
 Projects	Proyectos
-DelphiScript scripts	Scripts de DelphiScript
 Tables	Tablas
 Name mappings	Mapas de nombres
 Add a test below…	Añadir debajo un test…
@@ -1131,10 +1125,10 @@ Also with Ctrl and + or -.	También con Ctrl y + o -.
 Steps of a test	Pasos de un test
 In columns, as in TestComplete	En columnas, como en TestComplete
 In sentences	En frases
-Values panel on the right	Panel de valores a la derecha
-Those of the chosen step.	Los del paso elegido.
-Operations bar	Barra de operaciones
-Next to the steps, to drag them to the test.	Junto a los pasos, para arrastrarlas al test.
+Values always in view	Valores siempre a la vista
+Those of the chosen step, at the right. If not, they unfold from a strip or with a double click on the step.	Los del paso elegido, a la derecha. Si no, se despliegan desde una pestaña o con doble clic en el paso.
+Operations always in view	Operaciones siempre a la vista
+Next to the steps, to drag them to the test. If not, they unfold from a strip.	Junto a los pasos, para arrastrarlas al test. Si no, se despliegan desde una pestaña.
 Status window of a run	Ventana de estado de una ejecución
 Says which test is running and how many errors it has. With Ctrl pressed it is dragged to another place.	Dice qué test va y cuántos errores lleva. Con Ctrl pulsado se arrastra a otro sitio.
 Top right	Arriba a la derecha
@@ -1491,8 +1485,19 @@ Insert. It goes below the chosen one	Insertar. Va debajo del elegido
 Alt+↑, or drag	Alt+↑, o arrastrar
 Alt+↓, or drag	Alt+↓, o arrastrar
 Ctrl+G. With several chosen, all of them	Ctrl+G. Con varios elegidos, todos
-The bar with the operations, to drag them to the test	La barra con las operaciones, para arrastrarlas al test
-The bar with the operations does not fit: make the window wider	La barra con las operaciones no cabe: ensancha la ventana
+Hide the projects	Ocultar los proyectos
+Hide the operations	Ocultar las operaciones
+Hide the values	Ocultar los valores
+Keep it fixed	Dejarlo fijo
+There is no room to keep it fixed: make the window wider	No cabe fijo: ensancha la ventana
+Hide or show the projects	Ocultar o mostrar los proyectos
+Description of the steps	Descripción de los pasos
+Hide the description	Ocultar la descripción
+The description is shown again from the View menu	La descripción se vuelve a mostrar desde el menú Ver
+Column with the description of the steps	Columna con la descripción de los pasos
+Without it, the others have more room, and it is said when the mouse is on the step.	Sin ella, las demás tienen más sitio, y se dice al pasar el ratón por el paso.
+Projects always in view	Proyectos siempre a la vista
+If not, they unfold from a strip at the left.	Si no, se despliegan desde una pestaña a la izquierda.
 See the steps in columns	Ver los pasos en columnas
 See the steps in sentences	Ver los pasos en frases
 Add a step	Añadir un paso
@@ -1707,6 +1712,8 @@ Appearance	Apariencia
 Waits	Esperas
 seconds	segundos
 Patience	Paciencia
+The least that each action lasts	Lo mínimo que dura cada acción
+So that it can be seen. What the program takes counts: a slow one does not wait more. With 0 it goes as fast as it can. It does not count with the real mouse.	Para que dé tiempo a verla. Cuenta lo que tarda el programa: uno lento no espera más. Con 0 va todo lo rápido que puede. Con el ratón real no cuenta.
 times	veces
 minutes	minutos
 Isolation	Aislamiento
@@ -2050,3 +2057,59 @@ vertical bar	barra vertical
 where its rows come from	de dónde salen sus filas
 {} does not have the sheet {}	{} no tiene la hoja {}
 {} on {}	{} sobre {}
+line {line}: the '{s}' is not closed	línea {line}: falta cerrar «{s}»
+line {line}: {what} was expected and the code ends there	línea {line}: se esperaba {what} y el código se acaba ahí
+the end of the code	el final del código
+It is removed {from}, and also from its execution plan. Its file stays on the disk, and Ctrl+Z brings it back.	Se quita {from}, y también de la lista de ejecución. Su archivo se queda en el disco, y Ctrl+Z lo trae de vuelta.
+These tests call it, and will fail: {}	Estos tests lo llaman, y fallarán: {}
+It answers these events, that nobody will answer: {}	Responde a estos eventos, que se quedarán sin respuesta: {}
+Its file cannot be deleted from here: other projects have it too: {}	Su archivo no se puede eliminar desde aquí: también lo tienen otros proyectos: {}
+Delete also the file	Eliminar también el archivo
+It goes to the Recycle Bin when the suite is saved	Va a la Papelera de reciclaje al guardar la suite
+{} could not be sent to the Recycle Bin: {e}	{} no se ha podido enviar a la Papelera de reciclaje: {e}
+Windows gives the error {code}	Windows da el error {code}
+Back to the default one	Volver al valor por defecto
+Back to the default one: empty	Volver al valor por defecto: vacío
+Back to the default one: {}	Volver al valor por defecto: {}
+Only the spaces or tabs of the ends are different	Solo cambian los espacios o tabuladores de los extremos
+Values with which it runs. * Default value	Valores con los que se ejecuta. * Valor por defecto
+* Default value	* Valor por defecto
+The one that the parameter has in the test itself	El que tiene el parámetro en el propio test
+Comparison with TestComplete	Comparación con TestComplete
+It is only in English	Solo está en inglés
+Studio	Studio
+There are no changes to discard	No hay cambios que descartar
+Changes discarded: everything is as in the disk	Cambios descartados: todo está como en el disco
+Everything goes back to how it is on the disk. It cannot be undone.	Todo vuelve a como está en el disco. No se puede deshacer.
+Discard all the changes?	¿Descartar todos los cambios?
+What is half typed is lost too	También se pierde lo que está a medio escribir
+Discard all the changes…	Descartar todos los cambios…
+{}: an old version of TestComplete wrote it, in another format. Opening and saving it with a newer one changes it	{}: lo escribió una versión antigua de TestComplete, en otro formato. Al abrirlo y guardarlo con una más nueva se convierte
+the scripts of the project are of {}, and this one is of {}	los scripts del proyecto son de {}, y este es de {}
+Python for the scripts	Python para los scripts
+Scripts	Scripts
+The python.exe that runs the scripts of Python: 3.8 or later, better the last 3.x. TestComplete brings 3.13, in case a script needs to be the same.	El python.exe que ejecuta los scripts de Python: la 3.8 o posterior, mejor la última 3.x. TestComplete lleva la 3.13, por si un script necesita que sea la misma.
+The last one that is installed	El último que esté instalado
+Choose the Python that runs the scripts	Elegir el Python que ejecuta los scripts
+It is used now: {found}	Se usa ahora: {found}
+Language of the scripts	Lenguaje de los scripts
+A project of TestComplete only admits scripts of one language, and this one has {}. For another one, create another project	Un proyecto de TestComplete solo admite scripts de un lenguaje, y este tiene {}. Para otro, hay que crear otro proyecto
+It will be the language of the whole project: TestComplete only admits one in each project	Será el lenguaje de todo el proyecto: TestComplete solo admite uno en cada proyecto
+the project does not say its language	el proyecto no dice su lenguaje
+Looking for Python…	Buscando Python…
+in the plan it can only be a value or a variable	en el plan solo puede ser un valor o una variable
+the plan of {}	el plan de {}
+{}: the suite does not have the variable {}, and {} will be empty	{}: la suite no tiene la variable {}, y {} llegará vacío
+{}: the project does not have the variable {}, and {} will be empty	{}: el proyecto no tiene la variable {}, y {} llegará vacío
+no variables	sin variables
+no parameters	sin parámetros
+choose a variable	elige una variable
+choose a parameter	elige un parámetro
+Add one…	Añadir…
+Leave it as it was	Dejarlo como estaba
+New project…	Proyecto nuevo…
+Last report	Último informe
+Record: open first the test to record in	Grabar: abre antes el test en el que grabar
+Libraries	Librerías
+Their licences	Sus licencias
+Those of others that go inside the programs	Las de otros que van dentro de los programas

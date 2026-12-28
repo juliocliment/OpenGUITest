@@ -1,5 +1,6 @@
 //! Test log, printed while running and saved as HTML (for people) and JUnit XML (for CI).
 
+use crate::page;
 use crate::settings::Pictures;
 use crate::shots::Shots;
 use std::cell::{Cell, RefCell};
@@ -399,7 +400,8 @@ impl Log {
             std::fs::write(folder.join("log.txt"), plain(&results, &skipped))?;
         }
         if formats.html {
-            std::fs::write(folder.join("report.html"), html(&results, &skipped, title, &self.how.borrow()))?;
+            std::fs::write(folder.join("report.html"), page::html(&results, &skipped, title, &self.how.borrow()))?;
+            std::fs::write(folder.join("report.css"), page::style(results.len()))?;
         }
         if formats.junit {
             std::fs::write(folder.join("junit.xml"), junit(&results, &skipped, title, folder))?;
@@ -446,7 +448,7 @@ pub fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, f
     // The same one may be in several places.
     let files: std::collections::BTreeSet<&String> = results.iter().flat_map(|r| &r.entries).flat_map(|e| [e.picture.as_ref(), if let Some(Link::File(f)) = &e.link { Some(f) } else { None }]).flatten().collect();
     let pictures = files.into_iter().filter_map(|f| Some((f.clone(), std::fs::read(folder.join(f)).ok()?)));
-    std::iter::once(("index.htm".to_string(), html(results, skipped, title, "").into_bytes())).chain(pictures).collect()
+    [("index.htm".to_string(), page::html(results, skipped, title, "").into_bytes()), ("report.css".to_string(), page::style(results.len()).into_bytes())].into_iter().chain(pictures).collect()
 }
 
 /// Escaped for HTML and XML. Control characters are not valid XML.
@@ -463,7 +465,7 @@ fn summary(text: &str) -> String {
 }
 
 /// `Outer 2/0 > Inner 4`: for programs, from 0 and with "/"; for people, from 1 and with ".".
-fn steps(list: &[(String, Vec<usize>)], first: usize, level: &str, then: &str) -> String {
+pub fn steps(list: &[(String, Vec<usize>)], first: usize, level: &str, then: &str) -> String {
     let one = |(test, at): &(String, Vec<usize>)| format!("{test} {}", at.iter().map(|i| (i + first).to_string()).collect::<Vec<_>>().join(level));
     list.iter().map(one).collect::<Vec<_>>().join(then)
 }
@@ -527,57 +529,12 @@ fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, fold
 }
 
 /// What a page can open: an address, or a file by its whole path. Anything else is only said.
-fn address(to: &str) -> Option<String> {
+pub fn address(to: &str) -> Option<String> {
     let low = to.to_ascii_lowercase();
     if ["http://", "https://", "file://"].iter().any(|p| low.starts_with(p)) {
         return Some(to.into());
     }
     Path::new(to).is_absolute().then(|| format!("file:///{}", to.replace('\\', "/").replace('%', "%25").replace('#', "%23").replace(' ', "%20")))
-}
-
-fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, how: &str) -> String {
-    let failed = results.iter().filter(|r| r.count(Level::Error) > 0).count();
-    let mut out = format!(
-        "<!DOCTYPE html><html lang=\"en\"><meta charset=\"utf-8\"><title>{0}</title><style>\
-         body{{font:15px/1.5 'Segoe UI',sans-serif;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#1d2433}}\
-         details{{border:1px solid #d5dae3;border-radius:6px;margin:.5rem 0;padding:.5rem .8rem}}summary{{cursor:pointer}}\
-         .e{{white-space:pre-wrap;font:13px/1.5 Consolas,monospace}}.Error{{color:#b3261e;font-weight:600}}.Warning{{color:#8a5a00}}\
-         .Checkpoint{{color:#1b6e3c}}.Folder{{font-weight:600}}.t{{color:#6b7488}}</style>\
-         <h1>{0}</h1><p>{1} tests, {2} with errors.{3}</p>",
-        esc(title), results.len(), failed, if how.is_empty() { String::new() } else { format!(" {}.", esc(how)) }
-    );
-    for r in results {
-        let errors = r.count(Level::Error);
-        let state = if errors > 0 { format!("<span class=\"Error\">✗ {errors} errors</span>") } else { "<span class=\"Checkpoint\">✓ right</span>".into() };
-        out += &format!("<details{}><summary>{state} · {} · <b>{}</b> <span class=\"t\">{:.1} s</span></summary>", if errors > 0 { " open" } else { "" }, esc(&r.project), esc(&r.name), r.seconds);
-        let mut before = None;
-        for e in &r.entries {
-            let title = if e.detail.is_empty() { String::new() } else { format!(" title=\"{}\"", esc(&e.detail)) };
-            out += &format!("<div class=\"e {:?}\" style=\"margin-left:{}em\"{title}><span class=\"t\">{:.2}</span> {}</div>", e.level, e.depth * 2, e.at, esc(&e.text));
-            if !e.steps.is_empty() {
-                out += &format!("<div class=\"e t\" style=\"margin-left:{}em\">in {}</div>", e.depth * 2 + 2, esc(&steps(&e.steps, 1, ".", " → ")));
-            }
-            if let Some(link) = &e.link {
-                let (to, shown) = match link { Link::File(f) => (Some(f.clone()), f), Link::To(t) => (address(t), t) };
-                let shown = esc(shown);
-                out += &format!("<div class=\"e t\" style=\"margin-left:{}em\">{}</div>", e.depth * 2 + 2, to.map_or(shown.clone(), |to| format!("<a href=\"{}\">{shown}</a>", esc(&to))));
-            }
-            // Once, when several entries see the same.
-            if let Some(p) = e.picture.as_ref().filter(|p| before != Some(*p)) {
-                before = Some(p);
-                out += &format!("<a href=\"{0}\"><img src=\"{0}\" loading=\"lazy\" alt=\"The application at that moment\" style=\"max-width:420px;margin:.4rem 2em;border:1px solid #d5dae3\"></a>", p);
-            }
-        }
-        out += "</details>";
-    }
-    if !skipped.is_empty() {
-        out += &format!("<h2>Not run: {}</h2><p>Because another test failed before.</p><ul>", skipped.len());
-        for (project, name) in skipped {
-            out += &format!("<li>{} · {}</li>", esc(project), esc(name));
-        }
-        out += "</ul>";
-    }
-    out + "</html>"
 }
 
 #[cfg(test)]
@@ -617,8 +574,8 @@ mod tests {
         let all = log.results.borrow();
         assert!(all[0].entries.iter().all(|e| steps(&e.steps, 0, "/", " > ") == "Outer 2/3"));
         assert!(junit(&all, &[("p".into(), "later".into())], "s", Path::new("x")).contains("name=\"error.1.steps\" value=\"Outer 2/3\""));
-        let page = html(&all, &[], "s", "With the real mouse");
-        assert!(page.contains("in Outer 3.4") && page.contains("with errors. With the real mouse."));
+        let page = page::html(&all, &[], "s", "With the real mouse");
+        assert!(page.contains("in Outer 3.4") && page.contains("<td>With the real mouse</td>"));
         assert!(plain(&all, &[("p".into(), "later".into())]).contains("✗ here\n") && plain(&all, &[]).contains("── 2 errors"));
         let when = crate::dates::iso(all[0].begun);
         assert!(junit(&all, &[("q".into(), "later".into())], "s", Path::new("x")).contains(&format!("timestamp=\"{when}\" projects=\"p|q\">")));

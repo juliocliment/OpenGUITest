@@ -41,11 +41,13 @@ pub(in super::super) struct Recording {
     away: bool,
 }
 
-/// What has just been recorded. It is forgotten in a few seconds, or when something changes.
+/// What has just been recorded or added. It is forgotten in a few seconds, or when something changes.
 pub(super) struct Fresh {
     test: PathBuf,
     steps: Vec<Vec<usize>>,
     version: u64,
+    /// Seconds that they stand out.
+    lasts: f64,
     /// When they were seen first.
     since: Option<f64>,
 }
@@ -150,7 +152,7 @@ impl Studio {
             self.find_recorded();
             let r = self.inspecting.recording.take().unwrap();
             let steps = r.there().map(|(_, d)| [&r.parent[..], &[d.at]].concat()).collect();
-            self.inspecting.fresh = Some(Fresh { test: r.test.clone(), steps, version: self.session.version, since: None });
+            self.inspecting.fresh = Some(Fresh { test: r.test.clone(), steps, version: self.session.version, lasts: 6.0, since: None });
             self.message = Some(match r.there().count() {
                 0 => (false, tf!("No step was recorded{}", r.missed.map(|m| format!(". {m}")).unwrap_or_default())),
                 n => (true, tf!("Recorded: {}", plan_ui::count(n, t!("step"), t!("steps")))),
@@ -181,13 +183,21 @@ impl Studio {
         }
     }
 
-    /// The steps of the last recording while they stand out, and how much: they fade at the end.
+    /// Steps that have just been added: for a moment, so that it is seen where they are.
+    pub(in super::super) fn stand_out(&mut self, file: &Path, steps: Vec<Vec<usize>>) {
+        self.inspecting.fresh = Some(Fresh { test: file.into(), steps, version: self.session.version, lasts: 3.0, since: None });
+    }
+
+    /// The steps that have just been recorded or added while they stand out, and how much: they fade at the end.
     pub(in super::super) fn just_recorded(&mut self, ui: &Ui, file: &Path) -> Option<(Vec<Vec<usize>>, f32)> {
-        const LASTS: f64 = 6.0;
         const FADES: f64 = 2.0;
         let f = self.inspecting.fresh.as_mut().filter(|f| f.test == file)?;
         let now = ui.input(|i| i.time);
-        let left = LASTS - (now - *f.since.get_or_insert(now));
+        if f.since.is_none() {
+            // Adding a step may do more things after it.
+            f.version = self.session.version;
+        }
+        let left = f.lasts - (now - *f.since.get_or_insert(now));
         if left <= 0.0 || f.version != self.session.version {
             self.inspecting.fresh = None;
             return None;
@@ -285,7 +295,7 @@ impl Studio {
         if s["step"] == "main-menu" {
             // Its own kind of step has not been seen in any test of TestComplete; its code is known.
             let item = args.iter().find_map(|a| if let steps::Given::Text(t) = &a.1 { Some(t.replace('\'', "''")) } else { None }).ok_or(t!("it is not known what was chosen in the menu"))?;
-            let code = openguitest_studio::xml::escape(&format!("{alias}.MainMenu.Click('{item}');"));
+            let code = openguitest_studio::xml::escape(&format!("{alias}.{}.Click('{item}');", s["at"]["member"].as_str().unwrap_or("MainMenu")));
             let xml = steps::create("code", &steps::Near::default())?.replacen("CodeExpression=\"\"", &format!("CodeExpression=\"{code}\""), 1);
             self.put_at(&test, &parent, index, &xml)?;
             if changed {
@@ -350,6 +360,7 @@ impl Studio {
             // For the captures, nobody has to be disturbed.
             let builder = if std::env::var_os("OPENGUITEST_STUDIO_BACKGROUND").is_some() { builder.with_active(false) } else { builder.with_always_on_top().with_active(false) };
             let close = ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("recording"), builder, |ui, _| {
+                theme::title_bar();
                 egui::CentralPanel::no_frame().frame(Frame::new().fill(look().panel).inner_margin(Margin::same(10))).show(ui, |ui| self.recording_view(ui));
                 ui.ctx().input(|i| i.viewport().close_requested())
             });

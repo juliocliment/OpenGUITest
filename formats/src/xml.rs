@@ -54,6 +54,9 @@ impl Doc {
         if text.is_empty() || text == GONE || self.is_script() {
             return Ok(());
         }
+        if text.contains("<!DOCTYPE Nodes") {
+            return Err(tf!("{}: an old version of TestComplete wrote it, in another format. Opening and saving it with a newer one changes it", self.path.display()));
+        }
         roxmltree::Document::parse(text.trim_start_matches(BOM)).map(drop).map_err(|e| format!("{}: {e}", self.path.display()))
     }
 
@@ -92,7 +95,7 @@ impl Doc {
     }
 
     fn is_script(&self) -> bool {
-        self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sd"))
+        crate::languages::is_script(&self.path)
     }
 
     /// The text without its BOM and with `\n` as its line breaks, as a text box wants it.
@@ -351,6 +354,16 @@ mod tests {
         assert_eq!(decode_hex("4D000D000A004600").unwrap(), "M\r\nF");
         assert_eq!(encode_hex("M\r\nF"), "4D000D000A004600");
         assert_eq!(decode_hex("4D0"), None);
+    }
+
+    /// TestComplete 11 put the path of an item inside of it; before, everything was in another format.
+    #[test]
+    fn the_files_of_older_versions() {
+        let doc = |text: &str| Doc { path: r"C:\p\S.tcScript".into(), text: text.into(), saved: text.into(), undo: vec![], redo: vec![], created: false };
+        let list = doc(r#"<Root><children><child name="A" key="{a}"><data path="A.sj" /></child><child name="B" key="{b}" path="B.sj" /></children></Root>"#);
+        assert_eq!(crate::suite::list_of(&list).iter().map(|l| l.path.to_str().unwrap().to_string()).collect::<Vec<_>>(), [r"C:\p\A.sj", r"C:\p\B.sj"]);
+        let old = "<!DOCTYPE Nodes [\n]>\n<Nodes version=\"1\" />";
+        assert!(doc("").check(old).unwrap_err().contains("TestComplete"));
     }
 
     #[test]

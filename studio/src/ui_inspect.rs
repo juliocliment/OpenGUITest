@@ -693,14 +693,15 @@ impl Studio {
 
     /// Controls that are seen with this alias in a map.
     pub(super) fn called(&self, map: &openguitest_studio::namemap::Map, alias: &str) -> Vec<u64> {
-        fn walk<'a>(list: &'a [Control], names: &mut Vec<&'a str>, fits: &dyn Fn(&[&str]) -> bool, out: &mut Vec<u64>) {
+        fn walk(list: &[Control], chain: &mut Vec<mapping::Control>, fits: &dyn Fn(&[mapping::Control]) -> bool, out: &mut Vec<u64>) {
             for c in list {
-                names.push(&c.name);
-                if !c.name.is_empty() && fits(names) {
+                let (class, name) = c.in_map();
+                chain.push(mapping::Control { class: class.into(), name: name.into() });
+                if fits(chain) {
                     out.push(c.object);
                 }
-                walk(&c.children, names, fits, out);
-                names.pop();
+                walk(&c.children, chain, fits, out);
+                chain.pop();
             }
         }
         let mut out = Vec::new();
@@ -708,7 +709,7 @@ impl Studio {
         for w in &self.inspecting.tree {
             // The windows of another program are not of this alias.
             if self.program_at(w.object).as_deref().zip(program).is_none_or(|(a, b)| same_program(a, b)) {
-                walk(std::slice::from_ref(w), &mut Vec::new(), &|n| map.alias_in(program, n).is_some_and(|a| a.eq_ignore_ascii_case(alias)), &mut out);
+                walk(std::slice::from_ref(w), &mut Vec::new(), &|c| map.alias_for(program, c).is_some_and(|a| a.eq_ignore_ascii_case(alias)), &mut out);
             }
         }
         out
@@ -1003,8 +1004,8 @@ impl Studio {
             }
             (true, false) => t!("Not connected").into(),
         };
-        heading(ui, if live { icon::POINTER } else { icon::CONTROL }, look().accent, &name, modified, |ui| {
-            ui.label(RichText::new(about).color(look().dim));
+        heading(ui, if live { icon::POINTER } else { icon::CONTROL }, look().accent, &name, modified, &about, |ui| {
+            beside(ui, &about, look().dim);
         });
         self.inspector_top(ui);
         ui.add_space(6.0);
@@ -1076,8 +1077,9 @@ impl Studio {
 
     /// How the map calls a control, when it has it.
     fn alias_of_control(&self, object: u64) -> Option<String> {
-        let names = find(&self.inspecting.tree, object)?.names;
-        self.catalog.as_ref()?.1.map.alias_in(self.program_at(object).as_deref(), &names).map(str::to_string)
+        let f = find(&self.inspecting.tree, object)?;
+        let chain: Vec<_> = f.names.iter().zip(&f.classes).map(|(n, c)| mapping::Control { class: (*c).into(), name: (*n).into() }).collect();
+        self.catalog.as_ref()?.1.map.alias_for(self.program_at(object).as_deref(), &chain).map(str::to_string)
     }
 
     /// Before taking out of the map what nothing uses.

@@ -4,6 +4,22 @@
 
 Made from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand. Only what a file offers to the others.
 
+## absent.rs
+
+What a script does with an object of the program that does not exist. As in TestComplete it is not an exception: each use of it is an error in the log, it gives
+nothing, and the script goes on. A `try` does not see it.
+
+Only in the code of the scripts. What a step of a keyword test looks at is an answer for that step, that knows what to do when there is none.
+
+- `struct Absent(pub String)`: An object that was looked for and is not there, by the way that it was asked for: `Window("X")`. As a value it is nothing: false, zero and an empty text.
+- `fn written(name: &str, args: &[Value]) -> String`: As TestComplete writes what was asked for.
+- `struct Lost`: An object that is not there, as an error keeps it: what the error says, and which one it is.
+- `fn lost<T>(rt: &Runtime, object: &str, why: String) -> Res<T>`: That an object does not exist: whoever uses it from a script goes on.
+- `fn goes_on(rt: &Runtime) -> bool`: Whether the code that runs is that of a script, and not something that a step or a pause asks for.
+- `fn checked(rt: &Runtime, o: &Rc<dyn Object>, property: &str) -> Res<Option<Value>>`: A property of an object for a check of a script. Without the object, or without the property, it is said and there is nothing to check.
+- `fn asked(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value]) -> Res<Value>`: What a script gets when it asks an object for something.
+- `fn assigned(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value], value: Value) -> Res<()>`: When a script gives a value to something of an object.
+
 ## agent.rs
 
 Starts the program, loads the agent in it and talks to it through a named pipe.
@@ -18,6 +34,7 @@ Starts the program, loads the agent in it and talks to it through a named pipe.
 
 **In the file**
 
+- `fn exchange(pipe: &mut File, request: &Val) -> std::io::Result<Val>`: Sends a request and gives its answer, both with their length before.
 - `struct Agent`
 - `enum Trouble`: How a request ended without a value.
 
@@ -33,6 +50,7 @@ Starts the program, loads the agent in it and talks to it through a named pipe.
 - `fn wait(&self, time: Duration) -> bool`: Waits for the program to end; true when it did.
 - `fn terminate(&self)`
 - `fn ask(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`
+- `fn ask_java(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`: The same as `ask`, to the agent that a program with JavaFX has inside.
 
 ## api.rs
 
@@ -44,7 +62,83 @@ Read-only HTTP API, only for this computer, to follow a run from outside:
 ```
 
 - `const PORT: u16`
-- `fn open()`
+- `const ELSEWHERE: &str`: How it says that it is not in the usual port. Studio looks for this line.
+- `fn open()`: In its port or, when some other program has it, in any that is free.
+
+## app/fx.rs
+
+Controls of the programs with JavaFX, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
+they are looked for and how they are named is decided here, as TestComplete does (measured with its version 15.86).
+
+- `fn tell(rt: &Runtime, request: Vec<Val>) -> Res<Val>`: One request to the agent. While the program is busy, it is repeated.
+- `fn inside(rt: &Runtime) -> bool`: Whether the program that is being used is one of these, and is already seen from the inside.
+- `struct Node`: One of the tree of the program.
+
+**`Node`**
+
+- `fn read(n: &[Val]) -> Node`: As the agent gives it.
+- `fn short(&self) -> &str`
+
+**In the file**
+
+- `fn short(class: &str) -> &str`
+- `fn windows(rt: &Runtime) -> Res<Vec<u32>>`: The windows of the program, by their number.
+- `fn find(rt: &Runtime, chain: &[&MapNode]) -> Res<Option<Place>>`: Follows a chain of the map from the windows, each one directly inside the one before.
+- `fn child(rt: &Runtime, from: Option<u32>, a: &[Value]) -> Res<Option<Place>>`: `JavaFXObject('id')` or `JavaFXObject('Button', 'Save', 2)`: class, text and position.
+- `fn with_properties(rt: &Runtime, from: Option<u32>, wanted: &[(String, String)], depth: i64) -> Res<Option<Place>>`: First control with those values, for `FindChild`: those that are nearer go first.
+- `struct Within`: Where something is in its scene, in the units of JavaFX, and how many pixels of the screen each one is.
+- `fn spot(d: &[Val]) -> (Spot, Within)`: The same, of what the agent says.
+- `fn describe(rt: &Runtime, n: u32) -> Res<Spot>`
+- `fn exists(rt: &Runtime, n: u32) -> bool`
+- `fn is(rt: &Runtime, n: u32, kind: Kind) -> bool`
+- `fn hides(rt: &Runtime, n: u32) -> bool`
+- `fn focus(rt: &Runtime, n: u32) -> Res<()>`
+- `fn mouse(rt: &Runtime, n: u32, at: Option<(i32, i32)>, right: bool, times: i64, shift: i64, by: (i32, i32)) -> Res<()>`: A button at a point of a control, in pixels, as many times; moving it so much before it is released.
+- `fn click(rt: &Runtime, n: u32, at: Option<(i32, i32)>, button: [u32; 3], double: bool, shift: i64) -> Res<()>`
+- `fn set_text(rt: &Runtime, n: u32, text: &str) -> Res<()>`
+- `fn items(rt: &Runtime, n: u32) -> Res<Vec<String>>`
+- `fn checked(rt: &Runtime, n: u32) -> Res<i64>`
+- `fn choose(rt: &Runtime, n: u32, wanted: &Value, button: [u32; 3], double: bool, shift: i64) -> Res<()>`: Chooses an item by its text or its position. In a list, with a click in its cell, that is what the program may be waiting for; a list that has to be unfolded does not need it.
+- `fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)>`: The header of a table and its rows; a list has only one column.
+- `fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`: Members of TestComplete. `None`: the usual way of doing it is enough.
+- `fn menu(rt: &Runtime, n: u32, bar: bool) -> Res<Option<Menu>>`: The menu of a bar, or the one that a control unfolds with the other button of the mouse. When one is open, it is that one.
+- `fn is_bar(rt: &Runtime, n: u32) -> bool`: Whether the menu of a control is that of a bar.
+- `struct Menu`: A menu of JavaFX or one of its entries, with what TestComplete has in them: `Click`, `Check`, `Count`, `Items`, `Caption`, `SubMenu`…
+
+**`Menu`**
+
+- `fn click(&self, rt: &Runtime, path: &str, state: Option<bool>) -> Res<Value>`: `_File|_New` or `[0]|[1]`. With a state, only when it does not have it.
+
+**In the file**
+
+- `fn depth(a: &[Value]) -> i64`: How deep `FindChild` looks: only the first level, when it is not said.
+- `fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[Value]) -> Res<Value>`: Any other member of the object of Java: a method, or a property by its name.
+- `fn assign(rt: &Runtime, me: &dyn Object, n: u32, name: &str, new: &Value) -> Res<()>`
+- `fn path(rt: &Runtime, n: u32) -> Option<Vec<String>>`: How it is reached from its program, with the names of TestComplete: by its id or, when it has none, by its class and its text; and by its position too, when that is not enough.
+- `fn named_in_map(n: &MapNode) -> String`: The same, by what the map says of it.
+- `fn quiet(rt: &Runtime)`: The program has attended all that it had pending: some times in a row, because what it does may leave more for later.
+- `struct Control(pub u32)`: An object of the program, outside the map: a control, or anything that one of them gives.
+
+## app/fx_look.rs
+
+What the inspector and the recording need of a program with JavaFX: its tree with places, its members, and the control that a test would name for
+what has been touched. The questions and the answers are those of `inspect.rs`.
+
+- `struct Look<'a>`
+- `fn serve(rt: &Runtime, pid: u32) -> Result<bool, String>`
+
+**`Look<'a>`**
+
+- `fn new(rt: &'a Runtime) -> Look<'a>`
+
+## app/given.rs
+
+Values of the controls of Windows that are neither a text nor a list: the number of a counter and the date of a calendar box.
+
+- `fn date(rt: &Runtime, p: Place, time: bool) -> Option<Res<Value>>`: The day of a box, or its time. Without a day it is null, as in TestComplete.
+- `fn set_date(rt: &Runtime, p: Place, value: &Value, time: bool) -> Option<Res<()>>`: Puts the day, or the time, and leaves the other one as it was.
+- `fn number(rt: &Runtime, p: Place) -> Option<Res<Value>>`: The number of a counter, a bar or anything that has one.
+- `fn set_number(rt: &Runtime, p: Place, value: &Value) -> Option<Res<()>>`
 
 ## app/hand.rs
 
@@ -69,7 +163,9 @@ meanwhile. Every action checks before that what it is going to touch belongs to 
 Controls of the programs that are not of Delphi, through UI Automation, the accessibility of Windows: any program says there which
 buttons, texts and lists it has, and lets them be used without the mouse. Fewer things than an agent inside, but the same ones for all.
 
+- `fn element(rt: &Runtime, n: u32) -> Res<Element>`
 - `fn sort(e: &Element) -> String`
+- `fn pattern<T: Interface>(e: &Element, id: UIA_PATTERN_ID) -> Option<T>`
 - `fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Res<Option<Place>>`: Follows a chain of controls, each one inside the one before at any depth, from a window or from all those of the program.
 - `fn of_window(rt: &Runtime, h: HWND) -> Option<Place>`
 - `fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option<Place>>`: A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`.
@@ -82,6 +178,7 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn click(rt: &Runtime, n: u32, at: Option<(i32, i32)>, button: [u32; 3], double: bool, shift: i64) -> Res<()>`
 - `fn written_in(e: &Element) -> String`: What is written in it or, when nothing can be, what it says.
 - `fn set_text(rt: &Runtime, n: u32, new: &str) -> Res<bool>`: False when it does not let its text be changed at once: it has to be typed.
+- `fn own_window(rt: &Runtime, n: u32) -> Res<Option<HWND>>`: The window that a control is, when it is one.
 - `fn items(rt: &Runtime, n: u32) -> Res<Vec<String>>`
 - `fn choose(rt: &Runtime, n: u32, wanted: &Value, shift: i64, double: bool) -> Res<()>`: Chooses an item by its text or its position. In a tree and in a menu, the path to it: `|File|Open`.
 - `fn checked(rt: &Runtime, n: u32) -> Res<i64>`
@@ -180,6 +277,9 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn is_found_by(rt: &Runtime, chain: &[(String, String)], object: u32) -> bool`: Whether looking for a control by these classes and names, as the map would, gives that same one. What has no name is not in the map.
 - `struct Native(u32)`: Object of the program reached through another one, outside the map.
 - `fn missing(what: impl Into<String>) -> Value`
+- `fn of_program(o: &dyn Object) -> bool`: Whether an object is a program or something of one.
+- `fn supports(rt: &Runtime, o: &Rc<dyn Object>, name: &str) -> Res<bool>`: Whether an object has a property or a method, without doing it. One that does not exist has them all, as in TestComplete.
+- `fn arrived(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Rc<dyn Object>>`: Something that may still come, once it is there; any other object, as it is.
 - `fn note_held(rt: &Runtime)`: Writes down what the program wanted to open with other programs, when it is not left to.
 - `fn close_leftovers(rt: &Runtime)`: Closes the windows that a failed test left waiting for an answer, so that the next one does not fail because of them. Only those: when nothing blocks the first window, it does nothing.
 - `fn act(rt: &Runtime, o: &Rc<dyn Object>, method: &str, args: &[Value]) -> Res<Value>`: Action of a keyword test: a method call, or an assignment when it names a property.
@@ -188,8 +288,9 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `struct Placed(Place)`: Where an object is, for the log.
 - `fn shown(rt: &Runtime, me: &dyn Object) -> String`: How an object is called in the log: by its alias or, without one, by how it is reached. Never by its number, that changes in each run.
 - `fn find_object(rt: &Runtime, parent: &Rc<dyn Object>, wanted: &[(String, String)]) -> Res<Rc<dyn Object>>`: What the step "Find Object" looks for, waiting for it as for any other object.
+- `fn process_missing(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool>`: Whether an object is a process that does not come, after waiting for it as for any other object.
 - `struct Process`: A process of this session: the first one with that name or, when it was looked for, that very one.
-- `const OF_PROCESS: [&str; 27]`: What a process can do here.
+- `const OF_PROCESS: [&str; 30]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
 - `fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn tested_app(rt: &Runtime, name: String) -> Option<Res<Value>>`
@@ -213,6 +314,19 @@ change the computer are left out on purpose: its clock, its language, its networ
 - `fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqEnvironment`, `aqUtils`, `aqPerformance` and `aqTestCase`.
 - `fn object(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqObject`, except for its checks.
 
+## chakra.rs
+
+The scripts of JavaScript, with the engine that Windows has for the programs that want one: Chakra. It has what JavaScript had in 2017, as the one of
+TestComplete. All the units of a project are in the same engine, so what one gives to another is as if it were of its own.
+
+- `struct Chakra`
+- `fn call(rt: &Runtime, routine: &Routine, args: &[Value]) -> Res<Value>`: Runs a routine of a unit of JavaScript.
+- `fn eval(rt: &Runtime, text: &str) -> Res<Value>`: What some code of a keyword test gives. It sees all the units of the project by their names.
+- `fn variable(rt: &Runtime, unit: &str, name: &str, value: Option<&Value>) -> Res<Value>`: A variable of a unit, or another value for it.
+- `fn syntax(text: &str) -> Option<(u32, String)>`: What a script has that this engine does not understand, with its line. Nothing of it runs.
+- `fn place_of(line: &str) -> Option<(String, u32)>`: `at name (Unit:3:5)`, a line of the stack of an error: the unit and its line.
+- `fn for_script(rt: &Runtime, v: &Value) -> Option<VARIANT>`: A list or an object for the script that is running, that would not understand one of Windows.
+
 ## check.rs
 
 Static check: reads everything a suite uses and lists what this runner would not know how to do.
@@ -223,11 +337,20 @@ Static check: reads everything a suite uses and lists what this runner would not
 
 COM automation objects (ADO), called by name like scripts do.
 
+- `const OF_SCRIPT: &str`: The name of what a script gives, that has none.
 - `struct ComObject`
+- `fn to_variant(v: &Value) -> VARIANT`
+- `fn from_variant(v: &VARIANT, name: &str) -> Value`
+- `fn of_list(all: &[Value]) -> VARIANT`: A list for a script or for an object of Windows.
+- `struct Table(pub VARIANT)`: A list of several dimensions, as the one of `GetRows`: it only goes from one side to the other, or gives one of its values.
 
 **`ComObject`**
 
+- `fn new(disp: IDispatch, name: &str) -> ComObject`
 - `fn create(prog_id: &str) -> Res<ComObject>`
+- `fn run(&self, name: &str, args: &[Value], by_ref: &[bool]) -> Res<(Value, Vec<Value>)>`: A routine of a script: it only answers to a call. Those that are given by reference come back with what they have at the end.
+- `fn of_script(&self) -> bool`
+- `fn apply(&self, args: &[Value]) -> Res<Value>`: A function that a script gives.
 - `fn get(&self, name: &str, args: &[Value]) -> Res<Value>`
 - `fn put(&self, name: &str, args: &[Value], v: &Value) -> Res<()>`
 
@@ -315,6 +438,7 @@ nobody would let it go on.
 **`Debugger`**
 
 - `fn new() -> Debugger`
+- `fn is_asking(&self) -> bool`: Whether something that was asked for in a pause is running.
 - `fn paused(&self) -> Option<Paused>`
 - `fn tell(&self, line: Option<&str>)`: A line of the input; `None`, that it has ended.
 
@@ -323,7 +447,64 @@ nobody would let it go on.
 - `fn open()`: Takes orders from the standard input. It waits for the first one, that says where to stop: a run must not go past a place before knowing it.
 - `fn typed(before: &Value, text: &str) -> Result<Value, String>`: Text for a variable, with the type of what it had.
 - `fn shown(scope: &'static str, name: &str, v: &Value) -> Shown`
+- `fn may_stop(rt: &Runtime, at: &Place) -> bool`: Whether it may stop at a place, before knowing how deep it is. What has been asked for in a pause does not stop.
+- `struct Pause`: A run that is stopped. Whoever makes it says what there is to see and answers what is asked for.
+- `enum Next`: What to do in a pause.
+
+**`Pause`**
+
+- `fn begin(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool) -> Option<Pause>`: It stops before a step or a line, if it has to.
+- `fn watched(&self) -> Vec<String>`: What is calculated each time.
+- `fn asking(&self, yes: bool)`: While something is calculated, it does not stop inside.
+- `fn watch(name: &str, v: Res<Value>) -> Shown`
+- `fn answered(&mut self, code: String, v: Res<Value>) -> Res<()>`: What the code that was asked for gives.
+- `fn next(&self, rt: &Runtime, values: Vec<Shown>) -> Next`: Shows how it is and waits for an order.
+- `fn end(self, rt: &Runtime)`: It goes on. The time that somebody looks at it is not of the test.
+
+**In the file**
+
 - `fn before(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool, scope: &mut dyn Scope) -> Res<()>`: Before a step or a line. `quiet`, it does nothing: it stops there only when it has been told to.
+
+## engine.rs
+
+The scripts of JScript and VBScript, with the engines that Windows has for them. They see our objects as any other automation object.
+
+These engines do not say where they are while they run. With `--debug`, their code goes with a call before each statement (`stops.rs`).
+
+- `const FUNCTIONS: &[&str]`: The functions that go without an object. Those that both languages already have, as `Trim` or `Date`, are theirs.
+- `const CONSTANTS: &[&str]`
+- `fn objects() -> impl Iterator<Item = &'static str>`
+- `fn base() -> usize`: How many routines there were when the last script was called, itself included.
+- `fn stop(why: Flow)`: The run is over: whoever called the script has to know.
+- `fn has_stopped() -> bool`
+- `struct Inside(*const Runtime, bool)`: While it lives, the objects answer with this project.
+
+**`Inside`**
+
+- `fn new(rt: &Runtime, js: bool) -> Inside`: `js`: the script is of JavaScript, that does not understand the lists of Windows.
+
+**In the file**
+
+- `struct Engine`
+- `fn stopped() -> Option<Flow>`: What stops the run, once.
+- `fn call(rt: &Runtime, routine: &Routine, code: &Foreign, args: &[Value]) -> Res<(Value, Vec<Value>)>`: Runs a routine of another language: what it gives, and its parameters at the end.
+- `fn eval(rt: &Runtime, language: Language, text: &str, whole: bool) -> Res<Value>`: What some code of a keyword test gives. It sees all the units of the project.
+- `fn located(rt: &Runtime, unit: &str, line: u32, text: String) -> Flow`: An error with its place, unless it comes from a routine that already said it.
+- `fn syntax(language: Language, text: &str) -> Option<(u32, String)>`: What a script has that its language does not understand, with its line. Nothing of it runs.
+- `enum What`
+- `struct Bridge`: One of our objects, for the engine.
+
+**`What`**
+
+- `fn invoke(&self, rt: &Runtime, name: Option<&str>, args: &mut Vec<Value>, flags: DISPATCH_FLAGS) -> Res<Value>`: The arguments are left as the routine leaves them.
+
+**In the file**
+
+- `fn running<T: Default>(ask: impl FnOnce(&Runtime) -> T) -> T`
+- `struct OtherUnit(pub String)`: A unit that a script uses, on its way to the engine.
+- `fn give(v: &Value) -> VARIANT`: A value of ours for the engine.
+- `fn read(v: &VARIANT) -> Value`: A value of the engine. An object of ours comes back as it was.
+- `fn read_as(v: &VARIANT, name: &str) -> Value`: The same, with the name that it has if it is an object of others.
 
 ## events.rs
 
@@ -383,12 +564,15 @@ TestComplete's global objects and functions, limited to what the program suites 
 
 - `const GLOBALS: &[&str]`: Objects reachable by name from any script.
 - `struct Global(&'static str)`
+- `fn is_global(o: &dyn Object) -> bool`: Whether an object is one of those that a script names by itself.
+- `fn member_known(object: &str, name: &str) -> bool`: Whether one of them has a member with that name, among those that are known.
 - `fn global(key: &str) -> Option<Value>`
 - `fn constant(key: &str) -> Option<Value>`
 - `fn arg(args: &[Value], i: usize) -> Value`
 - `fn text(args: &[Value], i: usize) -> String`
 - `fn delay(rt: &Runtime, ms: i64)`: A pause of the test. It is cut when its time, or that of the run, is over.
 - `fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>>`: Functions called without an object.
+- `fn call_method(rt: &Runtime, a: &[Value]) -> Res<(Value, Vec<Value>)>`: `Runner.CallMethod("Unit.Routine", …)`: what it gives, and its parameters at the end.
 - `fn value_member(v: &Value, name: &str) -> Option<Value>`: Members of plain values: `Items(0).Text`.
 - `fn date_of(v: &Value) -> Res<f64>`
 - `fn writable(rt: &Runtime, path: &str) -> Res<PathBuf>`: Where a script really writes or deletes: in that very place, unless a folder has been given for what the tests write. Then, what is out of the folder of the program goes there, under the same path.
@@ -443,11 +627,27 @@ line on standard input and one per line as the answer, until the input is closed
 
 ## java.rs
 
-Which Java a program runs with, from outside: what is needed to know before an agent for it exists. The first test of one is in `tools/java/`.
+Which Java a program runs with, from outside, and what its windows are made with. What is done with the ones of JavaFX is in `jvm.rs` and `app/fx.rs`.
 
 - `struct Java`
 - `fn of(pid: u32) -> Option<Java>`: Nothing when it does not use Java.
+- `fn seen_inside(pid: u32) -> bool`: Whether its controls can be seen from the inside: with JavaFX.
 - `fn tell(process: &str) -> Result<bool, String>`: `runner java <process>`.
+
+## jvm.rs
+
+Loads the agent for JavaFX (`agent/java`) in a program that is open, and talks to it.
+
+It gets in as the tools of Java itself do (`jcmd`, `jstack`): the machine of Java has a function, `JVM_EnqueueOperation`, that receives an order and
+the name of a pipe for the answer. It has to be called from inside, so a thread is started there that only does that. Nothing changes in how the
+program is opened, and the program does not have to be prepared.
+
+- `struct Link(File)`: A connection with the agent. When it is dropped, the agent ends too.
+
+**`Link`**
+
+- `fn open(process: HANDLE, pid: u32, small: bool) -> Result<Link, Trouble>`: Loads the agent in a program, that may be of 32 bits. `Busy` when Java is still starting.
+- `fn ask(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`
 
 ## keyword.rs
 
@@ -462,11 +662,38 @@ Runs keyword tests (.tcKDTest) operation by operation.
 **In the file**
 
 - `fn run(rt: &Runtime, name: &str, args: Vec<Option<Value>>) -> Res<Value>`: Arguments by position; `None` keeps the default value of the parameter.
+- `fn planned(rt: &Runtime, test: &crate::project::KeywordTest, given: &[(String, Arg)]) -> Vec<Option<Value>>`: What the plan gives to each parameter of a test. A variable is read now, and keeps its own kind; one that does not exist gives nothing, as in TestComplete.
+- `fn from_plan(rt: &Runtime, a: &Arg) -> Value`: The value of something of the plan.
 - `fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) -> Res<Value>`
 - `fn compare_files(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Files.Compare`, and its step: two files, or the names that they have in the project, the difference that is allowed, whether it is said and how: a warning, unless another thing is said.
 - `fn files(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>>`: `Files` in the scripts: `Files.Report.Check(path)` and `Files.Compare(one, other)`. What `Check` finds different is an error of the test.
 - `fn xmls(rt: &Runtime, name: &str) -> Option<Res<Value>>`: `XML.Name`.
 - `fn table_object(rt: &Runtime, name: &str) -> Option<Res<Value>>`: `Tables.X` for scripts.
+
+## limit.rs
+
+Cuts the scripts of the engines of Windows when their time is over. They ask nobody while they run, and in a loop that calls nothing of ours nobody else could.
+It is the only thing that can be asked of them from another thread.
+
+- `enum Target`: Something that runs, by its place in memory: whoever puts it here takes it away before it is gone.
+
+**`Target`**
+
+- `fn cut(self)`
+
+**In the file**
+
+- `struct Running`: While it lives, what runs is cut when the time of the test or of the run is over.
+
+**`Running`**
+
+- `fn new(rt: &Runtime, target: Target) -> Running`
+
+**In the file**
+
+- `fn counts(rt: &Runtime, yes: bool)`: While somebody looks at a pause, the time does not count.
+- `fn soon()`: The run is over, and nothing answers to the scripts any more: one that catches its errors and does not end is cut.
+- `fn was_cut() -> bool`: Whether something has been cut, once.
 
 ## main.rs
 
@@ -479,6 +706,17 @@ clicks through, so it disturbs neither the program nor whoever is using the comp
 held over it can it be dragged; it is remembered for the next time.
 
 - `fn open(place: Place)`
+
+## page.rs
+
+`report.html`: the results of a run in a page as that of TestComplete, with its summary, the tree of what ran and the log of each test.
+
+It works without any script, because Jenkins and others do not run those of the files that they keep: a test is seen when its address is that of the page
+(`:target`), the tabs are choices of a form, and what is folded, `details`. The style goes inside, to be seen anywhere, and also in `report.css`: Jenkins only
+follows what is in a file apart, and for the same reason nothing has a style of its own.
+
+- `fn style(tests: usize) -> String`: The style of a page with so many tests: the one that is seen is marked in the tree.
+- `fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, about: &str) -> String`: The page of a run. `about` is how it was run.
 
 ## pdf.rs
 
@@ -505,6 +743,7 @@ The programs that are open in this session of Windows.
 - `fn name_of(file: &str) -> &str`: Name of a program, as the tests call it: without its extension.
 - `fn all() -> Vec<(u32, String)>`: Number and name of each one.
 - `fn find(name: &str) -> Option<u32>`
+- `fn with_javafx(name: &str) -> Option<u32>`: The first one of that name that has the windows of JavaFX.
 - `fn ends(pid: u32, time: Duration) -> bool`: Whether it ends in that time. One that cannot be opened is no longer there, unless the list says so.
 - `const KNOWN: [&str; 11]`: What can be asked to a program that is open, in lower case.
 - `enum Said`
@@ -581,6 +820,18 @@ used, and only what is not turned off.
 **In the file**
 
 - `enum Target`
+
+## python.rs
+
+The scripts of Python, with the one that is installed in the computer, in a process of its own: `python.py` is what runs there. Each side asks the other through
+its standard input and output.
+
+- `struct Python`
+- `fn call(rt: &Runtime, routine: &Routine, args: &[Value]) -> Res<Value>`: Runs a routine of a unit.
+- `fn eval(rt: &Runtime, text: &str, whole: bool) -> Res<Value>`: What some code of a keyword test gives. It sees all the units of the project by their names.
+- `fn variable(rt: &Runtime, unit: &str, name: &str, value: Option<&Value>) -> Res<Value>`: A variable of a unit, or another value for it.
+- `fn found(file: Option<&str>) -> Result<String, String>`: Which one runs the scripts: that of a file or, without it, that of the settings or one that is installed.
+- `fn syntax(text: &str) -> Option<(u32, String)>`: What a script has that Python does not understand, with its line. Without Python, that it is missing.
 
 ## record.rs
 
@@ -666,6 +917,8 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 
 - `fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> Vec<(String, Vec<u8>)>`: The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
 - `fn esc(s: &str) -> String`: Escaped for HTML and XML. Control characters are not valid XML.
+- `fn steps(list: &[(String, Vec<usize>)], first: usize, level: &str, then: &str) -> String`: `Outer 2/0 > Inner 4`: for programs, from 0 and with "/"; for people, from 1 and with ".".
+- `fn address(to: &str) -> Option<String>`: What a page can open: an address, or a file by its whole path. Anything else is only said.
 
 ## runtime.rs
 
@@ -688,9 +941,11 @@ Interpreter state and execution of DelphiScript.
 - `fn set_shown(&self, scope: &str, name: &str, text: &str) -> Result<(), String>`: Another value for what `project_values` and those of the test in progress show.
 - `fn new(project: Project, config: Config, log: Log) -> Runtime`
 - `fn eval(&self, e: &Expr) -> Res<Value>`: Evaluates an expression outside any routine (keyword tests).
+- `fn within<T>(&self, asking: bool, run: impl FnOnce() -> T) -> T`: Runs something as the code of a script or, `asking`, as what a step needs to know.
 - `fn run_snippet(&self, code: &[Stmt]) -> Res<Value>`: Runs the code of a keyword test. Its value is that of a single expression.
 - `fn find_routine(&self, unit: Option<&str>, name: &str) -> Option<Rc<Routine>>`
 - `fn call(&self, routine: &Routine, args: Vec<Value>) -> Res<Value>`
+- `fn call_ref(&self, routine: &Routine, args: Vec<Value>) -> Res<(Value, Vec<Value>)>`: Returns the result and the final value of the parameters, for the `var` ones.
 
 **In the file**
 
@@ -769,6 +1024,7 @@ usual. The file is not needed.
 - `fn parse_yes(text: &str) -> Result<bool, String>`
 - `fn parse_input(text: &str) -> Result<bool, String>`
 - `fn parse_patience(text: &str) -> Result<f64, String>`: Never less than usual: it would only bring failures.
+- `fn parse_pace(text: &str) -> Result<Duration, String>`: Milliseconds, up to a minute.
 - `fn parse_wait(text: &str) -> Result<Duration, String>`: Seconds, with decimals.
 - `fn path() -> PathBuf`
 - `fn keep(section: &str, key: &str, value: Option<String>)`: Leaves a value in the file, or takes it away. It is only a convenience: when it cannot be written, nothing happens.

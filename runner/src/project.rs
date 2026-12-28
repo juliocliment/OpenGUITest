@@ -6,9 +6,9 @@ use crate::value::Value;
 use openguitest_formats::keyword::{self, Declared, Field, Format, Step};
 use openguitest_formats::names::NameMap;
 use openguitest_formats::suite::{self, ExtraKind};
-use openguitest_formats::syntax::{self, Expr, Stmt, Unit};
+use openguitest_formats::syntax::{Expr, Stmt, Unit};
 use openguitest_formats::xml::Doc;
-use openguitest_formats::{apps, events, table, tags};
+use openguitest_formats::{apps, events, languages, table, tags};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -40,7 +40,7 @@ pub fn load_suite(path: &Path) -> P<Vec<SuiteItem>> {
 }
 
 /// A parameter of a keyword-test operation or of a test item.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Arg {
     Value(Value),
     Expr(Rc<Expr>),
@@ -145,7 +145,8 @@ pub struct TestItem {
     /// Its own «On error», when it is not that of the project.
     pub on_error: Option<OnError>,
     pub moniker: String,
-    pub params: Vec<(String, Value)>,
+    /// Values, or variables of the project or of the suite.
+    pub params: Vec<(String, Arg)>,
     pub children: Vec<TestItem>,
 }
 
@@ -302,13 +303,13 @@ fn literal(f: &Field) -> Value {
     }
 }
 
-fn expression(text: &str) -> P<Rc<Expr>> {
-    syntax::parse_expression(text).map(Rc::new).map_err(|e| format!("expression '{text}': {e}"))
+fn expression(f: &Field) -> P<Rc<Expr>> {
+    languages::expression(f.language, &f.value).map(Rc::new).map_err(|e| format!("expression '{}': {e}", f.value))
 }
 
 fn arg(f: &Field) -> P<Arg> {
     Ok(match f.format {
-        Format::Code | Format::Snippet => Arg::Expr(expression(&f.value)?),
+        Format::Code | Format::Snippet => Arg::Expr(expression(f)?),
         Format::Parameter => Arg::Parameter(f.value.clone()),
         Format::Variable if f.of_project => Arg::ProjectVariable(f.value.clone()),
         Format::Variable if f.of_suite => Arg::SuiteVariable(f.value.clone()),
@@ -342,7 +343,7 @@ fn operation(s: &Step) -> P<Op> {
     }
     let args = || s.fields[s.arguments.clone()].iter().map(|f| Ok(Named { name: f.name.clone(), arg: arg(f)? })).collect::<P<Vec<Named>>>();
     let text = |name: &str| s.field(name).map(|f| f.value.clone()).unwrap_or_default();
-    let object = || s.fields.first().filter(|f| f.name == "Object").ok_or("operation without an object".to_string()).and_then(|f| expression(&f.value));
+    let object = || s.fields.first().filter(|f| f.name == "Object").ok_or("operation without an object".to_string()).and_then(expression);
     let root = || s.cond.as_ref().ok_or("empty condition".to_string()).and_then(|c| condition(s, c));
     let kind = match &s.kind {
         keyword::Kind::Comment => Kind::Comment,
@@ -395,7 +396,7 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::Delay => Kind::Delay(args()?),
         keyword::Kind::Code => {
             let code = text("CodeExpression");
-            Kind::Code(syntax::parse_snippet(&code).map_err(|e| format!("code '{code}': {e}"))?)
+            Kind::Code(languages::snippet(s.field("CodeExpression").and_then(|f| f.language), &code).map_err(|e| format!("code '{code}': {e}"))?)
         }
         keyword::Kind::RunApp(name) => Kind::RunApp(name.clone()),
         keyword::Kind::Process { name, action, index } => Kind::Process { name: name.clone(), method: action.clone(), index: *index, args: args()? },
@@ -483,7 +484,7 @@ pub fn load_keyword(name: &str, path: &Path) -> P<KeywordTest> {
 fn test_item(i: &suite::TestItem) -> TestItem {
     TestItem {
         name: i.name.clone(), enabled: i.is_enabled(), group: i.group, count: i.count, case: i.case, timeout: i.timeout, on_error: i.on_error.and_then(on_error), moniker: i.moniker.clone(),
-        params: i.parameters.iter().map(|f| (f.name.clone(), literal(f))).collect(), children: i.children.iter().map(test_item).collect(),
+        params: i.parameters.iter().map(|f| (f.name.clone(), arg(f).unwrap_or(Arg::Missing))).collect(), children: i.children.iter().map(test_item).collect(),
     }
 }
 
@@ -525,8 +526,12 @@ impl Project {
         };
         p.loose = read.keywords.iter().map(|l| loose(format!("KeywordTests|{}", l.name), l.name.clone(), format!("KDT\\{}", l.key), vec![], None)).collect();
         for l in &read.scripts {
-            match read_text(&l.path).and_then(|s| syntax::parse_unit(&l.name, &s).map(|u| (u, tags::of_script(&s))).map_err(|e| format!("{}: {e}", l.path.display()))) {
+            match read_text(&l.path).and_then(|s| openguitest_formats::languages::unit(&l.path, &l.name, &s).map(|u| (u, tags::of_script(&s))).map_err(|e| format!("{}: {e}", l.path.display()))) {
                 Ok((u, tagged)) => {
+                    // Their engines know by themselves whether they are right.
+                    if let Some(f) = &u.foreign && let Some((line, why)) = crate::engine::syntax(f.language, &f.text) {
+                        p.problems.push(format!("{}: line {line}: {why}", l.path.display()));
+                    }
                     p.loose.extend(u.routines.iter().map(|r| loose(
                         format!("Script|{}|{}", l.name, r.name), format!("{}.{}", l.name, r.name), format!("{}{}", l.key, r.name),
                         tagged.iter().find(|t| t.0.eq_ignore_ascii_case(&r.name)).map(|t| t.1.clone()).unwrap_or_default(),
@@ -567,7 +572,7 @@ impl Project {
             for e in extra.entries {
                 let value = |i: usize| e.fields.get(i).map(|f| f.value.clone()).unwrap_or_default();
                 match extra.kind {
-                    ExtraKind::Apps => p.apps.push(TestedApp { name: e.name.clone(), file: value(apps::PROGRAM), folder: value(apps::FOLDER), parameters: value(apps::PARAMETERS), work: value(apps::WORK_FOLDER) }),
+                    ExtraKind::Apps => p.apps.push(TestedApp { name: e.name.clone(), file: value(apps::PROGRAM), folder: apps::placed(&extra.path, &value(apps::FOLDER), None), parameters: value(apps::PARAMETERS), work: apps::placed(&extra.path, &value(apps::WORK_FOLDER), None) }),
                     ExtraKind::Regions | ExtraKind::Files => p.pictures.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Events => {}

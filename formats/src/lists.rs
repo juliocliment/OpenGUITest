@@ -65,6 +65,30 @@ pub fn remove_items(doc: &Doc, items: &Steps) -> P<Vec<Edit>> {
     read(doc, |root, lines| take(doc, lines, entries(root, &items.parent)?, items.range.clone()))
 }
 
+/// Takes several entries out at once, wherever they are.
+pub fn remove_entries(doc: &Doc, paths: &[Vec<usize>]) -> P<Vec<Edit>> {
+    // One that is inside of another goes with it.
+    let own: Vec<&Vec<usize>> = paths.iter().filter(|p| !paths.iter().any(|q| q.len() < p.len() && p.starts_with(q))).collect();
+    read(doc, |root, lines| {
+        let mut parents: Vec<&[usize]> = own.iter().filter_map(|p| p.split_last()).map(|(_, parent)| parent).collect();
+        parents.sort_unstable();
+        parents.dedup();
+        let mut out = Vec::new();
+        for parent in parents {
+            let list = entries(root, parent)?;
+            let at: Vec<usize> = own.iter().filter_map(|p| p.split_last()).filter(|(_, q)| *q == parent).map(|(i, _)| *i).collect();
+            if at.len() == elements(list).count() {
+                out.extend(take(doc, lines, list, 0..at.len())?);
+            } else {
+                for i in at {
+                    out.extend(take(doc, lines, list, i..i + 1)?);
+                }
+            }
+        }
+        Ok(out)
+    })
+}
+
 /// Takes entries to another place of the list. Returns also where they end up.
 pub fn move_items(doc: &Doc, items: &Steps, parent: &[usize], index: usize) -> P<(Vec<Edit>, Steps)> {
     if items.contain(parent) {

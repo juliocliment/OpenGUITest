@@ -93,7 +93,7 @@ pub(super) fn note(ui: &mut Ui, text: &str) {
 fn of_file(file: &Path) -> (&'static str, Color32) {
     match file.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
         Some("tckdtest") => (icon::TEST, look().accent),
-        Some("sd") => (icon::CODE, look().violet),
+        Some("sd" | "js" | "sj" | "svb" | "py") => (icon::CODE, look().violet),
         Some("tctbl") => (icon::TABLE, look().good),
         Some("mds") => (icon::PROJECT, look().warn),
         Some("pjs") => (icon::SUITE, look().accent),

@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 const RUN: &[&str] = &["settings", "on_error", "close_windows", "retry", "fill_map", "max_test", "pictures"];
 
 const KEYS: [(&str, &[&str]); 3] = [
-    ("Editor", &["open", "runner", "program", "language", "theme", "steps", "operations", "values", "invisibles", "zoom", "graphics", "updates"]),
+    ("Editor", &["open", "runner", "program", "language", "theme", "steps", "description", "operations", "projects", "values", "invisibles", "zoom", "graphics", "updates"]),
     ("Run", RUN),
     ("State", &["suite", "tab", "test", "window", "maximized", "columns", "suite_columns", "plan_columns", "folded_operations", "used_operations", "checked", "newest"]),
 ];
@@ -140,7 +140,11 @@ pub struct Recent {
     pub maximized: bool,
     /// The steps in sentences instead of columns.
     pub phrases: bool,
-    /// Without the bar of operations next to the steps.
+    /// Without the column with the description of each step.
+    pub no_description: bool,
+    /// The projects are put away, and unfold from a strip.
+    pub no_projects: bool,
+    /// The same, with the operations that are next to the steps.
     pub no_palette: bool,
     /// Groups of that bar that are folded; nothing while nobody has folded or unfolded any.
     pub folded_operations: Option<Vec<String>>,
@@ -182,6 +186,8 @@ impl Recent {
                 "tab" if !value.is_empty() => out.tabs.push(value.into()),
                 "window" => out.size = value.split_once('x').and_then(|(w, h)| Some([w.parse().ok()?, h.parse().ok()?])),
                 "steps" => out.phrases = value == "sentences",
+                "description" => out.no_description = value == "no",
+                "projects" => out.no_projects = value == "no",
                 "operations" => out.no_palette = value == "no",
                 "folded_operations" => out.folded_operations = Some(value.split(',').map(str::trim).filter(|v| !v.is_empty() && *v != "none").map(Into::into).collect()),
                 "used_operations" => out.used_operations = value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(Into::into).collect(),
@@ -242,7 +248,7 @@ impl Recent {
     pub fn read_again(&mut self) {
         let Some(file) = &self.file else { return };
         let now = Recent::load(file.clone(), self.order.clone(), false);
-        self.no_palette = now.no_palette;
+        (self.no_palette, self.no_projects, self.no_description) = (now.no_palette, now.no_projects, now.no_description);
         (self.phrases, self.no_values, self.invisibles, self.light) = (now.phrases, now.no_values, now.invisibles, now.light);
         self.updates = now.updates;
         (self.zoom, self.language) = (now.zoom, now.language);
@@ -255,7 +261,7 @@ impl Recent {
         let columns = |c: &[f32]| text(&c.iter().map(|c| format!("{c:.3}")).collect::<Vec<_>>().join(" "));
         vec![
             ("language", self.language.clone().into_iter().collect()),
-            ("theme", self.light.map(|l| if l { "light" } else { "dark" }.to_string()).into_iter().collect()), ("steps", when(self.phrases, "sentences")), ("operations", when(self.no_palette, "no")), ("values", when(self.no_values, "no")), ("invisibles", when(self.invisibles, "yes")),
+            ("theme", self.light.map(|l| if l { "light" } else { "dark" }.to_string()).into_iter().collect()), ("steps", when(self.phrases, "sentences")), ("description", when(self.no_description, "no")), ("operations", when(self.no_palette, "no")), ("projects", when(self.no_projects, "no")), ("values", when(self.no_values, "no")), ("invisibles", when(self.invisibles, "yes")),
             ("zoom", self.zoom.filter(|z| *z != 100).map(|z| z.to_string()).into_iter().collect()),
             ("updates", when(self.updates, "yes")), ("checked", self.checked.clone().into_iter().collect()), ("newest", self.newest.clone().into_iter().collect()),
             ("suite", self.suites.iter().map(|s| s.display().to_string()).collect()), ("tab", self.tabs.clone()), ("test", self.test.clone().into_iter().collect()),

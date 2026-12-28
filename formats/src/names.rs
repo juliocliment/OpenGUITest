@@ -40,6 +40,10 @@ impl MapNode {
         let own = OWN.iter().find_map(|p| Some((*p, self.get(p)?)));
         own.or_else(|| self.get("FrameworkId").and(self.get("ObjectIdentifier")).map(|v| ("ObjectIdentifier", v)))
     }
+    /// An object of a program with JavaFX: a window, its scene or a control of it.
+    pub fn is_javafx(&self) -> bool {
+        self.criteria.iter().any(|(k, v)| k.starts_with("JavaFX") || k == "JavaFullClassName" && (v.starts_with("javafx.") || v.starts_with("com.sun.javafx.")))
+    }
     /// A control that its window draws, given by its class. Those with `FrameworkId` are of the
     /// accessibility of Windows, as in its file dialogs.
     pub fn is_drawn_control(&self) -> bool {

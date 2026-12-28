@@ -458,11 +458,11 @@ impl record::Eyes for Seen {
     fn checked(&mut self, o: u32) -> Option<bool> {
         Self::property(&self.numbered(o)?, "ToggleState").filter(|v| !v.is_empty()).map(|v| v != "0")
     }
-    fn item(&mut self, o: u32) -> Option<String> {
-        crate::app::seen::chosen_text(&self.numbered(o)?)
+    fn item(&mut self, o: u32) -> Option<Json> {
+        crate::app::seen::chosen_text(&self.numbered(o)?).map(Json::from)
     }
     fn page(&mut self, o: u32) -> Option<String> {
-        self.item(o)
+        crate::app::seen::chosen_text(&self.numbered(o)?)
     }
     fn cell(&mut self, o: u32) -> Option<(i64, i64)> {
         let e = self.numbered(o)?;

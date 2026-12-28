@@ -15,6 +15,10 @@ pub fn choose_program(folder: Option<&Path>) -> Option<PathBuf> {
     choose(t!("Choose a program"), t!("Programs (*.exe, *.bat, *.cmd)\0*.exe;*.bat;*.cmd\0All\0*.*\0"), folder)
 }
 
+pub fn choose_python(folder: Option<&Path>) -> Option<PathBuf> {
+    choose(t!("Choose the Python that runs the scripts"), "Python (python.exe)\0python*.exe\0", folder)
+}
+
 pub fn choose_picture(title: &str, folder: Option<&Path>) -> Option<PathBuf> {
     choose(title, t!("Pictures (*.png)\0*.png\0"), folder)
 }

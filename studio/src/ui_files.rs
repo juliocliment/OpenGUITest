@@ -23,8 +23,9 @@ impl Studio {
             }));
         }
         let uses = self.stored.uses.as_ref().map(|u| u.2.clone()).unwrap_or_default();
-        heading(ui, if xml { icon::CODE } else { icon::PAGE }, look().accent, if xml { "XML" } else { "Files" }, modified, |ui| {
-            ui.label(RichText::new(plan_ui::count(all.len(), t!("file"), t!("files"))).color(look().dim)).on_hover_text(t!("Files to compare others with"));
+        let about = plan_ui::count(all.len(), t!("file"), t!("files"));
+        heading(ui, if xml { icon::CODE } else { icon::PAGE }, look().accent, if xml { "XML" } else { "Files" }, modified, &about, |ui| {
+            beside(ui, &about, look().dim).map(|r| r.on_hover_text(t!("Files to compare others with")));
         });
         let (mut add, mut remove, mut go, mut change) = (false, None, None, None);
         if !locked {
@@ -87,7 +88,7 @@ impl Studio {
                 ui.add_space(6.0);
             }
         });
-        if !(add || remove.is_some() || go.is_some() || change.is_some()) || !self.commit() {
+        if !(add || remove.is_some() || go.is_some() || change.is_some()) || !self.set_aside() {
             return;
         }
         self.message = None;

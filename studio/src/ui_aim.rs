@@ -124,7 +124,7 @@ impl Studio {
     }
 
     fn aim(&mut self, ctx: &egui::Context, to: To) {
-        if !self.commit() {
+        if !self.set_aside() {
             return;
         }
         self.message = None;
@@ -329,15 +329,14 @@ impl Studio {
     /// How the map calls a control. When it does not have it, it enters: whether it has, and what the other projects of the test lack.
     pub(super) fn alias_of(&mut self, project: usize, test: &Path, p: &Pointed) -> Result<(String, bool, Vec<String>), String> {
         let map = self.session.suite.as_ref().and_then(|s| s.projects.get(project)).map(|p| self.session.catalog(p).map).ok_or(t!("that project is no longer there"))?;
-        let names: Vec<&str> = p.names.iter().map(String::as_str).collect();
+        let mut chain: Vec<_> = p.names.iter().zip(&p.classes).map(|(n, c)| mapping::Control { class: c.clone(), name: n.clone() }).collect();
         let program = self.program_at(p.object);
-        if let Some(alias) = map.alias_in(program.as_deref(), &names).map(str::to_string) {
+        if let Some(alias) = map.alias_for(program.as_deref(), &chain).map(str::to_string) {
             return Ok((alias, false, vec![]));
         }
         if p.twin {
             return Err(t!("There is another control next to it with the same name and class, and they could not be told apart").into());
         }
-        let mut chain: Vec<_> = p.names.iter().zip(&p.classes).map(|(n, c)| mapping::Control { class: c.clone(), name: n.clone() }).collect();
         if chain.len() > 2 && !p.windowed {
             chain.drain(1..chain.len() - 1);
         }

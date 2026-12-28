@@ -43,7 +43,12 @@ static class Sample {
         save.Click += (s, e) => status.Text = "Saved: " + name.Text + ", " + city.Text + ", " + vip.Checked + ", " + (one.Checked ? "cash" : two.Checked ? "card" : "?") + ", " + list.Text;
         var ask = new WF.Button { Name = "ask", Text = "Ask", Left = 100, Top = 308 };
         ask.Click += (s, e) => status.Text = WF.MessageBox.Show(f, "Continue?", "Question", WF.MessageBoxButtons.YesNo).ToString();
-        f.Controls.AddRange(new WF.Control[] { name, secret, city, vip, list, one, two, tabs, save, ask, status, menu });
+        // What they say comes from the program: a value that only its window knows does not change it.
+        var count = new WF.NumericUpDown { Name = "count", AccessibleName = "Count", Left = 200, Top = 308, Width = 70, Value = 1 };
+        count.ValueChanged += (s, e) => status.Text = "Count: " + count.Value;
+        var day = new WF.DateTimePicker { Name = "day", Left = 280, Top = 308, Width = 150, Format = WF.DateTimePickerFormat.Short, Value = new DateTime(2005, 6, 4, 10, 30, 0), MinDate = new DateTime(1990, 1, 1) };
+        day.ValueChanged += (s, e) => status.Text = "Day: " + day.Value.ToString("yyyy-MM-dd HH:mm");
+        f.Controls.AddRange(new WF.Control[] { name, secret, city, vip, list, one, two, tabs, save, ask, status, menu, count, day });
         if (classic) {
             f.Controls.Remove(menu);
             var more = new WF.MenuItem("&More", new[] { new WF.MenuItem("&Deep", (s, e) => status.Text = "Deep chosen") });

@@ -4,11 +4,78 @@ use super::*;
 use eframe::egui::{CornerRadius, Rect, Response, Sense, Stroke, pos2, vec2};
 use openguitest_studio::runner::Status;
 
-const HEIGHT: f32 = 28.0;
+/// How big the buttons and their icons are.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Size {
+    height: f32,
+    icon: f32,
+}
+
+const BIG: Size = Size { height: 34.0, icon: 18.0 };
+const SMALL: Size = Size { height: 28.0, icon: 14.0 };
+
+/// In a small window the room is for the tests.
+fn size(ctx: &egui::Context) -> Size {
+    let window = ctx.content_rect().size();
+    if window.x >= 1150.0 && window.y >= 640.0 { BIG } else { SMALL }
+}
+
+/// From this width of the window, also the buttons that are hardly missed: they are in the menus too.
+const ALL: f32 = 1000.0;
+
+/// What is said of a button.
+struct Tool<'a> {
+    icon: &'a str,
+    shade: Color32,
+    name: &'a str,
+    keys: &'a str,
+}
 
 /// A name that does not push the others out of the bar.
 fn short(name: &str, most: usize) -> String {
     if name.chars().count() <= most { name.into() } else { name.chars().take(most - 1).chain(['…']).collect() }
+}
+
+/// How the bar says what it has, with the room that there is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Said {
+    /// Whether these two have their name beside their icon.
+    open: bool,
+    inspector: bool,
+    /// Width of the names of the suite and of what runs.
+    suite: f32,
+    play: f32,
+}
+
+/// `room` is what is left for the texts, and the others what each one takes. First the long names are cut, then the names of the buttons go
+/// away and, at the end, the names are cut more.
+fn said(room: f32, open: f32, inspector: f32, suite: f32, play: f32) -> Said {
+    const ENOUGH: f32 = 110.0;
+    const LEAST: f32 = 24.0;
+    let small = suite.min(ENOUGH) + play.min(ENOUGH);
+    let (with_open, with_inspector) = (open + inspector + small <= room, inspector + small <= room);
+    let left = room - if with_open { open } else { 0.0 } - if with_inspector { inspector } else { 0.0 };
+    // Each one has half of it, and what the other one does not need.
+    let half = left / 2.0;
+    let own = |a: f32, b: f32| a.min(half.max(left - b)).max(LEAST);
+    Said { open: with_open, inspector: with_inspector, suite: own(suite, play), play: own(play, suite) }
+}
+
+/// A name cut to a width.
+fn cut(ui: &Ui, name: &str, width: f32) -> String {
+    let all = width_of(ui, name);
+    if all <= width + 0.5 {
+        return name.into();
+    }
+    let mut out: Vec<char> = name.chars().collect();
+    while !out.is_empty() {
+        out.pop();
+        let now: String = out.iter().chain(&['…']).collect();
+        if width_of(ui, &now) <= width {
+            return now;
+        }
+    }
+    "…".into()
 }
 
 /// Projects that belong to several suites: which one is going to be opened.
@@ -18,39 +85,54 @@ pub(super) struct Which {
 }
 
 impl Studio {
+    /// In groups: the files, running and recording, and what is looked at. What is said is on the right.
     pub(super) fn top(&mut self, ui: &mut Ui) {
+        let size = size(ui.ctx());
+        let all = ui.ctx().content_rect().width() >= ALL;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             let suite = self.session.suite.is_some();
-            if theme::flat(ui, false, |ui| ui.add(theme::button(icon::OPEN, t!("Open")).min_size(vec2(0.0, HEIGHT)))).on_hover_text(t!("A suite or a project · Ctrl+O")).clicked() {
+            let said = self.bar_texts(ui);
+            self.create_button(ui, size);
+            let open = Button::new((theme::symbol(icon::OPEN, size.icon, look().alert), if said.open { t!("Open") } else { "" })).min_size(vec2(size.height, size.height));
+            if theme::flat(ui, false, |ui| ui.add(open)).on_hover_text(t!("A suite or a project · Ctrl+O")).clicked() {
                 self.choose_suite();
             }
             if suite {
-                self.suite_button(ui);
-                if theme::tool(ui, icon::CLOSE, t!("Close the suite"), "", true) {
-                    self.request(Next::CloseSuite);
-                }
+                self.suite_button(ui, said.suite);
             }
-            ui.separator();
             let changed = self.session.modified().len();
-            let pending = changed > 0 || self.typing.is_some() || self.script_changed();
+            let pending = changed > 0 || self.half_typed() || self.script_changed();
             let name = if changed > 1 { tf!("Save the {changed} files"; changed = changed) } else { t!("Save").into() };
-            if theme::tool_with_count(ui, icon::SAVE, t!("Save"), &name, "Ctrl+S", pending, false, (changed.max(pending.into()), look().accent)) {
+            if theme::bar_tool(ui, (size.height, size.icon), icon::SAVE, look().accent, t!("Save"), &name, "Ctrl+S", pending, false, changed.max(pending.into())) {
                 self.save = true;
             }
-            if theme::tool(ui, icon::UNDO, t!("Undo"), "Ctrl+Z", self.session.can_undo()) && self.commit() {
+            if tool(ui, size, Tool { icon: icon::UNDO, shade: look().text, name: t!("Undo"), keys: "Ctrl+Z" }, self.session.can_undo()) && self.commit_all() {
                 self.travel(true);
             }
-            if theme::tool(ui, icon::REDO, t!("Redo"), "Ctrl+Y", self.session.can_redo()) && self.commit() {
+            if tool(ui, size, Tool { icon: icon::REDO, shade: look().text, name: t!("Redo"), keys: "Ctrl+Y" }, self.session.can_redo()) && self.commit_all() {
                 self.travel(false);
             }
             if suite {
                 ui.separator();
-                self.play_button(ui);
+                self.play_button(ui, said.play);
+                if all && !self.busy() && tool(ui, size, Tool { icon: icon::WALK, shade: look().good, name: t!("Run step by step"), keys: "F11" }, true) {
+                    self.run_stopped();
+                }
+                self.record_button(ui, size);
+                // The last run: its report or, when it is only the log, the log.
+                let past = self.running_end().is_some() || !self.past.is_empty();
+                if all && tool(ui, size, Tool { icon: icon::REPORT, shade: look().violet, name: t!("Last report"), keys: "" }, past) {
+                    let what = if self.last_report().is_some() { menu_ui::Do::Report } else { menu_ui::Do::LastLog };
+                    self.menu_done(ui.ctx(), what);
+                }
                 ui.separator();
-                self.inspector_button(ui);
+                self.inspector_button(ui, said.inspector);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if all && tool(ui, size, Tool { icon: icon::SLIDERS, shade: look().text, name: t!("Settings"), keys: "Ctrl+," }, true) {
+                    self.open_options(0);
+                }
                 self.panel_buttons(ui);
                 ui.separator();
                 let status = self.running.status.clone().filter(|s| !s.ended);
@@ -63,23 +145,86 @@ impl Studio {
         });
     }
 
+    /// What can be made: a suite and, inside of the open one, the same as adding in the tree.
+    fn create_button(&mut self, ui: &mut Ui, size: Size) {
+        let node = self.current_node();
+        let project = node.as_ref().and_then(|n| self.projects().get(lists_ui::project_of(n)?)).map(|p| p.name.clone());
+        let free = self.session.suite.as_ref().is_some_and(|s| !self.session.locked(&s.path));
+        let (mut change, mut suite) = (None, false);
+        let r = theme::flat(ui, false, |ui| {
+            let button = Button::new((theme::symbol(icon::ADD, size.icon, look().accent), theme::symbol(icon::MORE, 9.0, look().dim))).min_size(vec2(size.height, size.height));
+            egui::containers::menu::MenuButton::from_button(button).ui(ui, |ui| {
+                if menu_ui::entry(ui, icon::SUITE, t!("New suite…"), "", true) {
+                    suite = true;
+                }
+                if free && menu_ui::entry(ui, icon::PROJECT, t!("New project…"), "", true) {
+                    change = Some((Node::Suite, lists_ui::Change::NewProject));
+                }
+                if let (Some(name), Some(n)) = (&project, &node) {
+                    ui.separator();
+                    ui.label(RichText::new(tf!("In {}", name)).small().color(look().dim));
+                    change = change.take().or(self.add_menu(ui, n, true).map(|c| (n.clone(), c)));
+                }
+            }).0
+        });
+        #[cfg(test)]
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("tool", t!("New").to_string())), r.rect));
+        r.on_hover_text(t!("New"));
+        if suite {
+            self.ask_for_new_suite();
+        }
+        if let Some((n, c)) = change.filter(|(_, c)| self.ready_for(c)) {
+            self.change_list(&n, c);
+        }
+    }
+
+    /// In the open test, below the chosen step.
+    fn record_button(&mut self, ui: &mut Ui, size: Size) {
+        if self.recording() {
+            if tool(ui, size, Tool { icon: icon::HALT, shade: look().bad, name: t!("Stop recording"), keys: "" }, true) {
+                self.stop_recording();
+            }
+            return;
+        }
+        let free = self.test.as_ref().is_some_and(|t| !self.session.locked(&t.0)) && self.script.is_none() && self.table.is_none();
+        let said = if free { format!("{}. {}", t!("Record"), t!("What is done with the open application is added as steps, below the chosen one")) } else { t!("Record: open first the test to record in").into() };
+        if theme::bar_tool(ui, (size.height, size.icon), icon::RECORD, look().bad, t!("Record"), &said, "", free && !self.busy(), false, 0) {
+            self.start_recording(ui.ctx());
+        }
+    }
+
+    /// What fits in the bar, so that nothing is over anything.
+    fn bar_texts(&mut self, ui: &Ui) -> Said {
+        // The icons, their margins, the lines between them and the box to look for something, when it is only its icon; and some more for the
+        // numbers beside saving and the problems.
+        let window = ui.ctx().content_rect().width();
+        let size = size(ui.ctx());
+        // Each button is as wide as it is high, at least.
+        let buttons = if window >= ALL { 15.0 } else { 12.0 };
+        let fixed = 205.0 + buttons * (size.height + 5.0);
+        let suite = self.session.suite.as_ref().map(|s| width_of(ui, &short(&s.name, 28))).unwrap_or_default();
+        let play = if self.busy() { width_of(ui, t!("Stop")) } else { self.target().map(|t| width_of(ui, &short(&self.target_name(&t).0, 34))).unwrap_or_default() };
+        said(ui.available_width() - fixed, width_of(ui, t!("Open")), width_of(ui, "Inspector"), suite, play)
+    }
+
     /// The controls of the open program: in a tab, or in a small window over everything.
-    fn inspector_button(&mut self, ui: &mut Ui) {
-        let r = theme::flat(ui, self.chosen == Some(Chosen::Live), |ui| ui.add(Button::new((theme::symbol(icon::STOP, 14.0, Color32::TRANSPARENT), "Inspector")).min_size(vec2(0.0, HEIGHT))));
-        theme::paint_target(ui.painter(), pos2(r.rect.left() + ui.spacing().button_padding.x + 7.0, r.rect.center().y), look().accent);
+    fn inspector_button(&mut self, ui: &mut Ui, named: bool) {
+        let size = size(ui.ctx());
+        let r = theme::flat(ui, self.chosen == Some(Chosen::Live), |ui| ui.add(Button::new((theme::symbol(icon::STOP, size.icon, Color32::TRANSPARENT), if named { "Inspector" } else { "" })).min_size(vec2(size.height, size.height))));
+        theme::paint_target(ui.painter(), pos2(r.rect.left() + ui.spacing().button_padding.x + size.icon / 2.0, r.rect.center().y), look().accent);
         if r.on_hover_text(t!("The controls of the open application: what they are, their properties and their methods")).clicked() {
             self.choose(Chosen::Live);
         }
-        if theme::tool_with_count(ui, icon::OUT, t!("Inspector in its window"), t!("The inspector in a small window, always in view"), "", true, self.spying(), (0, look().text)) {
+        if theme::bar_tool(ui, (size.height, size.icon), icon::OUT, look().accent, t!("Inspector in its window"), t!("The inspector in a small window, always in view"), "", true, self.spying(), 0) {
             self.toggle_spy();
         }
     }
 
-    fn suite_button(&mut self, ui: &mut Ui) {
+    fn suite_button(&mut self, ui: &mut Ui, width: f32) {
         let Some((path, name)) = self.session.suite.as_ref().map(|s| (s.path.clone(), s.name.clone())) else { return };
-        let mut next = None;
+        let (mut next, mut close) = (None, false);
         let id = file_id(&path);
-        let r = ui.menu_button((theme::symbol(icon::SUITE, 14.0, look().accent), RichText::new(short(&name, 28)).color(look().strong), theme::symbol(icon::MORE, 9.0, look().dim)), |ui| {
+        let r = ui.menu_button((theme::symbol(icon::SUITE, 14.0, look().accent), RichText::new(cut(ui, &short(&name, 28), width)).color(look().strong), theme::symbol(icon::MORE, 9.0, look().dim)), |ui| {
             ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
                 let mut list = |ui: &mut Ui, title: &str, suites: Vec<&PathBuf>| {
                     if !suites.is_empty() {
@@ -97,8 +242,15 @@ impl Studio {
                 list(ui, t!("Near this one"), self.suites.iter().collect());
                 list(ui, t!("Recent"), self.recent.suites.iter().filter(|s| !near.contains(&file_id(s))).collect());
             });
+            ui.separator();
+            if menu_ui::entry(ui, icon::CLOSE, t!("Close the suite"), "", true) {
+                close = true;
+            }
         });
         r.response.on_hover_text(path.display().to_string());
+        if close {
+            self.request(Next::CloseSuite);
+        }
         if let Some(s) = next {
             self.request(Next::Open(s));
         }
@@ -190,7 +342,8 @@ impl Studio {
         }
     }
 
-    fn play_button(&mut self, ui: &mut Ui) {
+    fn play_button(&mut self, ui: &mut Ui, width: f32) {
+        let size = size(ui.ctx());
         if self.busy() {
             if self.halted().is_some() {
                 self.go_on_buttons(ui);
@@ -198,7 +351,7 @@ impl Studio {
                 self.pause_run();
             }
             let red = look().bad;
-            let stop = Button::new((theme::symbol(icon::STOP, 13.0, red), RichText::new(t!("Stop")).color(red))).fill(red.gamma_multiply(0.14)).stroke(Stroke::NONE).min_size(vec2(0.0, HEIGHT));
+            let stop = Button::new((theme::symbol(icon::STOP, 13.0, red), RichText::new(t!("Stop")).color(red))).fill(red.gamma_multiply(0.14)).stroke(Stroke::NONE).min_size(vec2(0.0, size.height));
             if ui.add(stop).on_hover_text(t!("Shift+F5. Stops the run and closes the application of the tests")).clicked() {
                 self.stop_run();
             }
@@ -213,14 +366,14 @@ impl Studio {
             for (part, strength) in [(&mut w.inactive, 0.14), (&mut w.hovered, 0.26), (&mut w.active, 0.36), (&mut w.open, 0.26)] {
                 (part.weak_bg_fill, part.bg_stroke) = (green.gamma_multiply(strength), Stroke::NONE);
             }
-            let play = Button::new((theme::symbol(icon::PLAY, 13.0, green), RichText::new(short(&name, 34)).color(look().strong))).corner_radius(CornerRadius { nw: 5, sw: 5, ne: 0, se: 0 }).min_size(vec2(0.0, HEIGHT));
+            let play = Button::new((theme::symbol(icon::PLAY, size.icon - 1.0, green), RichText::new(cut(ui, &short(&name, 34), width)).color(look().strong))).corner_radius(CornerRadius { nw: 5, sw: 5, ne: 0, se: 0 }).min_size(vec2(0.0, size.height));
             let r = ui.add(play);
             #[cfg(test)]
             ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("tool", t!("Run the last thing opened").to_string())), r.rect));
             if r.on_hover_text(tf!("Run {what}{} · F5", if target == Chosen::Suite { String::new() } else { format!(" {name}") }; what = what)).clicked() {
                 self.run_this(&target);
             }
-            let more = Button::new(theme::symbol(icon::MORE, 9.0, look().text)).corner_radius(CornerRadius { nw: 0, sw: 0, ne: 5, se: 5 }).min_size(vec2(20.0, HEIGHT));
+            let more = Button::new(theme::symbol(icon::MORE, 9.0, look().text)).corner_radius(CornerRadius { nw: 0, sw: 0, ne: 5, se: 5 }).min_size(vec2(20.0, size.height));
             let mut done = None;
             let (r, _) = egui::containers::menu::MenuButton::from_button(more).ui(ui, |ui| self.runs_menu(ui, &mut done));
             #[cfg(test)]
@@ -235,7 +388,7 @@ impl Studio {
     /// How the run goes, also one that was not begun here. It opens its panel.
     fn progress(&mut self, ui: &mut Ui, status: Option<Status>) {
         let s = status.unwrap_or_default();
-        let (rect, r) = ui.allocate_exact_size(vec2((ui.available_width() - 6.0).max(60.0), HEIGHT), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2((ui.available_width() - 6.0).max(60.0), size(ui.ctx()).height), Sense::click());
         if r.hovered() {
             ui.painter().rect_filled(rect, 5.0, look().raised);
         }
@@ -277,12 +430,8 @@ impl Studio {
     /// From the right to the left.
     fn panel_buttons(&mut self, ui: &mut Ui) {
         let suite = self.session.suite.is_some();
-        let (symbol, name) = if self.is_light() { (icon::MOON, t!("Dark theme")) } else { (icon::SUN, t!("Light theme")) };
-        if theme::tool(ui, symbol, name, "", true) {
-            self.recent.light = Some(!self.is_light());
-            self.recent.save();
-        }
-        if theme::tool_with_count(ui, icon::ACTIVITY, t!("Run¦noun"), t!("Run: follow the one in progress"), "", true, self.running.shown, (0, look().text)) {
+        let size = size(ui.ctx());
+        if theme::bar_tool(ui, (size.height, size.icon), icon::ACTIVITY, look().good, t!("Run¦noun"), t!("Run: follow the one in progress"), "", true, self.running.shown, 0) {
             self.running.shown = !self.running.shown;
         }
         let n = self.health.errors();
@@ -291,7 +440,8 @@ impl Studio {
             Some(0) => t!("Problems: none in what the suite runs").into(),
             Some(n) => tf!("{} in what the suite runs", plan_ui::count(n, t!("problem"), t!("problems"))),
         };
-        if theme::tool_with_count(ui, icon::WARNING, t!("Problems"), if suite { &said } else { t!("Problems of the suite") }, "", suite, self.health.shown, (n.unwrap_or(0), look().warn)) {
+        let shade = if n.unwrap_or(0) > 0 { look().warn } else { look().text };
+        if theme::bar_tool(ui, (size.height, size.icon), icon::WARNING, shade, t!("Problems"), if suite { &said } else { t!("Problems of the suite") }, "", suite, self.health.shown, n.unwrap_or(0)) {
             self.toggle_health();
         }
     }
@@ -302,7 +452,7 @@ impl Studio {
         let width = if room > 260.0 { room.clamp(240.0, 440.0) } else { 34.0 };
         // In the middle of what is left.
         ui.add_space(((room - width) / 2.0).max(0.0));
-        let (rect, r) = ui.allocate_exact_size(vec2(width, HEIGHT), Sense::click());
+        let (rect, r) = ui.allocate_exact_size(vec2(width, size(ui.ctx()).height), Sense::click());
         paint_box(ui, rect, &r);
         #[cfg(test)]
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("tool", t!("Go to").to_string())), rect));
@@ -310,6 +460,11 @@ impl Studio {
             self.open_finder();
         }
     }
+}
+
+/// A button of the bar with only its icon.
+fn tool(ui: &mut Ui, size: Size, t: Tool, on: bool) -> bool {
+    theme::bar_tool(ui, (size.height, size.icon), t.icon, t.shade, t.name, t.name, t.keys, on, false, 0)
 }
 
 fn paint_box(ui: &Ui, rect: Rect, r: &Response) {
@@ -322,4 +477,22 @@ fn paint_box(ui: &Ui, rect: Rect, r: &Response) {
     theme::paint_symbol(&p, pos2(rect.left() + 16.0, rect.center().y), icon::SEARCH, 12.0, look().dim);
     p.text(pos2(rect.left() + 32.0, rect.center().y), egui::Align2::LEFT_CENTER, t!("Go to a test, script, object…"), FontId::proportional(13.0), look().dim);
     p.text(pos2(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, "Ctrl+P", FontId::proportional(11.5), look().faint);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_names_of_the_bar_fit() {
+        let all = |room| said(room, 31.0, 57.0, 104.0, 190.0);
+        assert_eq!(all(400.0), Said { open: true, inspector: true, suite: 104.0, play: 190.0 });
+        assert_eq!(all(330.0), Said { open: true, inspector: true, suite: 104.0, play: 138.0 });
+        assert_eq!(all(290.0), Said { open: false, inspector: true, suite: 104.0, play: 129.0 });
+        assert_eq!(all(200.0), Said { open: false, inspector: false, suite: 100.0, play: 100.0 });
+        for room in (60..500).step_by(7).map(|r| r as f32) {
+            let s = all(room);
+            assert!(s.suite + s.play + if s.open { 31.0 } else { 0.0 } + if s.inspector { 57.0 } else { 0.0 } <= room, "{room} {s:?}");
+        }
+    }
 }

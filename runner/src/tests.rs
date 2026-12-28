@@ -15,7 +15,19 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
         keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
-    Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings: Default::default() }, Log::new(true))
+    let settings = crate::settings::Settings { pace: Duration::ZERO, ..Default::default() };
+    Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings }, Log::new(true))
+}
+
+/// With each unit in the language of its file.
+pub fn runtime_of(files: &[(&str, &str)]) -> Runtime {
+    let mut rt = runtime(&[]);
+    rt.project.units = files.iter().map(|(file, text)| {
+        let path = std::path::Path::new(file);
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        (name.to_lowercase(), Rc::new(openguitest_formats::languages::unit(path, name, text).unwrap()))
+    }).collect();
+    rt
 }
 
 fn run(src: &str, args: Vec<Value>) -> Result<String, Flow> {
@@ -126,27 +138,29 @@ fn processes_are_the_ones_of_the_computer() {
     let me = crate::process::name_of(&me.to_string_lossy()).to_string();
     assert_eq!(ok(&format!("function f; begin result := Sys.WaitProcess('{me}', 0).Exists and Sys.FindChild('ProcessName', 'regexp:{}.*').Exists; end;", &me[..8])), "True");
     assert_eq!(ok("function f; begin result := Sys.Process('no such program').Exists or Sys.FindChild('ProcessName', 'no such *').Exists; end;"), "False");
-    assert!(error("function f; begin Sys.Process('no such program').Close; end;").contains("is not running"));
     // One that is opened, closed because it is told, and no longer there.
     let mut c = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
     assert_eq!(ok("function f; var p; begin p := Sys.FindChild('ProcessName', 'ping'); p.Terminate; result := p.Exists; end;"), "False");
     c.wait().unwrap();
 }
 
-/// Nobody opens the program for a test: without it, the test fails, and says why.
+/// Nobody opens the program for a test: without it, there is an error that says why.
 #[test]
 fn a_test_needs_its_program_open() {
-    let mut rt = runtime(&[("U", "procedure go; begin Aliases.Program.FormA.Click; end; function there; begin result := Aliases.Program.Exists; end;")]);
+    let mut rt = runtime(&[("U", "procedure go; begin Aliases.Program.FormA.Click; end; function asks; begin result := VarToStr(Aliases.Program.WaitAliasChild('FormA', 5).Exists) + VarToStr(Aliases.Program.FormA.Visible) + Aliases.Program.FormA.FullName + VarToStr(aqObject.IsSupported(Aliases.Program.FormA, 'x')) + VarToStr(aqObject.CheckProperty(Aliases.Program.FormA, 'Enabled', 0, True)); end; function there; begin result := Aliases.Program.Exists; end;")]);
     let map = roxmltree::Document::parse(r#"<Root><Nodes><Child Name="Sys" Key="{0}"><Children><Child Name="Program" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="NoSuchProgram"/></Property></Properties>
         <Children><Child Name="FormA" Key="{2}"><Properties><Property Name="ObjectIdentifier"><Value Value="FormA"/></Property></Properties></Child></Children></Child></Children></Child></Nodes>
         <LogicalNodes Name="Aliases"><Child Name="Program" Owner="{1}"><Child Name="FormA" Owner="{2}"/></Child></LogicalNodes></Root>"#).unwrap();
     rt.project.map = openguitest_formats::names::NameMap::load(map.root_element()).unwrap();
     let call = |name: &str| rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]);
     assert_eq!(call("there").unwrap().text(), "False");
-    match call("go") {
-        Err(Flow::Error(m)) => assert!(m.contains("FormA does not exist: the application is not running"), "{m}"),
-        other => panic!("{other:?}"),
-    }
+    rt.log.start("P", "T");
+    rt.config.auto_wait.set(Duration::from_millis(20));
+    assert!(call("go").is_ok());
+    assert_eq!(call("asks").unwrap().text(), "falseNon-existent objecttruefalse");
+    let log = rt.log.results.borrow();
+    let e = &log[0].entries[0];
+    assert!(e.level == Level::Error && e.text == "The object \"FormA\" does not exist." && e.detail.contains("the application is not running"), "{} {}", e.text, e.detail);
 }
 
 /// A script is waited for, and what it does is there for the next step.
@@ -494,6 +508,32 @@ fn what_is_not_in_the_plan_can_be_run() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Measured in TestComplete 15.86: a variable keeps its own kind, is read when the test begins, and gives nothing when it does not exist.
+#[test]
+fn a_parameter_of_the_plan_takes_a_variable() {
+    let dir = small_suite("planned", "", "");
+    let mds = dir.join("P/P.mds");
+    let own = std::fs::read_to_string(&mds).unwrap();
+    let given = |attributes: &str| {
+        std::fs::write(&mds, own.replace(r#"type="1" localVarName="" value="A &amp; B""#, attributes)).unwrap();
+        let o = crate::options(&[dir.join("S/S.pjs").to_string_lossy().into_owned()]).unwrap();
+        let p = crate::load(&o, &mds).unwrap();
+        let rt = runtime(&[]);
+        rt.variables.borrow_mut().insert("count".into(), Value::Int(77));
+        rt.suite.variables.borrow_mut().insert("shared".into(), Value::str("of the suite"));
+        let item = p.runnable().into_iter().next().unwrap().1;
+        crate::keyword::planned(&rt, &p.keywords["first"], &item.params).remove(0).unwrap()
+    };
+    assert!(matches!(given(r#"type="1" localVarName="" value="x""#), Value::Str(s) if &*s == "x"));
+    // The parameter is a text or a yes or no, and what comes is a number.
+    for kind in [1, 2] {
+        assert!(matches!(given(&format!(r#"type="{kind}" localVarName="Count" localVarLevel="1" value="""#)), Value::Int(77)));
+    }
+    assert_eq!(given(r#"type="3" localVarName="shared" localVarLevel="0" value="""#).text(), "of the suite");
+    assert!(matches!(given(r#"type="0" localVarName="none" localVarLevel="1" value="""#), Value::Empty));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_suite_has_variables_too() {
     let list = r#"<Variable Name="Shared" Type="Integer" Local="False"><DefValue IntValue="3" /></Variable><Variable Name="Text" Type="String" Local="False"><DefValue StrValue="a" /></Variable>"#;
@@ -512,7 +552,7 @@ fn a_suite_has_variables_too() {
     // What a project leaves in them is there for the next one.
     call("ProjectSuite.Variables.Shared := 9;").unwrap();
     assert_eq!(call("result := ProjectSuite.Variables.Shared;").unwrap(), "9");
-    assert_eq!(call("result := ProjectSuite.FileName;").unwrap(), suite.to_string_lossy());
+    assert_eq!(call("result := ProjectSuite.FileName;").unwrap(), suite.to_string_lossy().replace('/', "\\"));
     assert!(call("result := ProjectSuite.Path;").unwrap().ends_with("\\S\\"));
     // Those declared go first, in their order.
     assert_eq!(call("result := ProjectSuite.Variables.GetVariableName(1) + ProjectSuite.Variables.GetVariableType(0) + ProjectSuite.Variables.GetVariableType('new') + ProjectSuite.Variables.VariableCount;").unwrap(), "TextIntegerString3");
@@ -547,10 +587,16 @@ fn options_are_the_ones_of_the_help() {
 }
 
 /// Runs with orders: each one, when it is stopped, after looking at how it is.
-fn debugged(first: &str, orders: Vec<(&'static str, Box<dyn Fn(&crate::debug::Paused) + Send>)>, run: impl FnOnce(&mut Runtime)) {
+type Orders = Vec<(&'static str, Box<dyn Fn(&crate::debug::Paused) + Send>)>;
+
+fn debugged(first: &str, orders: Orders, run: impl FnOnce(&mut Runtime)) {
+    let rt = runtime(&[("U", "function g(n);\nvar k;\nbegin\n  k := n + 1;\n  if k > 5 then\n    result := k\n  else\n    result := 0;\nend;\nfunction f;\nbegin\n  result := g(2);\n  result := result + g(7);\nend;")]);
+    debugged_in(rt, first, orders, run)
+}
+
+fn debugged_in(mut rt: Runtime, first: &str, orders: Orders, run: impl FnOnce(&mut Runtime)) {
     let d = std::sync::Arc::new(crate::debug::Debugger::new());
     d.tell(Some(first));
-    let mut rt = runtime(&[("U", "function g(n);\nvar k;\nbegin\n  k := n + 1;\n  if k > 5 then\n    result := k\n  else\n    result := 0;\nend;\nfunction f;\nbegin\n  result := g(2);\n  result := result + g(7);\nend;")]);
     rt.debug = Some(d.clone());
     let other = std::thread::spawn(move || {
         let mut turn = 0;
@@ -577,6 +623,39 @@ fn debugged(first: &str, orders: Vec<(&'static str, Box<dyn Fn(&crate::debug::Pa
 }
 
 #[test]
+fn the_scripts_of_other_languages_stop_at_their_lines() {
+    let js = "function g(n) {\n  var k = 0, o = { a: [1] };\n  k = n + 1;\n  if (k > 5)\n    return k;\n  return 0;\n}\nfunction f() {\n  var r = g(2);\n  r = r + g(7);\n  return r;\n}";
+    let vb = "Function g(n)\r\n  Dim k, o\r\n  k = n + 1\r\n  If k > 5 Then\r\n    g = k : Exit Function\r\n  End If\r\n  g = 0\r\nEnd Function\r\nFunction f\r\n  r = g(2)\r\n  r = r + g(7)\r\n  f = r\r\nEnd Function";
+    for (file, code, [stop, second, last], (first, end)) in [("U.js", js, [3, 4, 6], (9, 11)), ("U.sj", js, [3, 4, 6], (9, 11)), ("U.svb", vb, [3, 4, 7], (10, 12))] {
+        let rt = runtime_of(&[(file, code)]);
+        let at = |lines: Vec<(&'static str, u32)>| Box::new(move |p: &crate::debug::Paused| {
+            assert_eq!(p.stack.iter().map(|x| (x.0.as_str(), x.1.clone().unwrap_err())).collect::<Vec<_>>(), lines);
+        });
+        let value = |p: &crate::debug::Paused, name: &str| p.values.iter().find(|v| v.name == name).map(|v| v.value.clone());
+        let bad = if file == "U.svb" { "eval\t1 +" } else { "eval\tnothing.x" };
+        debugged_in(rt, &format!("breaks\tline|U|{stop}"), vec![
+            ("over", at(vec![("U.f", first), ("U.g", stop)])),
+            ("set\tlocal\tk\t9", Box::new(move |p| {
+                assert_eq!((value(p, "n"), value(p, "k")), (Some("2".into()), Some("3".into())));
+                assert!(p.stack.last().unwrap().1 == Err(second) && (file == "U.svb" || file == "U.sj" || value(p, "o") == Some("{\"a\":[1]}".into())), "{:?}", p.values);
+            })),
+            ("set\tlocal\tk\tx", Box::new(move |p| assert!(value(p, "k") == Some("9".into()) && p.answer.is_none(), "{:?}", p.answer))),
+            ("eval\tk * 2", Box::new(|p| assert!(p.answer.as_ref().unwrap().1.contains("is not a whole number")))),
+            (bad, Box::new(|p| assert_eq!(p.answer, Some(("k * 2".into(), "18".into(), false))))),
+            ("eval\tk = 3", Box::new(|p| assert!(p.answer.as_ref().unwrap().2, "{:?}", p.answer))),
+            ("watch\tn + 100\tlost.x", Box::new(move |p| assert_eq!(value(p, "k"), Some("3".into())))),
+            ("watch", Box::new(|p| assert_eq!((p.values[0].scope, p.values[0].value.as_str(), p.values[1].kind), ("watch", "102", "error")))),
+            ("over", Box::new(|_| {})),
+            ("out", at(vec![("U.f", first), ("U.g", last)])),
+            ("over", at(vec![("U.f", first + 1)])),
+            // The next call stops where it was told to.
+            ("out", at(vec![("U.f", first + 1), ("U.g", stop)])),
+            ("go", at(vec![("U.f", end)])),
+        ], |rt| assert_eq!(rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).unwrap().text(), "8", "{file}"));
+    }
+}
+
+#[test]
 fn a_script_stops_at_its_lines() {
     let at = |lines: &'static [u32]| Box::new(move |p: &crate::debug::Paused| assert_eq!(p.stack.iter().map(|x| x.1.clone().unwrap_err()).collect::<Vec<_>>(), lines));
     let value = |p: &crate::debug::Paused, name: &str| p.values.iter().find(|v| v.name == name).unwrap().value.clone();
@@ -592,6 +671,12 @@ fn a_script_stops_at_its_lines() {
         let d = rt.debug.clone().unwrap();
         // Those that come after the last look.
         std::thread::spawn(move || {
+            // What is watched is only there in the last one. A busy computer takes longer than any fixed time.
+            let limit = std::time::Instant::now() + Duration::from_secs(20);
+            while !d.paused().is_some_and(|p| p.values.iter().any(|v| v.scope == "watch")) {
+                assert!(std::time::Instant::now() < limit);
+                std::thread::sleep(Duration::from_millis(2));
+            }
             std::thread::sleep(Duration::from_millis(400));
             d.tell(Some("out"));
         });
@@ -717,6 +802,101 @@ fn helpers_of_files() {
     std::fs::remove_dir_all(&home).unwrap();
 }
 
+/// The program knows of them as when somebody writes them, also the days that a month does not have and the first one that it takes.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
+fn counters_and_dates() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let mut program = std::process::Command::new(exe).arg("forms").spawn().unwrap();
+    let rt = runtime(&[("U", r"
+        procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
+        procedure Day(w, date, said);
+        begin
+          w.WinFormsObject('day').wDate := date;
+          Check(date, w.WinFormsObject('status').wText, 'Day: ' + said + ' 10:30'); Check('read', w.WinFormsObject('day').wDate, StrToDate(date));
+        end;
+        function f; var w;
+        begin
+          Sys.WaitProcess('openguitest-sample', 10000);
+          w := Sys.Process('openguitest-sample').WaitWindow('*', 'Sample (Forms)', 1, 10000);
+          w.WinFormsObject('count').wValue := 7;      Check('count', w.WinFormsObject('status').wText, 'Count: 7'); Check('its value', w.WinFormsObject('count').wValue, 7);
+          Day(w, '11/02/1999', '1999-02-11'); Day(w, '31/03/2020', '2020-03-31'); Day(w, '29/02/2024', '2024-02-29'); Day(w, '01/01/1990', '1990-01-01');
+          w.WinFormsObject('day').wTime := '08:15:00'; Check('time', w.WinFormsObject('status').wText, 'Day: 1990-01-01 08:15');
+        end;")]);
+    let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+    let _ = program.kill();
+    done.unwrap();
+}
+
+/// Both tests open the same program: one would use the window of the other.
+static SAMPLE_FX: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// A program with JavaFX, from its map and without it, and with its controls repeated, hidden and one inside another.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/fx.ps1"]
+fn a_program_with_javafx() {
+    const MAP: &str = r#"<Root><Nodes Name="NameMapping"><Children><Child Name="Sys" Key="{0}"><Children><Child Name="fx" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="javaw"/></Property></Properties><Children>
+        <Child Name="stage" Key="{2}"><Properties><Property Name="JavaFullClassName"><Value Value="javafx.stage.Stage"/></Property><Property Name="JavaFXObjectText"><Value Value="Sample*"/></Property></Properties><Children>
+        <Child Name="scene" Key="{3}"><Properties><Property Name="JavaFullClassName"><Value Value="javafx.scene.Scene"/></Property><Property Name="JavaFXObjectText"><Value Value=""/></Property></Properties><Children>
+        <Child Name="save" Key="{4}"><Properties><Property Name="JavaFXObjectName"><Value Value="save"/></Property></Properties></Child>
+        <Child Name="second" Key="{5}"><Properties><Property Name="JavaFullClassName"><Value Value="javafx.scene.control.Button"/></Property><Property Name="JavaFXObjectText"><Value Value="Add"/></Property><Property Name="JavaFXObjectIndex"><Value Value="2" Type="0"/></Property></Properties></Child>
+        <Child Name="late" Key="{7}"><Properties><Property Name="JavaFXObjectName"><Value Value="late"/></Property></Properties></Child>
+        <Child Name="nobody" Key="{6}"><Properties><Property Name="JavaFXObjectName"><Value Value="nobody"/></Property></Properties></Child>
+        </Children></Child></Children></Child></Children></Child></Children></Child></Children></Nodes>
+        <LogicalNodes Name="Aliases"><Child Name="Fx" Owner="{1}"><Child Name="Scene" Owner="{3}"><Child Name="Save" Owner="{4}"/><Child Name="Second" Owner="{5}"/><Child Name="Late" Owner="{7}"/><Child Name="Nobody" Owner="{6}"/></Child></Child></LogicalNodes></Root>"#;
+    const SCRIPT: &str = r"
+        procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
+        function f; var s, o, status, i;
+        begin
+          for i := 1 to 100 do if not Aliases.Fx.Scene.Exists then Delay(100);
+          s := Sys.Process('javaw').JavaFXObject('Stage', 'Sample (JavaFX)').JavaFXObject('Scene', '');
+          status := s.JavaFXObject('status');
+          Check('by the map', Aliases.Fx.Scene.Save.JavaFXObjectText, 'Save'); Check('not there', Aliases.Fx.Scene.Nobody.Exists, False);
+          Check('name', s.JavaFXObject('save').FullName, 'Sys.Process(''javaw'').JavaFXObject(''Stage'', ''Sample (JavaFX)'').JavaFXObject(''Scene'', '''').JavaFXObject(''save'')');
+          Check('the last of several', s.JavaFXObject('Button', 'Add').JavaFXObjectIndex, 3); Check('its name', s.JavaFXObject('Button', 'Add', 1).Name, 'JavaFXObject(''Button'', ''Add'', 1)');
+          Check('children', s.ChildCount, 24); Check('the first child', s.Child(0).JavaFXObjectName, 'tabs'); Check('inside', s.JavaFXObject('tabs').ChildCount, 4);
+          Check('parent', s.JavaFXObject('save').Parent.JavaClassName, 'Scene'); Check('class', s.JavaFXObject('save').JavaFullClassName, 'javafx.scene.control.Button');
+          Check('any depth', Sys.Process('javaw').FindChild('JavaFXObjectName', 'second', 20).JavaFXObjectText, 'In the second'); Check('one level', Sys.Process('javaw').FindChild('JavaFXObjectName', 'second').Exists, False);
+          Check('seen', s.JavaFXObject('save').VisibleOnScreen, True); Check('hidden', s.JavaFXObject('hidden').Visible, False);
+          Check('inside a hidden one', s.JavaFXObject('inside').Visible, True); Check('but not seen', s.JavaFXObject('inside').VisibleOnScreen, False); Check('off', s.JavaFXObject('off').Enabled, False);
+          Aliases.Fx.Scene.Second.ClickButton; Check('click', status.JavaFXObjectText, 'Add 2');
+          s.JavaFXObject('customer').SetText('Eva'); s.JavaFXObject('secret').Keys('Ab1ñ[BS]'); Aliases.Fx.Scene.Save.Click(3, 3); Check('texts', status.JavaFXObjectText, 'Saved: Eva/Ab1');
+          s.JavaFXObject('customer').Keys('[End]x[Home]y'); Check('keys', s.JavaFXObject('customer').wText, 'yEvax'); s.JavaFXObject('customer').Keys('^aLeo'); Check('all chosen', s.JavaFXObject('customer').wText, 'Leo');
+          s.JavaFXObject('twice').DblClick; Check('twice', status.JavaFXObjectText, 'Twice PRIMARY');
+          s.JavaFXObject('agree').ClickButton(cbChecked); Check('checked', s.JavaFXObject('agree').wState, 1); s.JavaFXObject('agree').ClickButton(cbChecked); Check('once', s.JavaFXObject('agree').wState, 1);
+          s.JavaFXObject('big').ClickButton; Check('radio', s.JavaFXObject('small').wChecked, False);
+          s.JavaFXObject('city').ClickItem('Madrid'); Check('combo', status.JavaFXObjectText, 'City: Madrid'); Check('its text', s.JavaFXObject('city').wText, 'Madrid'); Check('its item', s.JavaFXObject('city').wSelectedItem, 1);
+          s.JavaFXObject('colours').ClickItem('Blue'); Check('list', status.JavaFXObjectText, 'Colour: Blue'); s.JavaFXObject('colours').ClickItem(0); Check('by position', status.JavaFXObjectText, 'Colour: Red');
+          Check('items', s.JavaFXObject('colours').wItemCount, 3);
+          s.JavaFXObject('tabs').ClickTab('Second'); Check('tab', s.JavaFXObject('tabs').wFocusedTab, 1); Check('what it has', s.JavaFXObject('tabs').JavaFXObject('second').VisibleOnScreen, True);
+          Check('of Java', s.JavaFXObject('save').getStyleClass.toString, 'button'); Check('a method', s.JavaFXObject('save').lookup('.text').getText, 'Save');
+          s.JavaFXObject('window').ClickButton; o := Sys.Process('javaw').WaitJavaFXObject('Stage', 'Other', 5000); Check('another window', o.Exists, True);
+          o.JavaFXObject('Scene', '').JavaFXObject('close').ClickButton; Check('closed', Sys.Process('javaw').WaitJavaFXObject('Stage', 'Other', 0).Exists, False);
+          o := s.JavaFXObject('bar').JavaFXMenu; Check('menus', o.Count, 2); Check('its text', o.Items(0).Caption, '_File'); Check('its entries', o.Items(0).SubMenu.Count, 4); Check('off', o.Items(0).SubMenu.Items(3).Enabled, False);
+          Check('a line', o.Items(0).SubMenu.Items(2).IsSeparator, True); Check('without more', VarToStr(o.Items(0).SubMenu.Items(0).SubMenu), '');
+          o.Click('_File|_New'); Check('entry', status.JavaFXObjectText, 'Menu _New'); o.Click('_File|Recent|Two.txt'); Check('deeper', status.JavaFXObjectText, 'Menu Two.txt'); o.Click('[1]|[0]'); Check('by position', status.JavaFXObjectText, 'Menu Undo');
+          o.Click('Edit|Late|Just now'); Check('filled when it unfolds', status.JavaFXObjectText, 'Menu Just now');
+          i := ''; try o.Click('_File|Off'); except i := ExceptionMessage; end; Check('disabled', Pos('the menu item ''Off'' is disabled', i), 1);
+          i := ''; try o.Click('File|_New'); except i := ExceptionMessage; end; Check('as it is written', Pos('the menu has no ''File'': it has ''_File'', ''Edit''', i), 1);
+          o := s.JavaFXObject('said').JavaFXPopupMenu; o.Click('More|Deep'); Check('popup', status.JavaFXObjectText, 'Menu Deep'); o.Click('Bold'); Check('box', status.JavaFXObjectText, 'Bold true'); Check('checked', o.Items(3).Checked, True);
+          o.Check('Bold', True); Check('it was', o.Items(3).Checked, True); o.Check('Bold', False); Check('and not now', o.Items(3).Checked, False);
+          s.JavaFXObject('said').ClickR; s.JavaFXObject('said').JavaFXPopupMenu.Click('Copy it'); Check('open', status.JavaFXObjectText, 'Copied'); Check('closed again', Sys.Process('javaw').ChildCount, 1);
+          s.JavaFXObject('drop').ClickButton; s.JavaFXObject('drop').JavaFXPopupMenu.Click('Second'); Check('of a button', status.JavaFXObjectText, 'Menu Second'); Check('none', VarToStr(s.JavaFXObject('save').JavaFXPopupMenu), '');
+          Options.Run.Timeout := 5000; s.JavaFXObject('remake').ClickButton; Aliases.Fx.Scene.Late.ClickButton; Check('made again', status.JavaFXObjectText, 'Late');
+          s.JavaFXObject('slow').ClickButton; Check('busy', status.JavaFXObjectText, 'Slow done');
+          Sys.Process('javaw').Close; Check('ended', Sys.Process('javaw').Exists, False);
+        end;";
+    let find = |name: &str| std::env::current_exe().unwrap().ancestors().map(|f| f.join(name)).find(|f| f.is_file()).expect("fx.ps1");
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let java = std::fs::read_to_string(find("openguitest-fx.java")).unwrap();
+    let mut program = std::process::Command::new(java).args(std::fs::read_to_string(find("openguitest-fx.args")).unwrap().lines()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut rt = runtime(&[("U", SCRIPT)]);
+    rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
+    let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+    let _ = program.kill();
+    done.unwrap();
+}
+
 /// The same program made with WinForms and with WPF, used as somebody would without the mouse.
 #[test]
 #[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
@@ -765,6 +945,7 @@ fn programs_that_are_not_of_delphi() {
               Check('dialog', dlg.Exists, true);
               dlg.UIAObject('6').Click;            Check('answer', w.Status.WaitProperty('wText', 'Yes', 3000), true);
               Check('missing', w.UIAObject('nothing').Exists, false);
+              Check('waited', w.WaitUIAObject('nothing', 100).Exists, false); Check('there', w.WaitUIAObject('status', 3000).Exists, true);
               // In the same measures as the windows, whatever the scale of the screen: that is where the mouse goes.
               result := IntToStr(w.Save.Left) + ' ' + IntToStr(w.Save.Top) + ' ' + IntToStr(w.Save.Width);
             end;")]);
@@ -921,6 +1102,97 @@ fn what_is_done_with_other_programs_is_recorded() {
     }
 }
 
+/// The sample with JavaFX as the inspector shows it, and what is done with it told to the recorder, without the real mouse. What is recorded enters in a map, and the map finds it.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/fx.ps1"]
+fn a_program_with_javafx_is_inspected_and_recorded() {
+    use crate::inspect::Program;
+    use crate::record::{Raw, Recorder};
+    use openguitest_formats::{mapping, xml::{Doc, Edit}};
+    use serde_json::{Value as Json, json};
+    struct Open(std::process::Child);
+    impl Drop for Open {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn part<'a>(list: &'a Json, name: &str) -> Option<&'a Json> {
+        list.as_array()?.iter().find_map(|c| if c["name"] == name || c["text"] == name { Some(c) } else { part(&c["children"], name) })
+    }
+    let find = |name: &str| std::env::current_exe().unwrap().ancestors().map(|f| f.join(name)).find(|f| f.is_file()).expect("fx.ps1");
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let java = std::fs::read_to_string(find("openguitest-fx.java")).unwrap();
+    let open = Open(std::process::Command::new(java).args(std::fs::read_to_string(find("openguitest-fx.args")).unwrap().lines()).arg("top").stderr(std::process::Stdio::null()).spawn().unwrap());
+    let mut rt = runtime(&[("U", "procedure f(name, what, value); var c; begin c := Sys.Process('javaw').JavaFXObject('Stage', '*').JavaFXObject('Scene', '').JavaFXObject(name);
+        if what = 'click' then c.Click; if what = 'double' then c.DblClick; if what = 'menu' then c.ClickR; if what = 'pick' then c.JavaFXPopupMenu.Click(value); if what = 'bar' then c.JavaFXMenu.Click(value); if what = 'unfold' then c.Child(1).ClickButton; if what = 'choose' then c.ClickItem(value); if what = 'tab' then c.ClickTab(value); if what = 'write' then c.SetText(value); end;")]);
+    for _ in 0..100 {
+        if crate::java::seen_inside(open.0.id()) { break; }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    *rt.agent.borrow_mut() = Some(crate::agent::Agent::attach(open.0.id()).unwrap());
+    let act = |name: &str, what: &str, value: &str| {
+        let r = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::str(name), Value::str(what), Value::str(value)]);
+        assert!(r.is_ok(), "{name}: {:?}", r.err());
+    };
+    let done = crate::inspect::real(|| {
+        let mut eyes = crate::app::fx_look::Look::new(&rt);
+        let mut recorder = Recorder::default();
+        let tree = (0..50).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            eyes.answer(&json!({"do": "tree", "hidden": false})).ok().filter(|t| part(t, "save").is_some())
+        }).expect("no window");
+        // What is hidden is not there unless it is asked for, and what is inside a scene hangs from it.
+        assert!(part(&tree, "hidden").is_none() && part(&eyes.answer(&json!({"do": "tree", "hidden": true})).unwrap(), "hidden").is_some());
+        assert_eq!((&tree[0]["class"], &tree[0]["children"][0]["class"]), (&json!("Stage"), &json!("Scene")));
+        let save = part(&tree, "save").unwrap()["object"].clone();
+        let members = eyes.answer(&json!({"do": "members", "object": save})).unwrap();
+        let member = |n: &str| members.as_array().unwrap().iter().find(|m| m["name"] == n).unwrap_or_else(|| panic!("{n}")).clone();
+        assert_eq!((member("text")["value"].clone(), member("text")["writable"].clone(), member("JavaFXObjectName")["value"].clone(), member("fire")["kind"].clone()), (json!("Save"), json!(true), json!("save"), json!("method")));
+        assert_eq!(eyes.answer(&json!({"do": "get", "object": save, "member": "scene.root.visible"})).unwrap()["value"], "True");
+        assert!(eyes.answer(&json!({"do": "get", "object": save, "member": "fire"})).is_err());
+        assert!(eyes.answer(&json!({"do": "picture", "object": save})).unwrap()["png"].as_str().is_some_and(|p| p.starts_with("89504e47")));
+        // Where, and what the runner does meanwhile.
+        for (at, name, what, value) in [("customer", "customer", "click", ""), ("", "customer", "write", "Eva"), ("agree", "agree", "click", ""), ("city", "city", "choose", "Madrid"), ("Blue", "colours", "choose", "Blue"), ("Second", "tabs", "tab", "Second"),
+            ("big", "big", "click", ""), ("Add", "", "", ""), ("twice", "", "", ""), ("twice", "twice", "double", ""), ("said", "said", "menu", ""), ("Copy it", "said", "pick", "Copy it"), ("_File", "bar", "unfold", ""), ("_New", "bar", "bar", "_File|_New"), ("save", "save", "click", "")] {
+            let known = || std::sync::mpsc::sync_channel(1).0;
+            if at.is_empty() {
+                recorder.note(&mut eyes, Raw::Key { code: 0x41, scan: 0, known: known() });
+                act(name, what, value);
+                continue;
+            }
+            let tree = eyes.answer(&json!({"do": "tree"})).unwrap();
+            let c = part(&tree, at).unwrap_or_else(|| panic!("{at}"));
+            let n = |k: &str| c[k].as_i64().unwrap() as i32;
+            let (x, y) = (n("x") + n("width") / 2, n("y") + n("height") / 2);
+            recorder.note(&mut eyes, Raw::Down { x, y, right: false, known: known() });
+            if !name.is_empty() { act(name, what, value); }
+            recorder.note(&mut eyes, Raw::Up { x, y });
+        }
+        let tree = eyes.answer(&json!({"do": "tree"})).unwrap();
+        let c = part(&tree, "status").unwrap();
+        let n = |k: &str| c[k].as_i64().unwrap() as i32;
+        recorder.note(&mut eyes, Raw::Check { x: n("x") + 3, y: n("y") + 3 });
+        recorder.end(&mut eyes);
+        recorder.take(&mut eyes)
+    });
+    let mut map = Doc::create(std::path::Path::new("m.tcNM"));
+    map.apply(vec![Edit { range: 0..0, text: include_str!("../../formats/tests/fixture/Map.tcNM").into() }]).unwrap();
+    let mut n = 0;
+    let said: Vec<String> = done["steps"].as_array().unwrap().iter().map(|s| {
+        let chain: Vec<mapping::Control> = s["at"]["chain"].as_array().unwrap().iter().map(|c| mapping::Control { class: c["class"].as_str().unwrap().into(), name: c["name"].as_str().unwrap().into() }).collect();
+        let mapped = mapping::add(&map, "javaw", &chain, || { n += 1; format!("{{FX{n}}}") }).unwrap();
+        map.apply(mapped.edits).unwrap();
+        let args: Vec<String> = s["args"].as_array().unwrap().iter().filter(|a| !a[0].as_str().unwrap().starts_with("Client")).map(|a| a[1].to_string().replace('"', "")).collect();
+        format!("{} {} {}", mapped.alias.rsplit('.').next().unwrap(), s["step"].as_str().unwrap(), args.join(",")).trim().to_string()
+    }).collect();
+    assert_eq!(said, ["customer click", "customer write Eva", "agree check-box 1", "city choose Madrid", "colours choose Blue", "tabs tab Second", "big button", "buttonAdd button", "twice double-click", "said click", "said main-menu Copy it", "bar main-menu _File|_New", "save button", "status check-property JavaFXObjectText,Saved: Eva/"], "{}", done["missed"]);
+    // And back: the runner finds all of them by that map.
+    rt.project.map = map.read(|root, _| openguitest_formats::names::NameMap::load(root)).unwrap();
+    rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.stageSampleJavaFX.scene; result := s.customer.wText + s.buttonAdd.JavaFXObjectIndex + s.city.wText + s.big.JavaFXObjectText; end;").unwrap()));
+    assert_eq!(rt.call(&rt.find_routine(Some("v"), "f").unwrap(), vec![]).unwrap().text(), "Eva1MadridBig");
+}
+
 #[test]
 fn stored_files_are_compared_from_the_scripts() {
     let folder = std::env::temp_dir().join(format!("openguitest-kept-{}", std::process::id()));
@@ -964,7 +1236,7 @@ fn menus_checks_and_dialogs_are_recorded() {
     }
     let f = |path: &str| rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::str(path)]).map(|v| v.text());
     assert_eq!((f("File|New").unwrap(), f("File|More|Deep").unwrap(), f("Direct").unwrap()), ("New chosen".into(), "Deep chosen".into(), "Direct chosen".into()));
-    assert!(matches!(f("File|Off"), Err(Flow::Error(m)) if m.contains("deshabilitada")) && matches!(f("File|None"), Err(Flow::Error(m)) if m.contains("no tiene 'None'")));
+    assert!(matches!(f("File|Off"), Err(Flow::Error(m)) if m.contains("is disabled")) && matches!(f("File|None"), Err(Flow::Error(m)) if m.contains("'None'")));
 
     let known = || std::sync::mpsc::sync_channel(1).0;
     let said = |done: &serde_json::Value| done["steps"].as_array().unwrap().iter().map(|s| {

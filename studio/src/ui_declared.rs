@@ -86,7 +86,7 @@ impl Studio {
             ui.spacing_mut().item_spacing.x = 0.0;
             for (side, symbol, name) in list {
                 let current = self.side == side;
-                if theme::side(ui, symbol, &name, current) && self.commit() {
+                if theme::side(ui, symbol, &name, current) && self.set_aside() {
                     self.side = side;
                     self.declared_row = 0;
                     self.variable_uses = None;
@@ -116,7 +116,7 @@ impl Studio {
                 self.typing = None;
                 self.message = None;
             } else if r.lost_focus() {
-                self.commit();
+                self.set_aside();
             }
         }
         r.on_hover_text(t!("To change it, type the new one and Enter. It cannot be seen. It is stored in the project as TestComplete does"));
@@ -124,13 +124,13 @@ impl Studio {
 
     pub(super) fn project_variables(&mut self, ui: &mut Ui, p: usize) {
         let Some((name, file)) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)).map(|p| (p.name.clone(), p.path.clone())) else { return };
-        heading(ui, icon::PROJECT, look().warn, &name, self.session.is_modified(&file), |_| {});
+        heading(ui, icon::PROJECT, look().warn, &name, self.session.is_modified(&file), "", |_| {});
         self.declared_view(ui, &file, true);
     }
 
     pub(super) fn suite_variables(&mut self, ui: &mut Ui) {
         let Some((name, file)) = self.session.suite.as_ref().map(|s| (s.name.clone(), s.path.clone())) else { return };
-        heading(ui, icon::SUITE, look().accent, &name, self.session.is_modified(&file), |_| {});
+        heading(ui, icon::SUITE, look().accent, &name, self.session.is_modified(&file), "", |_| {});
         self.declared_view(ui, &file, true);
     }
 

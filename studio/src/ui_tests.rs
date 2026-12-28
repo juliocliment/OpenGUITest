@@ -18,6 +18,7 @@ const FILES: [(&str, &str); 11] = [
 ];
 
 struct Screen {
+    size: egui::Vec2,
     ctx: egui::Context,
     app: Studio,
     dir: PathBuf,
@@ -62,7 +63,7 @@ impl Screen {
         let mut settings = Settings::default();
         settings.runner = Some(dir.clone());
         let app = Studio::new(&ctx, settings, Some(dir.join("S/S.pjs")));
-        let mut s = Screen { ctx, app, dir, texts: vec![], time: 0.0, fresh: 0, orders: vec![] };
+        let mut s = Screen { size: vec2(1600.0, 900.0), ctx, app, dir, texts: vec![], time: 0.0, fresh: 0, orders: vec![] };
         s.app.open_nodes.extend([Node::Project(0), Node::Tests(0)]);
         // It takes room from the steps: only for its own test.
         s.app.recent.no_palette = true;
@@ -74,7 +75,7 @@ impl Screen {
     fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.1;
         let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0))), time: Some(self.time), focused: true, events,
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), focused: true, events,
             ..Default::default()
         };
         let mut output = self.ctx.run_ui(input, |ui| self.app.window(ui));
@@ -688,26 +689,26 @@ fn a_test_runs_from_its_menu() {
         s.frame(vec![]);
     };
     // On the tree, without opening it. There is no runner in the settings: it says so.
-    let at = s.texts.iter().find(|(t, r)| t == "First" && r.left() < 330.0).unwrap().1.center();
+    let at = s.texts.iter().find(|(t, r)| t == "First" && r.left() < 290.0).unwrap().1.center();
     secondary(&mut s, at);
     assert!(s.sees("Test nuevo con los mismos pasos…"));
     s.click("Ejecutar este test");
     s.frame(vec![]);
     assert!(s.sees("No se ha ejecutado") && s.app.chosen == Some(Chosen::Suite), "{:?}", s.app.message);
-    let at = s.texts.iter().find(|(t, r)| t == "P" && r.left() < 330.0).unwrap().1.center();
+    let at = s.texts.iter().find(|(t, r)| t == "P" && r.left() < 290.0).unwrap().1.center();
     secondary(&mut s, at);
     assert!(s.sees("Ejecutar este proyecto"));
     s.key(Key::Escape, Modifiers::NONE);
     // What is read only can be run, but not changed.
     s.lock();
-    let at = s.texts.iter().find(|(t, r)| t == "First" && r.left() < 330.0).unwrap().1.center();
+    let at = s.texts.iter().find(|(t, r)| t == "First" && r.left() < 290.0).unwrap().1.center();
     secondary(&mut s, at);
     assert!(s.sees("Ejecutar este test") && s.sees("no se puede cambiar") && !s.sees("Quitar del proyecto"), "{:?}", s.texts);
     s.key(Key::Escape, Modifiers::NONE);
     s.app.message = None;
     s.app.go_to("First", None);
     s.frame(vec![]);
-    s.click("Ejecutar este test");
+    s.click("Ejecutar lo último abierto");
     s.frame(vec![]);
     assert!(s.sees("No se ha ejecutado"));
 }
@@ -1002,10 +1003,12 @@ fn a_wrong_value_is_not_saved_and_is_not_lost_from_sight() {
     s.write("2000", "7x");
     s.click("Guardar");
     assert!(s.sees("tiene que ser un número entero") && s.sees("7x"));
-    // Another choice does not hide it.
-    s.click("KeywordTests   1");
+    // Something else can be seen meanwhile, and saving leads to it again.
     s.click("S");
-    assert!(s.sees("7x"));
+    assert!(!s.sees("7x") && s.app.half_typed());
+    s.click("Guardar");
+    s.frame(vec![]);
+    assert!(s.sees("7x") && s.sees("tiene que ser un número entero"));
     s.click("7x");
     s.key(Key::Escape, Modifiers::NONE);
     assert!(s.sees("2000") && !s.sees("7x"));
@@ -1291,6 +1294,8 @@ fn a_value_comes_from_a_new_variable() {
     let at = s.texts.iter().filter(|(t, r)| t == "123" && r.left() > 1200.0).map(|(_, r)| r.center()).next().unwrap();
     s.click_at(at);
     s.click("variable");
+    s.click("elige una variable");
+    s.click("espera");
     assert_eq!(told(&s), ["Esperar variable espera ms"]);
     s.click("Variables (1)");
     s.click("1 paso");
@@ -1372,7 +1377,7 @@ exit 0"#);
     s.key(Key::F5, Modifiers::NONE);
     let orders = |s: &Screen| {
         let folder = std::fs::read_dir(s.dir.join("results")).unwrap().next().unwrap().unwrap().path();
-        std::fs::read_to_string(folder.join("orders.txt")).unwrap_or_default().trim_start_matches('\u{feff}').lines().map(String::from).collect::<Vec<_>>()
+        std::fs::read_to_string(folder.join("orders.txt")).unwrap_or_default().trim_start_matches('\u{feff}').split_inclusive('\n').filter(|l| l.ends_with('\n')).map(str::trim_end).map(String::from).collect::<Vec<_>>()
     };
     let ordered = |s: &mut Screen, n: usize| {
         for _ in 0..200 {
@@ -1385,7 +1390,7 @@ exit 0"#);
         panic!("{:?}", orders(s));
     };
     assert_eq!(ordered(&mut s, 1), ["breaks\tstep|first|1"]);
-    let paused = |turn: u64, value: &str, answer: &str| format!(r#"{{"ended":false,"suite":"S · P","test":"First","number":1,"total":1,"passed":0,"failed":0,"action":"en pausa","action_seconds":0,"test_seconds":0,"total_seconds":1,"app_pid":0,"finished":[],"recent":[],
+    let paused = |turn: u64, value: &str, answer: &str| format!(r#"{{"program":"openguitest","ended":false,"suite":"S · P","test":"First","number":1,"total":1,"passed":0,"failed":0,"action":"en pausa","action_seconds":0,"test_seconds":0,"total_seconds":1,"app_pid":0,"finished":[],"recent":[],
         "paused":{{"turn":{turn},"stack":[{{"test":"First","step":[1]}}],"values":[{{"scope":"variable","name":"city","type":"texto","value":"{value}"}},{{"scope":"last","name":"LastResult","type":"vacío","value":""}}],"answer":{answer}}}}}"#);
     *status.lock().unwrap() = paused(1, "Alicante", "null");
     wait_for(&mut s, "En pausa en First");
@@ -1717,6 +1722,34 @@ fn an_error_of_a_long_log_is_brought_into_view() {
     assert!(seen(&s, "T60").is_some_and(|y| y > 200.0 && y < 700.0), "{:?}", seen(&s, "T60"));
 }
 
+/// Some other program has the port, and what it says looks like a run: it is not one, and the run is followed where it says.
+#[test]
+fn a_port_that_is_taken_does_not_stop_a_run() {
+    let mut s = Screen::new("taken");
+    // Kept, so that the other one is not the same.
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let elsewhere = held.local_addr().unwrap().port();
+    fake_runner(&mut s, &format!("[Console]::Error.WriteLine('status port: {elsewhere} (1 is taken by another program)'); while (-not (Test-Path \"$Resultados\\end.txt\")) {{ Start-Sleep -Milliseconds 50 }}; exit 0"));
+    let usual = s.app.running.test_setup.as_ref().unwrap().0;
+    fake_api(usual, std::sync::Arc::new(std::sync::Mutex::new(r#"{"ended":false,"suite":"Not ours","test":"Nothing","number":2,"total":5}"#.into())));
+    drop(held);
+    fake_api(elsewhere, std::sync::Arc::new(std::sync::Mutex::new(r#"{"program":"openguitest","ended":false,"suite":"S","test":"Followed","number":1,"total":1,"finished":[],"recent":[]}"#.into())));
+    s.click("Ejecutar");
+    s.click("Toda la suite");
+    wait_for(&mut s, "Followed");
+    assert!(!s.sees("Not ours"), "{:?}", s.texts);
+    let results = std::fs::read_dir(s.dir.join("results")).unwrap().flatten().next().unwrap().path();
+    std::fs::write(results.join("end.txt"), "").unwrap();
+    for _ in 0..200 {
+        s.frame(vec![]);
+        if s.app.running_end().is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("it does not end");
+}
+
 #[test]
 fn it_does_not_run_when_there_is_another_run() {
     use std::io::{Read, Write};
@@ -1728,7 +1761,7 @@ fn it_does_not_run_when_there_is_another_run() {
     std::thread::spawn(move || for mut c in other.incoming().flatten() {
         let mut asked = [0; 1024];
         let _ = c.read(&mut asked);
-        let body = r#"{"ended":false,"suite":"Another","test":"Long","number":2,"total":5,"finished":[],"recent":[]}"#;
+        let body = r#"{"program":"openguitest","ended":false,"suite":"Another","test":"Long","number":2,"total":5,"finished":[],"recent":[]}"#;
         let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
     });
     s.click("Ejecutar");
@@ -2279,7 +2312,7 @@ fn an_operation_is_dragged_from_the_bar_to_its_place() {
     let first = |s: &Screen| {
         let top = s.texts.iter().find(|t| t.0 == "Frequently Used").unwrap().1.bottom();
         let end = s.texts.iter().find(|t| t.0 == "Test Actions").unwrap().1.top();
-        let mut all: Vec<_> = s.texts.iter().filter(|t| t.1.left() > 330.0 && t.1.left() < 420.0 && t.0.is_ascii() && t.1.top() > top && t.1.bottom() < end).collect();
+        let mut all: Vec<_> = s.texts.iter().filter(|t| t.1.left() > 290.0 && t.1.left() < 420.0 && t.0.is_ascii() && t.1.top() > top && t.1.bottom() < end).collect();
         all.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
         all.iter().map(|t| t.0.clone()).collect::<Vec<_>>()
     };
@@ -2298,10 +2331,12 @@ fn an_operation_is_dragged_from_the_bar_to_its_place() {
         s.frame(vec![]);
     }
     assert!(s.sees("Append Log Folder") && s.sees("Delay") && !s.sees("Go to Label") && s.app.recent.folded_operations.as_ref().unwrap().join(",") == "Checkpoints,Statements,Performance,Data Access,Excel,Test Actions", "{:?}", s.app.recent.folded_operations);
+    // It would not be seen below the others.
+    s.click("Logging");
+    s.frame(vec![]);
     s.click("Excel");
     s.frame(vec![]);
     assert!(s.sees("Excel - Read Value"));
-    s.click("Logging");
     s.app.palette_search = "settext".into();
     s.frame(vec![]);
     assert!(s.sees("SetText") && !s.sees("Menu Action"));
@@ -2865,11 +2900,13 @@ fn the_keyboard_is_for_what_was_clicked_last() {
     assert!(s.app.session.suite.as_ref().unwrap().projects[0].keywords.iter().all(|k| k.name != "Helper") && file.is_file());
     s.key(Key::Z, Modifiers::CTRL);
     assert!(s.app.session.suite.as_ref().unwrap().projects[0].keywords.iter().any(|k| k.name == "Helper"));
-    // One of the plan is not taken out, and it is said.
+    // One of the plan is taken out of it too, and it is said before.
     in_tree(&mut s, "First");
     s.key(Key::Delete, Modifiers::NONE);
     s.frame(vec![]);
-    assert!(s.sees("está en la lista de ejecución") && s.app.removing.is_none(), "{:?}", s.texts);
+    assert!(s.sees("también de la lista de ejecución") && s.app.removing.is_some(), "{:?}", s.texts);
+    s.click("Cancelar");
+    in_tree(&mut s, "First");
     // And with a step clicked last, the step.
     let first = s.dir.join(FILES[3].0);
     let n = s.app.session.test(&first).unwrap().steps.len();
@@ -2909,8 +2946,8 @@ fn scripts_and_tables_that_nobody_uses_are_marked() {
     s.app.open_nodes.extend([Node::Parts(0, ListKind::Scripts), Node::Stores(0), Node::Parts(0, ListKind::Tables)]);
     known(&mut s);
     let marked = |s: &Screen, name: &str, tag: &str| {
-        let Some(row) = s.texts.iter().find(|(t, r)| t.trim_end_matches("  ●") == name && r.left() < 330.0) else { panic!("{name}: {:?}", s.texts) };
-        s.texts.iter().any(|(t, r)| t == tag && r.left() < 330.0 && (r.center().y - row.1.center().y).abs() < 5.0)
+        let Some(row) = s.texts.iter().find(|(t, r)| t.trim_end_matches("  ●") == name && r.left() < 290.0) else { panic!("{name}: {:?}", s.texts) };
+        s.texts.iter().any(|(t, r)| t == tag && r.left() < 290.0 && (r.center().y - row.1.center().y).abs() < 5.0)
     };
     assert!(marked(&s, "Lonely", "sin usar") && marked(&s, "Bills", "sin usar"), "{:?}", s.texts);
     // `Tools` has a name that is not declared, and that is more important.
@@ -3116,7 +3153,7 @@ fn a_script_is_edited_with_its_problems_and_its_uses() {
     s.frame(vec![]);
     assert!(s.sees("8: «lost» no está declarado en Broken") && s.sees("2 rutinas"), "{:?}", s.texts);
     // The line has a mark before its number, that says why.
-    let marks: Vec<Rect> = s.texts.iter().filter(|(t, r)| t == icon::ERROR && r.left() > 330.0 && r.left() < 420.0).map(|t| t.1).collect();
+    let marks: Vec<Rect> = s.texts.iter().filter(|(t, r)| t == icon::ERROR && r.left() > 290.0 && r.left() < 420.0).map(|t| t.1).collect();
     assert_eq!(marks.len(), 1, "{:?}", s.texts);
     let number = s.texts.iter().find(|(t, r)| t == "8" && (r.center().y - marks[0].center().y).abs() < 6.0).unwrap().1;
     assert!(marks[0].right() < number.left());
@@ -3289,7 +3326,7 @@ fn the_routines_of_a_script_are_folded() {
     let v = |s: &Screen| s.app.script.as_ref().map(|v| (v.text.clone(), v.folded.clone(), v.cursor)).unwrap();
     // The numbers of the lines that are seen.
     let lines = |s: &Screen| {
-        let left = s.texts.iter().find(|(t, r)| t == "1" && r.left() > 340.0 && r.top() > 180.0).unwrap().1.right();
+        let left = s.texts.iter().find(|(t, r)| t == "1" && r.left() > 300.0 && r.left() < 900.0 && r.top() > 180.0).unwrap().1.right();
         s.texts.iter().filter(|(_, r)| (r.right() - left).abs() < 3.0 && r.top() > 180.0).filter_map(|(t, _)| t.parse::<usize>().ok()).collect::<Vec<_>>()
     };
     let all: Vec<usize> = (1..=original.matches('\n').count() + 1).collect();
@@ -3403,6 +3440,44 @@ fn a_test_a_script_and_a_table_have_another_name() {
     s.key(Key::Z, Modifiers::CTRL);
     s.key(Key::S, Modifiers::CTRL);
     assert_eq!(everything(&s.dir), before);
+}
+
+#[test]
+fn a_new_script_says_its_language() {
+    use openguitest_studio::languages::Language;
+    let mut s = Screen::new("language");
+    // With tests, it is that of the project.
+    s.app.change_list(&Node::Parts(0, ListKind::Scripts), lists_ui::Change::NewPart(ListKind::Scripts));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("DelphiScript (.sd)") && s.sees("solo admite scripts de un lenguaje"), "{:?}", s.texts);
+    s.click("Cancelar");
+    // An empty project takes the one of its first script.
+    s.app.session.create_project(None, "Bare", None).unwrap();
+    let before = everything(&s.dir);
+    s.app.change_list(&Node::Parts(1, ListKind::Scripts), lists_ui::Change::NewPart(ListKind::Scripts));
+    s.frame(vec![]);
+    s.frame(vec![Event::Text("Fresh".into())]);
+    assert!(s.sees("Será el lenguaje de todo el proyecto"), "{:?}", s.texts);
+    s.click("DelphiScript (.sd)");
+    s.frame(vec![]);
+    s.click("JavaScript (.js)");
+    s.frame(vec![]);
+    s.click("Crear");
+    s.frame(vec![]);
+    let project = |s: &Screen| s.app.session.suite.as_ref().unwrap().projects[1].clone();
+    assert_eq!((project(&s).language, project(&s).scripts[0].path.extension().unwrap().to_str().unwrap().to_string()), (Some(Language::JavaScript), "js".into()), "{:?}", s.app.message);
+    assert!(s.app.script.as_ref().unwrap().text.starts_with("function Main()"));
+    // Both things are undone together.
+    s.app.session.undo();
+    assert!(project(&s).language.is_none() && project(&s).scripts.is_empty());
+    s.app.session.redo();
+    s.key(Key::S, Modifiers::CTRL);
+    assert!(everything(&s.dir) != before && std::fs::read_to_string(project(&s).path).unwrap().contains(Language::id(Some(Language::JavaScript))));
+    // And one that is created says its own.
+    let file = s.app.session.create_project_in(None, "Snake", None, Some(Language::Python)).unwrap();
+    assert!(std::fs::read_to_string(file).unwrap().contains(Language::id(Some(Language::Python))));
+    assert!(s.app.session.create_script_in(0, "Other", &s.dir.join("P/Script"), Some(Language::Python)).unwrap_err().contains("Python"));
 }
 
 #[test]
@@ -4201,10 +4276,10 @@ fn the_bar_runs_what_was_opened_last() {
     s.frame(vec![]);
     assert!(s.sees("Toda la suite") && s.sees("Si falla un test") && !s.sees("Abrir la aplicación"));
     s.key(Key::Escape, Modifiers::NONE);
-    s.click("Tema claro");
-    assert!(s.app.is_light());
-    // Closing asks when something would be lost.
+    // Closing, from the list of the suites, asks when something would be lost.
     s.app.session.set(&Place::ItemEnabled(0, vec![0, 0]), "False").unwrap();
+    s.frame(vec![]);
+    s.click_first("S");
     s.frame(vec![]);
     s.click("Cerrar la suite");
     s.frame(vec![]);
@@ -4602,6 +4677,261 @@ fn data_are_asked_for_and_their_columns_are_chosen() {
     assert!(s.sees("Color de la letra") && s.sees("Black"), "{:?}", s.texts);
 }
 
+/// In the plan and in the steps that call a test, a value that is the default of its parameter is told from another one, and can be the default again.
+#[test]
+fn values_by_default_are_told_apart() {
+    let mut s = Screen::new("bydefault");
+    let test = s.dir.join(FILES[3].0);
+    s.app.session.open_test(&test).unwrap();
+    s.app.session.add_parameter(&test, "Plate", Type::Text).unwrap();
+    let n = s.app.session.declared(&test, false).unwrap().len() - 1;
+    let default = |s: &mut Screen, v: &str| s.app.session.set(&Place::Parameter(test.clone(), n), v).unwrap();
+    default(&mut s, "AAA");
+    let path = {
+        let p = &s.app.session.suite.as_ref().unwrap().projects[0];
+        p.entries_of(p.keywords.iter().find(|k| k.name == "First").unwrap())[0].clone()
+    };
+    let place = Place::ItemParameter(0, path.clone(), n);
+    s.app.session.set(&place, "AAA").unwrap();
+    s.app.choose(Chosen::Item(0, path));
+    // It is looked at apart.
+    let look = |s: &mut Screen| for _ in 0..20 {
+        s.frame(vec![]);
+        s.app.defaults.wait_and_keep();
+        // A change is looked at when no other one follows it.
+        std::thread::sleep(std::time::Duration::from_millis(45));
+    };
+    look(&mut s);
+    // As in the forms of the web: seen while nobody is in the box, and gone when somebody is. Escape leaves it as it was.
+    let value = |s: &Screen| s.app.session.field(&place).unwrap().value.clone();
+    let back = |s: &Screen| s.ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique(("tool", "Volver al valor por defecto".to_string()))));
+    let outside = egui::pos2(700.0, 700.0);
+    // The other parameter has one of its own.
+    let crosses = |s: &Screen| s.texts.iter().filter(|t| t.0 == icon::CLOSE && t.1.left() > 1300.0).count();
+    assert!(s.sees("AAA") && s.sees("abc") && s.sees("Plate *") && crosses(&s) == 1, "{:?}", s.texts);
+    let field = |s: &Screen| s.texts.iter().rev().find(|t| t.0 == "AAA" && t.1.left() > 1200.0).unwrap().1.center();
+    let at = field(&s);
+    s.click_at(at);
+    assert!(!s.texts.iter().any(|t| t.0 == "AAA" && t.1.left() > 1200.0), "{:?}", s.texts);
+    s.key(Key::Escape, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(value(&s) == "AAA" && field(&s) == at && !s.app.half_typed());
+    // Something typed is another value, and the cross puts the default again.
+    s.click_at(at);
+    s.frame(vec![Event::Text("BBB".into())]);
+    s.key(Key::Enter, Modifiers::NONE);
+    look(&mut s);
+    assert!(value(&s) == "BBB" && crosses(&s) == 2 && !s.sees("Plate *"));
+    // Another default in the test is seen here too.
+    default(&mut s, "CCC");
+    look(&mut s);
+    let cross = back(&s).unwrap().center();
+    s.click_at(cross);
+    assert_eq!(value(&s), "CCC");
+    // Empty is a value too: it is what is left in the box, and has its cross.
+    s.frame(vec![]);
+    s.click_at(at);
+    s.click_at(outside);
+    look(&mut s);
+    assert!(value(&s).is_empty() && crosses(&s) == 2);
+    // A tab that nobody would see is not the same.
+    default(&mut s, "CCC\t");
+    s.app.session.set(&place, "CCC").unwrap();
+    look(&mut s);
+    let cross = back(&s).unwrap().center();
+    s.click_at(cross);
+    assert_eq!(value(&s), "CCC\t");
+    look(&mut s);
+    assert!(s.sees("CCC→"), "{:?}", s.texts);
+}
+
+#[test]
+fn what_is_not_seen_of_a_value_is_marked() {
+    for (t, seen) in [("a b", "a b"), ("a\t", "a→"), ("  a ", "··a·"), ("a\r\nb", "a¶b"), ("  ", "··"), ("", "")] {
+        assert_eq!(with_marks(t), seen);
+    }
+}
+
+/// A test that runs is taken out of its project and of the plan at once, after asking; its file, only when it is asked for, and when it is saved.
+#[test]
+fn a_test_is_taken_out_with_its_entries() {
+    let mut s = Screen::new("takeout");
+    s.app.session.create_test(0, "Caller", &s.dir.join("P/K"), None, None).unwrap();
+    let caller = s.app.session.suite.as_ref().unwrap().projects[0].keywords.iter().position(|k| k.name == "Caller").unwrap();
+    let file = s.app.session.suite.as_ref().unwrap().projects[0].keywords[caller].path.clone();
+    let call = openguitest_studio::steps::call_test("First", &[]);
+    s.app.session.open_test(&file).unwrap();
+    s.app.session.insert_steps(&file, &[], 0, &call).unwrap();
+    let first = |s: &Screen| s.app.session.suite.as_ref().unwrap().projects[0].keywords.iter().position(|k| k.name == "First");
+    let runs = |s: &Screen| {
+        let p = &s.app.session.suite.as_ref().unwrap().projects[0];
+        p.keywords.iter().find(|k| k.name == "First").map_or(0, |k| p.entries_of(k).len())
+    };
+    let (i, before) = (first(&s).unwrap(), runs(&s));
+    assert!(before > 0);
+    s.app.ask_to_remove(Node::Keyword(0, i));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("también de la lista de ejecución") && s.sees("Caller") && s.sees("Eliminar también el archivo"), "{:?} {:?}", s.app.message, s.texts.iter().rev().take(12).collect::<Vec<_>>());
+    s.click("Cancelar");
+    assert_eq!((first(&s), runs(&s)), (Some(i), before));
+    s.app.ask_to_remove(Node::Keyword(0, i));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Quitar");
+    assert!(first(&s).is_none(), "{:?}", s.app.message);
+    // One change: it comes back with all its entries.
+    s.app.travel(true);
+    assert_eq!((first(&s), runs(&s)), (Some(i), before));
+    // To the Recycle Bin, once it is saved; undone before, it stays.
+    let own = s.dir.join(FILES[3].0);
+    s.app.ask_to_remove(Node::Keyword(0, i));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Eliminar también el archivo");
+    assert!(own.is_file() && first(&s).is_none());
+    s.app.travel(true);
+    s.app.save_all(None);
+    assert!(own.is_file() && runs(&s) == before);
+    s.app.ask_to_remove(Node::Keyword(0, first(&s).unwrap()));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Eliminar también el archivo");
+    s.app.save_all(None);
+    assert!(!own.exists() && !std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap().contains("First"), "{:?}", s.app.message);
+}
+
+/// Its braces are not comments, nothing of it is taken for an error, and it is saved as it is.
+#[test]
+fn a_script_of_another_language_is_edited() {
+    let mut s = Screen::new("jscript");
+    let (list, file) = (s.dir.join("P/Script/Script.tcScript"), s.dir.join("P/Script/Js.sj"));
+    let text = std::fs::read_to_string(&list).unwrap().replace("</children>", "<child name=\"Js\" key=\"{J}\" path=\"Js.sj\" /></children>");
+    std::fs::write(&list, text).unwrap();
+    std::fs::write(&file, "//USEUNIT More\nfunction Main() {\n  return More.Other();\n}\n").unwrap();
+    let suite = s.dir.join("S/S.pjs");
+    s.app.open_suite(&suite);
+    s.app.show_script(0, &file);
+    s.frame(vec![]);
+    let v = s.app.script.as_ref().expect("it opens");
+    assert!(v.problems.is_empty() && v.routines.iter().map(|r| r.name.as_str()).eq(["Main"]), "{:?}", v.problems);
+    assert!(s.app.session.troubles().iter().all(|t| t.name != "Js"));
+    s.app.session.set_script(&file, "function Main() {}\n").unwrap();
+    s.app.session.save_all().unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "function Main() {}\n");
+}
+
+/// All that has not been saved is lost, after asking, and what was being seen is still there.
+#[test]
+fn all_the_changes_are_discarded() {
+    let mut s = Screen::new("discard");
+    s.click("First");
+    let test = s.app.test.clone().unwrap().0;
+    let steps = s.app.session.test(&test).unwrap().count();
+    s.app.ask_to_discard();
+    assert!(s.app.ask.is_none() && s.app.message.as_ref().unwrap().1.contains("No hay cambios"));
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("comment"));
+    s.app.session.create_test(0, "NewOne", &s.dir.join("P/K"), None, None).unwrap();
+    s.app.step = Some(vec![0]);
+    s.app.ask_to_discard();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("¿Descartar todos los cambios?") && s.sees("First.tcKDTest"), "{:?}", s.texts);
+    s.click("Cancelar");
+    assert_eq!(s.app.session.test(&test).unwrap().count(), steps + 1);
+    s.app.ask_to_discard();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Descartar los cambios");
+    s.frame(vec![]);
+    assert!(s.app.session.modified().is_empty() && s.app.session.test(&test).unwrap().count() == steps && !s.app.session.can_undo());
+    assert!(s.app.test.as_ref().unwrap().0 == test && s.app.step == Some(vec![0]) && !s.sees("NewOne"), "{:?} {:?}", s.app.test, s.app.step);
+}
+
+/// The guides are read inside, also where there is only the program.
+#[test]
+fn the_guides_are_read_in_a_window() {
+    let mut s = Screen::new("guide");
+    s.app.open_guide(0);
+    for _ in 0..3 {
+        s.frame(vec![]);
+    }
+    assert!(s.sees("Guía de uso") && s.sees("Solo está en inglés"), "{:?}", s.texts);
+    s.click("Comparación con TestComplete");
+    s.frame(vec![]);
+    assert!(s.sees("Technologies") && s.sees("Steps: running them"), "{:?}", s.texts);
+    // From the index, a title far below.
+    assert!(!s.sees("aqConvert"));
+    s.click("Scripts");
+    // It moves there little by little.
+    for _ in 0..30 {
+        s.frame(vec![]);
+    }
+    assert!(s.sees("aqConvert"), "{:?}", s.texts);
+    s.key(Key::Escape, Modifiers::NONE);
+    assert!(s.app.reading.is_none());
+}
+
+/// A code that is not finished goes on in its step, and only stops what needs it to be right.
+#[test]
+fn what_is_half_typed_does_not_stop_the_rest() {
+    let mut s = Screen::new("half");
+    s.click("First");
+    let test = s.app.test.clone().unwrap().0;
+    let add = |s: &mut Screen, id: &'static str| {
+        s.app.run(&s.ctx.clone(), steps_ui::Action::Add(id));
+        s.frame(vec![]);
+        s.app.step.clone().unwrap()
+    };
+    let at = add(&mut s, "code");
+    s.app.session.set(&Place::Step(test.clone(), at.clone(), 0), "Log.Message('a')").unwrap();
+    s.frame(vec![]);
+    // In its form: the table of the steps has the same text.
+    let write = |s: &mut Screen, old: &str, new: &str| {
+        let at = s.texts.iter().find(|t| t.0 == old && t.1.left() > 1180.0).unwrap_or_else(|| panic!("{old}: {:?}", s.texts)).1.center();
+        s.click_at(at);
+        s.key(Key::A, Modifiers::COMMAND);
+        s.frame(vec![Event::Text(new.into())]);
+        s.frame(vec![]);
+    };
+    write(&mut s, "Log.Message('a')", "Sys.WaitProcess(");
+    // Another step, added above while it is half typed.
+    s.app.step = Some(vec![0]);
+    s.app.anchor = None;
+    assert!(s.app.ready_to(&steps_ui::Action::Add("comment")));
+    assert_eq!(s.app.drafts.iter().map(|d| d.text.as_str()).collect::<Vec<_>>(), ["Sys.WaitProcess("], "{:?} {:?}", s.app.typing.as_ref().map(|t| &t.text), s.app.session.field(&Place::Step(test.clone(), at.clone(), 0)));
+    add(&mut s, "comment");
+    let moved = vec![at[0] + 1];
+    assert!(matches!(&s.app.drafts[0].place, Place::Step(_, p, _) if *p == moved), "{:?}", s.app.drafts[0].place);
+    assert!(s.app.problem(&test, &moved).unwrap().1.contains("falta cerrar"));
+    // The window that adds things to a project is opened.
+    assert!(s.app.ready_for(&lists_ui::Change::New) && s.app.message.is_none());
+    // Something else is seen, and saving leads to it.
+    s.app.choose(Chosen::Suite);
+    s.frame(vec![]);
+    assert!(s.app.test.is_none());
+    s.app.save_all(None);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.app.step == Some(moved.clone()) && s.sees("Sys.WaitProcess(") && s.sees("falta cerrar"), "{:?} {:?}", s.app.step, s.texts);
+    assert!(s.app.message.as_ref().is_some_and(|m| !m.0) && !std::fs::read_to_string(&test).unwrap().contains("WaitProcess"));
+    // Moving steps waits for it, and once it is right all is saved.
+    assert!(!s.app.ready_to(&steps_ui::Action::Up));
+    write(&mut s, "Sys.WaitProcess(", "Sys.WaitProcess('App', 5)");
+    s.app.save_all(None);
+    let text = std::fs::read_to_string(&test).unwrap();
+    assert!(text.contains("Sys.WaitProcess(&apos;App&apos;, 5)") && !s.app.half_typed(), "{:?}", s.app.message);
+    // Esc leaves what there was.
+    s.frame(vec![]);
+    write(&mut s, "Sys.WaitProcess('App', 5)", "Sys.(");
+    assert!(s.app.set_aside());
+    s.frame(vec![]);
+    s.click("Sys.(");
+    s.key(Key::Escape, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(!s.app.half_typed() && s.sees("Sys.WaitProcess('App', 5)"), "{:?}", s.texts);
+}
+
 /// A program is asked something else, and goes on being the same one.
 #[test]
 fn a_step_on_a_process_asks_another_thing() {
@@ -4632,11 +4962,12 @@ fn variables_of_the_project_and_the_suite_are_chosen() {
     s.click("First");
     let test = s.app.test.clone().unwrap().0;
     let (project, suite) = (s.dir.join("P/P.mds"), s.dir.join("S/S.pjs"));
-    // Without any, it is said where they are made.
+    // Without any, there is nothing to choose, and nothing changes.
     s.click("Esperar 2 s");
     s.click("123");
     s.click("variable del proyecto");
-    assert!(s.app.message.as_ref().is_some_and(|m| m.1.contains("el proyecto no tiene variables")), "{:?}", s.app.message);
+    assert!(s.sees("sin variables") && s.app.message.is_none(), "{:?}", s.app.message);
+    s.click("Dejarlo como estaba");
     for name in ["One", "Two"] {
         s.app.session.add_variable(&project, name, Type::Int).unwrap();
     }
@@ -4644,12 +4975,16 @@ fn variables_of_the_project_and_the_suite_are_chosen() {
     s.frame(vec![]);
     s.click("123");
     s.click("variable del proyecto");
+    s.click("elige una variable");
+    s.click("One");
     s.click("One");
     s.click("Two");
     let first = |s: &Screen| s.app.session.test(&test).unwrap().steps[0].fields[0].clone();
     assert_eq!((first(&s).value.as_str(), first(&s).of_project), ("Two", true), "{:?}", s.app.message);
     s.click("v. proy.");
     s.click("variable de la suite");
+    s.click("elige una variable");
+    s.click("Shared");
     assert_eq!((first(&s).value.as_str(), first(&s).of_suite), ("Shared", true));
     // Where a step leaves something is only a variable, of one place or another.
     s.app.session.add_variable(&test, "own", Type::Text).unwrap();
@@ -4880,11 +5215,11 @@ fn all_the_settings_are_in_a_window() {
     s.frame(vec![]);
     assert!(s.app.is_light() && s.app.recent.phrases);
     assert_eq!(read(&own), "; mine\r\n[Editor]\r\nsteps=sentences\r\ntheme=light\r\n");
-    s.click("Panel de valores a la derecha");
+    s.click("Valores siempre a la vista");
     s.frame(vec![]);
     assert!(s.app.recent.no_values && read(&own).contains("values=no"));
     // And leaves no trace when it is as usual again.
-    s.click("Panel de valores a la derecha");
+    s.click("Valores siempre a la vista");
     s.frame(vec![]);
     assert!(!s.app.recent.no_values && !read(&own).contains("values="));
     // Those of the runner go to its file. A number is written when it is left, and a wrong one is said.
@@ -4996,4 +5331,284 @@ fn a_later_version_is_said() {
     s.app.updates.own = "0.1.0";
     s.frame(vec![]);
     assert!(!s.sees("Hay una versión nueva"));
+}
+
+#[test]
+fn the_columns_of_the_left_are_put_away_and_unfold() {
+    let mut s = Screen::new("drawers");
+    s.app.recent.no_palette = false;
+    s.click("First");
+    s.frame(vec![]);
+    let steps = |s: &Screen| s.texts.iter().find(|t| t.0 == "Objeto").unwrap().1.left();
+    let wide = steps(&s);
+    s.click("Ocultar los proyectos");
+    s.click("Ocultar las operaciones");
+    s.frame(vec![]);
+    assert!(s.app.recent.no_projects && s.app.recent.no_palette && steps(&s) < wide - 400.0, "{wide} {}", steps(&s));
+    assert!(!s.sees("KeywordTests") && !s.sees("Test Actions") && s.sees("Proyectos") && s.sees("Operaciones"));
+    // Over the rest, that does not move; choosing something in it does not close it, and going to the rest does.
+    let narrow = steps(&s);
+    s.click("Proyectos");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("KeywordTests") && steps(&s) == narrow, "{:?}", s.texts);
+    s.click("KeywordTests   1");
+    assert!(s.app.drawers.open.is_some());
+    s.click_at(egui::pos2(900.0, 500.0));
+    s.frame(vec![]);
+    assert!(s.app.drawers.open.is_none() && !s.sees("KeywordTests"));
+    // An operation is dragged from there to its place.
+    let file = s.app.test.clone().unwrap().0;
+    let before = s.app.session.test(&file).unwrap().steps.len();
+    s.click("Operaciones");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let from = s.texts.iter().find(|t| t.0 == "Run Code Snippet").unwrap().1.center();
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    s.frame(vec![Event::PointerMoved(from)]);
+    s.frame(vec![button(from, true)]);
+    let to = egui::pos2(steps(&s) + 60.0, 600.0);
+    s.frame(vec![Event::PointerMoved(from + vec2(20.0, 0.0))]);
+    s.frame(vec![Event::PointerMoved(to)]);
+    assert!(s.app.drawers.open.is_none());
+    s.frame(vec![Event::PointerMoved(to)]);
+    s.frame(vec![button(to, false)]);
+    s.frame(vec![]);
+    assert_eq!(s.app.session.test(&file).unwrap().steps.len(), before + 1);
+    // Fixed again, with its pin and with the keyboard.
+    s.click("Operaciones");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Dejarlo fijo");
+    s.frame(vec![Event::Key { key: egui::Key::B, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::CTRL }]);
+    s.frame(vec![]);
+    assert!(!s.app.recent.no_projects && !s.app.recent.no_palette && steps(&s) == wide);
+}
+
+#[test]
+fn the_description_is_hidden_and_a_new_step_stands_out() {
+    let mut s = Screen::new("described");
+    s.click("First");
+    s.frame(vec![]);
+    assert!(s.sees("Descripción") && s.fresh == 0);
+    s.click("Ocultar la descripción");
+    s.frame(vec![]);
+    assert!(s.app.recent.no_description && !s.sees("Descripción") && s.sees("Operación"));
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("comment"));
+    s.frame(vec![]);
+    assert_eq!(s.fresh, 1);
+    for _ in 0..35 {
+        s.frame(vec![]);
+    }
+    assert_eq!(s.fresh, 0);
+}
+
+#[test]
+fn the_values_are_put_away_and_unfold() {
+    let mut s = Screen::new("valuesaway");
+    s.click("First");
+    s.click("Delay");
+    s.frame(vec![]);
+    s.click("Ocultar los valores");
+    s.frame(vec![]);
+    assert!(s.app.recent.no_values && !s.sees("Tipo de acción") && s.sees("Valores"));
+    // From its strip, and with a double click on the step.
+    s.click("Valores");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Tipo de acción"), "{:?}", s.texts);
+    s.click_at(egui::pos2(900.0, 600.0));
+    s.frame(vec![]);
+    assert!(!s.sees("Tipo de acción"));
+    for _ in 0..10 {
+        s.frame(vec![]);
+    }
+    let at = s.texts.iter().rev().find(|t| t.0 == "Delay").unwrap().1.center();
+    s.frame(vec![Event::PointerMoved(at)]);
+    for pressed in [true, false, true, false] {
+        s.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+    }
+    s.time += 1.0;
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.app.drawers.open == Some(Drawer::Values) && s.sees("Tipo de acción"));
+    // What was being typed is kept when it folds.
+    let (file, _) = s.app.test.clone().unwrap();
+    let step = s.app.step.clone().unwrap();
+    let place = Place::Step(file, step, 0);
+    let text = s.app.session.field(&place).unwrap().value.clone();
+    s.app.typing = Some(Typing { place: place.clone(), text: "4321".into(), error: None });
+    s.click_at(egui::pos2(900.0, 600.0));
+    s.frame(vec![]);
+    assert!(s.app.drawers.open.is_none() && s.app.typing.is_none() && text != "4321");
+    assert_eq!(s.app.session.field(&place).unwrap().value, "4321");
+}
+
+#[test]
+fn nothing_is_over_anything_in_a_narrow_window() {
+    let mut s = Screen::new("narrow");
+    s.app.choose(Chosen::Project(0));
+    let long = "Project_WithAVeryLongNameIndeed";
+    {
+        let suite = s.app.session.suite.as_mut().unwrap();
+        suite.name = "Suite_WithALongName".into();
+        suite.projects[0].name = long.into();
+    }
+    let mut seen = [false; 3];
+    for (width, height) in (820..=1700).step_by(20).flat_map(|w| [(w, 600.0), (w, 900.0)]) {
+        s.size = vec2(width as f32, height);
+        s.frame(vec![]);
+        s.frame(vec![]);
+        let mut bar: Vec<_> = s.texts.iter().filter(|t| t.1.top() > 36.0 && t.1.bottom() < 70.0).cloned().collect();
+        bar.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+        for two in bar.windows(2) {
+            assert!(two[0].1.right() <= two[1].1.left(), "{width}: {two:?}");
+        }
+        seen[0] |= !bar.iter().any(|t| t.0 == "Abrir");
+        seen[1] |= bar.iter().any(|t| t.0 == long);
+        // The name in the middle, and how many run.
+        let name = s.texts.iter().find(|t| t.1.top() > 100.0 && t.1.top() < 131.0 && (310.0..width as f32 - 372.0).contains(&t.1.left()) && !t.0.ends_with("ejecutan") && t.0.starts_with(|c| c < '\u{E000}')).unwrap_or_else(|| panic!("{width}: {:?}", s.texts)).1;
+        let about = s.texts.iter().find(|t| t.0.ends_with("se ejecutan")).map(|t| t.1);
+        assert!(about.is_none_or(|a| name.right() < a.left()), "{width}: {name:?} {about:?}");
+        seen[2] |= about.is_some();
+        // The names of the columns, that are on the same line.
+        let line = s.texts.iter().find(|t| t.0 == "Se ejecuta").unwrap().1.center().y;
+        let mut names: Vec<_> = s.texts.iter().filter(|t| (t.1.center().y - line).abs() < 4.0 && (310.0..width as f32 - 372.0).contains(&t.1.left())).cloned().collect();
+        names.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+        for two in names.windows(2) {
+            assert!(two[0].1.right() <= two[1].1.left(), "{width}: {two:?}");
+        }
+    }
+    // Both ways have been seen.
+    assert_eq!(seen, [true; 3]);
+}
+
+/// What is written is what TestComplete 15.86 writes.
+#[test]
+fn a_parameter_of_the_plan_takes_a_variable() {
+    let mut s = Screen::new("planned");
+    let (test, project, suite) = (s.dir.join(FILES[3].0), s.dir.join(FILES[1].0), s.dir.join(FILES[0].0));
+    s.app.session.open_test(&test).unwrap();
+    s.app.session.add_parameter(&test, "Ratio", Type::Float).unwrap();
+    s.app.session.add_variable(&project, "Total", Type::Text).unwrap();
+    s.app.session.add_variable(&project, "Other", Type::Int).unwrap();
+    s.app.session.add_variable(&suite, "Shared", Type::Text).unwrap();
+    let place = |i| Place::ItemParameter(0, vec![0, 0], i);
+    s.app.choose(Chosen::Item(0, vec![0, 0]));
+    for _ in 0..20 {
+        s.frame(vec![]);
+        s.app.defaults.wait_and_keep();
+        std::thread::sleep(std::time::Duration::from_millis(45));
+    }
+    // Its kind is the button of its origin.
+    s.click("abc");
+    s.frame(vec![]);
+    s.click("variable del proyecto");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.app.session.field(&place(0)).unwrap().source() == Some(Source::Text));
+    s.click("elige una variable");
+    s.frame(vec![]);
+    s.click("Total");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let field = |s: &Screen, i| s.app.session.field(&place(i)).map(|f| (f.source(), f.value.clone())).unwrap();
+    assert_eq!(field(&s, 0), (Some(Source::ProjectVariable), "Total".to_string()), "{:?}", s.app.message);
+    assert!(s.sees("v. proy.") && s.sees("who") && !s.sees("who *"), "{:?}", s.texts);
+    s.app.session.assign(&place(1), Source::SuiteVariable, "Shared").unwrap();
+    s.app.session.save_all().unwrap();
+    assert!(s.file(1).contains(r#"<param0 name="who" type="1" localVarName="Total" localVarLevel="1" value="" />"#), "{}", s.file(1));
+    assert!(s.file(1).contains(r#"<param1 name="Ratio" type="3" localVarName="Shared" localVarLevel="0" value="" />"#), "{}", s.file(1));
+    // A variable that the plan uses does not go, and takes its new name there.
+    for file in [&project, &suite] {
+        assert!(s.app.session.remove_variable(file, 0).unwrap_err().contains("el plan de P"));
+    }
+    s.app.session.rename_declared(&project, true, 0, "Sum").unwrap();
+    s.app.session.rename_declared(&suite, true, 0, "Common").unwrap();
+    assert_eq!((field(&s, 0).1, field(&s, 1).1), ("Sum".to_string(), "Common".to_string()));
+    // Another kind of parameter goes on with it, and it is not lost.
+    let ratio = s.app.session.declared(&test, false).unwrap().len() - 1;
+    s.app.session.retype_declared(&test, false, ratio, Type::Int).unwrap();
+    assert_eq!(field(&s, 1), (Some(Source::SuiteVariable), "Common".to_string()));
+    // One that is not there is said.
+    s.app.session.set(&place(0), "Lost").unwrap();
+    assert!(s.app.session.troubles().iter().flat_map(|t| &t.troubles).any(|t| t.text.contains("no tiene la variable Lost")));
+    // And the cross puts the default of the parameter, as a value.
+    s.app.session.assign(&place(1), Source::Int, "7").unwrap();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.app.session.assign(&place(0), Source::Code, "1").is_err());
+    s.app.session.assign(&place(0), Source::Text, "a & b").unwrap();
+    s.app.session.save_all().unwrap();
+    assert!(s.file(1).contains(r#"<param0 name="who" type="1" localVarName="" value="a &amp; b" />"#) && s.file(1).contains(r#"type="0" localVarName="" value="7" />"#), "{}", s.file(1));
+    s.app.session.assign(&place(0), Source::ProjectVariable, "Sum").unwrap();
+    s.frame(vec![]);
+    let f = s.app.session.field(&place(0)).unwrap().clone();
+    s.app.back_to_default(&f, &place(0), "me");
+    assert_eq!(field(&s, 0), (Some(Source::Text), "me".to_string()));
+}
+
+#[test]
+fn without_variables_the_box_goes_to_add_one() {
+    for (what, tab) in [("variable del proyecto", "Este proyecto no tiene variables"), ("variable de la suite", "Esta suite no tiene variables")] {
+        let mut s = Screen::new("novariables");
+        s.app.choose(Chosen::Item(0, vec![0, 0]));
+        s.frame(vec![]);
+        s.frame(vec![]);
+        // In its box, and not in the plan.
+        let old = |s: &Screen| s.texts.iter().any(|t| t.0 == "A & B" && t.1.left() > 1200.0);
+        // Nothing is wrong: there is nothing to choose, and the value goes on.
+        for leave in [true, false] {
+            s.click("abc");
+            s.frame(vec![]);
+            s.click(what);
+            s.frame(vec![]);
+            s.frame(vec![]);
+            assert!(s.sees("sin variables") && s.app.message.is_none() && !old(&s), "{:?}", s.texts);
+            if leave {
+                s.click("Dejarlo como estaba");
+                s.frame(vec![]);
+                assert!(old(&s) && !s.sees("sin variables"));
+            }
+        }
+        s.click("sin variables");
+        s.frame(vec![]);
+        s.click("Añadir…");
+        s.frame(vec![]);
+        s.frame(vec![]);
+        assert!(s.sees(tab) && s.sees("Añadir variable"), "{:?}", s.texts);
+        assert_eq!(s.app.session.modified().len(), 0);
+    }
+}
+
+/// Big and with all of its buttons where there is room, and small where there is not.
+#[test]
+fn the_bar_makes_and_records_and_shows_the_last_run() {
+    let mut s = Screen::new("newbar");
+    let tool = |s: &Screen, name: &str| s.ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique(("tool", name.to_string())))).map(|r| r.height());
+    for name in ["Nuevo", "Guardar", "Deshacer", "Ejecutar paso a paso", "Último informe", "Ajustes"] {
+        assert_eq!(tool(&s, name), Some(34.0), "{name}");
+    }
+    // Without a test there is nowhere to record.
+    s.click("Grabar");
+    assert!(s.app.message.is_none() && !s.app.recording());
+    s.click("Nuevo");
+    s.frame(vec![]);
+    assert!(s.sees("Suite nueva…") && s.sees("Proyecto nuevo…"), "{:?}", s.texts);
+    s.click("Proyecto nuevo…");
+    s.frame(vec![]);
+    assert!(s.app.creating.is_some());
+    s.key(Key::Escape, Modifiers::NONE);
+    s.click("First");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(tool(&s, "Grabar").is_some());
+    s.click("Ajustes");
+    s.frame(vec![]);
+    assert!(s.app.options.is_some());
+    s.key(Key::Escape, Modifiers::NONE);
+    s.size = vec2(900.0, 520.0);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert_eq!((tool(&s, "Guardar"), tool(&s, "Nuevo")), (Some(28.0), Some(28.0)));
 }

@@ -13,8 +13,8 @@ OpenGUITest edits and runs TestComplete projects without TestComplete. Windows o
 | `formats` | Library that both programs share: reads and changes the files of TestComplete, and parses DelphiScript |
 | `runner` | `runner.exe`, 64-bit: runs suites from the command line |
 | `studio` | `OpenGUITestStudio.exe`, 64-bit: the editor, made with `egui`. It runs tests by calling `runner.exe` |
-| `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace |
-| `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, and `java` is an experimental agent for Java applications that nothing uses yet |
+| `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace. In `agent/java`, the same for applications with JavaFX: `agent.jar` |
+| `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, and `notices.ps1` gathers the licenses of the libraries |
 | `lang` | Languages of the editor, one file each |
 | `docs` | Guides of both programs, the comparison with TestComplete and, in `internals`, how all this is made |
 
@@ -30,7 +30,8 @@ cargo test --profile testing -p openguitest-runner
 
 - `windres`, from MinGW-w64, has to be in the `PATH`. The toolchain, that of `rust-toolchain.toml`, is installed as the README says.
 - The agent is built before the rest, and only by `build.ps1`. Without it the programs compile, but Delphi applications cannot be tested.
-- Tests with `#[ignore]` say what they need: the sample application of `runner/sample/sample.ps1`, or a program that is open.
+- Tests with `#[ignore]` say what they need: the sample applications of `runner/sample/sample.ps1` and `fx.ps1`, or a program that is open.
+- A new library needs a license that goes with the GPL 3. `build.ps1` stops when it does not know it (`tools/notices.ps1`), and puts all of them in `dist\THIRD-PARTY.txt`.
 - The version is only in `[workspace.package]` of the root `Cargo.toml`.
 
 ## Rules
@@ -66,7 +67,7 @@ cargo test --profile testing -p openguitest-runner
 
 **Something for the log.** With `rt.note`, `rt.action` and `rt.open_folder` (`runner/src/events.rs`) when TestComplete would write it too: the project may answer it. The runner's own notices use `rt.log.add`.
 
-**The protocol of the agent.** `agent/src/protocol.rs` and the beginning of `runner/src/agent.rs` have to match.
+**The protocol of the agent.** `agent/src/protocol.rs`, the end of `agent/java/Agent.java` and the beginning of `runner/src/agent.rs` have to match.
 
 **The comment of something public**, or a new one. The reference of `docs/internals` is made from them, and a test fails until it is written again: `$env:OPENGUITEST_REFERENCE = 1; cargo test -p openguitest-formats --test reference`. What changes how a part
 works goes also in its document there.

@@ -1,15 +1,18 @@
 //! Runs TestComplete suites against the program without TestComplete or TestExecute.
 
+mod absent;
 mod agent;
 mod api;
 mod app;
 mod aq;
+mod chakra;
 mod check;
 mod com;
 mod compat;
 mod data;
 mod dates;
 mod debug;
+mod engine;
 mod events;
 mod steps;
 mod workbook;
@@ -19,10 +22,14 @@ mod guard;
 mod host;
 mod inspect;
 mod java;
+mod jvm;
 mod keyword;
+mod limit;
 mod overlay;
+mod page;
 mod pdf;
 mod process;
+mod python;
 mod project;
 mod record;
 mod report;
@@ -64,6 +71,8 @@ Usage:
   runner inspect <process>                       For other programs: controls and properties, in JSON lines
   runner calls <process>                         What a program that does not answer is doing
   runner java <process>                          Which Java a program uses, and what its windows are made with
+  runner python [python.exe]                     Which Python runs the scripts of Python, and its version
+  runner syntax <js | sj | svb | py>             Says what is not right in the script that it reads, without running it
 
 The program is opened by the tests, if they say so, or by whoever runs them: a test that needs it and does not find it fails.
 A suite can be given only by its name: it is looked for around the current folder, or in --suites.
@@ -107,7 +116,10 @@ How:
   --max-run <seconds>   Longest time for the whole run; after it, the test in progress fails and nothing else runs (0, without
                         limit, default)
   --wait <seconds>      Longest wait for each control, instead of the one of each project (10 in those that do not say it)
+  --python <file>       The python.exe that runs the scripts of Python. Without it, the last one that is installed
   --patience <times>    Multiplies the waits in slow computers, like a node of Jenkins (1; for example, 3)
+  --pace <ms>           The least that each click, key or order lasts, so that it can be seen (400). What the program takes
+                        counts: a slow one does not wait for anything else. 0, as fast as it can. Not for --input physical
   --input <mode>        direct (default): sends the clicks and the keys to the program, and the computer is free.
                         physical: uses the real mouse and keyboard. The computer cannot be touched: moving the mouse, or the
                         Pause key, stops the run
@@ -167,7 +179,9 @@ struct Options {
     follow: Option<settings::Follow>,
     longest: Option<u64>,
     whole_run: Option<u64>,
+    python: Option<String>,
     patience: Option<f64>,
+    pace: Option<std::time::Duration>,
     physical: Option<bool>,
     processor: Option<u32>,
     place: Option<settings::Place>,
@@ -204,7 +218,9 @@ fn options(args: &[String]) -> Result<Options, String> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if !a.starts_with("--") {
-            o.files.push(a.into());
+            // Whole and with the bars of Windows: the tests give it to dialogs and to other programs. One without extension is a name to look for.
+            let file = PathBuf::from(a);
+            o.files.push(if file.extension().is_some() { std::path::absolute(&file).unwrap_or(file) } else { file });
             continue;
         }
         // Each one is in the help.
@@ -237,7 +253,9 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--window" => o.place = Some(v.parse()?),
             "--calm" => o.calm = v.parse().map_err(|_| "--calm needs the seconds".to_string())?,
             "--input" => o.physical = Some(settings::parse_input(v)?),
+            "--python" => o.python = Some(v.clone()),
             "--patience" => o.patience = Some(settings::parse_patience(v)?),
+            "--pace" => o.pace = Some(settings::parse_pace(v)?),
             "--cpu" => o.processor = Some(v.parse().ok().filter(|n| (5..=100).contains(n)).ok_or("--cpu needs a number between 5 and 100")?),
             "--max-test" => o.longest = Some(v.parse().map_err(|_| "--max-test needs the minutes".to_string())?),
             "--max-run" => o.whole_run = Some(v.parse().map_err(|_| "--max-run needs the seconds".to_string())?),
@@ -283,7 +301,9 @@ fn suite_named(name: &Path, suites: &Path) -> Result<PathBuf, String> {
 /// The settings of a run: what the order says goes before what the file says.
 fn settings_of(o: &Options) -> Result<settings::Settings, String> {
     let mut s = settings::Settings::load()?;
+    s.python = o.python.clone().or(s.python.take());
     s.patience = o.patience.unwrap_or(s.patience);
+    s.pace = o.pace.unwrap_or(s.pace);
     s.processor = o.processor;
     s.close_windows = o.close_windows || s.close_windows && !o.keep_windows;
     s.fill_map = o.fill_map || s.fill_map && !o.keep_map;
@@ -320,7 +340,15 @@ fn main() -> ExitCode {
         Some("tree") => tree(&args[1..]),
         Some("try") => try_code(&args[1..]),
         Some("calls") => calls(&args[1..]),
+        Some("syntax") => syntax(args.get(1)),
+        Some("python") => python::found(args.get(1).map(String::as_str)).map(|p| {
+            println!("{p}");
+            true
+        }),
         Some("java") => args.get(1).ok_or_else(|| "the program is missing: its name or its process number".into()).and_then(|p| java::tell(p)),
+        Some("inspect") if args.get(1).and_then(|p| p.parse().ok()).is_some_and(java::seen_inside) => {
+            attached(args.get(1), Project::empty(), true).and_then(|rt| app::fx_look::serve(&rt, args[1].parse().unwrap_or(0)))
+        }
         Some("inspect") if args.get(1).and_then(|p| p.parse().ok()).is_some_and(uia::suits) => uia::serve(args[1].parse().unwrap_or(0)),
         Some("inspect") => attached(args.get(1), Project::empty(), true).and_then(|rt| inspect::serve(&rt)),
         Some("open") => open_one(&args[1..]),
@@ -342,6 +370,18 @@ fn main() -> ExitCode {
             ExitCode::from(if e == turn::BUSY { 3 } else { 2 })
         }
     }
+}
+
+/// Says what the engine of its language does not understand of a script that comes through the standard input: its line, a tabulator and why. Nothing when it is right.
+fn syntax(ending: Option<&String>) -> Result<bool, String> {
+    let name = format!("x.{}", ending.map_or("", String::as_str));
+    let language = openguitest_formats::languages::Language::of(Path::new(&name)).ok_or("the ending of the file is missing: js, sj, svb or py")?;
+    let text = std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string())?;
+    let found = engine::syntax(language, text.trim_start_matches('\u{feff}'));
+    if let Some((line, why)) = &found {
+        println!("{line}\t{}", why.replace(['\r', '\n', '\t'], " "));
+    }
+    Ok(found.is_none())
 }
 
 /// Opens a program of a project by hand, as a test would, but never while something runs. What is said last is what happened.
@@ -834,13 +874,12 @@ fn execute(rt: &Runtime, item: &project::TestItem, part: keyword::Part) -> Res<V
     match rt.project.target(&item.moniker) {
         Some(Target::Keyword(name)) => {
             let test = rt.project.keywords[&name.to_lowercase()].clone();
-            let given = |n: &str| item.params.iter().find(|(p, _)| p.eq_ignore_ascii_case(n)).map(|(_, v)| v.clone());
-            keyword::run_part(rt, &name, test.params.iter().map(|(n, _)| given(n)).collect(), part)
+            keyword::run_part(rt, &name, keyword::planned(rt, &test, &item.params), part)
         }
         Some(Target::Routine(..)) if !(part.from.is_empty() && part.to.is_empty()) => fail("it is a script: it can only be run whole"),
         Some(Target::Routine(unit, name)) => {
             let r = rt.find_routine(Some(&unit), &name).ok_or_else(|| Flow::Error(format!("{unit}.{name} does not exist")))?;
-            rt.call(&r, item.params.iter().map(|(_, v)| v.clone()).collect())
+            rt.call(&r, item.params.iter().map(|(_, a)| keyword::from_plan(rt, a)).collect())
         }
         None => fail(format!("what '{}' runs was not found", item.name)),
     }

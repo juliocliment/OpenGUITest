@@ -31,11 +31,41 @@ possible: a handler of an event, or a script called from a step, can come back t
 `formats/src/syntax.rs` parses a unit into routines and statements, and `runtime.rs` goes through them. The language is the DelphiScript that suites have, with its oddities: everything is a variant, `and` between a number and a boolean goes bit by bit, a point separates thousands
 in a text that is read as a number. Names without an object are looked for in the routine, its unit, the units of its `uses`, the functions of `host.rs` and its global objects.
 
+**Other languages:** a unit of another language has its routines without a body, and its code in `Unit::foreign`, with the names of its variables. `engine::call` takes each one to its engine the first time that one of its routines is called:
+
+- **JScript and VBScript**, in `engine.rs`: the engine that Windows has for its language (`IActiveScript`), one for each unit.
+- **JavaScript**, in `chakra.rs`: `chakra.dll` and its interface for programs (JsRT), because by `IActiveScript` that engine ends the process. The library is loaded when it is needed, so that a Windows without it runs the rest. There is one engine for all the units of a project: each one is a function that receives `module` and `exports`, inside of a `with`
+  that has what it sees of the others, and gives back how to reach its names. What a promise leaves runs before the routine ends, and that of an `async` routine is its result; when it fails it is only a warning, because TestComplete says nothing. Each code needs its own number: without it, the errors do not say their unit.
+- **Python**, in `python.rs` and `python.py`: a process of its own, one for each project, that speaks with the runner by its standard input and output, with a message of JSON in each line. While one side waits for its answer, the other can ask it something. An object of ours is a number there. A name of an object
+  can be a property or a method and the runner does not tell them apart, so the code is changed before it runs: what is only read, `a.b`, is asked for; what is called or has brackets waits for them.
+
+Our objects are given as `IDispatch` (`Bridge`), and come back as they were. The engines carry nothing of ours, so the project that is running is in a variable of the thread. The lists of Windows go to JavaScript as lists of its own. In VBScript a parameter goes by reference unless it says `ByVal`, and what a routine leaves in it goes back to whoever called it.
+
+**What stops a run** is kept apart: a script that catches its errors must not go on. The engines ask nobody while they run, so `limit.rs` has a thread that looks at the clock and cuts them, that is the only thing that can be asked of them from another one. After it, the engines of JScript and VBScript are of no use, and Python has no process: others take their place, with
+their variables as at the beginning.
+
+**Pauses.** Those engines do not say where they are either. With `--debug`, `stops.rs` of `formats` puts a call before each statement, in the same line so that the errors say theirs. In JavaScript and JScript the call carries a function that calculates something there. VBScript cannot give that: while the call says so, the script itself executes what the
+runner leaves in `$code` and asks again (`basic_at`). If the changed code cannot be read, the script runs as it is, without pauses. Python has its own way, `sys.settrace`. `debug::Pause` is what they share with DelphiScript.
+
+**Objects that do not exist.** In a script, using one is not an exception, in any language: it is an error in the log, and the script goes on (`absent.rs`).
+
+- Whoever looks for an object says that it is not there with `lost`, that is an error like the others with a mark (`Runtime::lost`). It goes up to where the script asked for something, `asked` or `assigned`, in the interpreter of DelphiScript, in the `Bridge` of the engines and in the answers to Python. There it is written, *The object "…" does not exist.*, with what was
+  asked for and why, and the script gets an `Absent`.
+- An `Absent` is nothing as a value: false, zero and an empty text. Its `Exists` is `False`; what gives another object, as `Window`, is another `Absent` without saying anything; and any other use of it, or giving it a value, is another error. Its `Name` is the text `Non-existent object`, and `aqObject.CheckProperty` has an error of its own and gives `False`.
+- `Sys.Process` looks for its process at once, for as long as the longest wait, and says it by itself: *The process "…" was not found.* So do `Window`, `VCLObject`, `WinFormsObject`, `WPFObject` and `UIAObject` in a program that is open, also when only their `Exists` is asked for. `WaitProcess`, `WaitWindow`… and `FindChild` say nothing.
+- What a control or a process does not have, *Unable to find the object …*, is the same: the error of whoever reads it (`has no '…'`) is recognised by the name that was asked for. It is not so in the objects of TestComplete, as `aqString`: there it is an exception, because it may be something that is missing here.
+- With `Stop on error`, the run stops at the next line, as with any other error of the log.
+- What a step of a keyword test needs to know, as its condition or its parameters, is not a script (`Runtime::asking`): there it is still an error that comes back, because the step waits for the object, or knows what to do without it. The routine that such a step calls is a script again. Neither is what is looked at in a pause.
+
+The steps of a keyword test say their language too (`LangId`): what is not only the path to an object is an `Expr::Foreign`, and `engine::eval` asks its engine. `engine::syntax` says what is not right in a text without running it, for `check`, and for the editor with `runner syntax`.
+A script like these can make objects of Windows that nobody watches, so it is not run with `only_local` nor with `files`.
+
 | File | Objects |
 |---|---|
 | `host.rs` | `Log`, `aqString`, `aqConvert`, `aqDateTime`, `aqHttp`, `Project`, `Runner`, `Options`… |
 | `aq.rs` | `aqFile`, `aqFileSystem`, `aqObject`, `aqPerformance`, `aqTestCase`… |
 | `app.rs` | `Aliases`, `Sys`, `NameMapping`, `TestedApps`, `Regions`, and the controls |
+| `app/given.rs` | `wValue`, `wDate` and `wTime`. Windows does not tell a program about a date that comes in a message, so after putting it one part goes up and comes back, as with the arrows |
 | `data.rs` | `DDT`, and the variables that are a table: `DataVariable` reads its rows from a CSV, from a sheet or, with `com::rows`, from a database, when they are first needed and each time the loop begins |
 | `com.rs`, `pdf.rs` | COM objects, and what is read of a PDF |
 
@@ -58,6 +88,7 @@ A test names a control by its alias. `namemap.rs` says how that one is recognise
 |---|---|---|
 | `Delphi` | An object of a program made with Delphi | The agent; what is only of Delphi is in `app/vcl.rs` |
 | `Window` | A window of Windows, such as a dialog | `app/win.rs` |
+| `Java` | An object of a program with JavaFX | Its own agent: `app/fx.rs`, `jvm.rs` and `agent/java` |
 | `Seen` | A control of any other program | UI Automation: `app/seen.rs` and `uia.rs` |
 
 Before each action, `app.rs` waits for the program to be idle, for the control to be visible and enabled, and looks at whether another window is in the way. After it, it is noted that nobody has waited for the result yet (`unsettled`): the next one that needs it, waits. There
@@ -65,6 +96,17 @@ are no fixed pauses. With `--input physical` the actions go through `app/hand.rs
 
 **The agent** is loaded with `CreateRemoteThread` when the program has its first window. It makes a hidden window in the main thread and runs there each request, with the same calls that the program would make. It reads the type information that Delphi keeps to find members by
 their name, and catches the exceptions of the program, that come back as an error of the request.
+
+**The agent for JavaFX** gets in as the tools of Java itself do: `jvm.rs` calls `JVM_EnqueueOperation`, that is in `jvm.dll`, in a thread that is started inside of the program, and asks it to load `agent.jar`. It does so in 32 bits too, with a call as that Windows makes them. The agent connects to a pipe that the runner has made, answers through it with the same encoding as the
+other one, and ends when the pipe is closed. It is loaded again by the next run. It names the classes of JavaFX by reflection, so that the same `.jar` does for all the versions, and asks Java to open to it the packages that say which window of Windows each stage has and that receive the mouse.
+
+- Each request runs in the thread of JavaFX. One that has not begun in a second is given up and answered as `busy`: the runner repeats it for as long as it would wait for any program.
+- `all` gives the whole tree at once, only with what is in that of TestComplete. Looking for something in it, naming it and counting is in `fx.rs`.
+- While a control is waited for, it is looked for again by its name (`Runtime::used`): a program may make its screen again, and then the control that was found is gone, or stays hidden behind the new one.
+- `app/fx_look.rs` is what the inspector and the recording ask. The map needs more than a class and a name to tell one of these controls, so its class says all of it: `JavaFX:javafx.scene.control.Button/2/twin/save` (`mapping.rs`).
+- The positions are asked to JavaFX in its own units, and the scale is how much bigger the window is than its scene.
+- The buttons of the mouse go in by `SceneHelper.processMouseEvent`, where JavaFX receives what the real mouse does. Messages of Windows do not do: JavaFX asks Windows which buttons are down, and Windows says at once that the mouse, that is in another place, has left the window. Each event is left for later (`runLater`), because what a click does may not end until a window is closed.
+  The keys do go as messages.
 
 ## The log
 

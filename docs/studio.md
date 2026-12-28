@@ -15,14 +15,18 @@ Each language is a text file of the folder `lang`, next to the program. A transl
 
 **The bar at the top**, from left to right:
 
+- **New:** a suite, a project or, in the project that is being seen, a test, a script, a table and the rest of what can be added.
 - **Open** (`Ctrl+O`): a suite or a project. A project is opened inside its suite; if it is in several, one of them is chosen.
-- **The open suite**, to change to another one of its folder or to a recent one, and the cross to close it.
+- **The open suite**, to change to another one of its folder or to a recent one, or to close it.
 - **Save**, with the number of changed files, undo and redo.
 - **Run** (`F5`): it has the name of the last thing opened, whether a test, a project or the whole suite, and runs it. With a script, a table or an auxiliary test in front it keeps the previous one, because those do not run by
   themselves. The arrow has the rest of the **Run** menu.
+- **Run step by step** (`F11`), **Record** in the open test, and the **last report**; when the last run has no report, its log.
 - **Go to…** (`Ctrl+P`): any project, test, script, table, routine or object of the map, by a part of its name. During a run, its progress is shown there; clicking it opens its panel.
 - **Inspector**, which shows the controls of the open application, and next to it the same in a small window.
-- **Problems**, with how many there are; the **run** panel, and the light or dark theme.
+- **Problems**, with how many there are; the **run** panel, and the **settings** (`Ctrl+,`).
+
+In a small window its buttons are smaller, and running step by step, the last report and the settings are only in the menus. The light and the dark colours are in the **View** menu.
 
 The rest of the window:
 
@@ -54,7 +58,7 @@ the place from which it is asked for:
 
 In **New**, **Start from** makes an empty one or one like another that already exists.
 
-- **New project:** empty, or from another one of the suite: it will have its settings, its name mapping, its programs and its scripts, without tests or tables. Its folder is created on the disk at once; that it is in the suite, when saving.
+- **New project:** empty, with the language of its scripts, or from another one of the suite: it will have its settings, its name mapping, its programs and its scripts, without tests or tables. Its folder is created on the disk at once; that it is in the suite, when saving.
 - **New suite:** in the **File** menu and when Studio is opened without any. It asks for a name and a folder, and begins with an empty project, or with the chosen projects of the open suite. It is created at once and opened. The
   tested program is the one added in `TestedApps`: it enters the name mapping with its first control, when recording, with the target or from the inspector.
 
@@ -90,7 +94,7 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
 - **Folding a script:** when the mouse is near the line numbers, the arrows of the routines, of the `begin`, `try`, `case` and `repeat` blocks and of the long comments appear. In the bar, fold all the routines and unfold everything. Only
   what is seen changes, not the file: searching, going to a line or undoing opens what hides it, and the arrow keys skip it. An error in a folded line is marked on the visible one.
 - **Scripts:** colours, search, menu with the right button, list of routines and **Who uses** with the name of a routine, which looks at the tests and scripts of the suite. It marks syntax errors and names that are not declared, or that belong to a
-  script missing in `uses`: the line is in red, with an icon before its number that says the reason when the mouse is over it.
+  script missing in `uses`: the line is in red, with an icon before its number that says the reason when the mouse is over it. In JavaScript, JScript, VBScript and Python only the syntax errors are marked, a moment after typing: the runner asks the engine of the language.
 - **Tables:** edited like a spreadsheet, with `Enter` and `Tab` to move between cells. On the right are chosen the control, which columns are the key, which cells are not compared and whether the control may have more rows. As in
   TestComplete, an integer typed by hand is compared as a number, and the rest, as text. Tables of version 14 are not read. A project without tables gets its first one with its **+**, in **Table**: its
   `Stores` and its list are created.
@@ -98,7 +102,7 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
   to the test the step that compares it. Everything is undone together.
 - **Updating a table:** **Update from the application**, on the right. The window of the control has to be open. It only changes the rows that the table already looks at (those with the same key, or the first
   ones) and respects the cells in which anything is valid. **Bring all the rows** also adds the others and removes those that the control no longer has.
-- **Creating:** with the right button on `Script` or `Tables`, or with **Add**. Also as a copy of another one. **Remove from the project** only works with those that nobody uses, and does not delete the file.
+- **Creating:** with the right button on `Script` or `Tables`, or with **Add**. Also as a copy of another one. **Remove from the project** only works with those that nobody uses, and does not delete the file. **Language of the scripts** is chosen when creating a project, a suite, or the first script of an empty project: DelphiScript, JavaScript, Python, VBScript or JScript. After that all of them are of that one, because TestComplete only admits one in each project.
 
 ### Events
 
@@ -150,7 +154,7 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
 - **Form of a step**, on the right: the kind of action and, depending on it, its object, the operation and the values. A comment, a code snippet and the information of a message have several lines (`Enter` goes to the next one) and grow
   as they are typed. Changing the operation keeps the object and what both have in common; changing the kind also keeps the steps inside, whether it was disabled and its wait. The object is typed, chosen in the tree of the name mapping
   (the magnifying glass) or pointed at with the target. A routine or a test is changed for another one with **Choose another…**, and the parameters with the same name are kept.
-- **Recording:** the red button in the bar of the test. What is done with the open application is added as steps below the chosen one, and the controls that are not in the name mapping enter it. At the beginning Studio is minimised and the
+- **Recording:** the red button of the bar at the top, with a test open. What is done with the open application is added as steps below the chosen one, and the controls that are not in the name mapping enter it. At the beginning Studio is minimised and the
   application comes to the front; when it stops, Studio returns, and the new steps are green for a few seconds. Meanwhile, a small window says which control the mouse is on and the last 10 steps, each one with a button to remove it from
   the test, and lets stop, pause and write a comment. Removing a step does not remove its control from the map. Only the tested application is looked at. In a box, the resulting text is recorded, not the keys, and that of a password is
   not kept.
@@ -162,7 +166,7 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
   step, `F11` goes into the test or routine that it calls, `Shift+F11` leaves it, `F4` goes on to the chosen step and `F5` goes on. Below, an expression is evaluated (`Ctrl+F12`), or watched to see it at each stop. With nothing running,
   `F11` runs and stops at the first step. Breakpoints are not kept when closing.
 - **Operations bar**, next to the steps: the kinds of action, in the groups of TestComplete, that fold and unfold with a click and stay so. The first one, **Frequently Used**, always has ten: the last ones that were added and, until there are ten, those that are more times in the open test and in its suite. One is dragged to its place in the test, or double-clicked to put it below the chosen step; what it does in particular, such as `Click` or `SetText`, is chosen
-  later in the form. Searching also finds those operations by their name. The bar is hidden with its button.
+  later in the form. Searching also finds those operations by their name. The bar is put away with the button at its top, and unfolds from its strip; **Add step** has the same operations. A step that has just been added is green for a moment.
 - **Values of a step:** the name is dimmed when the value is the default one. The button on the right (`abc`, `123`, `var.`…) changes where it comes from.
 - **Tree:** like that of TestComplete. The suite, its projects and, in each one, `KeywordTests` (with its folders), the name mapping, `Script`, `Stores`, `TestedApps` and `Events`. A test with a grey icon and the word **auxiliary** does not
   run by itself: others call it. With **test**, in green, it is in the plan of the project. With its name in grey and **disabled**, it is in the plan but does not run. With its name in amber and **unused**, nobody uses
@@ -187,6 +191,12 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
   the plans of the projects and the tests that give it a value. If it is used in the code of another test or of a script, Studio says so and does not change it.
 - **Data for a loop:** **Data…**, in the **Variables** tab of a test, adds a variable with rows, that "Data-Driven Loop" goes through: those of an Excel sheet, a CSV file, a table of a database or a query. The pencil next to its value changes where they come from. For any value of a step, **column of some data**, in
   the button at its right, takes one of its columns; those of a database are typed, as `People.Name`.
+- **File > Discard all the changes…** leaves the whole suite as it is on the disk, after showing which files have changed.
+- **Help > User guide** has this guide, that of the runner and the comparison with TestComplete, in a window.
+- **Something half typed**, such as a code without its closing parenthesis, does not stop the rest: it stays in its box, and its step has a warning. Saving, running, undoing or moving the steps of that test leads to it, to finish it or to leave with `Esc` the value that there was.
+- **Narrow windows:** the bar at the top cuts the long names and leaves some buttons only with their icon, whose name is read with the mouse on it.
+- **Values of a call and of the plan:** each one says its kind (`abc`, `123`, `1,5`, yes/no). In the plan, that button also lets take a variable of the project or of the suite, as "Test Parameters" of TestComplete: it is read when the test begins, and keeps its own kind. Those that are the default of their parameter, in the test itself, have an asterisk after their name and are in grey italics, and go away when one goes into the box to type another one. Leaving a text empty gives it empty, and a number goes back to its default; `Esc` leaves it as it was. The cross in the box of the others puts the default again, and says which one it is, also when only a space or a tab at the end is different. They are copies: a new default in the test does not change them, and is seen here at once.
+- **Taking a test out** (`Del`, or its menu) asks first, takes it also out of the execution plan and says which tests and events use it. **Delete also the file** sends it to the Recycle Bin when the suite is saved, unless another project has it.
 - **Find Object** has a value for each property that is looked for, and more can be added by their name. What is done with what is found is chosen in **Operation**, and so is what **Process Action** asks to a program.
 - **Headers and columns:** "Send Request" has as many headers as are added in its form, by their name, and "Excel - Add Row", as many columns.
 - **Tags** of a test: at the right of its name. They are typed with or without `@`, and choose what runs with `--tags`.
@@ -194,7 +204,9 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
 - **Project variables:** in the tab at the bottom, after clicking a project. All its tests share them. A new name reaches the steps and scripts that use it, unless one of them is also in another project.
 - **Passwords** (variables of type `Password`): they are hidden and can be changed, but not seen. They are read and written in the project as TestComplete 15 does, so they work in both. With a warning next to it, that one is not written
   like that and has to be typed again. They can have up to about 250 characters. That format only keeps them from being seen: whoever has the project can get them.
-- **More room:** the **View** menu hides the panel of values on the right.
+- **More room:** the columns of the projects, of the operations and of the values have a button at the top that puts them away. A strip with their name is left at the edge: clicking it unfolds the column over the rest, and it folds again when something
+  else is clicked or with `Esc`. The pin keeps it fixed. `Ctrl+B` hides and shows the projects, and a double click on a step unfolds its values. In a narrow window the operations are always in their strip. The description of the steps is hidden with the cross of its column; it is still
+  said when the mouse is on the step, and so is what is wrong with it, that also changes its icon. All of them are in the **View** menu and in the settings.
 - **Tabs:** each test, script or table that is opened has its own, and returns to the step where it was. In italics, the one that is only being looked at: the next one opened takes its place. It stays when something is changed or with a
   double click. `Ctrl+Tab` goes to the next one and `Ctrl+W` closes it, without losing the changes: they are still to be saved. The ones that stay are recovered at the start.
 - **Back and forward:** the arrows, `Ctrl+Alt+←` and `Ctrl+Alt+→`, or the side buttons of the mouse.

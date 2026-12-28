@@ -27,6 +27,30 @@ pub fn kind_name(kind: ListKind) -> &'static str {
     }
 }
 
+/// The parameters of the plan of a project that take a variable of the project, or of the suite.
+fn given_by<'a>(project: &'a Project, name: &'a str, of_suite: bool) -> Vec<&'a Field> {
+    fn walk<'a>(items: &'a [suite::TestItem], out: &mut Vec<&'a Field>) {
+        for i in items {
+            out.extend(&i.parameters);
+            walk(&i.children, out);
+        }
+    }
+    let mut all = Vec::new();
+    walk(&project.items, &mut all);
+    all.retain(|f| f.format == Format::Variable && f.of_suite == of_suite && f.value.eq_ignore_ascii_case(name));
+    all
+}
+
+/// The plan of a project as one more of those that use a variable.
+fn plan_that_uses(project: &Project, name: &str, of_suite: bool) -> Option<Listed> {
+    (!given_by(project, name, of_suite).is_empty()).then(|| Listed { name: tf!("the plan of {}", project.name), key: String::new(), path: project.path.clone(), folder: vec![] })
+}
+
+/// Another name for that variable in the plan.
+fn in_plan(project: &Project, old: &str, new: &str, of_suite: bool) -> Result<Vec<Edit>, String> {
+    given_by(project, old, of_suite).into_iter().map(|f| f.set(new)).collect::<Result<Vec<_>, _>>().map(|e| e.concat())
+}
+
 impl Session {
     /// The lists of all the projects next to the suite: a file may be of several.
     pub(super) fn belongings(&self) -> Vec<Belongings> {
@@ -71,9 +95,9 @@ impl Session {
     /// Programs that other projects next to the suite open and this one does not, that are in this computer.
     pub fn programs_near(&self, p: usize) -> Vec<(String, PathBuf)> {
         let of = |project: &Project| -> Vec<(String, PathBuf)> {
-            project.extras.iter().filter(|x| x.kind == suite::ExtraKind::Apps).flat_map(|x| &x.entries).map(|e| {
+            project.extras.iter().filter(|x| x.kind == suite::ExtraKind::Apps).flat_map(|x| x.entries.iter().map(move |e| (x, e))).map(|(x, e)| {
                 let field = |i: usize| e.fields.get(i).map_or("", |f| f.value.as_str());
-                (e.name.clone(), crate::apps::located(field(crate::apps::FOLDER), field(crate::apps::PROGRAM), None))
+                (e.name.clone(), crate::apps::located(&x.path, field(crate::apps::FOLDER), field(crate::apps::PROGRAM), None))
             }).collect()
         };
         let (Some(suite), Ok(own)) = (&self.suite, self.project(p)) else { return vec![] };
@@ -394,6 +418,10 @@ impl Session {
         if let Some(other) = project.files(kind).iter().find(|l| file_id(&l.path) == file_id(file) || l.name.eq_ignore_ascii_case(&name)) {
             return Err(if file_id(&other.path) == file_id(file) { tf!("the project already has {name}"; name = name) } else { tf!("the project already has another one called {name}: {}", other.path.display(); name = name) });
         }
+        // TestComplete only admits those of the language of the project.
+        if kind == ListKind::Scripts && Language::of(file) != project.language {
+            return Err(tf!("the scripts of the project are of {}, and this one is of {}", Language::called(project.language), Language::called(Language::of(file))));
+        }
         let read = if kind == ListKind::Tables { self.open_table(file).is_ok() && self.table(file).is_some() } else { self.script_text(file).is_some() };
         if !read {
             return Err(tf!("{} cannot be read", file.display()));
@@ -410,6 +438,41 @@ impl Session {
         self.apply_new(&new, changes)
     }
 
+    /// Whether a project cannot change its language any more: it has scripts or tests, that are written in it.
+    pub fn has_language(&self, p: usize) -> bool {
+        self.project(p).is_ok_and(|p| !p.scripts.is_empty() || !p.keywords.is_empty())
+    }
+
+    /// Creates a script in a language. TestComplete only admits one in each project: a project that has nothing yet takes it.
+    pub fn create_script_in(&mut self, p: usize, name: &str, folder: &Path, language: Option<Language>) -> Result<PathBuf, String> {
+        let now = self.project(p)?.language;
+        if now == language {
+            return self.create_script(p, name, folder, None);
+        }
+        if self.has_language(p) {
+            return Err(tf!("the scripts of the project are of {}, and this one is of {}", Language::called(now), Language::called(language)));
+        }
+        let file = self.project(p)?.path.clone();
+        self.open_list(&file)?;
+        let edits = suite::with_language(self.doc(&file)?, language)?;
+        self.apply(vec![(file, edits)])?;
+        let made = self.create_script(p, name, folder, None);
+        match (&made, self.done.pop()) {
+            // Both things are undone together.
+            (Ok(_), Some(last)) => match self.done.last_mut() {
+                Some(before) => before.extend(last),
+                None => self.done.push(last),
+            },
+            (Err(_), Some(own)) => {
+                self.done.push(own);
+                self.undo();
+                self.undone.pop();
+            }
+            _ => {}
+        }
+        made
+    }
+
     /// Creates a script with a routine to begin with, or as a copy of another one.
     pub fn create_script(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>) -> Result<PathBuf, String> {
         let name = lists::valid_name("script", name)?.to_string();
@@ -419,9 +482,9 @@ impl Session {
                 self.renamed_text(ListKind::Scripts, f, &stem(f), &name)?
             }
             // As nearly all of them: with the mark of UTF-8 and the line breaks of Windows.
-            None => "\u{feff}procedure Main;\r\nbegin\r\n\r\nend;\r\n".into(),
+            None => Language::blank(self.project(p)?.language).into(),
         };
-        self.create_file(p, ListKind::Scripts, &name, folder, "sd", text)
+        self.create_file(p, ListKind::Scripts, &name, folder, Language::ending(self.project(p)?.language), text)
     }
 
     /// Creates a table: a copy of another one, or an empty one with these columns and rows.
@@ -449,6 +512,18 @@ impl Session {
         if self.project_at(file).is_some() || self.is_suite(file) { self.open_list(file) } else { Ok(()) }
     }
 
+    /// The defaults of the parameters of each test, by its file and its name in lower case.
+    pub fn defaults(&self) -> Defaults {
+        let mut out = HashMap::new();
+        for k in self.suite.iter().flat_map(|s| &s.projects).flat_map(|p| &p.keywords) {
+            let id = file_id(&k.path);
+            if !out.contains_key(&id) && let Some(t) = self.test_now(&k.path) {
+                out.insert(id, t.parameters.iter().map(|d| (d.field.name.to_lowercase(), d.field.value.clone())).collect());
+            }
+        }
+        out
+    }
+
     /// How many steps of each kind the tests of the suite have.
     pub fn steps_used(&self) -> HashMap<&'static str, usize> {
         let (mut seen, mut out) = (std::collections::HashSet::new(), HashMap::new());
@@ -460,25 +535,26 @@ impl Session {
         out
     }
 
-    /// Tests and scripts of a project that use one of its variables.
+    /// Tests and scripts of a project that use one of its variables, and its plan.
     pub fn uses_of_variable(&self, p: usize, name: &str) -> Vec<Listed> {
         let Ok(project) = self.project(p) else { return vec![] };
         let low = name.to_lowercase();
         let named = |l: &&Listed| self.text_now(&l.path).is_some_and(|t| t.to_lowercase().contains(&low));
         let tests = project.keywords.iter().filter(named).filter(|k| self.test_now(&k.path).is_some_and(|t| rename::variable_in_test(&t, name, "_").is_ok_and(|e| !e.is_empty())));
         let scripts = project.scripts.iter().filter(named).filter(|s| self.script_text(&s.path).is_some_and(|t| rename::variable_in_code(&t, name, "_").is_some()));
-        tests.chain(scripts).cloned().collect()
+        tests.chain(scripts).cloned().chain(plan_that_uses(project, name, false)).collect()
     }
 
     /// Tests and scripts of the projects of the suite that use one of its variables.
     pub fn uses_of_suite_variable(&self, name: &str) -> Vec<Listed> {
         let mut seen = std::collections::HashSet::new();
         let low = name.to_lowercase();
+        let plans = self.suite.iter().flat_map(|s| &s.projects).filter_map(|p| plan_that_uses(p, name, true));
         self.suite.iter().flat_map(|s| &s.projects).flat_map(|p| p.keywords.iter().chain(&p.scripts)).filter(|l| {
             if !seen.insert(file_id(&l.path)) || !self.text_now(&l.path).is_some_and(|t| t.to_lowercase().contains(&low)) {
                 return false;
             }
-            if l.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sd")) {
+            if crate::languages::is_script(&l.path) {
                 return self.script_text(&l.path).is_some_and(|t| rename::suite_variable_in_code(&t, name, "_").is_some());
             }
             let mut found = false;
@@ -486,7 +562,7 @@ impl Session {
                 t.visit(&mut |s| found |= s.fields.iter().any(|f| f.of_suite && f.variable().is_some_and(|v| v.eq_ignore_ascii_case(name)) || matches!(f.format, Format::Code | Format::Snippet) && rename::suite_variable_in_code(&f.value, name, "_").is_some()));
             }
             found
-        }).cloned().collect()
+        }).cloned().chain(plans).collect()
     }
 
     /// Another name for a variable of the suite, also where its projects use it. Not when one of them is in another suite, that has its own variables.
@@ -505,7 +581,13 @@ impl Session {
             }
         }
         for u in &users {
-            let edits = if u.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sd")) {
+            if let Some(p) = self.project_at(&u.path) {
+                self.open_list(&u.path)?;
+                let edits = in_plan(self.project(p)?, old, new, true)?;
+                changes.push((u.path.clone(), edits));
+                continue;
+            }
+            let edits = if crate::languages::is_script(&u.path) {
                 self.open_script(&u.path)?;
                 let text = self.script(&u.path).unwrap_or_default();
                 rename::suite_variable_in_code(&text, old, new).map(|t| self.files[&file_id(&u.path)].doc.retype(&t)).unwrap_or_default()
@@ -547,7 +629,12 @@ impl Session {
             }
         }
         for u in &users {
-            let script = u.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("sd"));
+            if file_id(&u.path) == file_id(&file) {
+                let more = in_plan(self.project(p)?, old, new, false)?;
+                changes[0].1.extend(more);
+                continue;
+            }
+            let script = crate::languages::is_script(&u.path);
             let edits = if script {
                 self.open_script(&u.path)?;
                 let text = self.script(&u.path).unwrap_or_default();
@@ -593,6 +680,11 @@ impl Session {
     /// Creates a project, and adds it at the end: like another one of the suite, without its tests nor its tables, or empty. Its folder
     /// is written now; that it is in the suite, when it is saved.
     pub fn create_project(&mut self, home: Option<&Path>, name: &str, like: Option<usize>) -> Result<PathBuf, String> {
+        self.create_project_in(home, name, like, None)
+    }
+
+    /// The same, with the language of an empty one.
+    pub fn create_project_in(&mut self, home: Option<&Path>, name: &str, like: Option<usize>, language: Option<Language>) -> Result<PathBuf, String> {
         let suite = self.suite.as_ref().ok_or(t!("no suite is open"))?.path.clone();
         if self.read_only(&suite) {
             return Err(tf!("{} is read-only", suite.display()));
@@ -604,7 +696,7 @@ impl Session {
         };
         let files = match like {
             Some(p) => create::project(&self.project(p)?.path, &folder, &name, &text, &mut new_id)?,
-            None => create::blank_project(&folder, &name, &mut new_id),
+            None => Self::blank_project(&folder, &name, language),
         };
         Self::write_new(&folder, &files)?;
         let file = files[0].0.clone();
@@ -615,10 +707,22 @@ impl Session {
     /// Creates a suite in a folder of its own, inside `home` or next to the one that is open: with some projects of this one, in its order,
     /// or with an empty one that has its name. It is written now.
     pub fn create_suite(&self, home: Option<&Path>, name: &str, projects: &[usize]) -> Result<PathBuf, String> {
+        self.create_suite_in(home, name, projects, None)
+    }
+
+    /// The files of an empty project of a language.
+    fn blank_project(folder: &Path, name: &str, language: Option<Language>) -> Vec<(PathBuf, String)> {
+        let mut files = create::blank_project(folder, name, &mut new_id);
+        files[0].1 = files[0].1.replace(Language::id(None), Language::id(language));
+        files
+    }
+
+    /// The same, with the language of its empty project.
+    pub fn create_suite_in(&self, home: Option<&Path>, name: &str, projects: &[usize], language: Option<Language>) -> Result<PathBuf, String> {
         let (folder, name) = self.new_folder(home, name)?;
         if projects.is_empty() {
             let file = folder.join(format!("{name}.pjs"));
-            let mut files = create::blank_project(&folder, &name, &mut new_id);
+            let mut files = Self::blank_project(&folder, &name, language);
             let mut doc = Doc::create(&file);
             doc.apply(vec![Edit { range: 0..0, text: create::blank_suite(&mut new_id) }])?;
             let edits = lists::add_project(&doc, &name, &new_id(), &files[0].0)?;

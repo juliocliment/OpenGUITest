@@ -2,7 +2,7 @@
 # It only works with Windows PowerShell 5:
 #   $env:OPENGUITEST_STUDIO_BACKGROUND = 1; Start-Process dist\OpenGUITestStudio.exe '<suite.pjs> <test> <step>'
 #   powershell.exe -ExecutionPolicy Bypass -File tools\window.ps1 C:\path\picture.png [width height]
-# The map of names in an object: $env:OPENGUITEST_STUDIO_INSPECT = '<alias>' before opening it. A small window: $env:OPENGUITEST_STUDIO_WINDOW = save, find, about, options, "run options", help, fold, names, events, "add events", data, files, xml, table, suite, open, project, item, existing or test. The window of the inspector: also
+# The map of names in an object: $env:OPENGUITEST_STUDIO_INSPECT = '<alias>' before opening it. A small window: $env:OPENGUITEST_STUDIO_WINDOW = save, find, about, options, "run options", help, guide, "guide of comparison", "plan values", "take out", fold, names, events, "add events", data, files, xml, table, suite, open, project, item, existing, test, projects, operations or added. The window of the inspector: also
 # $env:OPENGUITEST_STUDIO_SPY = 1, and -Title 'OpenGUITest · Inspector'.
 # The window of the recording: $env:OPENGUITEST_STUDIO_RECORD = '|one comment|another', with the program that is tested open, and -Title 'OpenGUITest · Recording' (in English).
 # With the computer locked the picture comes out empty: open the editor with --graphics=directx.
@@ -25,7 +25,7 @@ public static class W {
   var found = IntPtr.Zero;
   EnumWindows((h, _) => {
    uint p; GetWindowThreadProcessId(h, out p); var t = new System.Text.StringBuilder(300); GetWindowText(h, t, 300);
-   if (!(t.ToString() == title || (title == "OpenGUITest Studio" && t.ToString().EndsWith("· OpenGUITest Studio") && !t.ToString().StartsWith("Inspector"))) || (process != 0 && p != process)) return true;
+   if (!(t.ToString() == title || (title == "OpenGUITest Studio" && (t.ToString().StartsWith("OpenGUITest Studio ") || t.ToString().Contains("· OpenGUITest Studio ")))) || (process != 0 && p != process)) return true;
    found = h; return false;
   }, IntPtr.Zero);
   return found; }

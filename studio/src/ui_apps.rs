@@ -136,13 +136,13 @@ impl Studio {
         let file = extra.path.clone();
         let programs: Vec<(String, String, PathBuf)> = extra.entries.iter().map(|x| {
             let path = x.whole.as_ref().map(|w| w.value.clone()).unwrap_or_default();
-            (x.name.clone(), path, apps::located(&x.fields[apps::FOLDER].value, &x.fields[apps::PROGRAM].value, None))
+            (x.name.clone(), path, apps::located(&file, &x.fields[apps::FOLDER].value, &x.fields[apps::PROGRAM].value, None))
         }).collect();
         let locked = self.session.locked(&file);
         let modified = self.session.is_modified(&file);
         let about = plan_ui::count(programs.len(), t!("program"), t!("programs"));
-        heading(ui, icon::APPS, look().accent, "TestedApps", modified, |ui| {
-            ui.label(RichText::new(about).color(look().dim));
+        heading(ui, icon::APPS, look().accent, "TestedApps", modified, &about, |ui| {
+            beside(ui, &about, look().dim);
         });
         self.app_row = self.app_row.min(programs.len().saturating_sub(1));
         let at = self.app_row;
@@ -194,7 +194,7 @@ impl Studio {
                 ScrollArea::vertical().id_salt((&file, "values", at)).auto_shrink(false).show(ui, |ui| self.program_values(ui, &file, at, &programs[at], seen[at], locked, &mut done));
             });
         }
-        if let Some(d) = done.filter(|_| self.commit()) {
+        if let Some(d) = done.filter(|_| self.set_aside()) {
             self.app_done(p, &file, &programs, d);
         }
     }

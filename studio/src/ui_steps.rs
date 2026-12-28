@@ -224,9 +224,15 @@ impl Studio {
     pub(super) fn insert(&mut self, file: &Path, text: &str, beside: bool) -> Result<(), String> {
         let (parent, index) = self.drop_at.take().unwrap_or_else(|| self.below(file, beside));
         let now = self.session.insert_steps(file, &parent, index, text)?;
+        for d in &mut self.drafts {
+            if let Place::Step(f, path, _) = &mut d.place && f == file {
+                *path = shifted(path, &parent, index, now.range.len() as isize);
+            }
+        }
         self.folded = self.folded.iter().map(|f| shifted(f, &parent, index, now.range.len() as isize)).collect();
         self.search.clear();
         self.select(&now);
+        self.stand_out(file, now.range.clone().map(|i| [&now.parent[..], &[i]].concat()).collect());
         let first = [&now.parent[..], &[now.range.start]].concat();
         if let Some(id) = self.session.test(file).and_then(|t| t.step(&first)).and_then(|s| steps::kind_of(&s.kind)) {
             self.recent.use_operation(id);
@@ -259,6 +265,14 @@ impl Studio {
         }
         self.select(&now);
         Ok(())
+    }
+
+    /// New steps do not have to wait for what is half typed in others: it goes with its step. What moves, takes out or copies them does.
+    pub(super) fn ready_to(&mut self, action: &Action) -> bool {
+        match action {
+            Action::Pick | Action::Add(_) | Action::AddTest | Action::AddRoutine | Action::Paste | Action::Object(_) => self.set_aside(),
+            _ => self.commit(),
+        }
     }
 
     pub(super) fn run(&mut self, ctx: &egui::Context, action: Action) {
@@ -442,7 +456,7 @@ impl Studio {
             ui.label(RichText::new(t!("It is not in the name mapping: it is looked for by its name")).small().color(look().warn));
             add = !locked && ui.link(RichText::new(t!("Add it")).small()).on_hover_text(t!("From the map of another project or, if not, from the open application")).clicked();
         });
-        let Some((file, project)) = self.test.clone().filter(|_| add && self.commit()) else { return };
+        let Some((file, project)) = self.test.clone().filter(|_| add && self.set_aside()) else { return };
         self.message = None;
         match self.session.bring_names(project, Some(&file), code) {
             Ok((added, _)) if added.iter().any(|a| a.eq_ignore_ascii_case(code)) => {
@@ -496,7 +510,7 @@ impl Studio {
                 _ => {}
             }
         }
-        let Some(a) = action.filter(|_| self.commit()) else { return };
+        let Some(a) = action.filter(|a| self.ready_to(a)) else { return };
         if a != Action::Copy && self.session.locked(&file) {
             self.message = Some((false, t!("This test is read-only").into()));
             return;
@@ -504,27 +518,14 @@ impl Studio {
         self.run(ctx, a);
     }
 
-    /// What can be done with the steps, and looking for them.
+    /// What can be done with the steps, and looking for them. Running and recording are in the bar at the top.
     pub(super) fn step_bar(&mut self, ui: &mut Ui, file: &Path, locked: bool) {
         let mut action = None;
         let step = self.step.as_ref().and_then(|p| self.session.test(file)?.step(p));
         let (some, disabled) = (step.is_some(), step.is_some_and(|s| s.disabled));
-        let room = ui.available_width() > palette_ui::ROOM;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if theme::tool(ui, icon::PLAY, t!("Run this test"), "F5", !self.busy()) {
-                action = Some(Action::Run);
-            }
             if !locked {
-                let on = !self.busy();
-                let record = Button::new((theme::symbol(icon::RECORD, 13.0, if on { look().bad } else { look().faint }), t!("Record")));
-                if self.recording() {
-                    if ui.add(Button::new((theme::symbol(icon::HALT, 13.0, look().bad), t!("Stop recording")))).clicked() {
-                        self.stop_recording();
-                    }
-                } else if ui.add_enabled(on, record).on_hover_text(t!("What is done with the open application is added as steps, below the chosen one")).clicked() {
-                    self.start_recording(ui.ctx());
-                }
                 if ui.add(Button::new((theme::symbol(icon::ADD, 13.0, look().text), t!("Add step")))).on_hover_text(t!("Insert. It goes below the chosen one")).clicked() {
                     action = Some(Action::Pick);
                 }
@@ -542,12 +543,9 @@ impl Studio {
                 }
                 ui.separator();
             }
-            if !locked && theme::tool_with_count(ui, icon::TOOLBOX, t!("Operations"), if room { t!("The bar with the operations, to drag them to the test") } else { t!("The bar with the operations does not fit: make the window wider") }, "", room, room && !self.recent.no_palette, (0, look().text)) {
-                self.recent.no_palette = !self.recent.no_palette;
-                self.recent.save();
-            }
             if theme::tool(ui, if self.recent.phrases { icon::COLUMNS } else { icon::LIST }, if self.recent.phrases { t!("See the steps in columns") } else { t!("See the steps in sentences") }, "", true) {
                 self.recent.phrases = !self.recent.phrases;
+                self.recent.save();
             }
             if theme::tool(ui, icon::UNFOLD, t!("Unfold everything"), "", !self.folded.is_empty()) {
                 self.folded.clear();
@@ -555,11 +553,15 @@ impl Studio {
             if theme::tool(ui, icon::FOLD, t!("Fold everything"), "", true) {
                 self.fold_all(file);
             }
+            // Narrower, nothing would be read in it.
+            if ui.available_width() < 60.0 {
+                return;
+            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add(TextEdit::singleline(&mut self.search).id(find_box("steps")).hint_text(t!("Search in the steps")).background_color(look().field_over_back).desired_width(ui.available_width().min(280.0))).on_hover_text("Ctrl+F");
             });
         });
-        if let Some(a) = action.filter(|_| self.commit()) {
+        if let Some(a) = action.filter(|a| self.ready_to(a)) {
             self.run(ui.ctx(), a);
         }
     }
@@ -666,6 +668,10 @@ impl Studio {
 
     /// Something that will not work when the test runs, or that may not.
     pub(super) fn problem(&self, file: &Path, path: &[usize]) -> Option<(health::Level, String)> {
+        let half = self.drafts.iter().find(|d| matches!(&d.place, Place::Step(f, p, _) if f == file && p == path));
+        if let Some(e) = half.and_then(|d| d.error.as_ref()) {
+            return Some((health::Level::Error, tf!("A value is not valid: {e}"; e = e)));
+        }
         let test = self.session.test(file)?;
         if test.step(path)?.disabled {
             return None;
@@ -859,9 +865,24 @@ impl Studio {
                 _ => t!("Values"),
             });
         }
+        let called = if let Kind::Keyword(name) = &step.kind {
+            self.defaults.follow(&self.session, ui.ctx(), Session::defaults);
+            self.projects().get(project).and_then(|p| p.keywords.iter().find(|k| k.name.eq_ignore_ascii_case(name))).map(|k| k.path.clone())
+        } else {
+            None
+        };
+        if called.is_some() && !rest.is_empty() {
+            ui.label(RichText::new(t!("* Default value")).small().color(look().dim)).on_hover_text(t!("The one that the parameter has in the test itself"));
+        }
         for i in rest {
             let f = &step.fields[i];
-            self.labelled(ui, &describe::label(step, f), f, &place(i));
+            // Those of another test, with the default that it has now and not when the step was made.
+            let default = called.as_ref().and_then(|t| self.default_of(t, &f.name));
+            let mut own = f.clone();
+            if let Some(d) = &default {
+                own.default = Some(if same_value(d, &f.value) { f.value.clone() } else { d.clone() });
+            }
+            self.labelled_or(ui, &describe::label(step, f), &own, &place(i), default.as_deref());
             if f.name == "Value" && f.format == Format::Int && matches!(step.kind, Kind::CheckProperty | Kind::CompareProperty) {
                 // TestComplete turns what is on the screen into the kind of what is expected.
                 ui.label(RichText::new(t!("It is a whole number: the decimals on the screen do not count. For them to count, change it to a decimal")).small().color(look().dim));
@@ -1093,8 +1114,10 @@ impl Studio {
             ui.label(RichText::new(short(f)).small().color(look().faint)).on_hover_text(describe::format_name(f.format));
             return;
         };
+        // While one is being chosen, the file still says what it did.
+        let now = self.awaited(ui.ctx(), place).unwrap_or(now);
         let mut picked = None;
-        let button = Button::new(RichText::new(short(f)).small().color(if matches!(now, Source::Parameter | Source::Variable | Source::ProjectVariable | Source::SuiteVariable | Source::Code | Source::LastResult | Source::Column) { look().violet } else { look().dim }));
+        let button = Button::new(RichText::new(letters(now)).small().color(if matches!(now, Source::Parameter | Source::Variable | Source::ProjectVariable | Source::SuiteVariable | Source::Code | Source::LastResult | Source::Column) { look().violet } else { look().dim }));
         let r = ui.push_id((place, "source"), |ui| egui::containers::menu::MenuButton::from_button(button.min_size(vec2(58.0, 22.0))).ui(ui, |ui| {
             ui.label(RichText::new(t!("Where the value comes from")).small().color(look().dim));
             for s in f.sources() {
@@ -1105,21 +1128,118 @@ impl Studio {
             }
         }).0).inner;
         r.on_hover_text(tf!("It is {}. Click to change where it comes from", source_name(now)));
-        if let Some(s) = picked.filter(|_| self.commit()) {
+        if let Some(s) = picked.filter(|_| self.set_aside()) {
             self.message = None;
+            self.awaiting = None;
+            if f.source() == Some(s) {
+                return;
+            }
+            // Which one is chosen in its box; only with the same name in another place there is nothing to ask.
+            if let Some(names) = self.names_from(place, s) && !(f.format == Format::Variable && names.iter().any(|n| n.eq_ignore_ascii_case(&f.value))) {
+                self.awaiting = Some(Awaiting { place: place.clone(), source: s, version: self.session.version, seen: ui.ctx().cumulative_pass_nr() });
+                return;
+            }
             if let Err(e) = self.first_value(place, f, s).and_then(|v| self.session.assign(place, s, &v)) {
                 self.message = Some((false, e));
+            } else {
+                self.drafts.retain(|d| d.place != *place);
             }
         }
+    }
+
+    /// The names that there are to choose, for the places where a value has a name.
+    fn names_from(&self, place: &Place, source: Source) -> Option<Vec<String>> {
+        let suite = self.session.suite.as_ref();
+        let project = match place { Place::ItemParameter(p, ..) => Some(*p), _ => self.test.as_ref().map(|t| t.1) };
+        let test = if let Place::Step(file, ..) = place { self.session.test(file) } else { None };
+        let list = match source {
+            Source::ProjectVariable => project.and_then(|p| suite?.projects.get(p)).map(|p| &p.variables),
+            Source::SuiteVariable => suite.map(|s| &s.variables),
+            Source::Variable => test.map(|t| &t.variables),
+            Source::Parameter => test.map(|t| &t.parameters),
+            _ => return None,
+        };
+        Some(list.into_iter().flatten().map(|d| d.field.name.clone()).collect())
+    }
+
+    /// The place that has been chosen for a value, while it is not said which of its variables. It is forgotten when it is no longer seen, or
+    /// something changes.
+    fn awaited(&mut self, ctx: &egui::Context, place: &Place) -> Option<Source> {
+        let now = ctx.cumulative_pass_nr();
+        let a = self.awaiting.as_mut().filter(|a| a.place == *place)?;
+        if a.version != self.session.version || now > a.seen + 2 {
+            self.awaiting = None;
+            return None;
+        }
+        a.seen = now;
+        Some(a.source)
+    }
+
+    /// The box to choose a variable, when a value is going to take one. Whether it is there.
+    pub(super) fn awaiting_box(&mut self, ui: &mut Ui, place: &Place, width: f32) -> bool {
+        let Some(source) = self.awaited(ui.ctx(), place) else { return false };
+        let names = self.names_from(place, source).unwrap_or_default();
+        let parameter = source == Source::Parameter;
+        let quiet = |t: &str| RichText::new(t).italics().color(look().dim);
+        let said = match (names.is_empty(), parameter) { (true, false) => t!("no variables"), (true, true) => t!("no parameters"), (false, false) => t!("choose a variable"), (false, true) => t!("choose a parameter") };
+        let (mut picked, mut add, mut leave) = (None, false, false);
+        ui.horizontal(|ui| {
+            ComboBox::from_id_salt((place, "awaiting")).selected_text(quiet(said)).truncate().width((width.min(ui.available_width()) - 30.0).min(360.0)).show_ui(ui, |ui| {
+                for name in &names {
+                    if ui.selectable_label(false, name).clicked() {
+                        picked = Some(name.clone());
+                    }
+                }
+                if names.is_empty() {
+                    ui.label(quiet(said));
+                }
+                ui.separator();
+                add = ui.selectable_label(false, t!("Add one…")).clicked();
+            });
+            leave = theme::small_tool(ui, icon::CLOSE, t!("Leave it as it was"), true);
+        });
+        if leave || add || picked.is_some() {
+            self.awaiting = None;
+        }
+        if let Some(name) = picked {
+            match self.session.assign(place, source, &name) {
+                Ok(()) => self.drafts.retain(|d| d.place != *place),
+                Err(e) => self.message = Some((false, e)),
+            }
+        }
+        if add && self.set_aside() {
+            match (source, place) {
+                (Source::ProjectVariable, Place::ItemParameter(p, ..)) => self.choose(Chosen::Project(*p)),
+                (Source::ProjectVariable, _) => if let Some(p) = self.test.as_ref().map(|t| t.1) { self.choose(Chosen::Project(p)) },
+                (Source::SuiteVariable, _) => self.choose(Chosen::Suite),
+                _ => {}
+            }
+            self.side = if parameter { declared_ui::Side::Parameters } else { declared_ui::Side::Variables };
+        }
+        true
     }
 
     /// What a value starts with when it comes from another place: the same one if it is possible.
     fn first_value(&mut self, place: &Place, f: &Field, source: Source) -> Result<String, String> {
         let old = f.value.clone();
-        let Place::Step(file, ..) = place else { return Ok(old) };
         let known = |list: &[openguitest_studio::keyword::Declared]| {
             list.iter().find(|d| d.field.name.eq_ignore_ascii_case(&old)).or(list.first()).map(|d| d.field.name.clone())
         };
+        if let Place::ItemParameter(p, ..) = place {
+            let suite = self.session.suite.as_ref();
+            // One with the name of the parameter, if there is any, is the most likely one.
+            let named = |list: &[openguitest_studio::keyword::Declared]| list.iter().find(|d| d.field.name.eq_ignore_ascii_case(&f.name)).map(|d| d.field.name.clone()).or_else(|| known(list));
+            let default = f.default.clone().unwrap_or_default();
+            return Ok(match source {
+                Source::ProjectVariable => named(suite.and_then(|s| s.projects.get(*p)).map_or(&[], |p| &p.variables)).ok_or(t!("the project has no variables: add one in its \"Variables\" tab"))?,
+                Source::SuiteVariable => named(suite.map_or(&[], |s| &s.variables)).ok_or(t!("the suite has no variables: add one in its \"Variables\" tab"))?,
+                Source::Int => if default.trim().parse::<i64>().is_ok() { default } else { "0".into() },
+                Source::Float => if default.trim().replace(',', ".").parse::<f64>().is_ok() { default.trim().replace('.', ",") } else { "0".into() },
+                Source::Bool => if default.eq_ignore_ascii_case("true") { "True".into() } else { "False".into() },
+                _ => default,
+            });
+        }
+        let Place::Step(file, ..) = place else { return Ok(old) };
         let test = self.session.test(file).ok_or(t!("that test is no longer open"))?;
         let suite = self.session.suite.as_ref();
         Ok(match source {
@@ -1171,24 +1291,27 @@ enum Setting {
 
 /// What a value is, in a few letters.
 pub(super) fn short(f: &Field) -> &'static str {
-    match f.source() {
-        Some(Source::Text) => "abc",
-        Some(Source::Int) => "123",
-        Some(Source::Float) => "1,5",
-        Some(Source::Bool) => t!("yes/no"),
-        Some(Source::Parameter) => t!("param."),
-        Some(Source::Variable) => "var.",
-        Some(Source::ProjectVariable) => t!("v. proj."),
-        Some(Source::SuiteVariable) => t!("v. suite"),
-        Some(Source::Object) => t!("object"),
-        Some(Source::Property) => "prop.",
-        Some(Source::Code) => "expr.",
-        Some(Source::LastResult) => t!("last"),
-        Some(Source::Column) => "col.",
-        Some(Source::File) => t!("file"),
-        Some(Source::Empty) => t!("empty"),
-        // It cannot come from another place.
-        None => "",
+    // Without one, it cannot come from another place.
+    f.source().map_or("", letters)
+}
+
+fn letters(source: Source) -> &'static str {
+    match source {
+        Source::Text => "abc",
+        Source::Int => "123",
+        Source::Float => "1,5",
+        Source::Bool => t!("yes/no"),
+        Source::Parameter => t!("param."),
+        Source::Variable => "var.",
+        Source::ProjectVariable => t!("v. proj."),
+        Source::SuiteVariable => t!("v. suite"),
+        Source::Object => t!("object"),
+        Source::Property => "prop.",
+        Source::Code => "expr.",
+        Source::LastResult => t!("last"),
+        Source::Column => "col.",
+        Source::File => t!("file"),
+        Source::Empty => t!("empty"),
     }
 }
 

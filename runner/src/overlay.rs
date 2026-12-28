@@ -10,7 +10,8 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForSystem, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, w};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::core::{HSTRING, PCWSTR, w};
 
 /// Pixels for a size given at 100 % scale.
 fn px(n: i32) -> i32 {
@@ -22,8 +23,6 @@ pub fn open(place: Place) {
         std::thread::spawn(move || unsafe { window(place) });
     }
 }
-
-/// Where it was left by hand: next to the program.
 
 /// Upper left corner. A place out of every screen, as when a monitor is taken away, does not count.
 fn corner(place: Place, width: i32, height: i32) -> (i32, i32) {
@@ -126,6 +125,25 @@ const fn rgb(r: u32, g: u32, b: u32) -> COLORREF {
     COLORREF(r | g << 8 | b << 16)
 }
 
+/// The icon of the program, dimmed: what is said goes over it.
+unsafe fn icon(dc: HDC, x: i32, y: i32, side: i32) {
+    unsafe {
+        let Ok(program) = GetModuleHandleW(None) else { return };
+        let Ok(icon) = LoadImageW(Some(program.into()), PCWSTR(1 as _), IMAGE_ICON, side, side, LR_SHARED) else { return };
+        // Over what there is, apart, and then only a part of it.
+        let memory = CreateCompatibleDC(Some(dc));
+        let bitmap = CreateCompatibleBitmap(dc, side, side);
+        let before = SelectObject(memory, bitmap.into());
+        let _ = BitBlt(memory, 0, 0, side, side, Some(dc), x, y, SRCCOPY);
+        let _ = DrawIconEx(memory, 0, 0, HICON(icon.0), side, side, 0, None, DI_NORMAL);
+        let some = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 110, AlphaFormat: 0 };
+        let _ = GdiAlphaBlend(dc, x, y, side, side, memory, 0, 0, side, side, some);
+        SelectObject(memory, before);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(memory);
+    }
+}
+
 unsafe fn paint(dc: HDC, width: i32, height: i32) {
     status::with(|s| unsafe {
         let fill = |color, r: RECT| {
@@ -139,32 +157,39 @@ unsafe fn paint(dc: HDC, width: i32, height: i32) {
         let wrong = rgb(214, 90, 80);
         fill(if s.failed + s.errors > 0 { wrong } else { rgb(64, 176, 128) }, RECT { left: 0, top: height - px(3), right: if s.errors > 0 { done.max(width / 20) } else { done }, bottom: height });
         SetBkMode(dc, TRANSPARENT);
-        let line = |top: i32, size: i32, weight: i32, color, text: &str, right: bool| {
+        // At the right and in the middle, with its name below. Before the texts: a long one goes over them.
+        const LOGO: i32 = 104;
+        icon(dc, width - px(LOGO / 2 + 20), px(30), px(40));
+        let line = |top: i32, size: i32, weight: i32, color, text: &str, right: i32| {
             let font = CreateFontW(
                 -px(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"),
             );
             let before = SelectObject(dc, font.into());
             SetTextColor(dc, color);
             let mut r = RECT { left: px(14), top: px(top), right: width - px(14), bottom: px(top + size + 8) };
-            if !right && top < 20 {
-                r.right -= px(150);
+            match right {
+                0 if top < 20 => r.right -= px(180),
+                0 => {}
+                // How far from the border it ends.
+                n => r.right = width - px(n),
             }
             let mut text: Vec<u16> = HSTRING::from(text).to_vec();
             if !text.is_empty() {
-                DrawTextW(dc, &mut text, &mut r, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | if right { DT_RIGHT } else { DT_LEFT });
+                DrawTextW(dc, &mut text, &mut r, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX | if right > 0 { DT_RIGHT } else { DT_LEFT });
             }
             SelectObject(dc, before);
             let _ = DeleteObject(font.into());
         };
         let (soft, bright) = (rgb(150, 165, 178), rgb(238, 242, 245));
-        line(9, 12, 400, soft, &s.suite, false);
-        line(9, 12, 400, soft, &format!("{}/{}   {} bien   {} mal", s.number, s.total, s.passed, s.failed), true);
-        line(28, 16, 600, bright, &s.test, false);
-        line(52, 12, 400, bright, &s.action, false);
-        line(71, 11, 400, soft, &format!("test {}   total {}", clock(s.test_begun.elapsed()), clock(s.begun.elapsed())), false);
+        line(71, 10, 400, rgb(110, 124, 137), "OpenGUITest", 23);
+        line(9, 12, 400, soft, &s.suite, 0);
+        line(9, 12, 400, soft, &format!("{}/{}   {} passed   {} failed", s.number, s.total, s.passed, s.failed), 14);
+        line(28, 16, 600, bright, &s.test, 0);
+        line(52, 12, 400, bright, &s.action, 0);
+        line(71, 11, 400, soft, &format!("test {}   total {}", clock(s.test_begun.elapsed()), clock(s.begun.elapsed())), 0);
         // Without waiting for the test to end.
         if s.errors > 0 {
-            line(71, 11, 600, wrong, &format!("{} {} in this test", s.errors, if s.errors == 1 { "error" } else { "errors" }), true);
+            line(71, 11, 600, wrong, &format!("{} {} in this test", s.errors, if s.errors == 1 { "error" } else { "errors" }), LOGO + 8);
         }
     });
 }

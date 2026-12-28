@@ -299,7 +299,7 @@ impl Checker<'_> {
 
     fn expr(&mut self, e: &Expr) {
         match e {
-            Expr::Lit(_) => {}
+            Expr::Lit(_) | Expr::Foreign { .. } => {}
             Expr::Name(n) => self.name(n),
             Expr::Member(o, member) => {
                 // Only of those whose members are all known.

@@ -5,7 +5,7 @@ use openguitest_studio::settings::{Choices, formats};
 use openguitest_studio::runner::{self, End, Picture, Run, Scope, Status};
 use openguitest_studio::trace::{self, TestResult};
 use std::sync::mpsc::{Receiver, channel};
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, atomic::{AtomicBool, AtomicU16, Ordering}};
 use std::time::Duration;
 
 /// What the thread that asks the runner finds out.
@@ -39,6 +39,8 @@ pub(super) struct Running {
     looking: Arc<AtomicBool>,
     /// It may stop, or it is stopped: it is asked more often.
     quick: Arc<AtomicBool>,
+    /// Where it asks: a run says when it is not in the usual port.
+    port: Arc<AtomicU16>,
     /// The next one stops at its first step.
     pub(super) stopped: bool,
     /// It has been told to stop once: it may do it again.
@@ -217,7 +219,6 @@ impl Studio {
         self.running.status = Some(s);
     }
 
-    #[cfg(test)]
     pub(super) fn running_end(&self) -> Option<End> {
         self.running.run.as_ref()?.end.clone()
     }
@@ -365,7 +366,7 @@ impl Studio {
     }
 
     pub(super) fn start_run(&mut self, scope: Scope, title: String) {
-        if !self.commit() {
+        if !self.commit_all() {
             return;
         }
         // What runs is what is on the disk.
@@ -415,7 +416,8 @@ impl Studio {
 
     /// Every frame: what the thread has found out, and whether the run has ended.
     pub(super) fn follow_run(&mut self, ctx: &egui::Context) {
-        let port = self.run_setup().0;
+        let own = self.running.run.as_ref().filter(|r| r.end.is_none()).and_then(Run::port);
+        self.running.port.store(own.unwrap_or(self.run_setup().0), Ordering::Relaxed);
         // The tests only ask when they open the panel: someone may be running something.
         let wanted = self.running.shown || !cfg!(test);
         self.running.looking.store(self.running.shown, Ordering::Relaxed);
@@ -424,11 +426,12 @@ impl Studio {
         if wanted && self.running.news.is_none() {
             let (send, receive) = channel();
             let alive = Arc::new(AtomicBool::new(true));
-            let (ctx, on, looking, quick) = (ctx.clone(), alive.clone(), self.running.looking.clone(), self.running.quick.clone());
+            let (ctx, on, looking, quick, port) = (ctx.clone(), alive.clone(), self.running.looking.clone(), self.running.quick.clone(), self.running.port.clone());
             std::thread::spawn(move || {
                 let mut last = None;
                 let mut taken = std::time::Instant::now();
                 while on.load(Ordering::Relaxed) {
+                    let port = port.load(Ordering::Relaxed);
                     let status = runner::status(port);
                     let look = looking.load(Ordering::Relaxed);
                     let hurry = quick.load(Ordering::Relaxed);

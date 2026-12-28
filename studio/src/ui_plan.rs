@@ -51,8 +51,8 @@ impl Studio {
         let on = suite.projects.iter().filter(|p| p.enabled).count();
         let about = tf!("{} · {on} run", count(suite.projects.len(), t!("project"), t!("projects")); on = on);
         let modified = self.session.is_modified(&suite.path);
-        heading(ui, icon::SUITE, look().accent, &suite.name, modified, |ui| {
-            ui.label(RichText::new(about).color(look().dim));
+        heading(ui, icon::SUITE, look().accent, &suite.name, modified, &about, |ui| {
+            beside(ui, &about, look().dim);
         });
         let locked = self.session.locked(&suite.path);
         let mut action = None;
@@ -94,7 +94,7 @@ impl Studio {
         if moved {
             self.recent.suite_columns = parts;
         }
-        if let Some(Node::Project(p)) = done.second.filter(|_| self.commit()) {
+        if let Some(Node::Project(p)) = done.second.filter(|_| self.set_aside()) {
             let place = Place::ProjectStops(p);
             let on = self.session.field(&place).is_some_and(|f| f.value == "True");
             if let Err(e) = self.set(&place, if on { "False" } else { "True" }) {
@@ -104,25 +104,26 @@ impl Studio {
         if let Some(node) = done.choose {
             self.choose_node(&node, done.fix);
         }
-        if let Some((n, a)) = action.or(done.action).filter(|_| self.commit()) {
+        if let Some((n, a)) = action.or(done.action).filter(|_| self.set_aside()) {
             self.change_list(&n, a);
         }
     }
 
     /// The entries of a project, in the order in which they run. Not all its keyword tests are here: others call some of them.
     pub(super) fn plan_view(&mut self, ui: &mut Ui, p: usize) {
+        self.defaults.follow(&self.session, ui.ctx(), Session::defaults);
         let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
         let (on, all) = project.plan_size();
         let helpers = project.keywords.iter().filter(|k| project.entries_of(k).is_empty()).count();
         let modified = self.session.is_modified(&project.path);
         let about = tf!("{on} of {all} run"; on = on, all = all);
-        heading(ui, icon::PROJECT, look().warn, &project.name, modified, |ui| {
-            ui.label(RichText::new(about).color(look().dim)).on_hover_text(match helpers {
+        heading(ui, icon::PROJECT, look().warn, &project.name, modified, &about, |ui| {
+            beside(ui, &about, look().dim).map(|r| r.on_hover_text(match helpers {
                 0 => t!("All its keyword tests are here").into(),
                 n => tf!("It also has {}: others call them, and they are in KeywordTests", count(n, t!("auxiliary test"), t!("auxiliary tests"))),
-            });
+            }));
             if !project.enabled {
-                ui.label(RichText::new(t!("Disabled in the suite")).color(look().warn));
+                beside(ui, t!("Disabled in the suite"), look().warn);
             }
         });
         let locked = self.session.locked(&project.path);
@@ -158,7 +159,7 @@ impl Studio {
                 self.open_item(p, &path);
             }
         }
-        if let Some((n, a)) = action.or(done.action).filter(|_| self.commit()) {
+        if let Some((n, a)) = action.or(done.action).filter(|_| self.set_aside()) {
             self.change_list(&n, a);
         }
     }
@@ -287,13 +288,13 @@ impl Studio {
             && ui.link(t!("Answer its events…")).on_hover_text(t!("A test or a routine that is called when something happens while it runs: a test begins, an error is written…")).clicked();
         ui.add_space(8.0);
         ui.label(RichText::new(t!("Click a test of the list to see and change the values with which it runs")).small().color(look().dim));
-        if events && self.commit() {
+        if events && self.set_aside() {
             return self.open_events(p);
         }
         if see {
             self.filter = t!(IDLE).into();
         }
-        if changed && self.commit() {
+        if changed && self.set_aside() {
             self.change_list(&Node::Project(p), lists_ui::Change::Toggle);
         }
     }

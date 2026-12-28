@@ -4,6 +4,7 @@ use crate::edit::{self, Steps, Type};
 use crate::apps;
 use crate::keyword::{Csv, Data, Declared, Field, Format, KeywordTest, Kind, ObjectCheck, Origin, Source};
 use crate::settings::Settings;
+use crate::languages::Language;
 use crate::lists;
 use crate::mapping;
 use crate::properties;
@@ -82,6 +83,34 @@ pub struct Session {
     known: RefCell<HashMap<PathBuf, bool>>,
     /// The program of each map.
     mains: RefCell<HashMap<PathBuf, Vec<String>>>,
+    /// Files to be thrown away when all is saved.
+    leaving: Vec<PathBuf>,
+}
+
+/// The defaults of the parameters of each test, by its file and their names in lower case.
+pub type Defaults = HashMap<PathBuf, HashMap<String, String>>;
+
+/// What uses a test of a project.
+#[derive(Debug, Default, Clone)]
+pub struct TestUsers {
+    /// How many entries of the plan run it.
+    pub entries: usize,
+    /// Tests that call it, and events that it answers.
+    pub tests: Vec<String>,
+    pub events: Vec<String>,
+    /// Other projects that have the same file.
+    pub projects: Vec<String>,
+}
+
+/// Sends a file to the Recycle Bin of Windows.
+fn recycle(file: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW, SHFileOperationW};
+    // A list, that ends with another zero.
+    let from: Vec<u16> = file.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut order = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: from.as_ptr(), fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16, ..unsafe { std::mem::zeroed() } };
+    let code = unsafe { SHFileOperationW(&mut order) };
+    if code != 0 || order.fAnyOperationsAborted != 0 { Err(tf!("Windows gives the error {code}"; code = code)) } else { Ok(()) }
 }
 
 /// A test or a script that uses something.
@@ -193,6 +222,7 @@ impl Session {
         self.files.clear();
         self.done.clear();
         self.undone.clear();
+        self.leaving.clear();
         self.known.borrow_mut().clear();
         self.suite = Some(suite);
         Ok(())
@@ -412,6 +442,10 @@ impl Session {
 
     /// Returns where the new steps are.
     pub fn insert_steps(&mut self, file: &Path, parent: &[usize], index: usize, text: &str) -> Result<Steps, String> {
+        // The steps come in DelphiScript: what they say of their code has to be of the language of their project.
+        let language = self.suite.iter().flat_map(|s| &s.projects).find(|p| p.keywords.iter().any(|k| suite::file_id(&k.path) == suite::file_id(file))).and_then(|p| p.language);
+        let own = language.map(|_| text.replace(Language::id(None), Language::id(language)));
+        let text = own.as_deref().unwrap_or(text);
         let edits = edit::insert(self.doc(file)?, parent, index, text)?;
         self.apply(vec![(file.into(), edits)])?;
         Ok(Steps { parent: parent.into(), range: index..index + edit::count(text)? })
@@ -821,7 +855,7 @@ impl Session {
             (open.test, open.table) = (None, None);
             return;
         }
-        if id.extension().is_some_and(|e| e == "sd") {
+        if crate::languages::is_script(id) {
             return;
         }
         if id.extension().is_some_and(|e| e == "tctbl") {
@@ -850,6 +884,7 @@ impl Session {
         }
         for p in self.suite.iter_mut().flat_map(|s| &mut s.projects).filter(|p| file_id(&p.path) == id) {
             p.items = suite::items(&open.doc);
+            p.language = suite::language(&open.doc);
             p.variables = suite::variables(&open.doc);
             p.properties = properties::all(&open.doc);
         }
@@ -956,6 +991,7 @@ impl Session {
         for f in &files {
             self.save(f, false)?;
         }
+        self.throw_away().map_err(Problem::Other)?;
         Ok(files.len())
     }
 
@@ -1026,7 +1062,7 @@ impl Session {
     /// The other scripts of a project, read, by their names in lower case.
     pub fn units(&self, project: usize) -> HashMap<String, crate::syntax::Unit> {
         let scripts = self.project(project).map(|p| p.scripts.clone()).unwrap_or_default();
-        scripts.iter().filter_map(|s| Some((s.name.to_lowercase(), crate::syntax::parse_unit(&s.name, &self.script_text(&s.path)?).ok()?))).collect()
+        scripts.iter().filter_map(|s| Some((s.name.to_lowercase(), crate::languages::unit(&s.path, &s.name, &self.script_text(&s.path)?).ok()?))).collect()
     }
 
     /// Who calls a routine: steps of the tests, and lines of the scripts of the suite.
@@ -1063,7 +1099,7 @@ impl Session {
             }
             seen.push(file_id(&s.path));
             let Some(text) = self.script_text(&s.path) else { continue };
-            let own = s.name.eq_ignore_ascii_case(unit) || crate::syntax::parse_unit(&s.name, &text).is_ok_and(|u| u.uses.iter().any(|u| u.eq_ignore_ascii_case(unit)));
+            let own = s.name.eq_ignore_ascii_case(unit) || crate::languages::unit(&s.path, &s.name, &text).is_ok_and(|u| u.uses.iter().any(|u| u.eq_ignore_ascii_case(unit)));
             let lines = script::calls(&text, unit, routine, own);
             if !lines.is_empty() {
                 out.push(Use { name: s.name.clone(), file: s.path.clone(), steps: vec![], lines });
@@ -1617,7 +1653,7 @@ impl Session {
                 let Some(script) = source.scripts.iter().find(|s| has(s)) else { continue };
                 // A script uses others.
                 let text = self.script_text(&script.path).unwrap_or_default();
-                units.extend(crate::syntax::parse_unit(&script.name, &text).map(|u| u.uses).unwrap_or_default());
+                units.extend(crate::languages::unit(&script.path, &script.name, &text).map(|u| u.uses).unwrap_or_default());
                 added.scripts.push(with_own_key(script.clone()));
             }
             for table in tables {
@@ -1659,34 +1695,57 @@ impl Session {
         Ok(added)
     }
 
-    /// Takes a test out of a project, when nothing in it uses the test. The file stays.
-    /// Why a test cannot be taken out of its project: something of it uses the test.
-    pub fn free_test(&mut self, p: usize, index: usize) -> Result<(), String> {
-        let project = self.project(p)?;
+    /// What would miss a test if it were taken out of its project.
+    pub fn users_of_test(&mut self, p: usize, index: usize) -> Result<TestUsers, String> {
+        let project = self.project(p)?.clone();
         let test = project.keywords.get(index).ok_or(t!("that test is no longer there"))?.clone();
-        if !project.entries_of(&test).is_empty() {
-            return Err(tf!("{} is in the execution plan: remove it from there first", test.name));
-        }
-        let others = project.keywords.clone();
-        for k in others.iter().filter(|k| k.key != test.key) {
-            self.open_test(&k.path)?;
+        let mut out = TestUsers { entries: project.entries_of(&test).len(), ..Default::default() };
+        for k in project.keywords.iter().filter(|k| k.key != test.key) {
+            // One that cannot be read does not stop it.
+            if self.open_test(&k.path).is_err() {
+                continue;
+            }
             let mut calls = false;
             if let Some(t) = self.test(&k.path) {
                 t.visit(&mut |s| calls |= matches!(&s.kind, Kind::Keyword(n) if n.eq_ignore_ascii_case(&test.name)));
             }
             if calls {
-                return Err(tf!("{} uses the test {}", k.name, test.name));
+                out.tests.push(k.name.clone());
             }
+        }
+        out.events = self.answered_by(&project, &test.path, None).map(|e| e.1).unwrap_or_default();
+        let id = file_id(&project.path);
+        out.projects = self.belongings().iter().filter(|b| file_id(&b.project) != id && b.lists.iter().flat_map(|l| &l.2).any(|l| file_id(&l.path) == file_id(&test.path))).map(|b| stem(&b.project)).collect();
+        Ok(out)
+    }
+
+    /// Takes a test out of a project and of its plan. With `file`, its file goes to the Recycle Bin when the suite is saved, if nothing has it then.
+    pub fn remove_test(&mut self, p: usize, index: usize, file: bool) -> Result<(), String> {
+        let project = self.project(p)?;
+        let test = project.keywords.get(index).ok_or(t!("that test is no longer there"))?.clone();
+        let entries = project.entries_of(&test);
+        let list = self.list_file(p)?;
+        let mut changes = vec![(list.clone(), lists::remove_file(self.doc(&list)?, &test.key)?)];
+        if !entries.is_empty() {
+            let plan = self.project_file(p)?;
+            changes.push((plan.clone(), lists::remove_entries(self.doc(&plan)?, &entries)?));
+        }
+        self.apply(changes)?;
+        if file {
+            self.leaving.push(test.path);
         }
         Ok(())
     }
 
-    pub fn remove_test(&mut self, p: usize, index: usize) -> Result<(), String> {
-        self.free_test(p, index)?;
-        let test = self.project(p)?.keywords.get(index).ok_or(t!("that test is no longer there"))?.clone();
-        let list = self.list_file(p)?;
-        let edits = lists::remove_file(self.doc(&list)?, &test.key)?;
-        self.apply(vec![(list, edits)])
+    /// The files that had to go, once everything is saved: those that have come back to a project stay. What could not be done is said.
+    fn throw_away(&mut self) -> Result<(), String> {
+        for file in std::mem::take(&mut self.leaving) {
+            let id = file_id(&file);
+            if file.is_file() && !self.belongings().iter().flat_map(|b| &b.lists).flat_map(|l| &l.2).any(|l| file_id(&l.path) == id) {
+                recycle(&file).map_err(|e| tf!("{} could not be sent to the Recycle Bin: {e}", file.display(); e = e))?;
+            }
+        }
+        Ok(())
     }
 
     /// File of the suite, open to be changed.

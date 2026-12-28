@@ -19,6 +19,9 @@ from the defaults. The file is not needed.
 - **The application** is the one that the name mapping says. The one that is open is used, whether a test opened it or not. If there is none, the step waits for as long as the project says, and fails.
 - **If the application is already open** and a test opens it, it is opened again, as in TestComplete, and the first one is still used.
 - **`TestedApps` opens what it says:** programs, with their working folder, and `.bat` files, which are waited for at most as long as a control.
+- **Scripts of JavaScript, JScript and VBScript** (`.js`, `.sj`, `.svb`) run with the engines of Windows: nothing has to be installed. A Windows that does not have one says so, and runs the rest. JavaScript is that of 2017: classes, `=>`, `async` and `require("Unit")`, but not `?.` nor `{...object}`.
+- **Scripts of Python** (`.py`) run with the Python that is installed, 3.8 or later: the one that `--python` says or, without it, the last version that is installed. The last 3.x is the best one; TestComplete brings 3.13, in case a script needs the same. `runner python` says which one is used. The units are modules: `import Tools`. What an installed package has can be used too. The one inside of TestComplete is not used.
+- **In all of them:** the expressions and the code inside a keyword test are of the language of its project; a pause can be made inside, with `--debug`; and a loop without end is cut when the time of the test is over. an object that does not exist is an error in the log and the script goes on, as in TestComplete: a `try` does not see it; an `async` routine that fails is a warning, where TestComplete says nothing. A unit with a syntax error is a warning, and the rest runs: in TestComplete nothing would run. They are not run with `only_local` nor with `files`, because what they do cannot be watched.
 - **Scripts do everything they say:** close other programs, copy and delete files, connect to databases and services. With Excel installed, Excel is used; without it, workbooks can still be read, but not saved.
 - `--retry`, or `retry=yes` in `runner.ini`, runs the tests with errors again at the end, preceded by the one of the project that opened the application. It says which ones always fail and which ones are unstable; the exit
   code is still 1. What they changed in the database the first time stays changed.
@@ -124,11 +127,24 @@ runner.exe Suite.pjs /run /exit /project:P /test:"Group|Test" /ExportLog:r.tclog
 runner.exe Suite.pjs /run /exit /project:P /unit:Tools /routine:Clean /PrjVar:user=john
 ```
 
+**In a freestyle job that has the step "TestComplete Test"**, an "Execute Windows batch command" takes its place. The steps before and after it stay as they are:
+
+```bat
+"C:\OpenGUITest\runner.exe" run "%WORKSPACE%\MyProjects\Suite.pjs" --quiet --results "%WORKSPACE%\openguitest\%BUILD_NUMBER%"
+```
+
+- In its **Advanced**, "ERRORLEVEL to set build unstable" has to be `1`: a test that fails makes the build unstable and the next steps run, as with the plugin. Without it the job ends there. With this order the warnings are 0; with `/run`, as TestExecute, they are 1.
+- After the build, "Publish JUnit test result report" with `openguitest/${BUILD_NUMBER}/junit.xml`, and "Archive the artifacts" with `openguitest/${BUILD_NUMBER}/**`, that keeps `report.html` with its pictures. Its style is also in `report.css`, next to it: Jenkins blocks the one inside of the page. It has a summary, a table of tests and, with a click in one, the tree and its log; it needs no scripts. To go to the step that failed, download the files and open their `junit.xml` in Studio, with **Run** → **Open a log…**.
+- The program needs a desktop. `echo %SESSIONNAME%` in the job has to say `Console` or `RDP-Tcp#…`: with an agent that is a service of Windows there is none. The plugin opens a session by itself in some cases; this program does not.
+
 **Slow nodes.** Tests do not depend on time: before each action the runner waits until the application is free, for as long as it is working. What does have a limit is giving up when something does not appear. On a node short of
 resources, `--patience 3` (or `patience=3` in `runner.ini`) multiplies those limits; tests that go well do not take longer. If there are very long tests, raise `--max-test` too.
 
 Each project has in its `.mds` the longest wait for a control ("Auto-wait timeout"), and that is what is used. In those that do not have it, 10 seconds, which `wait` changes in `runner.ini`. `--wait` goes before all of them. The
 patience multiplies both. Besides the pause between actions of each project, the runner always waits until the application finishes the step.
+
+**The pace.** Each click, key or order lasts at least 400 milliseconds, so that a run can be followed. All that it needs is inside of that time: finding the control, what the application takes to attend it and the pause of the project. A slow application, or a project
+with a longer pause, does not wait for anything else. `--pace`, or `pace` in `runner.ini`, changes it; with 0 it goes as fast as it can, that is better in a server where nobody looks. It does not count with `--input physical`, and no test needs it to go well.
 
 To continue a test half way, with the application already open at the right point:
 
@@ -146,7 +162,7 @@ program. The `.mht` log is not implemented. The Jenkins agent needs an open Wind
 
 ### Following a run
 
-A read-only API, at `http://localhost:11437`: `/status` (test, action in progress and how long it has taken, results and last messages), `/windows` (open windows of the application) and `/picture` (screenshot).
+A read-only API, at `http://localhost:11437`, or in another port when some program has that one (the run says which, in its first lines: `status port: 54321`): `/status` (test, action in progress and how long it has taken, results and last messages), `/windows` (open windows of the application) and `/picture` (screenshot).
 
 ### Data, PDF and keys
 
@@ -224,16 +240,28 @@ With the application open:
 .\runner.exe try  <project.mds> <process> 'Aliases.MyProgram.MainForm.OkButton.Click'
 ```
 
+## Applications with JavaFX
+
+Nothing has to be prepared, nor changed in how the application is opened: the first time that a test needs one of its controls, `agent.jar`, that is next to the runner, gets in it. From then on they are seen as TestComplete sees them.
+
+- **In the name mapping:** `JavaFXObjectName` (the `id` of the control), `JavaFXObjectText`, `JavaFXObjectIndex`, `JavaFullClassName` and `JavaClassName`. The containers and the drawings are not in it, as in TestComplete: what they have inside is directly in the control or the scene that contains them.
+- **In scripts:** `Sys.Process('java').JavaFXObject('Stage', 'Title').JavaFXObject('Scene', '').JavaFXObject('id')`, or by class, text and position: `JavaFXObject('Button', 'Save', 2)`; `WaitJavaFXObject`, `FindChild`, `Child`, `ChildCount` and `Parent`. When several programs are called alike, as all those that are opened with `java.exe`, the one with windows of JavaFX is used.
+- **What can be done:** `Click`, `DblClick`, `ClickR`, `HoverMouse`, `Drag`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `wFocusedTab`, `ExpandItem`, `ClickCell`, `wValue`, `wRowCount` and `wColumnCount`. Besides, any public method of Java (`button.getStyleClass()`) and any property by its name (`button.prefWidth`, that can be changed too).
+- **Without moving the mouse.** `--input physical` uses the real one.
+- **In Studio,** the inspector shows their controls and what Java says of them, and a test can be recorded. When several programs are called alike, it looks at the one with windows.
+- **Menus:** `bar.JavaFXMenu.Click('_File|_New')` for a menu bar and `control.JavaFXPopupMenu.Click('Copy')` for the one of the other button of the mouse, or for the one that is open. As in TestComplete, each text is as the program has it, with its `_`; a position does too, `[0]|[1]`. They have `Count`, `Items`, `SubMenu`, `Caption`, `Enabled`, `Checked` and `Check`. The menu is not unfolded on the screen, also with `--input physical`. The step *Menu Action* works with both.
+- It has been tested with the JavaFX of Java 8, 11 and 17, of 32 and 64 bits, and with JavaFX 25 of 64. From Java 21 on, the application writes in its error output that an agent has been loaded: it is this one. One that is opened with `-XX:+DisableAttachMechanism` does not let it in.
+
 ## Applications that are not made with Delphi
 
-Nothing has to be chosen: when a program is opened, the runner looks at its `.exe`. If it is 32-bit and has the mark that Delphi leaves (`DVCLAL`), it uses the agent; otherwise, UI Automation. The same test can use programs of both
+Nothing has to be chosen: when a program is opened, the runner looks at its `.exe`. If it is 32-bit and has the mark that Delphi leaves (`DVCLAL`), it uses the agent; otherwise, UI Automation, except for the controls of JavaFX. The same test can use programs of both
 kinds. It has been tested with programs of Windows, WinForms and WPF; others will work depending on what they say of their controls.
 
 - **In the name mapping**, as TestComplete stores them: classic Windows controls, by their window (`WndClass` and `WndCaption`), and the others, by `FrameworkId`, `ClassName`, `LocalizedControlType` and `ObjectIdentifier`, which is
   their text or, if they have none, the name that the program gives them. `WinFormsControlName`, `WPFControlName` and `WPFControlText` are understood too. `LocalizedControlType` is in the language of Windows, and is only used to choose
   among several.
-- **In scripts:** `Sys.Process('x').UIAObject('Save')`, `WinFormsObject`, `WPFObject` and `FindChild`.
-- **What can be done:** `Click`, `DblClick`, `ClickR`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `ClickCell`, `wValue`, `wRowCount`, `wColumnCount`,
+- **In scripts:** `Sys.Process('x').UIAObject('Save')`, `WinFormsObject`, `WPFObject` and `FindChild`; with `Wait` before (`WaitWinFormsObject('Save', 5000)`, `WaitWindow`), until it is there. What is used before it is there is waited for as long as the auto-wait says; `Exists` answers at once.
+- **What can be done:** `Click`, `DblClick`, `ClickR`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `wValue` of a counter, `wDate` and `wTime` of a calendar box, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `ClickCell`, `wValue`, `wRowCount`, `wColumnCount`,
   `Enabled`, `Visible` and the properties that the inspector shows. A grid or a list can also be compared with a stored table. In menus and trees, give the path: `File.ClickItem('Open|Recent')`.
 - **Without moving the mouse**, a button is used by asking the control itself. What does not support it is clicked with messages, which some programs do not attend to: those need `--input physical`.
 - **Internal properties and methods are not seen**, and `--hold-documents` and `--printers` have no effect on them.

@@ -26,7 +26,7 @@ fn with<T>(rt: &Runtime, what: impl FnOnce(&mut Seen) -> Res<T>) -> Res<T> {
     what(seen.as_mut().unwrap())
 }
 
-fn element(rt: &Runtime, n: u32) -> Res<Element> {
+pub(super) fn element(rt: &Runtime, n: u32) -> Res<Element> {
     rt.seen.borrow().as_ref().and_then(|s| s.numbered(n)).ok_or_else(|| Flow::Error("the control is no longer there".into()))
 }
 
@@ -42,7 +42,7 @@ pub(super) fn sort(e: &Element) -> String {
     type_name(unsafe { e.CurrentControlType() }.map_or(0, |t| t.0))
 }
 
-fn pattern<T: Interface>(e: &Element, id: UIA_PATTERN_ID) -> Option<T> {
+pub(super) fn pattern<T: Interface>(e: &Element, id: UIA_PATTERN_ID) -> Option<T> {
     unsafe { e.GetCurrentPatternAs(id) }.ok()
 }
 
@@ -179,7 +179,7 @@ pub(super) fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(Stri
     let from = match from {
         Some(Place::Seen(n)) => Some(element(rt, n)?),
         Some(Place::Window(h)) => Some(with(rt, |s| unsafe { s.ui.ElementFromHandle(hwnd(h)) }.map_err(windows_says))?),
-        Some(Place::Delphi(_)) => return Ok(None),
+        Some(Place::Delphi(_) | Place::Java(_)) => return Ok(None),
         // In all its windows, and they too.
         None => None,
     };
@@ -431,8 +431,28 @@ fn kinds_inside(sort: &str) -> &'static [&'static str] {
         "Tab" => &["TabItem"],
         "Tree" | "TreeItem" => &["TreeItem"],
         "Menu" | "MenuBar" | "MenuItem" => &["MenuItem"],
+        // The lines between the buttons count too.
+        "ToolBar" => &["Button", "Separator", "SplitButton", "CheckBox", "RadioButton", "MenuItem", "ComboBox", "Edit", "Text"],
         _ => &["ListItem", "DataItem"],
     }
+}
+
+/// The window that a control is, when it is one.
+pub(super) fn own_window(rt: &Runtime, n: u32) -> Res<Option<HWND>> {
+    let e = element(rt, n)?;
+    Ok(unsafe { e.CurrentNativeWindowHandle() }.ok().filter(|h| !h.is_invalid()).map(|h| HWND(h.0)))
+}
+
+/// The position of the button of a bar that has an identifier. In a bar that is not of Windows, they are the same.
+fn button_with(bar: &Element, id: i64) -> i64 {
+    const TB_COMMANDTOINDEX: u32 = 0x400 + 25;
+    let window = HWND(unsafe { bar.CurrentNativeWindowHandle() }.map_or(std::ptr::null_mut(), |h| h.0));
+    if !window_class(window).contains("ToolbarWindow32") {
+        return id;
+    }
+    let mut out = 0;
+    unsafe { SendMessageTimeoutW(window, TB_COMMANDTOINDEX, WPARAM(id as usize), LPARAM(0), SMTO_ABORTIFHUNG, 2000, Some(&mut out)) };
+    i64::from(out as i32)
 }
 
 /// The items of a list, once it is unfolded when it has to be, and whether it was unfolded for this.
@@ -653,10 +673,11 @@ pub fn usual_members(sort: &str) -> Vec<&'static str> {
         "List" => "ClickItem SelectItem DblClickItem wItemCount wItemList wItem wSelectedItem wText",
         "Tab" => "ClickTab wSelectedTab wItemCount wItemList",
         "Tree" => "ClickItem DblClickItem ExpandItem wItemCount wItemList",
-        "MenuBar" | "Menu" | "MenuItem" => "ClickItem",
+        "MenuBar" | "Menu" | "MenuItem" | "ToolBar" => "ClickItem",
         "DataGrid" | "Table" => "wRowCount wColumnCount wValue ClickCell DblClickCell ClickCellR",
         "Window" => "Close Activate",
         "Text" => "wText",
+        "Spinner" | "Slider" | "ProgressBar" => "wValue",
         _ => "",
     };
     "Exists VisibleOnScreen WaitProperty Click ClickR DblClick HoverMouse Drag WndClass WndCaption Keys SetFocus".split(' ').chain(own.split(' ')).filter(|n| !n.is_empty()).collect()
@@ -707,6 +728,15 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
     };
     Some(match low {
         "wtext" | "gettext" | "contenttext" => Ok(Value::str(written_in(&e))),
+        "clickitem" if sort(&e) == "ToolBar" => {
+            let wanted = match arg(0) {
+                Value::Int(i) if a.len() > 1 && !arg(1).truthy().unwrap_or(true) => Value::Int(button_with(&e, i)),
+                v => v,
+            };
+            done(choose(rt, n, &wanted, int(2), false))
+        }
+        // In a list with columns, the second one is the column.
+        "clickitem" if a.len() > 2 => done(choose(rt, n, &arg(0), int(2), false)),
         "clickitem" | "selectitem" | "clicktab" => done(choose(rt, n, &arg(0), int(1), false)),
         "dblclickitem" => done(choose(rt, n, &arg(0), int(1), true)),
         "expanditem" | "expand" | "collapse" => done((|| {
@@ -737,7 +767,7 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
         "wrowcount" => grid(rt, &e).map(|g| Value::Int(g.size().0 as i64)),
         "wcolumncount" => grid(rt, &e).map(|g| Value::Int(g.size().1 as i64)),
         "wcolumn" => grid(rt, &e).and_then(|g| g.header.get(int(0) as usize).map(Value::str).ok_or_else(|| Flow::Error("the grid does not have that column".into()))),
-        "wvalue" => grid(rt, &e).and_then(|g| g.cell(&arg(0), &arg(1))).map(|c| Value::str(written_in(&c))),
+        "wvalue" if !a.is_empty() => grid(rt, &e).and_then(|g| g.cell(&arg(0), &arg(1))).map(|c| Value::str(written_in(&c))),
         "clickcell" | "dblclickcell" | "clickcellr" => done((|| {
             let cell = grid(rt, &e)?.cell(&arg(0), &arg(1))?;
             let _ = reveal(&cell);

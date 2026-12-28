@@ -135,6 +135,10 @@ pub mod icon {
     pub const COLUMNS: &str = "\u{E8A9}";
     pub const LEFT: &str = "\u{E72B}";
     pub const RIGHT: &str = "\u{E72A}";
+    pub const WALK: &str = "\u{E805}";
+    pub const PIN: &str = "\u{E718}";
+    pub const HIDE: &str = "\u{E8A0}";
+    pub const HIDE_RIGHT: &str = "\u{E89F}";
     pub const TOOLBOX: &str = "\u{E71D}";
     pub const MORE: &str = "\u{E70D}";
     pub const CUT: &str = "\u{E8C6}";
@@ -145,7 +149,6 @@ pub mod icon {
     pub const SLIDERS: &str = "\u{E9E9}";
     pub const CONTROL: &str = "\u{E8A1}";
     pub const SUN: &str = "\u{E706}";
-    pub const MOON: &str = "\u{E708}";
 }
 
 pub fn icon_font() -> FontFamily {
@@ -183,18 +186,17 @@ pub fn sign_tool(ui: &mut Ui, sign: &str, name: &str, keys: &str, on: bool, pres
     tool_with(ui, RichText::new(sign).font(FontId::monospace(if sign.chars().all(|c| c > '\u{2000}') { 19.0 } else { 14.0 })).color(shade), name, keys, on, pressed)
 }
 
-/// One with how many there are beside it, when there are some, and that stays pressed. `name` is what it is, and `said` what is
-/// read on top of it.
+/// One of the bar at the top: as high as that is, and with its own colour when it can be pressed. `count` is said beside it.
 #[allow(clippy::too_many_arguments)]
-pub fn tool_with_count(ui: &mut Ui, icon: &str, name: &str, said: &str, keys: &str, on: bool, pressed: bool, (count, shade): (usize, Color32)) -> bool {
-    let own = if !on { look().faint } else if count > 0 { shade } else { look().text };
-    let picture = symbol(icon, 14.0, own);
-    let r = if count > 0 {
-        let number = RichText::new(if count > 99 { "99+".into() } else { count.to_string() }).font(FontId::new(12.0, bold())).color(own);
-        flat(ui, pressed, |ui| ui.add_enabled(on, Button::new((picture, number)).min_size(vec2(28.0, 26.0))))
+pub fn bar_tool(ui: &mut Ui, (height, big): (f32, f32), icon: &str, shade: Color32, name: &str, said: &str, keys: &str, on: bool, pressed: bool, count: usize) -> bool {
+    let shade = if on { shade } else { look().faint };
+    let picture = symbol(icon, big, shade);
+    let button = if count > 0 {
+        Button::new((picture, RichText::new(if count > 99 { "99+".into() } else { count.to_string() }).font(FontId::new(12.0, bold())).color(shade)))
     } else {
-        flat(ui, pressed, |ui| ui.add_enabled(on, Button::new(picture).min_size(vec2(28.0, 26.0))))
+        Button::new(picture)
     };
+    let r = flat(ui, pressed, |ui| ui.add_enabled(on, button.min_size(vec2(height, height))));
     told(ui, r, name, said, keys)
 }
 
@@ -232,6 +234,17 @@ pub fn end_tool(ui: &mut Ui, row: Rect, icon: &str, name: &str) -> bool {
     }
     paint_symbol(ui.painter(), area.center(), icon, 11.0, if r.hovered() { look().strong } else { look().dim });
     told(ui, r, name, name, "")
+}
+
+/// The same, inside a box of text, at its right.
+pub fn box_tool(ui: &mut Ui, field: Rect, icon: &str, name: &str, said: &str) -> bool {
+    let area = Rect::from_center_size(pos2(field.right() - 13.0, field.top() + field.height().min(28.0) / 2.0), vec2(18.0, 18.0));
+    let r = ui.interact(area, ui.scope_id().with(("box tool", field.top() as i32)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if r.hovered() {
+        ui.painter().rect_filled(area, 4.0, look().hover);
+    }
+    paint_symbol(ui.painter(), area.center(), icon, 9.0, if r.hovered() { look().strong } else { look().dim });
+    told(ui, r, name, said, "")
 }
 
 /// A circle with a cross, that no font has.
@@ -351,19 +364,25 @@ pub fn paint(ctx: &egui::Context, light: bool) {
     ctx.set_visuals_of(theme, v);
 }
 
-/// Colours of the title of the window: with those of Windows it may be dark over dark, or light over light.
+/// Colours of the title of the windows: with those of Windows it may be dark over dark, or light over light. The small ones open later, so each one
+/// is painted when it is first seen, and all of them again with another theme.
 #[cfg(not(test))]
 pub fn title_bar() {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DwmSetWindowAttribute};
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::WindowsAndMessaging::EnumThreadWindows;
-    static DONE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
-    let now = if IS_LIGHT.load(Ordering::Relaxed) { 1 } else { 2 };
-    if DONE.swap(now, Ordering::Relaxed) == now {
-        return;
+    thread_local! {
+        /// The windows that are painted, and whether they are light.
+        static DONE: std::cell::RefCell<std::collections::HashMap<usize, bool>> = Default::default();
     }
-    unsafe extern "system" fn paint(window: HWND, _: LPARAM) -> windows_sys::core::BOOL {
+    unsafe extern "system" fn paint(window: HWND, seen: LPARAM) -> windows_sys::core::BOOL {
+        // The list of this call, that is alive until it ends.
+        unsafe { (*(seen as *mut Vec<usize>)).push(window as usize) };
+        let light = IS_LIGHT.load(Ordering::Relaxed);
+        if DONE.with_borrow_mut(|d| d.insert(window as usize, light)) == Some(light) {
+            return 1;
+        }
         for (what, colour) in [(DWMWA_CAPTION_COLOR, look().panel), (DWMWA_TEXT_COLOR, look().text)] {
             let value = u32::from(colour.r()) | u32::from(colour.g()) << 8 | u32::from(colour.b()) << 16;
             // Windows 10 does not know them, and says so without doing anything.
@@ -371,7 +390,10 @@ pub fn title_bar() {
         }
         1
     }
-    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(paint), 0) };
+    let mut seen: Vec<usize> = Vec::new();
+    unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(paint), &raw mut seen as LPARAM) };
+    // Windows may give the number of a closed one to another.
+    DONE.with_borrow_mut(|d| d.retain(|w, _| seen.contains(w)));
 }
 
 /// Text of a single line that ends in "…" when it does not fit.

@@ -1,5 +1,6 @@
 //! Keyword tests (`.tcKDTest`): their steps, and where each value that can be changed is in the file.
 
+use crate::languages::Language;
 use crate::syntax;
 use crate::xml::{self, Doc, Edit};
 use roxmltree::Node;
@@ -125,6 +126,8 @@ pub struct Field {
     pub of_project: bool,
     /// The same, of the suite.
     pub of_suite: bool,
+    /// The one of its code, when it is not DelphiScript.
+    pub language: Option<Language>,
     span: Option<Range<usize>>,
     store: Store,
     /// Other attributes that say the same, with `%` where the value goes.
@@ -132,6 +135,8 @@ pub struct Field {
     /// Attributes that say where the value comes from, when that can be changed.
     source: Option<(Source, Range<usize>)>,
     target: bool,
+    /// For what a plan gives to a test: of which kind its parameter is there. It is written in another way.
+    planned: Option<Source>,
 }
 
 /// How a variable of each place is told apart.
@@ -153,6 +158,9 @@ impl Field {
     /// The changes that take the value from another place. `value` is checked like any other.
     pub fn assign(&self, source: Source, value: &str) -> Result<Vec<Edit>, String> {
         let (_, range) = self.source.as_ref().ok_or(t!("this value always comes from the same place"))?;
+        if let Some(own) = self.planned {
+            return Ok(vec![Edit { range: range.clone(), text: planned_attributes(own, source, value)? }]);
+        }
         if self.only_variables() {
             let kind = kind_of_variable(source).ok_or(t!("it has to be a variable"))?;
             return Ok(vec![Edit { range: range.clone(), text: format!("VariableType=\"{kind}\" VariableName=\"{}\"", xml::escape(&check(Format::Variable, value)?)) }]);
@@ -167,6 +175,9 @@ impl Field {
 
     /// The places where the value can come from.
     pub fn sources(&self) -> Vec<Source> {
+        if let Some(own) = self.planned {
+            return vec![own, Source::ProjectVariable, Source::SuiteVariable];
+        }
         Source::ALL.into_iter().filter(|s| !self.target || kind_of_variable(*s).is_some()).collect()
     }
 
@@ -212,7 +223,9 @@ impl Field {
             let text = if value.is_empty() { String::new() } else { format!(" {attribute}=\"{written}\"") };
             return Ok(vec![Edit { range: span, text }]);
         }
-        let plain = &check(self.format, value)?;
+        // Of another language, only its engine knows.
+        let foreign = self.language.is_some() && matches!(self.format, Format::Code | Format::Snippet);
+        let plain = &if foreign { value.to_string() } else { check(self.format, value)? };
         let encoded = matches!(self.store, Store::Typed(_)) && plain.contains(|c: char| c.is_control());
         let text = if encoded { xml::encode_hex(plain) } else { xml::escape(plain) };
         let mut edits = vec![Edit { range: span, text }];
@@ -236,14 +249,37 @@ impl Field {
         Some(Field {
             name: name.into(), value: a.value().into(), format, choices: vec![], default: None, unset: false, property: false,
             // 4, of the test.
-            of_project: format == Format::Variable && n.attribute("VariableType") == Some("2"), of_suite: format == Format::Variable && n.attribute("VariableType") == Some("1"),
-            span: Some(moved(a.range_value(), offset)), store: Store::Plain, also: vec![], source: None, target: false,
+            of_project: format == Format::Variable && n.attribute("VariableType") == Some("2"), of_suite: format == Format::Variable && n.attribute("VariableType") == Some("1"), language: None,
+            span: Some(moved(a.range_value(), offset)), store: Store::Plain, also: vec![], source: None, target: false, planned: None,
         })
+    }
+
+    /// A parameter that the plan of a project gives to a test: its value, or the name of a variable of the project or of the suite.
+    pub(crate) fn planned(n: Node, offset: usize) -> Option<Field> {
+        let (own, format) = match (n.attribute("type"), n.attribute("varType")) {
+            (Some("0"), _) | (Some("3"), Some("2" | "3")) => (Source::Int, Format::Int),
+            (Some("2"), _) => (Source::Bool, Format::Bool),
+            // With a variable it is written without the second one.
+            (Some("3"), Some("4" | "5") | None) => (Source::Float, Format::FloatComma),
+            _ => (Source::Text, Format::Text),
+        };
+        let name = n.attribute("name").unwrap_or("");
+        let variable = n.attribute("localVarName").is_some_and(|v| !v.is_empty());
+        let mut field = Field::attribute(n, offset, if variable { "localVarName" } else { "value" }, name, if variable { Format::Variable } else { format })?;
+        (field.of_suite, field.of_project) = (variable && n.attribute("localVarLevel") == Some("0"), variable && n.attribute("localVarLevel") != Some("0"));
+        let now = if field.of_suite { Source::SuiteVariable } else if variable { Source::ProjectVariable } else { own };
+        // All that goes after the name.
+        let (from, to) = (n.attribute_node("name")?.range().end, n.attributes().last()?.range().end);
+        if from <= to {
+            field.source = Some((now, moved(from..to, offset)));
+        }
+        field.planned = Some(own);
+        Some(field)
     }
 
     /// A value that the file does not have: it is seen, but not changed.
     pub(crate) fn missing(name: &str) -> Field {
-        Field { name: name.into(), value: String::new(), format: Format::Empty, choices: vec![], default: None, unset: false, property: false, of_project: false, of_suite: false, span: None, store: Store::Plain, also: vec![], source: None, target: false }
+        Field { name: name.into(), value: String::new(), format: Format::Empty, choices: vec![], default: None, unset: false, property: false, of_project: false, of_suite: false, language: None, span: None, store: Store::Plain, also: vec![], source: None, target: false, planned: None }
     }
 
     /// A literal: one attribute with its type and another one with its value.
@@ -399,6 +435,26 @@ pub(crate) fn check(format: Format, value: &str) -> Result<String, String> {
         }
         Format::LastResult | Format::Empty => return Err(t!("this value cannot be written").into()),
     }.into())
+}
+
+/// What goes after the name of a parameter in the plan of a project, as TestComplete writes it.
+fn planned_attributes(own: Source, source: Source, value: &str) -> Result<String, String> {
+    let (kind, extra, format) = match own {
+        Source::Int => (0, "", Format::Int),
+        Source::Bool => (2, "", Format::Bool),
+        Source::Float => (3, "varType=\"5\" ", Format::FloatComma),
+        _ => (1, "", Format::Text),
+    };
+    let level = match source {
+        Source::SuiteVariable => Some(0),
+        Source::ProjectVariable => Some(1),
+        s if s == own => None,
+        _ => return Err(t!("in the plan it can only be a value or a variable").into()),
+    };
+    Ok(match level {
+        Some(level) => format!(" type=\"{kind}\" localVarName=\"{}\" localVarLevel=\"{level}\" value=\"\"", xml::escape(&check(Format::Variable, value)?)),
+        None => format!(" type=\"{kind}\" localVarName=\"\" {extra}value=\"{}\"", xml::escape(&check(format, value)?)),
+    })
 }
 
 /// The attributes of a value, as TestComplete writes them.
@@ -661,17 +717,29 @@ pub struct KeywordTest {
     pub steps: Vec<Step>,
 }
 
+/// Says the language of all their fields.
+fn speak(steps: &mut [Step], language: Option<Language>) {
+    for s in steps {
+        s.fields.iter_mut().for_each(|f| f.language = language);
+        speak(&mut s.children, language);
+    }
+}
+
 impl KeywordTest {
     pub fn read(doc: &Doc) -> Result<KeywordTest, String> {
         doc.read(|root, offset| {
             let data = child(root, "TestData").ok_or(t!("it is not a keyword test"))?;
             let parameters = child(root, "Parameters").into_iter().flat_map(|p| p.children()).filter(Node::is_element);
+            // All of a test is in the same one.
+            let language = data.descendants().find_map(|n| n.attribute("LangId")).and_then(Language::of_id);
+            let mut steps = steps(data, offset);
+            speak(&mut steps, language);
             Ok(KeywordTest {
                 tags: data.attribute("Tags").unwrap_or("").split_whitespace().filter_map(|t| t.strip_prefix('@')).filter(|t| !t.is_empty()).map(Into::into).collect(),
                 tag_list: tag_list(data, offset),
                 parameters: parameters.map(|n| parameter(n, offset)).collect(),
                 variables: child(root, "Variables").map(|v| variables(v, offset)).unwrap_or_default(),
-                steps: steps(data, offset),
+                steps,
             })
         })
     }

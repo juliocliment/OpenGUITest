@@ -695,10 +695,11 @@ pub fn object(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
         Ok(match name {
             "emptyvariant" => Value::Empty,
             "emptyobject" => Value::Null,
-            "getpropertyvalue" | "callmethod" => of()?.invoke(rt, &text(a, 1), a.get(2..).unwrap_or(&[]))?,
+            "getpropertyvalue" | "callmethod" => crate::absent::asked(rt, &of()?, &text(a, 1), a.get(2..).unwrap_or(&[]))?,
+            "issupported" => Value::Bool(crate::app::supports(rt, &of()?, &text(a, 1))?),
             "setpropertyvalue" => {
                 let (value, before) = a.get(2..).and_then(|r| r.split_last()).ok_or_else(|| Flow::Error("aqObject.SetPropertyValue: the value is missing".into()))?;
-                of()?.assign(rt, &text(a, 1), before, value.clone())?;
+                crate::absent::assigned(rt, &of()?, &text(a, 1), before, value.clone())?;
                 Value::Bool(true)
             }
             // The numbers of the variants of Windows.

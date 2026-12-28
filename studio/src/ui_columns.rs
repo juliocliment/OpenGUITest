@@ -107,7 +107,12 @@ pub(super) fn head(ui: &mut Ui, id: &str, fixed: &[Fixed], names: &[(&str, &str)
         if i > 0 {
             painter.vline(rect.left() + from, rect.y_range(), Stroke::new(1.0, look().line));
         }
-        let text = painter.text(pos2(rect.left() + from + 7.0, rect.center().y), Align2::LEFT_CENTER, name, FontId::proportional(12.0), look().dim);
+        // Cut before the next one begins.
+        let mut job = egui::text::LayoutJob::simple_singleline((*name).into(), FontId::proportional(12.0), look().dim);
+        job.wrap = egui::text::TextWrapping { max_width: (starts.get(i).map_or(width, |s| *s) - from - 12.0).max(10.0), max_rows: 1, break_anywhere: true, ..Default::default() };
+        let galley = painter.layout_job(job);
+        let text = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + from + 7.0, rect.center().y), galley.size());
+        painter.galley(text.min, galley, look().dim);
         if !hint.is_empty() {
             ui.interact(text, ui.scope_id().with((id, "name", i)), Sense::hover()).on_hover_text(*hint);
         }
@@ -119,7 +124,9 @@ impl Studio {
     /// Names of the columns, that can be made wider. Returns where they begin.
     pub(super) fn columns_head(&mut self, ui: &mut Ui) -> Vec<f32> {
         let width = ui.available_width() - ui.spacing().scroll.bar_width - ui.spacing().scroll.bar_inner_margin;
-        let mut parts = shares(&self.recent.columns, width >= ROOM);
+        let end = Rect::from_min_size(ui.cursor().min, vec2(width, 22.0));
+        let described = width >= ROOM && !self.recent.no_description;
+        let mut parts = shares(&self.recent.columns, described);
         let (starts, moved) = head(ui, "steps", &[], &NAMES.map(|n| (t!(n), "")), &mut parts);
         if moved {
             self.recent.columns = match (parts.as_slice(), self.recent.columns.as_slice()) {
@@ -127,6 +134,11 @@ impl Studio {
                 ([a, b], _) => vec![a * 0.7, b * 0.7, 0.7],
                 (all, _) => all.to_vec(),
             };
+        }
+        if described && theme::end_tool(ui, end, icon::CLOSE, t!("Hide the description")) {
+            self.recent.no_description = true;
+            self.recent.save();
+            self.message = Some((true, t!("The description is shown again from the View menu").into()));
         }
         starts
     }

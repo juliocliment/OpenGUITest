@@ -3,6 +3,7 @@
 //! program is made, in `vcl.rs` (Delphi). Another kind of program needs its own file like that one, another
 //! `Place` and, if it is not enough with what Windows tells, its own agent.
 
+use crate::absent::{goes_on, lost};
 use crate::agent::{Agent, Trouble, Val};
 use crate::host::matches_pattern;
 use crate::process;
@@ -21,8 +22,11 @@ use windows::Win32::UI::Controls::EM_SETMODIFY;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::BOOL;
 
+pub mod fx;
+pub mod fx_look;
 pub mod hand;
 pub mod seen;
+mod given;
 mod vcl;
 mod win;
 
@@ -57,13 +61,17 @@ fn trouble(t: Trouble) -> Flow {
 
 /// One request; while the program is busy it is repeated.
 pub fn ask(rt: &Runtime, request: Vec<Val>) -> Res<Val> {
+    patiently(rt, |a| a.ask(request.clone()))
+}
+
+fn patiently(rt: &Runtime, mut what: impl FnMut(&mut Agent) -> Result<Val, Trouble>) -> Res<Val> {
     let begun = Instant::now();
     let worked = || rt.agent.borrow().as_ref().map(Agent::worked).unwrap_or_default();
     // Last time it was seen working, and what it had worked then.
     let (mut seen, mut before) = (begun, None);
     loop {
         let r = match rt.agent.borrow_mut().as_mut() {
-            Some(a) => a.ask(request.clone()),
+            Some(a) => what(a),
             None => Err(Trouble::Gone),
         };
         match r {
@@ -127,6 +135,8 @@ enum Place {
     Window(isize),
     /// Control of a program that is not of Delphi, by its number in `seen`.
     Seen(u32),
+    /// Object of a program with JavaFX, by its number in its agent.
+    Java(u32),
 }
 
 /// What the mouse and the keyboard need to know about a control.
@@ -160,6 +170,7 @@ fn describe(rt: &Runtime, p: Place) -> Res<Spot> {
             })
         },
         Place::Seen(n) => seen::describe(rt, n),
+        Place::Java(n) => fx::describe(rt, n),
     }
 }
 
@@ -195,6 +206,7 @@ fn exists(rt: &Runtime, p: Place) -> bool {
         Place::Delphi(o) => ask(rt, vec![s("describe"), Val::Obj(o)]).is_ok(),
         Place::Window(h) => unsafe { IsWindow(Some(hwnd(h))).as_bool() },
         Place::Seen(n) => seen::exists(rt, n),
+        Place::Java(n) => fx::exists(rt, n),
     }
 }
 
@@ -264,6 +276,9 @@ fn is(rt: &Runtime, p: Place, kinds: &[Kind]) -> bool {
     if let Place::Seen(n) = p {
         return kinds.iter().any(|k| seen::is(rt, n, *k));
     }
+    if let Place::Java(n) = p {
+        return kinds.iter().any(|k| fx::is(rt, n, *k));
+    }
     let Place::Delphi(o) = p else { return false };
     kinds.iter().any(|k| ask(rt, vec![s("inherits"), Val::Obj(o), s(vcl::class(*k))]).is_ok_and(|v| v == Val::Bool(true)))
 }
@@ -275,6 +290,9 @@ fn is(rt: &Runtime, p: Place, kinds: &[Kind]) -> bool {
 /// when it charges a card. For less time, in case there is one without buttons.
 fn settle(rt: &Runtime) {
     rt.unsettled.set(false);
+    if fx::inside(rt) {
+        return fx::quiet(rt);
+    }
     if foreign(rt) {
         return seen::quiet(rt);
     }
@@ -359,6 +377,9 @@ fn click(rt: &Runtime, p: Place, at: Option<(i32, i32)>, button: [u32; 3], doubl
     if let Place::Seen(n) = p {
         return seen::click(rt, n, at, button, double, shift);
     }
+    if let Place::Java(n) = p {
+        return fx::click(rt, n, at, button, double, shift);
+    }
     close_menu(rt);
     let form = is(rt, p, &[Kind::Form]);
     if let Err(e) = if form { usual_ready(rt, p) } else { ready(rt, p) } {
@@ -428,6 +449,9 @@ fn press(rt: &Runtime, spot: &Spot, at: Option<(i32, i32)>, button: [u32; 3], do
     Ok(())
 }
 
+/// What is said of a control that was found and is not in its program any more, before anything is done with it.
+const GONE: &str = "the control is no longer there";
+
 /// Pause between two looks at the program.
 fn pause() {
     std::thread::sleep(POLL);
@@ -449,6 +473,23 @@ fn reach(rt: &Runtime, name: &str) -> Res<bool> {
         finish(rt);
     }
     use_program(rt, Agent::attach(pid).map_err(Flow::Error)?);
+    Ok(true)
+}
+
+/// The same with a program of JavaFX. Several may be called alike, as every one that is opened with `java.exe`: it is the one with windows of JavaFX.
+fn reach_javafx(rt: &Runtime, name: &str) -> Res<bool> {
+    let name = process::name_of(name);
+    let now = rt.agent.borrow().as_ref().filter(|a| a.name.eq_ignore_ascii_case(name) && a.alive()).map(|a| (a.pid, a.java.is_some()));
+    if now.is_some_and(|n| n.1) {
+        return Ok(true);
+    }
+    let Some(pid) = process::with_javafx(name) else { return Ok(false) };
+    if now.is_none_or(|n| n.0 != pid) {
+        if !gone(rt) {
+            finish(rt);
+        }
+        use_program(rt, Agent::attach(pid).map_err(Flow::Error)?);
+    }
     Ok(true)
 }
 
@@ -583,6 +624,11 @@ fn usual_ready(rt: &Runtime, p: Place) -> Res<Spot> {
         let seen = spot.on_screen();
         if seen && spot.enabled {
             return Ok(spot);
+        }
+        if let (Place::Java(_), Some(used)) = (p, rt.used.borrow().clone()) {
+            if current(rt, &*used)?.is_some_and(|now| now != p) {
+                return fail(GONE);
+            }
         }
         if Instant::now() > limit {
             return fail(match (seen, spot.visible) {
@@ -722,6 +768,9 @@ fn focus(rt: &Runtime, p: Place) -> Res<()> {
     if let Place::Seen(n) = p {
         return seen::focus(rt, n);
     }
+    if let Place::Java(n) = p {
+        return fx::focus(rt, n);
+    }
     if is(rt, p, &[Kind::Window]) {
         ask(rt, vec![s("focus"), Val::Int(describe(rt, p)?.window.0 as i64)])?;
         settle(rt);
@@ -741,6 +790,7 @@ fn set_text(rt: &Runtime, p: Place, text: &str) -> Res<()> {
                 keys(rt, p, text)?;
             }
         }
+        Place::Java(n) => fx::set_text(rt, n, text)?,
         Place::Delphi(o) => {
             ask(rt, vec![s("set"), Val::Obj(o), s("Text"), Val::List(vec![]), s(text)])?;
             // As when it is typed: some boxes only check what the user has changed.
@@ -797,6 +847,7 @@ fn items(rt: &Runtime, p: Place) -> Res<Vec<String>> {
         Place::Delphi(o) => o,
         Place::Window(h) => return window_items(hwnd(h)),
         Place::Seen(n) => return seen::items(rt, n),
+        Place::Java(n) => return fx::items(rt, n),
     };
     let list = ["Items", "Lines", "Tabs"].iter().find_map(|n| match get(rt, o, n, &[]) {
         Ok(Value::Obj(l)) => l.as_any().downcast_ref::<Native>().map(|n| n.0),
@@ -838,6 +889,9 @@ fn awaited_item(rt: &Runtime, p: Place, wanted: &Value) -> Res<usize> {
 fn select_item(rt: &Runtime, p: Place, wanted: &Value, shift: i64) -> Res<()> {
     if let Place::Seen(n) = p {
         return seen::choose(rt, n, wanted, shift, false);
+    }
+    if let Place::Java(n) = p {
+        return fx::choose(rt, n, wanted, LEFT, false, shift);
     }
     ready(rt, p)?;
     // Lists are often refilled when the previous control loses the focus.
@@ -886,6 +940,15 @@ pub fn click_menu(rt: &Runtime, o: &Rc<dyn Object>, args: &[Value]) -> Res<Value
     finish(rt);
     let place = locate(rt, o)?;
     disabled(rt, place);
+    if let Place::Java(n) = place {
+        let bar = fx::is_bar(rt, n);
+        let Some(menu) = fx::menu(rt, n, bar)? else { return fail("no menu is open, and the control has none of its own") };
+        let path = args.first().map(Value::text).unwrap_or_default();
+        rt.action(|| crate::report::Action {
+            text: format!("{}.{}.Click({path})", shown(rt, &**o), if bar { "JavaFXMenu" } else { "JavaFXPopupMenu" }), detail: format!("Object:\n{}", full_name(rt, &**o)), mark: None, said: Some(crate::said::menu(&path)),
+        });
+        return menu.click(rt, &path, None).inspect(|_| rest(rt));
+    }
     let menu = popup_menu(rt, place)?;
     rt.action(|| crate::report::Action {
         text: format!("{}.PopupMenu.Click({})", shown(rt, &**o), args.first().map(Value::text).unwrap_or_default()), detail: format!("Object:\n{}", full_name(rt, &**o)), mark: None,
@@ -1047,9 +1110,26 @@ impl Alias {
         Alias(node, format!("NameMapping.{}", rt.project.map.nodes[node].name))
     }
 
+    /// The alias inside of this one, once it is there or the time is over. Nobody says that it is not.
+    fn wait_child(&self, rt: &Runtime, name: &str, time: i64) -> Res<Value> {
+        let Some(i) = rt.project.map.child(Some(self.0), name) else { return Ok(missing(name)) };
+        let child = Alias(i, format!("{}.{}", self.1, rt.project.map.nodes[i].name));
+        let limit = Instant::now() + rt.config.patient(Duration::from_millis(time.max(0) as u64));
+        while child.find(rt)?.is_none() {
+            rt.over()?;
+            if Instant::now() >= limit {
+                return Ok(missing(name));
+            }
+            pause();
+        }
+        Ok(Value::obj(child))
+    }
+
     fn find(&self, rt: &Runtime) -> Res<Option<Place>> {
         let chain = rt.project.map.chain(self.0);
+        let java = chain.get(1).is_some_and(|n| n.is_javafx());
         if !match chain.first().and_then(|n| n.get("ProcessName")) {
+            Some(p) if java => reach_javafx(rt, p)?,
             Some(p) => reach(rt, p)?,
             None => rt.agent.borrow().as_ref().is_some_and(Agent::alive),
         } {
@@ -1057,6 +1137,9 @@ impl Alias {
         }
         // Delphi controls first and then, sometimes, plain windows inside them.
         let nodes = &chain[1..];
+        if java {
+            return fx::find(rt, nodes);
+        }
         let cut = nodes.iter().position(|n| n.get("WndClass").is_some() || n.accessible().is_some()).unwrap_or(nodes.len());
         let step = |n: &MapNode| (n.get("ClassName").unwrap_or("").to_string(), n.component().unwrap_or("").to_string());
         let steps: Vec<_> = nodes[..cut].iter().map(|n| step(n)).collect();
@@ -1120,7 +1203,7 @@ fn search(rt: &Runtime, from: Option<Place>, steps: Vec<(String, String)>) -> Re
     let from = match from {
         None => Val::Nil,
         Some(Place::Delphi(o)) => Val::Obj(o),
-        Some(Place::Window(_) | Place::Seen(_)) => return Ok(None),
+        Some(Place::Window(_) | Place::Seen(_) | Place::Java(_)) => return Ok(None),
     };
     if foreign(rt) {
         return Ok(None);
@@ -1160,10 +1243,87 @@ enum From {
 struct Window(isize);
 
 /// What looking for something returns when it is not there.
-struct Missing(String);
+struct Missing(String, Option<(Asked, String, Vec<Value>)>);
 
 pub fn missing(what: impl Into<String>) -> Value {
-    Value::obj(Missing(what.into()))
+    Value::obj(Missing(what.into(), None))
+}
+
+/// Where a script looked for something.
+enum Asked {
+    Process(String, Option<u32>),
+    Place(Place),
+}
+
+/// Something that may still come: whoever uses it waits for it, and whoever asks whether it is there does not.
+fn not_yet(from: Asked, member: &str, a: &[Value]) -> Value {
+    // A window is known by its title, when it is said.
+    let what = a.get(1).filter(|c| c.is_text()).or(a.first()).map(Value::text).unwrap_or_default();
+    Value::obj(Missing(what, Some((from, member.into(), a.to_vec()))))
+}
+
+impl Missing {
+    /// What was looked for, once it is there.
+    fn arrived(&self, rt: &Runtime) -> Res<Rc<dyn Object>> {
+        let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());
+        while let Some((from, name, a)) = &self.1 {
+            rt.over()?;
+            let found = match from {
+                Asked::Process(name_of, pid) => Process { name: name_of.clone(), pid: *pid }.invoke(rt, name, a)?,
+                Asked::Place(p) if exists(rt, *p) => member(rt, self, *p, name, a)?,
+                Asked::Place(_) => break,
+            };
+            match found {
+                Value::Obj(o) if !o.as_any().is::<Missing>() => return Ok(o),
+                _ if Instant::now() > limit => break,
+                _ => pause(),
+            }
+        }
+        lost(rt, &self.0, format!("{} does not exist", self.0))
+    }
+}
+
+/// Whether an object is a program or something of one.
+pub fn of_program(o: &dyn Object) -> bool {
+    let a = o.as_any();
+    a.is::<Alias>() || a.is::<Native>() || a.is::<Unmapped>() || a.is::<Window>() || a.is::<seen::Control>() || a.is::<fx::Control>() || a.is::<Process>()
+}
+
+/// Whether an object has a property or a method, without doing it. One that does not exist has them all, as in TestComplete.
+pub fn supports(rt: &Runtime, o: &Rc<dyn Object>, name: &str) -> Res<bool> {
+    use openguitest_formats::members::{CONTROLS, OF_CONTROLS};
+    if o.is_absent() || of_program(&**o) && current(rt, &**o)?.is_none() && !o.as_any().is::<Process>() {
+        return Ok(true);
+    }
+    let known = ACTIONS.iter().copied().chain(OF_CONTROLS.split_whitespace()).chain(CONTROLS.iter().flat_map(|c| c.1.split_whitespace())).any(|n| n.eq_ignore_ascii_case(name));
+    Ok(known || read_property(rt, o, name).is_ok())
+}
+
+/// Something that may still come, once it is there; any other object, as it is.
+pub fn arrived(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Rc<dyn Object>> {
+    match o.as_any().downcast_ref::<Missing>() {
+        Some(m) => m.arrived(rt),
+        _ => Ok(o.clone()),
+    }
+}
+
+/// `WaitWinFormsObject('Save', 5000)`: the same as without `Wait`, again until it is there or the time is over. The time goes the last.
+const AWAITED: [&str; 6] = ["waitjavafxobject", "waitwinformsobject", "waituiaobject", "waitwpfobject", "waitvclobject", "waitwindow"];
+
+fn awaited(rt: &Runtime, me: &dyn Object, low: &str, a: &[Value]) -> Res<Value> {
+    let (args, time) = match a.split_last() {
+        Some((t, rest)) if !rest.is_empty() && !t.is_text() => (rest, t.to_int()?.max(0) as u64),
+        _ => (a, 0),
+    };
+    let limit = Instant::now() + rt.config.patient(Duration::from_millis(time));
+    loop {
+        rt.over()?;
+        let found = me.invoke(rt, low.trim_start_matches("wait"), args)?;
+        if Instant::now() >= limit || !matches!(&found, Value::Obj(o) if o.as_any().is::<Missing>()) {
+            return Ok(found);
+        }
+        pause();
+    }
 }
 
 fn current(rt: &Runtime, o: &dyn Object) -> Res<Option<Place>> {
@@ -1193,6 +1353,8 @@ fn current(rt: &Runtime, o: &dyn Object) -> Res<Option<Place>> {
         Ok(Some(Place::Window(x.0)).filter(|p| exists(rt, *p)).map(|_| plain(rt, hwnd(x.0))))
     } else if let Some(x) = a.downcast_ref::<seen::Control>() {
         Ok(seen::exists(rt, x.0).then_some(Place::Seen(x.0)))
+    } else if let Some(x) = a.downcast_ref::<fx::Control>() {
+        Ok(fx::exists(rt, x.0).then_some(Place::Java(x.0)))
     } else {
         Ok(None)
     }
@@ -1216,7 +1378,7 @@ fn locate_ref(rt: &Runtime, o: &dyn Object) -> Res<Place> {
         // One that has ended does not come back by itself.
         if Instant::now() > limit || gone(rt) {
             let open = rt.agent.borrow().as_ref().is_some_and(Agent::alive);
-            return fail(format!("{} does not exist{}", o.describe(), if open { "" } else { ": the application is not running" }));
+            return lost(rt, &o.describe(), format!("{} does not exist{}", o.describe(), if open { "" } else { ": the application is not running" }));
         }
         turn += 1;
         pause();
@@ -1301,7 +1463,7 @@ impl Object for VScroll {
 
 /// Action of a keyword test: a method call, or an assignment when it names a property.
 pub fn act(rt: &Runtime, o: &Rc<dyn Object>, method: &str, args: &[Value]) -> Res<Value> {
-    let properties = ["wtext", "text", "checked", "date", "itemindex", "wstate", "enabled", "pos"];
+    let properties = ["wtext", "text", "checked", "date", "itemindex", "wstate", "enabled", "pos", "wvalue", "wdate", "wtime"];
     if args.len() == 1 && properties.contains(&method.to_ascii_lowercase().as_str()) {
         return o.assign(rt, method, &[], args[0].clone()).map(|_| Value::Empty);
     }
@@ -1337,7 +1499,7 @@ fn wait_property(rt: &Runtime, o: &dyn Object, args: &[Value]) -> Res<Value> {
     let [name, wanted, ..] = args else { return fail("WaitProperty needs a property and a value") };
     let time = args.get(2).map(|v| v.to_int()).transpose()?.filter(|t| *t >= 0).map_or(rt.config.patient(rt.config.auto_wait.get()), |t| Duration::from_millis(t as u64));
     let limit = Instant::now() + time;
-    crate::status::action(|| format!("{} · esperando {}", o.describe(), name.text()));
+    crate::status::action(|| format!("{} · waiting for {}", o.describe(), name.text()));
     // It looks at the program as it is, without waiting for it to finish with the step before: it may be asked about
     // something that lasts very little.
     rt.unsettled.set(false);
@@ -1458,6 +1620,7 @@ fn hides(rt: &Runtime, p: Place) -> bool {
     match p {
         Place::Delphi(o) => get(rt, o, "PasswordChar", &[]).is_ok_and(|v| !["", "\0", "#0", "0"].contains(&v.text().as_str())),
         Place::Seen(n) => seen::hides(rt, n),
+        Place::Java(n) => fx::hides(rt, n),
         Place::Window(h) => window_class(hwnd(h)).eq_ignore_ascii_case("Edit") && unsafe { GetWindowLongW(hwnd(h), GWL_STYLE) } & ES_PASSWORD != 0,
     }
 }
@@ -1477,7 +1640,7 @@ fn full_name(rt: &Runtime, me: &dyn Object) -> String {
 pub fn shown(rt: &Runtime, me: &dyn Object) -> String {
     fn numbered(me: &dyn Object) -> bool {
         let any = me.as_any();
-        any.is::<Native>() || any.is::<Window>() || any.is::<seen::Control>() || any.downcast_ref::<Unmapped>().is_some_and(|x| matches!(&x.from, From::Object(o) if numbered(&**o)))
+        any.is::<Native>() || any.is::<Window>() || any.is::<seen::Control>() || any.is::<fx::Control>() || any.downcast_ref::<Unmapped>().is_some_and(|x| matches!(&x.from, From::Object(o) if numbered(&**o)))
     }
     if numbered(me) { full_name(rt, me) } else { me.describe() }
 }
@@ -1489,6 +1652,7 @@ fn path_of(rt: &Runtime, me: &dyn Object) -> Option<Vec<String>> {
     if let Some(alias) = any.downcast_ref::<Alias>() {
         return Some(rt.project.map.chain(alias.0).iter().map(|n| match (n.get("ProcessName"), n.component(), n.get("WndClass")) {
             (Some(p), ..) => format!("Process('{p}')"),
+            _ if n.is_javafx() => fx::named_in_map(n),
             _ if n.accessible().is_some() => {
                 let (kind, id) = n.accessible().unwrap();
                 format!("{}('{id}')", match kind { "WinFormsControlName" => "WinFormsObject", "ObjectIdentifier" => "UIAObject", _ => "WPFObject" })
@@ -1510,6 +1674,11 @@ fn path_of(rt: &Runtime, me: &dyn Object) -> Option<Vec<String>> {
     let process = || Some(format!("Process('{}')", process::name_of(&process::all().into_iter().find(|p| p.0 == pid)?.1)));
     if let Some(x) = any.downcast_ref::<seen::Control>() {
         let mut path = seen::path(rt, x.0)?;
+        path.insert(0, process()?);
+        return Some(path);
+    }
+    if let Some(x) = any.downcast_ref::<fx::Control>() {
+        let mut path = fx::path(rt, x.0)?;
         path.insert(0, process()?);
         return Some(path);
     }
@@ -1561,11 +1730,18 @@ const CONTENTS: [&str; 14] = [
     "wState", "wChecked",
 ];
 
-/// The pause that a project wants after each action.
+/// After each action, the pause that the project wants or, when it is longer, what is left of the least that an action lasts. All that has happened since
+/// the action before counts, as what the program has taken to attend it: in one that is slow nothing is added.
 fn rest(rt: &Runtime) {
-    if let Some(p) = rt.config.playback.filter(|p| !p.delay.is_zero()) {
-        std::thread::sleep(rt.config.patient(p.delay));
+    let wanted = rt.config.playback.map_or(Duration::ZERO, |p| rt.config.patient(p.delay));
+    // The real mouse is seen.
+    let pace = if hand::real(rt) { Duration::ZERO } else { rt.config.settings.pace };
+    let left = rt.rested.get().map_or(Duration::ZERO, |last| pace.saturating_sub(last.elapsed()));
+    let pause = wanted.max(left);
+    if !pause.is_zero() {
+        std::thread::sleep(pause);
     }
+    rt.rested.set(Some(Instant::now()));
 }
 
 fn member(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) -> Res<Value> {
@@ -1600,11 +1776,18 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
     show_action(me, name);
     if !name.eq_ignore_ascii_case("waitproperty") {
         finish(rt);
-        note(rt, me, Some(Placed(p)), name, a);
+        if !rt.again.get() {
+            note(rt, me, Some(Placed(p)), name, a);
+        }
     }
     let low = name.to_ascii_lowercase();
     if let Place::Seen(n) = p {
         if let Some(r) = seen::member(rt, me, n, &low, a) {
+            return r;
+        }
+    }
+    if let Place::Java(n) = p {
+        if let Some(r) = fx::member(rt, me, n, &low, a) {
             return r;
         }
     }
@@ -1622,7 +1805,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         }
         "visible" | "visibleonscreen" => {
             // Components without a window (menu items) keep their own meaning of Visible.
-            if low == "visibleonscreen" || matches!(p, Place::Window(_) | Place::Seen(_)) || is(rt, p, &[Kind::Control]) {
+            if low == "visibleonscreen" || matches!(p, Place::Window(_) | Place::Seen(_) | Place::Java(_)) || is(rt, p, &[Kind::Control]) {
                 let spot = describe(rt, p)?;
                 return Ok(Value::Bool(if low == "visible" { spot.visible } else { spot.on_screen() }));
             }
@@ -1673,17 +1856,31 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
             }
             return Ok(Value::Empty);
         }
+        "wvalue" if a.is_empty() => {
+            if let Some(v) = given::number(rt, p) {
+                return v;
+            }
+        }
+        "wdate" | "wtime" => {
+            if let Some(v) = given::date(rt, p, low == "wtime") {
+                return v;
+            }
+            if let Place::Delphi(o) = p {
+                return get(rt, o, &low[1..], &[]);
+            }
+        }
         "wstate" | "wchecked" => return checked(rt, p).map(|n| if low == "wstate" { Value::Int(n) } else { Value::Bool(n != 0) }),
         "keys" => return done(keys(rt, p, &crate::secret::typed(&arg(0))?)),
         "settext" => return done(set_text(rt, p, &crate::secret::typed(&arg(0))?)),
         // In Delphi controls it is a method of their own, that also works when they are disabled.
-        "clear" if matches!(p, Place::Window(_) | Place::Seen(_)) => return done(set_text(rt, p, "")),
+        "clear" if matches!(p, Place::Window(_) | Place::Seen(_) | Place::Java(_)) => return done(set_text(rt, p, "")),
         "setfocus" | "activate" | "bringtofront" => return done(focus(rt, p)),
         "wtext" | "gettext" => {
             return match p {
                 Place::Delphi(o) => get(rt, o, "Text", &[]),
                 Place::Window(h) => Ok(Value::str(written(hwnd(h)))),
                 Place::Seen(_) => unreachable!("seen::member"),
+                Place::Java(n) => fx::property(rt, me, n, name, a),
             };
         }
         "wndcaption" => return Ok(Value::str(window_text(describe(rt, p)?.window))),
@@ -1738,6 +1935,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
                 _ => missing(format!("{}.{}", me.describe(), arg(0).text())),
             });
         }
+        low if AWAITED.contains(&low) => return awaited(rt, me, low, a),
         "uiaobject" | "winformsobject" | "wpfobject" => {
             return Ok(match seen::child(rt, Some(p), &arg(0).text())? {
                 Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
@@ -1758,7 +1956,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
             let inside = describe(rt, p)?.window;
             let caption = a.get(1).map(|c| c.text()).filter(|c| !c.is_empty());
             let found = pick_window(windows_of(rt, Some(inside)), &arg(0).text(), caption.as_deref(), int(2)?.max(1) as usize);
-            return Ok(found.map_or_else(|| missing(arg(0).text()), |h| Value::obj(Window(h.0 as isize))));
+            return Ok(found.map_or_else(|| not_yet(Asked::Place(p), "window", a), |h| Value::obj(Window(h.0 as isize))));
         }
         "find" | "findchild" if foreign(rt) || matches!(p, Place::Seen(_)) => {
             let wanted = conditions(&arg(0), &arg(1))?;
@@ -1850,6 +2048,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         }.into())),
         Place::Window(_) => fail(format!("{} has no '{name}'", me.describe())),
         Place::Seen(n) => seen::property(rt, me, n, name),
+        Place::Java(n) => fx::property(rt, me, n, name, a),
     }
 }
 
@@ -1923,6 +2122,20 @@ fn assign(rt: &Runtime, me: &dyn Object, name: &str, a: &[Value], value: Value) 
             }
             return Ok(());
         }
+        "wvalue" if a.is_empty() => {
+            if let Some(done) = given::set_number(rt, p, &value) {
+                return done;
+            }
+        }
+        low @ ("wdate" | "wtime") => {
+            if let Some(done) = given::set_date(rt, p, &value, low == "wtime") {
+                return done;
+            }
+            // That of Delphi, by its own name.
+            if let Place::Delphi(_) = p {
+                return assign(rt, me, &low[1..], a, Value::Date(crate::host::date_of(&value)?));
+            }
+        }
         "text" | "value" if matches!(p, Place::Seen(_)) => return set_text(rt, p, &value.text()),
         "itemindex" | "wselecteditem" if matches!(p, Place::Seen(_)) => return select_item(rt, p, &value, 0),
         "checked" | "ischecked" | "wchecked" if matches!(p, Place::Seen(_)) => {
@@ -1932,6 +2145,9 @@ fn assign(rt: &Runtime, me: &dyn Object, name: &str, a: &[Value], value: Value) 
             return Ok(());
         }
         _ => {}
+    }
+    if let Place::Java(n) = p {
+        return fx::assign(rt, me, n, name, &value);
     }
     let Place::Delphi(o) = p else { return fail(format!("{}.{name} cannot be assigned", me.describe())) };
     // The agent needs the type of the property: texts given for numbers or booleans are converted.
@@ -1975,6 +2191,9 @@ impl Object for Alias {
         if !name.eq_ignore_ascii_case("waitproperty") {
             finish(rt);
         }
+        if let (true, Some(n)) = (name.eq_ignore_ascii_case("waitaliaschild"), a.first()) {
+            return self.wait_child(rt, &n.text(), a.get(1).map_or(Ok(0), Value::to_int)?);
+        }
         if program {
             return Process { name: process_name(rt, self.0), pid: None }.invoke(rt, name, a);
         }
@@ -1982,6 +2201,8 @@ impl Object for Alias {
             "exists" => return Ok(Value::Bool(self.find(rt)?.is_some())),
             "waitproperty" => return wait_property(rt, self, a),
             "mappedname" => return Ok(Value::str(self.describe())),
+            // In a script these are an error like any other use of it; for a step, an answer.
+            "name" | "fullname" | "visible" | "visibleonscreen" if goes_on(rt) && self.find(rt)?.is_none() => drop(locate_ref(rt, self)?),
             "name" | "fullname" => return Ok(Value::str(name_of(rt, self, name.len() > 4).unwrap_or_else(|| self.describe()))),
             // Asking about something that is not there is a normal question in these suites.
             "visible" | "visibleonscreen" if self.find(rt)?.is_none() => return Ok(Value::Bool(false)),
@@ -1997,8 +2218,27 @@ impl Object for Alias {
 /// A member of the object or, failing that, a control inside it with that name.
 fn member_or_child(rt: &Runtime, me: Rc<dyn Object>, name: &str, a: &[Value]) -> Res<Value> {
     let label = me.describe();
-    let place = locate_ref(rt, &*me)?;
-    match member(rt, &*me, place, name, a) {
+    let mut place = locate_ref(rt, &*me)?;
+    let before = rt.used.replace(Some(me.clone()));
+    let mut done = member(rt, &*me, place, name, a);
+    // A program may make its screen again while the control is waited for: the one that was found is not there any more, or stays behind, and another
+    // one like it is what is seen.
+    let limit = Instant::now() + 2 * rt.config.patient(rt.config.auto_wait.get());
+    while Instant::now() < limit && matches!((&done, place), (Err(Flow::Error(m)), Place::Java(_)) if m == GONE) {
+        place = match locate_ref(rt, &*me) {
+            Ok(now) if now != place => now,
+            Ok(_) => break,
+            Err(e) => {
+                done = Err(e);
+                break;
+            }
+        };
+        rt.again.set(true);
+        done = member(rt, &*me, place, name, a);
+        rt.again.set(false);
+    }
+    rt.used.replace(before);
+    match done {
         Err(Flow::Error(m)) => {
             if a.is_empty() && matches!(place, Place::Delphi(_)) && search(rt, Some(place), vec![(String::new(), name.into())])?.is_some() {
                 return Ok(Value::obj(Unmapped { from: From::Object(me), name: name.into(), label: format!("{label}.{name}") }));
@@ -2084,15 +2324,21 @@ impl Object for Missing {
     fn describe(&self) -> String {
         self.0.clone()
     }
+    fn is_absent(&self) -> bool {
+        true
+    }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-    fn invoke(&self, _rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+    fn assign(&self, rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
+        self.arrived(rt)?.assign(rt, name, a, value)
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         match name.to_ascii_lowercase().as_str() {
             "exists" | "visible" | "visibleonscreen" => Ok(Value::Bool(false)),
             "waitproperty" => Ok(Value::Bool(a.get(1).is_some_and(|v| v.same(&Value::Bool(false))))),
             "fullname" | "name" => Ok(Value::str(&self.0)),
-            _ => fail(format!("{} does not exist", self.0)),
+            _ => self.arrived(rt)?.invoke(rt, name, a),
         }
     }
 }
@@ -2100,6 +2346,20 @@ impl Object for Missing {
 /// Name of the process of the map that an alias stands for.
 fn process_name(rt: &Runtime, node: usize) -> String {
     rt.project.map.chain(node).first().and_then(|n| n.get("ProcessName")).unwrap_or(&rt.project.map.nodes[node].name).to_string()
+}
+
+/// Whether an object is a process that does not come, after waiting for it as for any other object.
+pub fn process_missing(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool> {
+    let Some(p) = o.as_any().downcast_ref::<Process>() else { return Ok(false) };
+    let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());
+    while p.open().is_none() {
+        if Instant::now() > limit {
+            return Ok(true);
+        }
+        rt.over()?;
+        pause();
+    }
+    Ok(false)
 }
 
 /// A process of this session: the first one with that name or, when it was looked for, that very one.
@@ -2113,6 +2373,11 @@ impl Process {
         Process { name: name.into(), pid: None }
     }
 
+    /// As TestComplete says it.
+    fn said(&self) -> String {
+        format!("Process(\"{}\")", self.name)
+    }
+
     /// Its number, while it is open.
     fn open(&self) -> Option<u32> {
         match self.pid {
@@ -2122,7 +2387,7 @@ impl Process {
     }
 
     fn reach(&self, rt: &Runtime) -> Res<()> {
-        if reach(rt, &self.name)? { Ok(()) } else { fail(format!("the process {} is not running", self.name)) }
+        if reach(rt, &self.name)? { Ok(()) } else { lost(rt, &self.said(), format!("the process {} is not running", self.name)) }
     }
 
     /// Asks it to close, as the button of its window does, and waits for it.
@@ -2160,25 +2425,44 @@ impl Object for Process {
                 }
                 return Ok(Value::Bool(self.open().is_some() == wanted));
             }
-            _ if self.open().is_none() => return fail(format!("the process {} is not running", self.name)),
+            _ if self.open().is_none() => return lost(rt, &self.said(), format!("the process {} is not running", self.name)),
             "close" => self.close(rt, a.first().map_or(Ok(CLOSING), |t| t.to_int().map(|t| Duration::from_millis(t.max(0) as u64)))?),
             "terminate" => {
                 if let Some(pid) = self.open() {
                     process::terminate(pid).map_err(|e| Flow::Error(format!("{} cannot be terminated: {e}", self.name)))?;
                 }
             }
+            low if AWAITED.contains(&low) => return awaited(rt, self, low, a),
             "uiaobject" | "winformsobject" | "wpfobject" => {
                 self.reach(rt)?;
                 return Ok(match seen::child(rt, None, &arg(0).text())? {
                     Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
-                    _ => missing(arg(0).text()),
+                    _ => not_yet(Asked::Process(self.name.clone(), self.pid), &low, a),
                 });
+            }
+            "javafxobject" => {
+                if !reach_javafx(rt, &self.name)? {
+                    return Ok(not_yet(Asked::Process(self.name.clone(), self.pid), &low, a));
+                }
+                return Ok(match fx::child(rt, None, a)? {
+                    Some(Place::Java(n)) => Value::obj(fx::Control(n)),
+                    _ => not_yet(Asked::Process(self.name.clone(), self.pid), &low, a),
+                });
+            }
+            // Its windows, the last one first.
+            "childcount" | "child" if process::with_javafx(&self.name).is_some() && reach_javafx(rt, &self.name)? => {
+                let all = fx::windows(rt)?;
+                if low == "childcount" {
+                    return Ok(Value::Int(all.len() as i64));
+                }
+                let i = arg(0).to_int()?.max(0) as usize;
+                return Ok(all.get(i).map_or_else(|| missing(format!("{}.Child({i})", self.name)), |n| Value::obj(fx::Control(*n))));
             }
             "vclobject" => {
                 self.reach(rt)?;
                 return Ok(match search(rt, None, vec![(String::new(), arg(0).text())])? {
                     Some(Place::Delphi(o)) => Value::obj(Native(o)),
-                    _ => missing(arg(0).text()),
+                    _ => not_yet(Asked::Process(self.name.clone(), self.pid), &low, a),
                 });
             }
             "window" => {
@@ -2189,11 +2473,17 @@ impl Object for Process {
                 }
                 let all = self.open().map(windows_of_process).unwrap_or_default();
                 let found = pick_window(all, &arg(0).text(), caption.as_deref(), a.get(2).map_or(Ok(1), Value::to_int)?.max(1) as usize);
-                return Ok(found.map_or_else(|| missing(arg(0).text()), |h| Value::obj(Window(h.0 as isize))));
+                return Ok(found.map_or_else(|| not_yet(Asked::Process(self.name.clone(), self.pid), &low, a), |h| Value::obj(Window(h.0 as isize))));
             }
             "find" | "findchild" => {
-                self.reach(rt)?;
                 let wanted = conditions(&arg(0), &arg(1))?;
+                if process::with_javafx(&self.name).is_some() && reach_javafx(rt, &self.name)? {
+                    return Ok(match fx::with_properties(rt, None, &wanted, fx::depth(a))? {
+                        Some(Place::Java(n)) => Value::obj(fx::Control(n)),
+                        _ => missing(told(&wanted)),
+                    });
+                }
+                self.reach(rt)?;
                 if !foreign(rt) {
                     return find_child(rt, None, &wanted);
                 }
@@ -2226,9 +2516,9 @@ impl Object for Process {
 const CLOSING: Duration = Duration::from_secs(5);
 
 /// What a process can do here.
-pub const OF_PROCESS: [&str; 27] = [
+pub const OF_PROCESS: [&str; 30] = [
     "path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "index", "memusage", "priority", "processtype", "threadcount", "username",
-    "close", "terminate", "exists", "waitproperty", "name", "fullname", "processname", "window", "find", "findchild", "vclobject", "uiaobject", "winformsobject", "wpfobject", "refresh",
+    "close", "terminate", "exists", "waitproperty", "name", "fullname", "processname", "window", "find", "findchild", "vclobject", "uiaobject", "winformsobject", "wpfobject", "javafxobject", "childcount", "child", "refresh",
 ];
 
 /// A step on a process: the one of that number, from 1, among those of the same program.

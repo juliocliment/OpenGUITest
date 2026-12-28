@@ -15,7 +15,7 @@ pub const HELPERS: &[(&str, &str)] = &[
         ExpandUNCFileName faArchive faHidden faNormal faNotContentIndexed faOffline faReadOnly faSystem faTemporary fattrFree fattrInvert fattrSet FindFiles FindFolders GetCurrentFolder \
         GetDriveInfo GetFileDrive GetFileExtension GetFileFolder GetFileInfo GetFileName GetFileNameWithoutExtension GetFolderInfo GetRelativePath GetShortPathName \
         IncludeTrailingBackSlash MoveFile MoveFolder RenameFile RenameFolder SetCurrentFolder"),
-    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetPropertyValue GetVarType SetPropertyValue"),
+    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetPropertyValue GetVarType IsSupported SetPropertyValue"),
     ("aqEnvironment", "GetEnvironmentVariable GetWinMajorVersion GetWinMinorVersion GetWinPlatform GetWinVersionBuild"),
     ("aqUtils", "Beep Delay IsValidIdent SysErrorMessage"),
     ("aqPerformance", "Check Start Value"),
@@ -29,7 +29,7 @@ pub const OBJECTS: &[(&str, &str)] = &[
     ("Project", "FileName Name Path Variables"), ("ProjectSuite", "FileName Path Variables"),
     ("Sys", "Desktop Find FindChild Keys OleObject Process Refresh WaitProcess"),
     ("aqHttp", "CreateGetRequest CreatePostRequest CreateRequest"), ("ADO", "CreateADOCommand CreateADOQuery CreateCommand CreateConnection CreateRecordset"),
-    ("DDT", "CloseDriver CSVDriver CurrentDriver ExcelDriver"), ("PDF", "ConvertToText"), ("Runner", "Stop"), ("Options", ""), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
+    ("DDT", "CloseDriver CSVDriver CurrentDriver ExcelDriver"), ("PDF", "ConvertToText"), ("Runner", "CallMethod Stop"), ("Options", ""), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
     ("HISUtils", "RegExpr StopWatch"), ("WshShell", "SpecialFolders"), ("JavaClasses", ""),
 ];
 
@@ -81,4 +81,4 @@ pub const OF_CONTROLS: &str = "BringToFront Clear Enabled Find FindChild Height 
 /// Functions and constants that are written alone.
 pub const FUNCTIONS: &str = "Abs cbChecked cbGrayed cbUnchecked cmpContains cmpEqual cmpGreater cmpGreaterOrEqual cmpLess cmpLessOrEqual cmpMatches cmpNotContains cmpNotEqual cmpNotMatches \
     Copy Date DateTimeToStr Dec Delay ExceptionMessage FloatToStr GetEnvironmentVariable Inc IntToStr Length LowerCase MkSet Now pmHigher pmHighest pmLower pmLowest pmNormal Pos QuotedStr \
-    Random Randomize SameText skAlt skCtrl skNoShift skShift StrToDate StrToDateTime StrToFloat StrToInt Trim UpperCase VarToInt VarToStr";
+    Random Randomize Round SameText skAlt skCtrl skNoShift skShift StrToDate StrToDateTime StrToFloat StrToInt Trim UpperCase VarToInt VarToStr";

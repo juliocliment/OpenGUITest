@@ -226,7 +226,7 @@ struct Names<'a> {
 impl Names<'_> {
     fn expr(&mut self, e: &Expr) {
         match e {
-            Expr::Lit(_) => {}
+            Expr::Lit(_) | Expr::Foreign { .. } => {}
             Expr::Name(n) => {
                 if !self.known.contains(&n.to_lowercase()) && !self.unknown.iter().any(|u| u.eq_ignore_ascii_case(n)) {
                     self.unknown.push(n.clone());

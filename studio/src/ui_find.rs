@@ -60,6 +60,14 @@ impl<T: Send + 'static> Behind<T> {
         news
     }
 
+    /// Waits for what is being looked at, that is taken in the next frame.
+    #[cfg(test)]
+    pub fn wait_and_keep(&mut self) {
+        while self.work.as_ref().is_some_and(|w| !w.2.is_finished()) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// Until nothing is reading the files.
     #[cfg(test)]
     pub fn wait(&mut self) {
@@ -181,7 +189,7 @@ pub(super) struct Finder {
 
 impl Studio {
     pub(super) fn open_finder(&mut self) {
-        if self.session.suite.is_some() && self.commit() {
+        if self.session.suite.is_some() && self.set_aside() {
             self.finder = Some(Finder { search: String::new(), at: 0, fresh: true, files: files_of(&self.session), version: self.session.version });
         }
     }

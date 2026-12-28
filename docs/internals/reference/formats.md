@@ -25,7 +25,8 @@ value changes only its text.
 - `fn expanded(text: &str, root: Root) -> String`: A text with its environment variables. Those that Windows does not know stay as they are written.
 - `fn used_variable<'a>(folders: impl Iterator<Item = &'a str>) -> Option<(String, PathBuf)>`: The variable with which the folders of other programs are written, if Windows knows it: the first one.
 - `fn written(program: &Path, root: Root) -> (String, String)`: File name and folder of a program, as they are written: from that variable when it is inside.
-- `fn located(folder: &str, program: &str, root: Root) -> PathBuf`: The program that a folder and a file name mean.
+- `fn placed(list: &Path, folder: &str, root: Root) -> String`: A folder of a program. One that does not say its drive begins where the list of programs is.
+- `fn located(list: &Path, folder: &str, program: &str, root: Root) -> PathBuf`: The program that a folder and a file name mean, in the list of a file.
 
 ## around.rs
 
@@ -228,6 +229,7 @@ Keyword tests (`.tcKDTest`): their steps, and where each value that can be chang
 - `fn set(&self, value: &str) -> Result<Vec<Edit>, String>`: The changes to the file that give it another value.
 - `fn copied(&mut self, n: Node, offset: usize, attribute: &str, how: &'static str)`: Another attribute has to change with this one.
 - `fn attribute(n: Node, offset: usize, attribute: &str, name: &str, format: Format) -> Option<Field>`: Value of an attribute that holds nothing else.
+- `fn planned(n: Node, offset: usize) -> Option<Field>`: A parameter that the plan of a project gives to a test: its value, or the name of a variable of the project or of the suite.
 - `fn missing(name: &str) -> Field`: A value that the file does not have: it is seen, but not changed.
 - `fn to_edit(&self) -> String`: The value to be typed: line breaks as the text box writes them.
 - `fn from_edit(&self, typed: &str) -> String`: Back from the text box, with the line breaks of the file.
@@ -295,6 +297,36 @@ next to the program, such as `es.tsv`: in each line, the English text, a tab and
 - `fn thousand() -> char`: What the language puts between the thousands.
 - `fn fill(text: &str, list: &[&dyn Display], named: &[(&str, &dyn Display)]) -> String`: Puts the values in a text: `{}`, the next one; `{0}`, the one of that place; `{name}`, the one with that name. `{{` is a brace.
 
+## languages.rs
+
+The scripts that are not of DelphiScript: what language they have and their routines. Their code is for the engine of Windows, not for ours.
+
+- `enum Language`
+- `struct Foreign`: The code of a unit of another language.
+
+**`Language`**
+
+- `fn of(path: &Path) -> Option<Language>`: That of a file, by its extension. Nothing is DelphiScript, or one that is not known.
+- `fn of_id(id: &str) -> Option<Language>`: That of the keyword tests, by the identifier that TestComplete writes in each step. Nothing is DelphiScript, or one that is not known.
+- `fn id(language: Option<Language>) -> &'static str`: The identifier that TestComplete writes, in the steps and in the project.
+- `fn blank(language: Option<Language>) -> &'static str`: A script to begin with: a routine that does nothing.
+- `const ALL: [Option<Language>; 5]`: All the languages that there can be: those that TestComplete recommends go after its own one.
+- `fn called(language: Option<Language>) -> &'static str`: The name of one of them, also of that of TestComplete.
+- `fn ending(language: Option<Language>) -> &'static str`: How the names of its files end.
+- `fn name(self) -> &'static str`: How Windows and TestComplete call it.
+
+**In the file**
+
+- `fn expression(language: Option<Language>, text: &str) -> Result<Expr, String>`: What a step calculates. The path to an object is the same in all of them, and the usual thing; the rest is for the engine.
+- `fn snippet(language: Option<Language>, text: &str) -> Result<Vec<Stmt>, String>`: The code of a step.
+- `fn unit(path: &Path, name: &str, text: &str) -> Result<Unit, String>`: A script, in the language that its file says. In the other ones only the engine knows whether the code is right.
+- `fn places(path: &Path, text: &str) -> Vec<Place>`: Where the routines of a script of another language are.
+- `fn bare(language: Language, text: &str) -> String`: The code with spaces where there are texts and comments, and the same lines.
+- `fn texts(language: Language, text: &str) -> Vec<(Range<usize>, Piece)>`: Where the texts and the comments are.
+- `fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)>`: The coloured pieces of a script, in the language that its file says.
+- `fn is_script(path: &Path) -> bool`: Whether a file is a script, of any language.
+- `fn is_name(c: char) -> bool`
+
 ## lib.rs
 
 What the runner and the editor share: how the files of TestComplete are, to read them and to change
@@ -312,6 +344,7 @@ Changes in the lists: tests of a project (`.mds`), its keyword tests (`.tcKDT`) 
 - `fn copy_items(doc: &Doc, items: &Steps) -> P<String>`: Entries as text, without indentation.
 - `fn insert_items(doc: &Doc, parent: &[usize], index: usize, fragment: &str) -> P<Vec<Edit>>`
 - `fn remove_items(doc: &Doc, items: &Steps) -> P<Vec<Edit>>`
+- `fn remove_entries(doc: &Doc, paths: &[Vec<usize>]) -> P<Vec<Edit>>`: Takes several entries out at once, wherever they are.
 - `fn move_items(doc: &Doc, items: &Steps, parent: &[usize], index: usize) -> P<(Vec<Edit>, Steps)>`: Takes entries to another place of the list. Returns also where they end up.
 - `fn with_new_ids(items: &str, mut id: impl FnMut() -> String) -> String`: The same entries with other identifiers: two entries cannot share theirs.
 - `fn new_group(name: &str, id: &str) -> String`
@@ -348,6 +381,14 @@ control by its class and its Delphi name, inside those that contain it, and an a
 
 - `struct Control`: A control as the program says it.
 - `struct Mapped`: What has to change for a control to be in the map.
+
+**`Control`**
+
+- `fn in_javafx(&self) -> Option<String>`: How a control of JavaFX is reached from the one that contains it: `JavaFXObject('save')`.
+
+**In the file**
+
+- `fn is_javafx(known: &[(String, String)], c: &Control) -> Option<bool>`: Whether these properties of a map are those of a control of JavaFX. Nothing when it is not of JavaFX.
 - `struct Tree`: The controls of the program, one inside another.
 - `fn arranged(mut windows: Vec<Tree>, windowed: &dyn Fn(&Control) -> bool) -> Vec<Tree>`: The controls as TestComplete puts them in the maps: those without a window of their own (labels, images, flat buttons) are not in what contains them, but directly in the form.
 - `enum News`
@@ -401,6 +442,7 @@ point to them and may skip levels.
 - `fn longest(&self, code: &str) -> Option<&Object>`: The object that a code begins with: of `Aliases.APP.Form.Button.Caption`, the button.
 - `fn alias_of(&self, names: &[&str]) -> Option<&str>`: Alias of a control, from the Delphi names of its containers and its own, the outermost first. Containers without a name, or that the map skips, do not matter.
 - `fn process_of(&self, alias: &str) -> Option<&str>`: Name of the process of the program that an alias is of.
+- `fn alias_for(&self, program: Option<&str>, chain: &[crate::mapping::Control]) -> Option<&str>`: The alias of a control of a program, given with those that contain it.
 - `fn alias_in(&self, program: Option<&str>, names: &[&str]) -> Option<&str>`: The same, of a control of that program: two of them may have a window with the same name.
 
 ## names.rs
@@ -419,6 +461,7 @@ mapped name from the alias of its parent.
 - `fn get(&self, property: &str) -> Option<&str>`
 - `fn component(&self) -> Option<&str>`: Component name given in Delphi, whatever the property used to map it.
 - `fn accessible(&self) -> Option<(&str, &str)>`: How a control is told from the others when it is seen through the accessibility of Windows: the property and its value. Those of WinForms and WPF have their own in TestComplete, with the name that the program gives them.
+- `fn is_javafx(&self) -> bool`: An object of a program with JavaFX: a window, its scene or a control of it.
 - `fn is_drawn_control(&self) -> bool`: A control that its window draws, given by its class. Those with `FrameworkId` are of the accessibility of Windows, as in its file dialogs.
 
 **`NameMap`**
@@ -592,6 +635,15 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 
 - `fn declared(path: &Path) -> Result<Vec<Declared>, String>`: Parameters of a test that is not open.
 
+## stops.rs
+
+Scripts of other languages as a run with pauses needs them: with a call before each statement, in the same lines. The engines do not say by
+themselves where they are. And the names that can be seen at a line.
+
+- `fn marked(language: Language, unit: &str, text: &str) -> String`: The code with a call to `$at(unit, line, …)` before each statement, at most one in each line, that does not change.  In JavaScript and JScript the call also has how to calculate something there and, in JScript, the function that it is in. VBScript cannot give that: while the call says so, the code that `$code` gives is executed there; and it tells which procedures it goes into and out of, with `$in` and `$out`.
+- `fn own_names(language: Language, text: &str) -> Vec<String>`: The variables of a script that are not of any of its functions, for the other units.
+- `fn names_at(language: Language, text: &str, line: u32) -> Vec<String>`: The names that can be seen at a line, counted from 1: those of its routine or, out of them, those of the script.
+
 ## suite.rs
 
 Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind each part.
@@ -618,6 +670,7 @@ Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind ea
 - `fn has_extension(path: &Path, extension: &str) -> bool`
 - `fn listed(path: &Path) -> Result<Vec<Listed>, String>`: Files of a list, as it is in the disk.
 - `fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry>`: What there is in one of the parts that are not lists of files.
+- `fn placed<'a, 'b>(n: Node<'a, 'b>) -> Node<'a, 'b>`: Where the path of an item is: in itself or, as TestComplete 11 wrote it, in its `data`.
 - `fn list_of(doc: &Doc) -> Vec<Listed>`: Files of a list.
 
 **`Suite`**
@@ -638,6 +691,8 @@ Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind ea
 - `fn suites_with(project: &Path) -> Vec<PathBuf>`: Suites that have a project, among those that are near it.
 - `fn variables(doc: &Doc) -> Vec<Declared>`: Variables of a project or of a suite.
 - `fn items(doc: &Doc) -> Vec<TestItem>`: Entries of the list of tests of a `.mds`.
+- `fn language(doc: &Doc) -> Option<crate::languages::Language>`: The language of a project.
+- `fn with_language(doc: &Doc, language: Option<crate::languages::Language>) -> Result<Vec<Edit>, String>`: Another language for a project.
 
 **`Project`**
 

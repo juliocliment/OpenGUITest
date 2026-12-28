@@ -25,7 +25,7 @@ impl Studio {
         let (name, file) = (project.name.clone(), project.path.clone());
         let list: Vec<_> = project.properties.iter().enumerate().map(|(i, p)| (i, p.known, p.field.format, p.field.value == "True")).collect();
         let locked = self.session.locked(&file);
-        heading(ui, icon::PROJECT, look().warn, &name, self.session.is_modified(&file), |_| {});
+        heading(ui, icon::PROJECT, look().warn, &name, self.session.is_modified(&file), "", |_| {});
         ui.label(RichText::new(t!("How this project runs")).small().color(look().dim));
         ScrollArea::vertical().id_salt("properties").auto_shrink(false).show(ui, |ui| {
             if list.is_empty() {
@@ -55,7 +55,7 @@ impl Studio {
                             if *format == Format::Bool {
                                 let mut now = *on;
                                 ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, look().faint);
-                                if ui.add_enabled(!locked, egui::Checkbox::without_text(&mut now)).changed() && self.commit() {
+                                if ui.add_enabled(!locked, egui::Checkbox::without_text(&mut now)).changed() && self.set_aside() {
                                     if let Err(e) = self.set(&place, if now { "True" } else { "False" }) {
                                         self.message = Some((false, e));
                                     }

@@ -15,6 +15,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 ```text
  OpenGUITestStudio.exe ──starts──> runner.exe ──named pipe──> agent.dll, inside a Delphi program (32 bits)
    (studio, 64 bits)   <──HTTP───  (runner, 64 bits)
+            │                           │      ──named pipe──> agent.jar, inside a program with JavaFX
             │                           │      ──UI Automation──> any other Windows program
             └────────── formats ────────┘
                  files of TestComplete, DelphiScript
@@ -29,7 +30,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 
 | From | To | How |
 |---|---|---|
-| Studio | Runner, to run tests | Its command line. Meanwhile, `GET /status` of the local API (port 11437, only this computer), that also gives the open windows and their picture |
+| Studio | Runner, to run tests | Its command line. Meanwhile, `GET /status` of the local API (port 11437, or the free one that the runner says when it is taken; only this computer), that also gives the open windows and their picture. An answer that does not say `openguitest` is not of a runner |
 | Studio | Runner, to stop between two steps | Orders through the standard input with `--debug`, described in `runner/src/debug.rs` |
 | Studio | Runner, to look at a program | `runner inspect <process>`: JSON objects, one per line, described in `runner/src/inspect.rs`. Recording goes the same way |
 | Studio | Runner, after a run | `junit.xml` and its attachments, or the log of TestComplete in the `Log` folder |

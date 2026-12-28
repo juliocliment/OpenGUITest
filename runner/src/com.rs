@@ -8,16 +8,19 @@ use std::mem::ManuallyDrop;
 use std::rc::Rc;
 use windows::Win32::Foundation::VARIANT_TRUE;
 use windows::Win32::System::Com::*;
-use windows::Win32::System::Ole::DISPID_PROPERTYPUT;
+use windows::Win32::System::Ole::*;
 use windows::Win32::System::Variant::*;
 use windows::core::{BSTR, GUID, HSTRING, PCWSTR};
+
+/// The name of what a script gives, that has none.
+pub const OF_SCRIPT: &str = "object of the script";
 
 pub struct ComObject {
     disp: IDispatch,
     name: String,
 }
 
-fn to_variant(v: &Value) -> VARIANT {
+pub fn to_variant(v: &Value) -> VARIANT {
     match v {
         Value::Empty => VARIANT::default(),
         Value::Null => {
@@ -41,7 +44,7 @@ fn to_variant(v: &Value) -> VARIANT {
     }
 }
 
-fn from_variant(v: &VARIANT, name: &str) -> Value {
+pub fn from_variant(v: &VARIANT, name: &str) -> Value {
     unsafe {
         let a = &*v.Anonymous.Anonymous;
         match a.vt {
@@ -54,6 +57,7 @@ fn from_variant(v: &VARIANT, name: &str) -> Value {
                 Some(disp) => Value::obj(ComObject { disp, name: name.into() }),
                 None => Value::Empty,
             },
+            t if t.0 & VT_ARRAY.0 != 0 && t.0 & VT_BYREF.0 == 0 => list(v).unwrap_or_else(|| Value::obj(Table(v.clone()))),
             VT_I1 | VT_I2 | VT_I4 | VT_INT | VT_UI1 | VT_UI2 | VT_UI4 | VT_I8 => convert(v, VT_I4).map(|x| Value::Int((*x.Anonymous.Anonymous).Anonymous.lVal.into())).unwrap_or(Value::Empty),
             _ => match convert(v, VT_R8) {
                 Some(x) => Value::Float((*x.Anonymous.Anonymous).Anonymous.dblVal),
@@ -69,7 +73,74 @@ fn convert(v: &VARIANT, to: VARENUM) -> Option<VARIANT> {
     Some(out)
 }
 
+/// The values of a list of one dimension.
+fn list(v: &VARIANT) -> Option<Value> {
+    unsafe {
+        let all = (*v.Anonymous.Anonymous).Anonymous.parray;
+        if all.is_null() || SafeArrayGetDim(all) != 1 {
+            return None;
+        }
+        let kind = SafeArrayGetVartype(all).ok()?;
+        let read = |i: i32| {
+            let mut out = VARIANT::default();
+            let place: *mut std::ffi::c_void = if kind == VT_VARIANT { (&raw mut out).cast() } else {
+                (*out.Anonymous.Anonymous).vt = kind;
+                // All the plain values are in the same place.
+                (&raw mut (*out.Anonymous.Anonymous).Anonymous).cast()
+            };
+            SafeArrayGetElement(all, &i, place).ok()?;
+            Some(from_variant(&out, OF_SCRIPT))
+        };
+        let (from, to) = (SafeArrayGetLBound(all, 1).ok()?, SafeArrayGetUBound(all, 1).ok()?);
+        Some(Value::List(Rc::new((from..=to).map(read).collect::<Option<_>>()?)))
+    }
+}
+
+/// A list for a script or for an object of Windows.
+pub fn of_list(all: &[Value]) -> VARIANT {
+    unsafe {
+        let array = SafeArrayCreateVector(VT_VARIANT, 0, all.len() as u32);
+        for (i, v) in all.iter().enumerate() {
+            let given = crate::engine::give(v);
+            let _ = SafeArrayPutElement(array, &(i as i32), (&raw const given).cast());
+        }
+        let mut out = VARIANT::default();
+        let inner = &mut *out.Anonymous.Anonymous;
+        inner.vt = VARENUM(VT_ARRAY.0 | VT_VARIANT.0);
+        inner.Anonymous.parray = array;
+        out
+    }
+}
+
+/// A list of several dimensions, as the one of `GetRows`: it only goes from one side to the other, or gives one of its values.
+pub struct Table(pub VARIANT);
+
+impl Object for Table {
+    fn describe(&self) -> String {
+        "table".into()
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, args: &[Value]) -> Res<Value> {
+        let at = args.iter().map(|a| a.to_int().map(|i| i as i32)).collect::<Res<Vec<_>>>()?;
+        unsafe {
+            let all = (*self.0.Anonymous.Anonymous).Anonymous.parray;
+            if !name.eq_ignore_ascii_case("item") || SafeArrayGetDim(all) as usize != at.len() || !SafeArrayGetVartype(all).is_ok_and(|k| k == VT_VARIANT) {
+                return fail("a value of a table is asked for with its place in each of its dimensions");
+            }
+            let mut out = VARIANT::default();
+            SafeArrayGetElement(all, at.as_ptr(), (&raw mut out).cast()).map_err(|e| Flow::Error(e.message()))?;
+            Ok(from_variant(&out, OF_SCRIPT))
+        }
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
 impl ComObject {
+    pub fn new(disp: IDispatch, name: &str) -> ComObject {
+        ComObject { disp, name: name.into() }
+    }
+
     pub fn create(prog_id: &str) -> Res<ComObject> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -81,23 +152,55 @@ impl ComObject {
         }
     }
 
+    /// A routine of a script: it only answers to a call. Those that are given by reference come back with what they have at the end.
+    pub fn run(&self, name: &str, args: &[Value], by_ref: &[bool]) -> Res<(Value, Vec<Value>)> {
+        let mut cells: Vec<VARIANT> = args.iter().map(crate::engine::give).collect();
+        let given = (0..args.len()).rev().map(|i| if by_ref.get(i) == Some(&true) {
+            let mut out = VARIANT::default();
+            unsafe {
+                let inner = &mut *out.Anonymous.Anonymous;
+                inner.vt = VARENUM(VT_BYREF.0 | VT_VARIANT.0);
+                inner.Anonymous.pvarVal = &raw mut cells[i];
+            }
+            out
+        } else {
+            cells[i].clone()
+        }).collect();
+        let done = self.send(Some(name), DISPATCH_METHOD, given, false)?;
+        Ok((done, cells.iter().zip(args).enumerate().map(|(i, (c, a))| if by_ref.get(i) == Some(&true) { crate::engine::read(c) } else { a.clone() }).collect()))
+    }
+
+    pub fn of_script(&self) -> bool {
+        self.name == OF_SCRIPT
+    }
+
+    /// A function that a script gives.
+    pub fn apply(&self, args: &[Value]) -> Res<Value> {
+        self.send(None, DISPATCH_METHOD, args.iter().rev().map(crate::engine::give).collect(), false)
+    }
+
     fn call(&self, name: &str, flags: DISPATCH_FLAGS, args: &[Value], value: Option<&Value>) -> Res<Value> {
         // Arguments go in reverse order, with the assigned value first.
-        let mut variants: Vec<VARIANT> = value.into_iter().chain(args.iter().rev()).map(to_variant).collect();
+        self.send(Some(name), flags, value.into_iter().chain(args.iter().rev()).map(crate::engine::give).collect(), value.is_some())
+    }
+
+    /// Without a name it is the object itself: its value, or what it does as a function.
+    fn send(&self, name: Option<&str>, flags: DISPATCH_FLAGS, mut variants: Vec<VARIANT>, puts: bool) -> Res<Value> {
         let mut put = DISPID_PROPERTYPUT;
         let params = DISPPARAMS {
             rgvarg: variants.as_mut_ptr(),
             cArgs: variants.len() as u32,
-            rgdispidNamedArgs: if value.is_some() { &mut put } else { std::ptr::null_mut() },
-            cNamedArgs: u32::from(value.is_some()),
+            rgdispidNamedArgs: if puts { &mut put } else { std::ptr::null_mut() },
+            cNamedArgs: u32::from(puts),
         };
-        let (wide, mut id, mut out, mut info) = (HSTRING::from(name), 0, VARIANT::default(), EXCEPINFO::default());
+        let (wide, mut id, mut out, mut info) = (HSTRING::from(name.unwrap_or("")), 0, VARIANT::default(), EXCEPINFO::default());
         let done = unsafe {
-            self.disp.GetIDsOfNames(&GUID::zeroed(), &PCWSTR(wide.as_ptr()), 1, 0, &mut id)
+            name.map_or(Ok(()), |_| self.disp.GetIDsOfNames(&GUID::zeroed(), &PCWSTR(wide.as_ptr()), 1, 0, &mut id))
                 .and_then(|_| self.disp.Invoke(id, &GUID::zeroed(), 0, flags, &params, Some(&mut out), Some(&mut info), None))
         };
+        let name = name.unwrap_or("value");
         match done {
-            Ok(()) => Ok(from_variant(&out, name)),
+            Ok(()) => Ok(crate::engine::read_as(&out, &if self.name == OF_SCRIPT { OF_SCRIPT.into() } else { format!("{}.{name}", self.name) })),
             Err(e) => {
                 let detail = unsafe { ManuallyDrop::take(&mut info.bstrDescription) }.to_string();
                 fail(format!("{}.{name}: {}", self.name, if detail.is_empty() { e.message() } else { detail }))
@@ -123,6 +226,10 @@ fn check(rt: &Runtime, name: &str, v: &Value) -> Res<()> {
 
 impl Object for ComObject {
     fn describe(&self) -> String {
+        // What a script says of its own: `1,2` for a list.
+        if self.name == OF_SCRIPT && let Ok(v) = self.send(None, DISPATCH_PROPERTYGET, vec![], false) && !matches!(v, Value::Obj(_)) {
+            return v.text();
+        }
         self.name.clone()
     }
     fn invoke(&self, rt: &Runtime, name: &str, args: &[Value]) -> Res<Value> {

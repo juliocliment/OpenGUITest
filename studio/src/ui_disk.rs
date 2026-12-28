@@ -81,7 +81,7 @@ impl Studio {
         }
         let mut changed: Vec<PathBuf> = now.iter().filter(|(f, s)| before.get(*f).is_some_and(|b| b != *s)).map(|(f, _)| f.clone()).collect();
         // Not while something is being written, or answered: they are seen again in the next look.
-        if !changed.is_empty() && (self.typing.is_some() || self.ask.is_some() || !self.commit_script()) {
+        if !changed.is_empty() && (self.half_typed() || self.ask.is_some() || !self.commit_script()) {
             self.disk.known = Some((suite, before));
             return;
         }

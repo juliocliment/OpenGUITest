@@ -21,6 +21,17 @@ pub const GLOBALS: &[&str] = &[
 
 pub struct Global(&'static str);
 
+/// Whether an object is one of those that a script names by itself.
+pub fn is_global(o: &dyn Object) -> bool {
+    o.as_any().is::<Global>()
+}
+
+/// Whether one of them has a member with that name, among those that are known.
+pub fn member_known(object: &str, name: &str) -> bool {
+    use openguitest_formats::members::{HELPERS, OBJECTS};
+    HELPERS.iter().chain(OBJECTS).filter(|o| o.0.eq_ignore_ascii_case(object)).any(|o| o.1.split_whitespace().any(|m| m.eq_ignore_ascii_case(name)))
+}
+
 pub fn global(key: &str) -> Option<Value> {
     GLOBALS.iter().find(|g| **g == key).map(|g| if *g == "aliases" { Value::obj(AliasRoot) } else { Value::obj(Global(g)) })
 }
@@ -70,10 +81,12 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         "mkset" => Ok(Value::List(Rc::new(a.to_vec()))),
         // An empty value is zero as a number and nothing as a text.
         "inttostr" | "floattostr" if arg(a, 0).is_empty() => Ok(Value::str("0")),
+        "datetimetostr" if matches!(arg(a, 0), Value::Obj(_)) => date_of(&arg(a, 0)).map(Value::Date),
         "inttostr" | "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&arg(a, 0)))),
         "vartype" => Ok(Value::Int(match arg(a, 0) { Value::Empty => 0, Value::Null => 1, Value::Int(_) => 3, Value::Float(_) => 5, Value::Date(_) => 7, Value::Str(_) => 8, Value::Obj(_) => 9, Value::Bool(_) => 11, Value::List(_) => 0x200c })),
         "strtoint" | "vartoint" => match arg(a, 0) {
             Value::Str(s) if s.trim().is_empty() => fail("'' is not a whole number"),
+            Value::Str(s) if hexadecimal(&s).is_some() => Ok(Value::Int(hexadecimal(&s).unwrap())),
             v => v.to_int().map(Value::Int),
         },
         "strtofloat" => arg(a, 0).to_float().map(Value::Float),
@@ -86,8 +99,18 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
                 Some(Err(e)) => Err(e),
             }
         }
+        "round" => arg(a, 0).to_float().map(|n| Value::Int(n.round_ties_even() as i64)),
         "randomize" => Ok(Value::Empty),
         "strtodatetime" | "strtodate" => date_of(&arg(a, 0)).map(Value::Date),
+        "vartofloat" | "vartobool" | "strtotime" => return convert(key, a),
+        "datetostr" => date_of(&arg(a, 0)).map(|d| Value::str(dates::format_default(d.floor()))),
+        "timetostr" => date_of(&arg(a, 0)).map(|d| { let p = dates::decode(d); Value::str(format!("{}:{:02}:{:02}", p.hour, p.minute, p.second)) }),
+        "time" => Ok(Value::Date(dates::now().fract())),
+        "comparetext" => Ok(Value::Int(text(a, 0).to_lowercase().cmp(&text(a, 1).to_lowercase()) as i64)),
+        "inttohex" => arg(a, 0).to_int().map(|n| Value::str(format!("{n:0width$X}", width = arg(a, 1).to_int().unwrap_or(1).clamp(1, 64) as usize))),
+        "chr" => arg(a, 0).to_int().map(|n| Value::str(char::from_u32(n as u32).unwrap_or(' ').to_string())),
+        "fileexists" => Ok(Value::Bool(Path::new(&text(a, 0)).is_file())),
+        "createvariantarray" => arg(a, 0).to_int().and_then(|from| Ok(Value::List(Rc::new(vec![Value::Empty; (arg(a, 1).to_int()? - from + 1).clamp(0, 10_000_000) as usize])))),
         "trim" => Ok(Value::str(text(a, 0).trim())),
         "lowercase" => Ok(Value::str(text(a, 0).to_lowercase())),
         "uppercase" => Ok(Value::str(text(a, 0).to_uppercase())),
@@ -103,6 +126,13 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
     })
 }
 
+/// `Runner.CallMethod("Unit.Routine", …)`: what it gives, and its parameters at the end.
+pub fn call_method(rt: &Runtime, a: &[Value]) -> Res<(Value, Vec<Value>)> {
+    let path = text(a, 0);
+    let Some(r) = path.split_once('.').and_then(|(unit, name)| rt.find_routine(Some(unit), name)) else { return fail(format!("CallMethod: there is no routine '{path}'")) };
+    rt.call_ref(&r, a.iter().skip(1).cloned().collect())
+}
+
 /// Members of plain values: `Items(0).Text`.
 pub fn value_member(v: &Value, name: &str) -> Option<Value> {
     match name.to_ascii_lowercase().as_str() {
@@ -116,6 +146,8 @@ pub fn date_of(v: &Value) -> Res<f64> {
     match v {
         Value::Date(d) | Value::Float(d) => Ok(*d),
         Value::Int(i) => Ok(*i as f64),
+        // The `Date` of JavaScript is not one of ours: its text would be read as another day.
+        Value::Obj(_) => fail("an object is not a date: a Date of JavaScript is not one of TestComplete, that aqDateTime makes"),
         other => dates::parse(&other.text()).ok_or_else(|| Flow::Error(format!("'{}' is not a date", other.text()))),
     }
 }
@@ -360,7 +392,11 @@ impl Object for Global {
                 "createadoquery" | "createadocommand" => Some(Ok(Value::obj(AdoDataset::new()))),
                 _ => None,
             },
-            "runner" => (low == "stop").then(|| Err(Flow::Stop { all: !arg(a, 0).truthy().unwrap_or(false) })),
+            "runner" => match low.as_str() {
+                "stop" => Some(Err(Flow::Stop { all: !arg(a, 0).truthy().unwrap_or(false) })),
+                "callmethod" => Some(call_method(rt, a).map(|r| r.0)),
+                _ => None,
+            },
             "javaclasses" => Some(crate::pdf::java(name)),
             "pdf" if low == "converttotext" => Some(crate::pdf::convert(rt, &text(a, 0))),
             "ddt" => crate::data::ddt(rt, &low, a),
@@ -526,6 +562,11 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     }
 }
 
+/// `0x10` is also a whole number.
+fn hexadecimal(text: &str) -> Option<i64> {
+    i64::from_str_radix(text.trim().strip_prefix("0x")?, 16).ok()
+}
+
 /// As TestComplete turns a value into a text: `true`, though in the log it is `True`.
 fn converted(v: &Value) -> String {
     if let Value::Bool(b) = v { b.to_string() } else { v.text() }
@@ -534,9 +575,11 @@ fn converted(v: &Value) -> String {
 fn convert(name: &str, a: &[Value]) -> Option<Res<Value>> {
     let v = arg(a, 0);
     Some(match name {
+        "datetimetostr" if matches!(v, Value::Obj(_)) => date_of(&v).map(Value::Date),
         "vartostr" | "inttostr" | "floattostr" | "datetimetostr" | "currencytostr" => Ok(Value::str(converted(&v))),
         "vartoint" | "strtoint" | "strtoint64" => match &v {
             Value::Str(s) if s.trim().is_empty() => Ok(Value::Int(0)),
+            Value::Str(s) if hexadecimal(s).is_some() => Ok(Value::Int(hexadecimal(s).unwrap())),
             v => v.to_int().map(Value::Int),
         },
         "vartofloat" | "strtofloat" | "strtocurrency" => v.to_float().map(Value::Float),
@@ -628,7 +671,7 @@ fn datetime(name: &str, a: &[Value]) -> Option<Res<Value>> {
 fn check_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     let Value::Obj(o) = arg(a, 0) else { return fail("CheckProperty on something that is not an object") };
     let property = text(a, 1);
-    let actual = app::read_property(rt, &o, &property)?;
+    let Some(actual) = crate::absent::checked(rt, &o, &property)? else { return Ok(Value::Bool(false)) };
     let (code, expected) = (arg(a, 2).to_int()?, arg(a, 3));
     let case = a.get(4).map_or(Ok(true), |v| v.truthy())?;
     let ok = check_condition(code, &actual, &expected, case)?;

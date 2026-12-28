@@ -40,11 +40,16 @@ pub struct Settings {
     pub whole: u64,
     /// By how much the waiting times are multiplied, for slow computers.
     pub patience: f64,
+    /// The least that each action lasts, with all that it has needed, when the real mouse is not used: so that what is done can be seen, also in a
+    /// program that is very quick.
+    pub pace: Duration,
     /// With the real mouse and keyboard, instead of messages.
     pub physical: bool,
     /// Processor for the program, in percentage of a core, to imitate a slow computer. `None`: all of it.
     pub processor: Option<u32>,
     pub place: Place,
+    /// The program that runs the scripts of Python. `None`: one that is installed.
+    pub python: Option<String>,
     /// Folder with the suites, to find them by their name.
     pub suites: Option<String>,
 }
@@ -53,7 +58,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             away: Away::default(), on_error: None, retry: false, close_windows: false, fill_map: true, formats: Formats::default(), pictures: Pictures::default(), follow: Follow::default(), wait: Duration::from_secs(10),
-            longest: 0, whole: 0, patience: 1.0, physical: false, processor: None, place: Place::default(), suites: None,
+            longest: 0, whole: 0, patience: 1.0, pace: Duration::from_millis(400), physical: false, processor: None, place: Place::default(), python: None, suites: None,
         }
     }
 }
@@ -240,6 +245,12 @@ pub fn parse_patience(text: &str) -> Result<f64, String> {
     n.ok_or_else(|| format!("patience: '{text}' is not a number between 1 and 20"))
 }
 
+/// Milliseconds, up to a minute.
+pub fn parse_pace(text: &str) -> Result<Duration, String> {
+    let n = text.trim().parse::<u64>().ok().filter(|n| *n <= 60_000);
+    n.map(Duration::from_millis).ok_or_else(|| format!("pace: '{text}' is not a number of milliseconds between 0 and 60000"))
+}
+
 /// Seconds, with decimals.
 pub fn parse_wait(text: &str) -> Result<Duration, String> {
     let n = text.trim().replace(',', ".").parse::<f64>().ok().filter(|n| (0.0..=3600.0).contains(n));
@@ -279,7 +290,9 @@ impl Settings {
                 ("run", "max_test") => s.longest = value.parse().map_err(|_| "'max_test' needs the minutes".to_string())?,
                 ("run", "max_run") => s.whole = value.parse().map_err(|_| "'max_run' needs the seconds".to_string())?,
                 ("run", "wait") => s.wait = parse_wait(value)?,
+                ("run", "python") => s.python = Some(value.trim().to_string()).filter(|v| !v.is_empty()),
                 ("run", "patience") => s.patience = parse_patience(value)?,
+                ("run", "pace") => s.pace = parse_pace(value)?,
                 ("run", "close_windows") => s.close_windows = parse_yes(value)?,
                 ("run", "fill_map") => s.fill_map = parse_yes(value)?,
                 ("run", "input") => s.physical = parse_input(value)?,
@@ -347,6 +360,12 @@ mod tests {
         let s = |x: &str| Settings::parse(&format!("{x}")).map(|s| s.physical);
         assert_eq!((s(""), s("[Run]\ninput=physical"), s("[Run]\ninput=direct")), (Ok(false), Ok(true), Ok(false)));
         assert!(s("[Run]\ninput=other").is_err());
+    }
+
+    #[test]
+    fn the_pace_is_in_milliseconds() {
+        assert_eq!((Settings::parse("[Run]\npace=0").unwrap().pace, Settings::default().pace), (Duration::ZERO, Duration::from_millis(400)));
+        assert!(parse_pace("-1").is_err() && parse_pace("0.3").is_err() && parse_pace("70000").is_err());
     }
 
     #[test]

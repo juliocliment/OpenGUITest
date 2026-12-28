@@ -151,9 +151,18 @@ pub fn written(program: &Path, root: Root) -> (String, String) {
     (file, format!("{}\\", folder.trim_end_matches('\\')))
 }
 
-/// The program that a folder and a file name mean.
-pub fn located(folder: &str, program: &str, root: Root) -> PathBuf {
-    Path::new(&expanded(folder, root)).join(expanded(program, root))
+/// A folder of a program. One that does not say its drive begins where the list of programs is.
+pub fn placed(list: &Path, folder: &str, root: Root) -> String {
+    let whole = expanded(folder, root);
+    if whole.is_empty() || whole.starts_with(['\\', '/']) || whole.get(1..2) == Some(":") || whole.starts_with('%') {
+        return whole;
+    }
+    crate::suite::resolve(list, &whole).display().to_string()
+}
+
+/// The program that a folder and a file name mean, in the list of a file.
+pub fn located(list: &Path, folder: &str, program: &str, root: Root) -> PathBuf {
+    Path::new(&placed(list, folder, root)).join(expanded(program, root))
 }
 
 #[cfg(test)]
@@ -166,7 +175,11 @@ mod tests {
         assert_eq!(written(Path::new(r"d:\repo\App\App.exe"), Some(root)), ("App.exe".into(), r"%Home%\App\".into()));
         assert_eq!(written(Path::new(r"D:\Repository\a.bat"), Some(root)).1, r"D:\Repository\");
         assert_eq!(written(Path::new(r"C:\a.bat"), None), ("a.bat".into(), r"C:\".into()));
-        assert_eq!(located(r"%home%\App\", "App.exe", Some(root)), Path::new(r"D:\Repo\App\App.exe"));
+        let list = Path::new(r"C:\p\TestedApps\TestedApps.tcTAs");
+        assert_eq!(located(list, r"%home%\App\", "App.exe", Some(root)), Path::new(r"D:\Repo\App\App.exe"));
+        assert_eq!(located(list, r"..\..\bin\", "App.exe", None), Path::new(r"C:\bin\App.exe"));
+        // Windows looks for it.
+        assert_eq!(located(list, "", "notepad.exe", None), Path::new("notepad.exe"));
         assert_eq!(expanded("100% %NoSuchThing% x", None), "100% %NoSuchThing% x");
         let used = used_variable(["C:\\a", "%NoSuchThing%\\a", "%SystemRoot%\\b"].into_iter()).unwrap();
         assert_eq!((used.0.as_str(), used.1.is_dir()), ("SystemRoot", true));

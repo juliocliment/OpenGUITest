@@ -16,6 +16,8 @@ enum How {
     Text(&'static str),
     Suite(&'static str),
     Folder(&'static str),
+    /// A python.exe. The one that would be used is said below.
+    Python(&'static str),
     Formats,
     /// One of the folder `lang`.
     Language,
@@ -57,8 +59,10 @@ const PAGES: [Page; 7] = [
         own("theme", n!("Colours"), "", "auto", How::Choice(&[("auto", n!("Those of Windows")), ("dark", n!("Dark")), ("light", n!("Light"))])),
         own("zoom", n!("Size of the interface"), n!("Also with Ctrl and + or -."), "100", How::Number { unit: "%", from: 60.0, to: 250.0, whole: true }),
         own("steps", n!("Steps of a test"), "", "columns", How::Choice(&[("columns", n!("In columns, as in TestComplete")), ("sentences", n!("In sentences"))])),
-        own("values", n!("Values panel on the right"), n!("Those of the chosen step."), "yes", How::Yes),
-        own("operations", n!("Operations bar"), n!("Next to the steps, to drag them to the test."), "yes", How::Yes),
+        own("values", n!("Values always in view"), n!("Those of the chosen step, at the right. If not, they unfold from a strip or with a double click on the step."), "yes", How::Yes),
+        own("operations", n!("Operations always in view"), n!("Next to the steps, to drag them to the test. If not, they unfold from a strip."), "yes", How::Yes),
+        own("description", n!("Column with the description of the steps"), n!("Without it, the others have more room, and it is said when the mouse is on the step."), "yes", How::Yes),
+        own("projects", n!("Projects always in view"), n!("If not, they unfold from a strip at the left."), "yes", How::Yes),
         run("Window", "position", n!("Status window of a run"), n!("Says which test is running and how many errors it has. With Ctrl pressed it is dragged to another place."), "top-right", How::Choice(&[
             ("top-right", n!("Top right")), ("top-left", n!("Top left")), ("bottom-right", n!("Bottom right")), ("bottom-left", n!("Bottom left")), ("no", n!("Do not show it"))])),
     ] },
@@ -74,6 +78,8 @@ const PAGES: [Page; 7] = [
         run("Run", "on_error", n!("If a test fails"), n!("What is chosen here goes before what each project says."), "", How::Choice(&run_ui::ON_ERROR)),
         run("Run", "close_windows", n!("Close the windows that a failed test leaves open"), n!("So they are not in the way of the next one. If the whole run stops, they stay as they are."), "no", How::Yes),
         run("Run", "retry", n!("Run again at the end the tests that fail"), n!("Those that go well the second time are marked as unstable."), "no", How::Yes),
+        run("Run", "pace", n!("The least that each action lasts"), n!("So that it can be seen. What the program takes counts: a slow one does not wait more. With 0 it goes as fast as it can. It does not count with the real mouse."), "400", How::Number { unit: "ms", from: 0.0, to: 60000.0, whole: true }),
+        run("Run", "python", n!("Python for the scripts"), n!("The python.exe that runs the scripts of Python: 3.8 or later, better the last 3.x. TestComplete brings 3.13, in case a script needs to be the same."), "", How::Python(n!("The last one that is installed"))),
         run("Run", "fill_map", n!("Add to the name mapping the controls that are missing"), n!("When each project ends, those that its tests have used and were not there."), "yes", How::Yes),
         Opt { runner: false, section: "", key: "physical", name: n!("With the real mouse and keyboard"), about: n!("The computer cannot be touched meanwhile: moving the mouse, or the Pause key, stops the run. It is turned off by itself when Studio is closed."), usual: "", how: How::RealInput },
     ] },
@@ -102,6 +108,8 @@ const PAGES: [Page; 7] = [
 
 #[derive(Default)]
 pub(super) struct Options {
+    /// Where the runner is, that knows which Python there is.
+    runner: PathBuf,
     page: usize,
     search: String,
     /// What is being typed, that is written when it is left.
@@ -146,7 +154,7 @@ fn checked(o: &Opt, text: &str) -> Result<Option<String>, String> {
             n.ok_or_else(|| tf!("It has to be a{} number between {from} and {to}", if whole { t!(" whole") } else { "" }; from = from, to = to))?.to_string()
         }
         How::Folder(_) if !Path::new(text).is_absolute() && !text.starts_with('%') => return Err(t!("It has to be the whole path of a folder").into()),
-        How::Suite(_) if !Path::new(text).is_file() => return Err(t!("That file is not there").into()),
+        How::Suite(_) | How::Python(_) if !Path::new(text).is_file() => return Err(t!("That file is not there").into()),
         _ => text.to_string(),
     };
     Ok(Some(text).filter(|t| t != o.usual))
@@ -154,8 +162,8 @@ fn checked(o: &Opt, text: &str) -> Result<Option<String>, String> {
 
 impl Studio {
     pub(super) fn open_options(&mut self, page: usize) {
-        if self.commit() {
-            self.options = Some(Options { page, ..Default::default() });
+        if self.set_aside() {
+            self.options = Some(Options { page, runner: self.session.settings.runner_folder(), ..Default::default() });
         }
     }
 
@@ -380,12 +388,17 @@ fn option(ui: &mut Ui, w: &mut Options, o: &'static Opt, file: &Choices, physica
             });
         }
         How::Text(hint) => typed(ui, w, o, &now, 420.0, t!(hint), changes),
-        How::Folder(hint) | How::Suite(hint) => {
+        How::Folder(hint) | How::Suite(hint) | How::Python(hint) => {
             ui.horizontal(|ui| {
                 typed(ui, w, o, &now, 420.0, t!(hint), changes);
                 if ui.button(t!("Choose…")).clicked() {
                     let from = Some(PathBuf::from(&now)).filter(|p| p.is_absolute());
-                    let found = if let How::Folder(_) = o.how { crate::files::choose_folder(t!(o.name), from.as_deref()) } else { crate::files::choose_suite(from.as_deref().and_then(Path::parent)) };
+                    let near = from.as_deref().and_then(Path::parent);
+                    let found = match o.how {
+                        How::Folder(_) => crate::files::choose_folder(t!(o.name), from.as_deref()),
+                        How::Python(_) => crate::files::choose_python(near),
+                        _ => crate::files::choose_suite(near),
+                    };
                     if let Some(f) = found {
                         w.typing = None;
                         new = Some(f.display().to_string());
@@ -419,6 +432,14 @@ fn option(ui: &mut Ui, w: &mut Options, o: &'static Opt, file: &Choices, physica
         note(ui, &tf!("Fixed when Studio was opened, with --{}={now}", o.key; now = now), indent);
     }
     note(ui, t!(o.about), indent);
+    if let How::Python(_) = o.how {
+        let ctx = ui.ctx().clone();
+        match openguitest_studio::engines::python(&w.runner, &now, move || ctx.request_repaint()) {
+            None => note(ui, t!("Looking for Python…"), indent),
+            Some(Ok(found)) => note(ui, &tf!("It is used now: {found}"; found = found), indent),
+            Some(Err(why)) => drop(ui.add(egui::Label::new(RichText::new(why).small().color(look().bad)).wrap())),
+        }
+    }
 }
 
 fn note(ui: &mut Ui, text: &str, indent: f32) {

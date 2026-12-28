@@ -295,7 +295,7 @@ impl Studio {
 
     /// The changes are not lost: they are of the suite, and are saved with the others.
     fn close_tab(&mut self, i: usize) {
-        if !self.commit() {
+        if !self.set_aside() {
             return;
         }
         if self.current_tab() != Some(i) {
@@ -327,7 +327,7 @@ impl Studio {
 
     /// To where one was before, or again to where one came back from.
     pub(super) fn go_back(&mut self, back: bool) {
-        if !self.can_travel(back) || !self.commit() {
+        if !self.can_travel(back) || !self.set_aside() {
             return;
         }
         let from = self.leave();
@@ -435,7 +435,7 @@ impl Studio {
                 }
             }
             Some(Do::CloseAll) => {
-                if self.commit() {
+                if self.set_aside() {
                     let from = self.leave();
                     self.tabs.list.clear();
                     self.show_nothing();

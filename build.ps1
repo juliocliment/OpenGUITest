@@ -7,7 +7,8 @@ $ErrorActionPreference = 'Stop'
 $dist = "$PSScriptRoot\dist"
 $env:OPENGUITEST_BUILD = & "$PSScriptRoot\tools\version.ps1"
 New-Item -ItemType Directory -Force $dist | Out-Null
-# The agent goes first: the build of the runner puts it next to the program.
+# The agents go first: the build of the runner puts them next to the program.
+& "$PSScriptRoot\agent\java\build.ps1"
 foreach ($part in "$PSScriptRoot\agent", $PSScriptRoot) {
     Push-Location $part
     try {
@@ -19,7 +20,7 @@ foreach ($part in "$PSScriptRoot\agent", $PSScriptRoot) {
     } finally { Pop-Location }
 }
 Get-ChildItem "$dist\*.old" | Remove-Item -ErrorAction SilentlyContinue
-$built = 'runner.exe', 'agent.dll', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" }
+$built = 'runner.exe', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
 foreach ($f in $built + "$PSScriptRoot\LICENSE.txt") {
     $target = Join-Path $dist (Split-Path $f -Leaf)
     if ((Test-Path $target) -and (Get-FileHash $f).Hash -eq (Get-FileHash $target).Hash) { continue }
@@ -29,6 +30,8 @@ foreach ($f in $built + "$PSScriptRoot\LICENSE.txt") {
         Copy-Item $f $target
     }
 }
+# The licenses of the libraries that go inside, that have to go with them.
+& "$PSScriptRoot\tools\notices.ps1" $dist
 # As the properties of the programs say it.
 $of = (Get-Item "$dist\OpenGUITestStudio.exe").VersionInfo
 Set-Content "$dist\version.txt" "$($of.ProductName) $($of.ProductVersion)"

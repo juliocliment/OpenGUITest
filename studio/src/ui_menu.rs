@@ -7,11 +7,14 @@ use openguitest_studio::runner::Scope;
 
 /// What a menu asks for.
 pub(super) enum Do {
+    Drawer(Drawer),
+    Description,
     ChooseSuite,
     Everything,
     NewSuite,
     Open(PathBuf),
     Save,
+    Discard,
     CloseTab,
     CloseSuite,
     Leave,
@@ -49,12 +52,11 @@ pub(super) enum Do {
     Pictures(&'static str),
     Light(Option<bool>),
     Phrases,
-    Values,
     Report,
     LastLog,
     ChooseLog,
     Help(Help),
-    Outside(PathBuf),
+    Guide,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -94,7 +96,7 @@ const KEYS: [(&str, &[(&str, &str)]); 5] = [
     (n!("File"), &[("Ctrl+O", n!("Open a suite or a project")), ("Ctrl+S", n!("Save all")), ("F2", n!("Rename a test, script or table")), ("Ctrl+W", n!("Close the tab")), ("Ctrl+,", n!("Settings"))]),
     (n!("Moving around"), &[
         ("Ctrl+P", n!("Go to a test, script, table, routine or object")), ("Ctrl+F", n!("Search in the steps or in the script")), (n!("Ctrl+Shift+F"), n!("Search in the whole suite")), (n!("Ctrl+Shift+H"), n!("Replace in the whole suite")), (n!("F4  Shift+F4"), n!("Next or previous result or problem")), (n!("F8  Shift+F8"), n!("Next or previous error of a log")), ("Ctrl+Tab", n!("Next tab")), (n!("Ctrl+Shift+Tab"), n!("Previous tab")),
-        ("Ctrl+Alt+←", n!("Back")), ("Ctrl+Alt+→", n!("Forward")), ("↑  ↓", n!("Previous or next step, or message of a log")),
+        ("Ctrl+B", n!("Hide or show the projects")), ("Ctrl+Alt+←", n!("Back")), ("Ctrl+Alt+→", n!("Forward")), ("↑  ↓", n!("Previous or next step, or message of a log")),
     ]),
     (n!("Steps"), &[
         (n!("Insert"), n!("Add below")), ("Ctrl+D", n!("Duplicate")), ("Ctrl+E", n!("Enable or disable")), (n!("Del"), n!("Delete")), ("Alt+↑  Alt+↓", n!("Move up or down")),
@@ -181,9 +183,10 @@ impl Studio {
             });
         });
         ui.separator();
-        let pending = !self.session.modified().is_empty() || self.typing.is_some() || self.script_changed();
+        let pending = !self.session.modified().is_empty() || self.half_typed() || self.script_changed();
         for (symbol, name, keys, on, what) in [
             (icon::SAVE, t!("Save all"), "Ctrl+S", pending, Do::Save),
+            ("", t!("Discard all the changes…"), "", pending, Do::Discard),
             ("", t!("Close the tab"), "Ctrl+W", self.has_tab(), Do::CloseTab),
             ("", t!("Close the suite"), "", suite, Do::CloseSuite),
         ] {
@@ -260,8 +263,11 @@ impl Studio {
             Some((tick(self.running.shown), t!("Run¦noun"), "", true, Do::ShowRun)),
             Some((tick(self.health.shown), t!("Problems of the suite"), "", self.session.suite.is_some(), Do::ShowHealth)),
             Some((tick(matches!(self.chosen, Some(Chosen::Map(_) | Chosen::Live))), "Inspector", "", suite, Do::ShowInspector)),
-            Some((tick(!self.recent.no_values), t!("Values panel"), "", suite, Do::Values)),
+            Some((tick(!self.recent.no_projects), t!("Projects"), "Ctrl+B", suite, Do::Drawer(Drawer::Projects))),
+            Some((tick(!self.recent.no_palette), t!("Operations"), "", suite, Do::Drawer(Drawer::Operations))),
+            Some((tick(!self.recent.no_values), t!("Values panel"), "", suite, Do::Drawer(Drawer::Values))),
             Some((tick(!self.recent.phrases), t!("Steps in columns"), "", suite, Do::Phrases)),
+            Some((tick(!self.recent.no_description && !self.recent.phrases), t!("Description of the steps"), "", suite && !self.recent.phrases, Do::Description)),
             None,
             Some((icon::LEFT, t!("Back"), "Ctrl+Alt+←", self.can_travel(true), Do::Back(true))),
             Some((icon::RIGHT, t!("Forward"), "Ctrl+Alt+→", self.can_travel(false), Do::Back(false))),
@@ -359,14 +365,8 @@ impl Studio {
         if entry(ui, icon::KEYBOARD, t!("Keyboard shortcuts"), "F1", true) {
             *done = Some(Do::Help(Help::Keys));
         }
-        let home = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf())).unwrap_or_default();
-        // The guide is next to the folder of the program.
-        for (name, file) in [(t!("User guide"), home.join("../docs/studio.md"))] {
-            if let Some(f) = std::path::absolute(&file).ok().filter(|f| f.is_file()) {
-                if entry(ui, icon::PAGE, name, "", true) {
-                    *done = Some(Do::Outside(f));
-                }
-            }
+        if entry(ui, icon::PAGE, t!("User guide"), "", true) {
+            *done = Some(Do::Guide);
         }
         ui.separator();
         if entry(ui, icon::PAGE, t!("Licence"), "", true) {
@@ -384,6 +384,7 @@ impl Studio {
             Do::NewSuite => self.ask_for_new_suite(),
             Do::Open(path) => self.request(Next::Open(path)),
             Do::Save => self.save = true,
+            Do::Discard => self.ask_to_discard(),
             Do::CloseTab => self.close_current_tab(),
             Do::CloseSuite => self.request(Next::CloseSuite),
             Do::LastLog => {
@@ -393,8 +394,8 @@ impl Studio {
             }
             Do::ChooseLog => self.ask_for_log(),
             Do::Leave => ctx.send_viewport_cmd(ViewportCommand::Close),
-            Do::Undo if self.commit() => self.travel(true),
-            Do::Redo if self.commit() => self.travel(false),
+            Do::Undo if self.commit_all() => self.travel(true),
+            Do::Redo if self.commit_all() => self.travel(false),
             Do::Undo | Do::Redo => {}
             Do::Cut | Do::Copy | Do::Paste => {
                 // To the box where one was typing; without one, the steps take it.
@@ -406,7 +407,7 @@ impl Studio {
                 ctx.request_repaint();
             }
             Do::Step(a) => {
-                if self.commit() {
+                if self.ready_to(&a) {
                     self.run(ctx, a);
                 }
             }
@@ -451,8 +452,15 @@ impl Studio {
                 let text = t!("During the run the computer cannot be touched: moving the mouse, or the Pause key, stops it");
                 self.message = self.running.physical.then(|| (true, text.into()));
             }
-            Do::Phrases => self.recent.phrases = !self.recent.phrases,
-            Do::Values => self.recent.no_values = !self.recent.no_values,
+            Do::Drawer(which) => self.toggle_drawer(which),
+            Do::Phrases => {
+                self.recent.phrases = !self.recent.phrases;
+                self.recent.save();
+            }
+            Do::Description => {
+                self.recent.no_description = !self.recent.no_description;
+                self.recent.save();
+            }
             Do::Light(on) => {
                 self.recent.light = on;
                 self.recent.save();
@@ -463,7 +471,7 @@ impl Studio {
                 }
             }
             Do::Help(h) => self.menus.help = Some(h),
-            Do::Outside(f) => run_ui::open_outside(&f),
+            Do::Guide => self.open_guide(0),
         }
     }
 
@@ -548,6 +556,14 @@ impl Studio {
                     name(ui, t!("Licence"));
                     license = ui.link(t!("GNU GPL, version 3")).on_hover_text(t!("Read it")).clicked();
                     ui.end_row();
+                    let libraries = folder.join("THIRD-PARTY.txt");
+                    if libraries.is_file() {
+                        name(ui, t!("Libraries"));
+                        if ui.link(t!("Their licences")).on_hover_text(t!("Those of others that go inside the programs")).clicked() {
+                            run_ui::open_outside(&libraries);
+                        }
+                        ui.end_row();
+                    }
                     name(ui, t!("Runner"));
                     // It is what is looked at when nothing runs.
                     if runner {

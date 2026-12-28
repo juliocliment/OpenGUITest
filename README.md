@@ -15,6 +15,15 @@ TestComplete projects (`.pjs`, `.mds`, keyword tests, DelphiScript, name mapping
 > **Status:** version 0.1, a personal project, used with a large set of real suites. Not affiliated with, endorsed by or related to SmartBear
 > Software. TestComplete and TestExecute are trademarks of SmartBear Software.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![A script in the editor](images/screenshot-script.png) | ![The log of a run, at a test that fails](images/screenshot-log.png) |
+| Scripts, with their colours, their errors and who uses them | The log of a run: from an error to its step |
+| ![The summary of a run, with the dark colours](images/screenshot-summary.png) | ![The window of the runner, with the test in progress](images/screenshot-runner.png) |
+| The summary of a run, with the dark colours | The runner, while it runs |
+
 ## What it can test
 
 | Applications | |
@@ -22,16 +31,21 @@ TestComplete projects (`.pjs`, `.mds`, keyword tests, DelphiScript, name mapping
 | Delphi (VCL), 32-bit | Yes, with their internal properties and methods |
 | WinForms, WPF, Win32 and other Windows applications | Through UI Automation: controls, texts and values, without what is internal |
 | Dialogs of Windows | Yes |
-| Java, web and mobile | No |
+| JavaFX | Yes, of 32 and 64 bits, from the inside, with the properties and methods of Java |
+| Web, mobile and the rest of Java | No |
 
-Scripts are in **DelphiScript** only. [A comparison with TestComplete](docs/comparison.md) goes feature by feature.
+Scripts are in **DelphiScript**, JavaScript, JScript, VBScript or Python. [A comparison with TestComplete](docs/comparison.md) goes feature by feature.
 
 The windows of the editor are in **English** and **Spanish**: that of Windows, unless another one is chosen in its settings. Everything else is in English: the runner and its logs, the options, the settings files and the documentation.
 
 ## Download
 
-Get the zip from [Releases](https://github.com/juliocliment/OpenGUITest/releases) and extract it anywhere: there is nothing to install. Those marked as pre-release are the last changes of `develop`. The settings are in
-the `conf` folder. The programs are not signed, so Windows may warn the first time.
+| Version | |
+|---|---|
+| [**Stable**](https://github.com/juliocliment/OpenGUITest/releases/latest) | The usual one |
+| [**Development**](https://github.com/juliocliment/OpenGUITest/releases?q=prerelease%3Atrue) | The last changes of `develop`, less tested. The first of the list is the newest |
+
+Get the zip and extract it anywhere: there is nothing to install. The settings are in the `conf` folder. The programs are not signed, so Windows may warn the first time.
 
 ```powershell
 .\OpenGUITestStudio.exe
@@ -41,7 +55,8 @@ the `conf` folder. The programs are not signed, so Windows may warn the first ti
 ## Build
 
 On Windows, with [Rust](https://rustup.rs) and [MinGW-w64](https://www.mingw-w64.org) in the `PATH`, for its `windres`. Visual Studio is not needed; the
-toolchain, the one of `rust-toolchain.toml`, is installed once with the first line. The script builds the 32-bit agent and the two programs, and leaves everything in `dist`.
+toolchain, the one of `rust-toolchain.toml`, is installed once with the first line. The script builds the agents and the two programs, and leaves everything in `dist`. The agent for JavaFX
+needs any JDK, from the 8 on; without one, only that is missing.
 
 ```powershell
 rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --target i686-pc-windows-msvc
@@ -63,6 +78,10 @@ cargo test --profile testing
 - [Studio guide](docs/studio.md): the editor, window by window.
 - [How it is made](docs/internals/README.md): technical documentation, with the files of TestComplete and what was measured in it.
 
+## Contributing
+
+Issues and pull requests are welcome: [how to do it](CONTRIBUTING.md). Please, nothing of your company in them.
+
 ## License
 
-[GNU General Public License, version 3](LICENSE.txt).
+[GNU General Public License, version 3](LICENSE.txt). The libraries that go inside the programs have their own licenses, that come in the zip, in `THIRD-PARTY.txt`.

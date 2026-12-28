@@ -4,12 +4,21 @@
 
 Made from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand. Only what a file offers to the others.
 
+## engines.rs
+
+What is not right in the scripts that are not of DelphiScript. Only the engines of their languages know, and it is the runner that has them.
+
+- `fn problems(folder: &Path, language: Language, text: &str) -> Vec<Problem>`: The runner of a folder is asked, unless it is already known. Without it nothing is said.
+- `fn follow(folder: &Path, language: Language, text: &str, wake: impl FnOnce() + Send + 'static) -> Option<Vec<Problem>>`: The same without waiting: nothing until it is known, and then `wake` is called.
+- `fn python(folder: &Path, file: &str, wake: impl FnOnce() + Send + 'static) -> Option<Result<String, String>>`: Which Python runs the scripts, with its version, or why there is none: that of a file or, when it is empty, the one that the runner finds. Nothing until it is known.
+
 ## files.rs
 
 The window of Windows to choose a file.
 
 - `fn choose_suite(folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_program(folder: Option<&Path>) -> Option<PathBuf>`
+- `fn choose_python(folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_picture(title: &str, folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_any(title: &str, folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_log(folder: Option<&Path>) -> Option<PathBuf>`
@@ -44,6 +53,17 @@ without a graphics card.
 
 - `fn run(graphics: &str, mut options: NativeOptions, start: impl FnOnce(&CreationContext) -> Studio + 'static) -> Result<(), String>`: Opens the window, and returns when it is closed.
 - `fn say(text: &str)`: There is no window to say it in.
+
+## guide.rs
+
+The guides, that go inside the program: few computers have something for the `.md` files. Here they are cut into what the window shows.
+
+- `enum To`: Where a link goes.
+- `struct Span`: Some text with the same look.
+- `enum Block`
+- `struct Guide`
+- `fn all() -> &'static [Guide]`: All of them, read once.
+- `fn plain(spans: &[Span]) -> String`: The text without its looks.
 
 ## health.rs
 
@@ -209,6 +229,7 @@ What Windows knows of the programs that are open. Nothing is asked to them, so i
 - `fn stop(id: u32, started: Option<SystemTime>) -> Result<(), String>`: Ends a process at once, without letting it save anything, and waits until it has gone. Not another one that has its number now.
 - `fn close(id: u32)`: Asks the windows of a process to close, as with their cross: the program may ask before, or say no.
 - `fn show(id: u32)`: Puts the windows of a process in front, and gives it the focus.
+- `fn with_windows() -> std::collections::HashSet<u32>`: The processes with some window that is seen, also without a title.
 
 ## runner.rs
 
@@ -217,6 +238,7 @@ Running tests with the runner and following them through its local API.
 Only one run fits in the computer, whoever started it.
 
 - `const PORT: u16`
+- `const NO_WINDOW: u32`
 - `enum Scope`: What to run of a suite.
 
 **`Scope`**
@@ -236,12 +258,14 @@ Only one run fits in the computer, whoever started it.
 - `fn decode(png: &[u8]) -> Option<Picture>`
 - `enum End`
 - `struct Run`: A run started from here.
+- `fn program(folder: &Path) -> Result<Command, String>`: The runner of a folder, or a script with its name that does the same.
 
 **`Run`**
 
 - `fn start(settings: &Settings, suite: &Path, options: &[String], results: &Path, port: u16, calm: u32, first: &[String]) -> Result<Run, String>`: Starts a run. The runner gives up, without touching anything, when there is another one. `calm` is how many seconds it has to be free, and `first`, its first orders: it does not begin without them.
 - `fn tell(&mut self, order: &str)`: Gives it an order. When it has already ended, nothing happens.
 - `fn output(&self) -> Vec<String>`
+- `fn port(&self) -> Option<u16>`: Where its status is, when it is not in the usual port.
 - `fn begun(&self) -> bool`: Whether the launcher has found the way clear and begun.
 - `fn poll(&mut self) -> Option<&End>`: Looks whether it has ended.
 - `fn stop(&mut self)`: Stops the runner. What the tests have opened stays as it is.
@@ -249,7 +273,7 @@ Only one run fits in the computer, whoever started it.
 **In the file**
 
 - `fn open_program(settings: &Settings, project: &Path, name: &str) -> Result<std::sync::mpsc::Receiver<Result<String, String>>, String>`: Asks the runner to open a program of a project. The answer is what it says at the end: it comes later, and is an error when it has not been opened.
-- `fn processes_of(name: &str) -> Vec<u32>`: Numbers of the processes of a program, with its extension or without it.
+- `fn processes_of(name: &str) -> Vec<u32>`: Numbers of the processes of a program, with its extension or without it. Several programs may be called alike, as all those that are opened with `java.exe`: when only some of them have windows that are seen, those are the ones.
 
 ## search.rs
 
@@ -283,6 +307,8 @@ What is open and what has been changed: everything the window does, without the 
 
 - `enum Place`: Where a value is, so that it can be found again after the file changes.
 - `struct Session`
+- `type Defaults = HashMap<PathBuf, HashMap<String, String>>`: The defaults of the parameters of each test, by its file and their names in lower case.
+- `struct TestUsers`: What uses a test of a project.
 - `struct Use`: A test or a script that uses something.
 - `struct Added`: What has been added to a project with a test.
 - `enum Problem`: Why something was not saved.
@@ -385,8 +411,8 @@ What is open and what has been changed: everything the window does, without the 
 - `fn create_test(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>, at: Option<(&[usize], usize)>) -> Result<PathBuf, String>`: Creates a keyword test, empty or as a copy of another one, in a project. `at` is where it goes in the list of tests; without it, only other tests can use it. Returns its file.
 - `fn all_tests(&self) -> Vec<(String, PathBuf)>`: Every keyword test next to the suite: name and file.
 - `fn add_test(&mut self, p: usize, test: &Path, at: Option<(&[usize], usize)>) -> Result<Added, String>`: Puts in the list of a project a test that exists. When the project does not have it, it is added with the tests, scripts and tables that it uses and that the project does not have either.
-- `fn free_test(&mut self, p: usize, index: usize) -> Result<(), String>`: Takes a test out of a project, when nothing in it uses the test. The file stays. Why a test cannot be taken out of its project: something of it uses the test.
-- `fn remove_test(&mut self, p: usize, index: usize) -> Result<(), String>`
+- `fn users_of_test(&mut self, p: usize, index: usize) -> Result<TestUsers, String>`: What would miss a test if it were taken out of its project.
+- `fn remove_test(&mut self, p: usize, index: usize, file: bool) -> Result<(), String>`: Takes a test out of a project and of its plan. With `file`, its file goes to the Recycle Bin when the suite is saved, if nothing has it then.
 - `fn move_project(&mut self, from: usize, to: usize) -> Result<(), String>`: Puts a project before the one at `to`.
 - `fn add_project(&mut self, project: &Path) -> Result<(), String>`
 - `fn same_keys(&self, project: &Path, others: &[&Path]) -> Vec<(usize, Vec<String>)>`: Elements of a project whose key is also in some of the others: which one, and their names. TestComplete does not open a suite with them.
@@ -455,17 +481,22 @@ Files of the projects: other names for them, and new scripts and tables.
 - `fn rename_file(&mut self, kind: ListKind, file: &Path, new: &str) -> Result<(PathBuf, usize), String>`: Gives another name to a test, a script or a table: to its file, in the projects that have it, and wherever it is used. Returns its new file and how many others change.
 - `fn folders_of(&self, p: usize, kind: ListKind) -> Vec<PathBuf>`: Folders where the files of a kind are, the most used first, and the one of their list.
 - `fn add_part(&mut self, p: usize, kind: ListKind, file: &Path) -> Result<(), String>`: Puts in a project a script or a table that is already in the disk.
+- `fn has_language(&self, p: usize) -> bool`: Whether a project cannot change its language any more: it has scripts or tests, that are written in it.
+- `fn create_script_in(&mut self, p: usize, name: &str, folder: &Path, language: Option<Language>) -> Result<PathBuf, String>`: Creates a script in a language. TestComplete only admits one in each project: a project that has nothing yet takes it.
 - `fn create_script(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>) -> Result<PathBuf, String>`: Creates a script with a routine to begin with, or as a copy of another one.
 - `fn create_table(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>, object: &str, size: (usize, usize)) -> Result<PathBuf, String>`: Creates a table: a copy of another one, or an empty one with these columns and rows.
 - `fn create_table_with(&mut self, p: usize, name: &str, folder: &Path, object: &str, shown: &table::Shown, partial: bool) -> Result<PathBuf, String>`: Creates a table with what a control has.
 - `fn open_declaring(&mut self, file: &Path) -> Result<(), String>`: A project is not open until something of it changes; a test is, since it is shown.
+- `fn defaults(&self) -> Defaults`: The defaults of the parameters of each test, by its file and its name in lower case.
 - `fn steps_used(&self) -> HashMap<&'static str, usize>`: How many steps of each kind the tests of the suite have.
-- `fn uses_of_variable(&self, p: usize, name: &str) -> Vec<Listed>`: Tests and scripts of a project that use one of its variables.
+- `fn uses_of_variable(&self, p: usize, name: &str) -> Vec<Listed>`: Tests and scripts of a project that use one of its variables, and its plan.
 - `fn uses_of_suite_variable(&self, name: &str) -> Vec<Listed>`: Tests and scripts of the projects of the suite that use one of its variables.
 - `fn rename_suite_variable(&mut self, index: usize, old: &str, new: &str) -> Result<usize, String>`: Another name for a variable of the suite, also where its projects use it. Not when one of them is in another suite, that has its own variables.
 - `fn rename_project_variable(&mut self, p: usize, index: usize, old: &str, new: &str) -> Result<usize, String>`
 - `fn create_project(&mut self, home: Option<&Path>, name: &str, like: Option<usize>) -> Result<PathBuf, String>`: Creates a project, and adds it at the end: like another one of the suite, without its tests nor its tables, or empty. Its folder is written now; that it is in the suite, when it is saved.
+- `fn create_project_in(&mut self, home: Option<&Path>, name: &str, like: Option<usize>, language: Option<Language>) -> Result<PathBuf, String>`: The same, with the language of an empty one.
 - `fn create_suite(&self, home: Option<&Path>, name: &str, projects: &[usize]) -> Result<PathBuf, String>`: Creates a suite in a folder of its own, inside `home` or next to the one that is open: with some projects of this one, in its order, or with an empty one that has its name. It is written now.
+- `fn create_suite_in(&self, home: Option<&Path>, name: &str, projects: &[usize], language: Option<Language>) -> Result<PathBuf, String>`: The same, with the language of its empty project.
 - `fn remove_part(&mut self, p: usize, kind: ListKind, index: usize) -> Result<(), String>`: Takes a script or a table out of a project, when nothing in it uses it. The file stays.
 
 ## session_map.rs
@@ -643,6 +674,10 @@ Colours, fonts and the row that the tree and the steps share.
 - `const COLUMNS: &str`
 - `const LEFT: &str`
 - `const RIGHT: &str`
+- `const WALK: &str`
+- `const PIN: &str`
+- `const HIDE: &str`
+- `const HIDE_RIGHT: &str`
 - `const TOOLBOX: &str`
 - `const MORE: &str`
 - `const CUT: &str`
@@ -653,7 +688,6 @@ Colours, fonts and the row that the tree and the steps share.
 - `const SLIDERS: &str`
 - `const CONTROL: &str`
 - `const SUN: &str`
-- `const MOON: &str`
 - `fn icon_font() -> FontFamily`
 - `fn symbol(icon: &str, size: f32, color: Color32) -> RichText`
 - `fn paint_symbol(painter: &egui::Painter, at: egui::Pos2, icon: &str, size: f32, color: Color32)`
@@ -661,16 +695,17 @@ Colours, fonts and the row that the tree and the steps share.
 - `fn main_button<'a>(icon: &'a str, text: &'a str) -> Button<'a>`: The button that is expected to be pressed.
 - `fn tool(ui: &mut Ui, icon: &str, name: &str, keys: &str, on: bool) -> bool`: A button with only an icon: its name and its keys are said on top of it.
 - `fn sign_tool(ui: &mut Ui, sign: &str, name: &str, keys: &str, on: bool, pressed: bool) -> bool`: The same, with a sign instead of an icon. `pressed` is for the ones that stay so.
-- `fn tool_with_count(ui: &mut Ui, icon: &str, name: &str, said: &str, keys: &str, on: bool, pressed: bool, (count, shade): (usize, Color32)) -> bool`: One with how many there are beside it, when there are some, and that stays pressed. `name` is what it is, and `said` what is read on top of it.
+- `fn bar_tool(ui: &mut Ui, (height, big): (f32, f32), icon: &str, shade: Color32, name: &str, said: &str, keys: &str, on: bool, pressed: bool, count: usize) -> bool`: One of the bar at the top: as high as that is, and with its own colour when it can be pressed. `count` is said beside it.
 - `fn flat<R>(ui: &mut Ui, pressed: bool, add: impl FnOnce(&mut Ui) -> R) -> R`: Buttons without a frame until the mouse is on them.
 - `fn small_tool(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool`: The same, for a row of a list.
 - `fn end_tool(ui: &mut Ui, row: Rect, icon: &str, name: &str) -> bool`: The same, over a row that is already there, at its end.
+- `fn box_tool(ui: &mut Ui, field: Rect, icon: &str, name: &str, said: &str) -> bool`: The same, inside a box of text, at its right.
 - `fn paint_target(painter: &egui::Painter, at: egui::Pos2, shade: Color32)`: A circle with a cross, that no font has.
 - `fn target(ui: &mut Ui, text: &str, name: &str, said: &str, on: bool) -> Response`: A target that is dragged and not pressed. With a text, it is seen next to it.
 - `fn bold() -> FontFamily`
 - `fn apply(ctx: &egui::Context)`
 - `fn paint(ctx: &egui::Context, light: bool)`: Puts one of the two sets of colours.
-- `fn title_bar()`: Colours of the title of the window: with those of Windows it may be dark over dark, or light over light.
+- `fn title_bar()`: Colours of the title of the windows: with those of Windows it may be dark over dark, or light over light. The small ones open later, so each one is painted when it is first seen, and all of them again with another theme.
 - `struct Line(pub LayoutJob)`: Text of a single line that ends in "…" when it does not fit.
 
 **`Line`**
@@ -738,6 +773,7 @@ the error names. When several steps fit, all are given.
 The window: suite on the left, steps in the middle and values on the right.
 
 - `struct Studio`
+- `const TITLE: &str`: The name of the program in the title of its window, with its version.
 
 **`Studio`**
 
@@ -831,7 +867,7 @@ The bar below the menus: what is open, saving, what is going to run or how it go
 
 **`Studio`**
 
-- `fn top(&mut self, ui: &mut Ui)`
+- `fn top(&mut self, ui: &mut Ui)`: In groups: the files, running and recording, and what is looked at. What is said is on the right.
 - `fn open_file(&mut self, file: PathBuf)`: Opens a suite, or a project inside its suite.
 - `fn show_project(&mut self, file: &Path)`
 - `fn which_suite(&mut self, ctx: &egui::Context)`: Asks from which suite a project is opened.
@@ -960,6 +996,19 @@ The files of the suite are looked at now and then, in case another program chang
 
 - `fn follow_disk(&mut self, ctx: &egui::Context)`: Every frame.
 
+## ui_drawers.rs
+
+The columns at the sides: the projects, the operations and the values. Each one stays fixed or is put away: then only a strip with its
+name is left, that unfolds it over the rest until something else is clicked.
+
+- `enum Drawer`
+- `struct Drawers`
+
+**`Studio`**
+
+- `fn toggle_drawer(&mut self, which: Drawer)`: Fixed if it was put away, and the other way round.
+- `fn drawer(&mut self, ui: &mut Ui, which: Drawer, fits: bool)`: One of the columns, as it was left. Without `fits` there is no room to have it fixed, and only the strip is there.
+
 ## ui_events.rs
 
 Events of a project: the test or the routine that answers each one.
@@ -996,6 +1045,7 @@ Files and XML documents that others are compared with: their names, where they a
 **`Behind<T>`**
 
 - `fn follow(&mut self, session: &Session, ctx: &egui::Context, look: fn(&Session) -> T) -> bool`: Every frame while it is needed. Says whether it has just been known.
+- `fn wait_and_keep(&mut self)`: Waits for what is being looked at, that is taken in the next frame.
 - `fn wait(&mut self)`: Until nothing is reading the files.
 
 **In the file**
@@ -1007,6 +1057,17 @@ Files and XML documents that others are compared with: their names, where they a
 
 - `fn open_finder(&mut self)`
 - `fn finding(&mut self, ctx: &egui::Context)`
+
+## ui_guide.rs
+
+The window of the guides: which one, its index at the left, and what it says.
+
+- `struct Reading`: What is being read.
+
+**`Studio`**
+
+- `fn open_guide(&mut self, guide: usize)`
+- `fn guide_window(&mut self, ctx: &egui::Context)`
 
 ## ui_health.rs
 
@@ -1096,9 +1157,11 @@ Creating and arranging tests, groups and projects in the tree.
 - `fn remember(&self) -> Memory`: What is open and chosen, before the positions change.
 - `fn recall(&mut self, m: Memory)`
 - `fn rearrange<T>(&mut self, change: impl FnOnce(&mut Studio) -> Result<T, String>) -> Result<T, String>`: Changes the lists and keeps open and chosen what was.
+- `fn current_node(&self) -> Option<Node>`: The node on which the button of the tree acts: the one chosen, or the last project.
 - `fn list_menu(&mut self, ui: &mut Ui)`
 - `fn node_menu(&self, ui: &mut Ui, node: &Node) -> Option<(Node, Change)>`
 - `fn below_node(&self, node: &Node) -> (Vec<usize>, usize)`: Where something new goes: below an entry, or inside when it is an open group; at the end of a project.
+- `fn ready_for(&mut self, change: &Change) -> bool`: What is half typed only stops what changes the file that it is in.
 - `fn ask_to_remove(&mut self, node: Node)`: Before taking out what was clicked in the tree, with the keyboard. What is used is not, and it is said.
 - `fn remove_window(&mut self, ctx: &egui::Context)`
 - `fn change_list(&mut self, node: &Node, change: Change)`
@@ -1301,7 +1364,7 @@ The settings of a project that say how it runs.
 Recording: what is done with the open program becomes steps of the test that is being seen, with a small window over the program.
 
 - `struct Recording`: The recording in progress.
-- `struct Fresh`: What has just been recorded. It is forgotten in a few seconds, or when something changes.
+- `struct Fresh`: What has just been recorded or added. It is forgotten in a few seconds, or when something changes.
 
 **`Studio`**
 
@@ -1311,7 +1374,8 @@ Recording: what is done with the open program becomes steps of the test that is 
 - `fn pause_recording(&mut self, ctx: &egui::Context)`
 - `fn stop_recording(&mut self)`
 - `fn follow_recording(&mut self, ctx: &egui::Context)`: Every frame while it is recording.
-- `fn just_recorded(&mut self, ui: &Ui, file: &Path) -> Option<(Vec<Vec<usize>>, f32)>`: The steps of the last recording while they stand out, and how much: they fade at the end.
+- `fn stand_out(&mut self, file: &Path, steps: Vec<Vec<usize>>)`: Steps that have just been added: for a moment, so that it is seen where they are.
+- `fn just_recorded(&mut self, ui: &Ui, file: &Path) -> Option<(Vec<Vec<usize>>, f32)>`: The steps that have just been recorded or added while they stand out, and how much: they fade at the end.
 - `fn under_mouse(&mut self, v: &serde_json::Value)`: What is under the mouse, to be seen in the small window.
 - `fn recorded(&mut self, v: &serde_json::Value)`: Puts in the test what has been done since the last time.
 - `fn recording_window(&mut self, ctx: &egui::Context)`: Over the program: how it goes, and to pause it, stop it or write a comment.
@@ -1435,12 +1499,13 @@ Editing steps in the window: selection, menus, dragging, and the lists of object
 - `fn selection(&self) -> Option<Steps>`: The selected steps: `step`, and up to `anchor` when there are several.
 - `fn insert(&mut self, file: &Path, text: &str, beside: bool) -> Result<(), String>`
 - `fn remove(&mut self, file: &Path, steps: &Steps) -> Result<(), String>`
+- `fn ready_to(&mut self, action: &Action) -> bool`: New steps do not have to wait for what is half typed in others: it goes with its step. What moves, takes out or copies them does.
 - `fn run(&mut self, ctx: &egui::Context, action: Action)`
 - `fn names_came(&mut self, come: Result<(Vec<String>, Vec<String>), String>)`: What has entered in the map with a change is undone with it, and is said.
 - `fn unmapped_note(&mut self, ui: &mut Ui, code: &str, locked: bool)`: Below the object of a step: when it is not in the map, and how to put it there.
 - `fn pick_step(&mut self, ctx: &egui::Context)`: Opens the list of steps to add, also for the captures.
 - `fn step_keys(&mut self, ctx: &egui::Context, pressed: &impl Fn(Modifiers, Key) -> bool)`
-- `fn step_bar(&mut self, ui: &mut Ui, file: &Path, locked: bool)`: What can be done with the steps, and looking for them.
+- `fn step_bar(&mut self, ui: &mut Ui, file: &Path, locked: bool)`: What can be done with the steps, and looking for them. Running and recording are in the bar at the top.
 - `fn fold_all(&mut self, file: &Path)`
 - `fn drag(&mut self, ui: &mut Ui, visible: &[(Vec<usize>, Rect, bool)])`: Shows where the selection would go and takes it there when the button is released.
 - `fn catalog(&mut self) -> Option<&Catalog>`
@@ -1448,6 +1513,7 @@ Editing steps in the window: selection, menus, dragging, and the lists of object
 - `fn picking(&mut self, ctx: &egui::Context)`
 - `fn step_form(&mut self, ui: &mut Ui, file: &Path, project: usize, path: &[usize], step: &Step)`: All that a step is: its kind and, depending on it, the object, what it does and with which values.
 - `fn sources(&mut self, ui: &mut Ui, place: &Place, f: &Field)`: List of the places a value can come from.
+- `fn awaiting_box(&mut self, ui: &mut Ui, place: &Place, width: f32) -> bool`: The box to choose a variable, when a value is going to take one. Whether it is there.
 
 **In the file**
 

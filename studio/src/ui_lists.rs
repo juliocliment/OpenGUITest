@@ -4,6 +4,7 @@ use super::*;
 use super::create_ui::{New, Side};
 use super::taking_ui::Taken;
 use eframe::egui::{Rect, Stroke, pos2, vec2};
+use openguitest_studio::languages::Language;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Change {
@@ -39,11 +40,11 @@ pub(super) enum Asking {
     Test { project: usize, copy_of: Option<PathBuf>, name: String, folder: usize, folders: Vec<PathBuf>, listed: bool, at: (Vec<usize>, usize), fresh: bool, error: Option<String> },
     Group { project: usize, name: String, at: (Vec<usize>, usize), fresh: bool, error: Option<String> },
     Rename { project: usize, kind: ListKind, file: PathBuf, name: String, fresh: bool, error: Option<String> },
-    Part { project: usize, kind: ListKind, copy_of: Option<PathBuf>, name: String, folder: usize, folders: Vec<PathBuf>, object: String, size: (usize, usize), taken: Option<Taken>, fresh: bool, error: Option<String> },
+    Part { project: usize, kind: ListKind, language: Option<Language>, copy_of: Option<PathBuf>, name: String, folder: usize, folders: Vec<PathBuf>, object: String, size: (usize, usize), taken: Option<Taken>, fresh: bool, error: Option<String> },
     /// A project like another one of the suite, or empty.
-    Project { like: Option<usize>, home: String, name: String, fresh: bool, error: Option<String> },
+    Project { like: Option<usize>, language: Option<Language>, home: String, name: String, fresh: bool, error: Option<String> },
     /// A suite with some of the projects of this one, or with an empty one.
-    Suite { name: String, home: String, projects: Vec<bool>, fresh: bool, error: Option<String> },
+    Suite { language: Option<Language>, name: String, home: String, projects: Vec<bool>, fresh: bool, error: Option<String> },
     /// The map of names of a project that has none.
     Map { project: usize, name: String, fresh: bool, error: Option<String> },
 }
@@ -221,7 +222,7 @@ impl Studio {
     }
 
     /// The node on which the button of the tree acts: the one chosen, or the last project.
-    fn current_node(&self) -> Option<Node> {
+    pub(super) fn current_node(&self) -> Option<Node> {
         match &self.chosen {
             Some(Chosen::Item(p, path)) => Some(Node::Item(*p, path.clone())),
             // Below the first place where it runs.
@@ -254,7 +255,7 @@ impl Studio {
             // In the suite there is only one thing to add.
             None => change = ui.button(text).clicked().then_some(Change::New),
         }
-        if let Some(c) = change.filter(|_| self.commit()) {
+        if let Some(c) = change.filter(|c| self.ready_for(c)) {
             // A project goes to the suite, whatever is being seen.
             let node = if c == Change::New { None } else { node };
             self.change_list(&node.unwrap_or(Node::Suite), c);
@@ -356,15 +357,24 @@ impl Studio {
         }
     }
 
+    /// What is half typed only stops what changes the file that it is in.
+    pub(super) fn ready_for(&mut self, change: &Change) -> bool {
+        if matches!(change, Change::Remove | Change::Rename | Change::CopyTest | Change::Run) { self.commit_all() } else { self.set_aside() }
+    }
+
     /// Before taking out what was clicked in the tree, with the keyboard. What is used is not, and it is said.
     pub(super) fn ask_to_remove(&mut self, node: Node) {
-        if !matches!(node, Node::Keyword(..) | Node::Part(..) | Node::Project(_)) || !self.commit() {
+        if !matches!(node, Node::Keyword(..) | Node::Part(..) | Node::Project(_)) || !self.commit_all() {
             return;
         }
+        self.test_users = None;
         if let Node::Keyword(p, i) = node {
-            if let Err(e) = self.session.free_test(p, i) {
-                self.message = Some((false, e));
-                return;
+            match self.session.users_of_test(p, i) {
+                Ok(users) => self.test_users = Some(users),
+                Err(e) => {
+                    self.message = Some((false, e));
+                    return;
+                }
             }
         }
         self.removing = Some(node);
@@ -382,10 +392,33 @@ impl Studio {
             _ => (Some(project.name.clone()), t!("from the suite").into()),
         };
         let title = tf!("Remove {}", name.unwrap_or_default());
-        let about = tf!("It is removed {from}. Its file stays on the disk, and Ctrl+Z brings it back."; from = from);
-        let mut yes = None;
-        let (_, leave) = dialog_ui::dialog(ctx, "take out", 460.0, dialog_ui::Head { icon: icon::DELETE, shade: look().warn, title: &title, about: &about }, |ui| {
-            dialog_ui::foot(ui, |_| {}, |ui| {
+        let users = self.test_users.clone().unwrap_or_default();
+        let about = if users.entries > 0 {
+            tf!("It is removed {from}, and also from its execution plan. Its file stays on the disk, and Ctrl+Z brings it back."; from = from)
+        } else {
+            tf!("It is removed {from}. Its file stays on the disk, and Ctrl+Z brings it back."; from = from)
+        };
+        let test = matches!(node, Node::Keyword(..));
+        let (mut yes, mut file) = (None, false);
+        let (_, leave) = dialog_ui::dialog(ctx, "take out", 560.0, dialog_ui::Head { icon: icon::DELETE, shade: look().warn, title: &title, about: &about }, |ui| {
+            let list = |names: &[String]| if names.len() > 8 { tf!("{} and {} more", names[..8].join(", "), names.len() - 8) } else { names.join(", ") };
+            let mut warn = |text: String| {
+                ui.add_space(6.0);
+                ui.add(egui::Label::new(RichText::new(text).color(look().warn)).wrap());
+            };
+            if !users.tests.is_empty() {
+                warn(tf!("These tests call it, and will fail: {}", list(&users.tests)));
+            }
+            if !users.events.is_empty() {
+                warn(tf!("It answers these events, that nobody will answer: {}", list(&users.events)));
+            }
+            if !users.projects.is_empty() {
+                warn(tf!("Its file cannot be deleted from here: other projects have it too: {}", list(&users.projects)));
+            }
+            dialog_ui::foot(ui, |ui| if test {
+                let r = ui.add_enabled(users.projects.is_empty(), dialog_ui::danger(t!("Delete also the file")));
+                file = r.on_hover_text(t!("It goes to the Recycle Bin when the suite is saved")).clicked();
+            }, |ui| {
                 if ui.add(dialog_ui::main(t!("Remove¦button"))).clicked() {
                     yes = Some(true);
                 }
@@ -394,8 +427,14 @@ impl Studio {
                 }
             });
         });
-        if yes.is_some() || leave {
+        if yes.is_some() || leave || file {
             self.removing = None;
+        }
+        if let Node::Keyword(p, i) = node {
+            if file || yes == Some(true) {
+                self.message = self.rearrange(|s| s.session.remove_test(p, i, file)).err().map(|e| (false, e));
+            }
+            return;
         }
         if yes == Some(true) {
             self.change_list(&node, Change::Remove);
@@ -497,7 +536,10 @@ impl Studio {
             Node::Keyword(p, i) => {
                 let (p, i) = (*p, *i);
                 match change {
-                    Change::Remove => self.rearrange(|s| s.session.remove_test(p, i)),
+                    Change::Remove => {
+                        self.ask_to_remove(node.clone());
+                        Ok(())
+                    }
                     Change::Repeat => {
                         let test = self.projects()[p].keywords[i].path.clone();
                         self.list_test(p, &test, Some(at))
@@ -550,8 +592,8 @@ impl Studio {
         let p = project_of(node).ok_or(t!("choose a project first"));
         let (home, fresh, error) = (self.home_of_suites(), true, None);
         let mut out = match kind {
-            New::Suite => Asking::Suite { name: String::new(), home, projects: self.projects().iter().map(|_| false).collect(), fresh, error },
-            New::Project => Asking::Project { like: project_of(node), home, name: String::new(), fresh, error },
+            New::Suite => Asking::Suite { language: None, name: String::new(), home, projects: self.projects().iter().map(|_| false).collect(), fresh, error },
+            New::Project => Asking::Project { like: project_of(node), language: None, home, name: String::new(), fresh, error },
             New::Test => self.ask_for_test(node, p?, false)?,
             New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
             New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
@@ -571,7 +613,7 @@ impl Studio {
         }
         let folder = of.as_ref().and_then(|f| folders.iter().position(|x| Some(file_id(x)) == f.parent().map(file_id))).unwrap_or(0);
         let name = of.as_ref().map(|f| tf!("{}_copy", name_of(f))).unwrap_or_default();
-        Ok(Asking::Part { project: p, kind, copy_of: of, name, folder, folders, object: String::new(), size: (2, 1), taken: None, fresh: true, error: None })
+        Ok(Asking::Part { project: p, kind, language: self.projects().get(p).and_then(|p| p.language), copy_of: of, name, folder, folders, object: String::new(), size: (2, 1), taken: None, fresh: true, error: None })
     }
 
     /// A test, below a place of the tree. With the steps of the one that is there, for a copy.
@@ -601,7 +643,7 @@ impl Studio {
             Some(Chosen::Part(p, k, i)) => Node::Part(*p, *k, *i),
             _ => return,
         };
-        if self.commit() {
+        if self.commit_all() {
             match self.session.suite.as_ref().map(|s| s.path.clone()).filter(|s| self.session.locked(s)) {
                 Some(f) => self.message = Some((false, tf!("{} is read-only", f.display()))),
                 None => self.change_list(&node, Change::Rename),
@@ -687,7 +729,7 @@ impl Studio {
             return;
         }
         self.moving = None;
-        let Some(((parent, index), ..)) = target.filter(|_| self.commit()) else { return };
+        let Some(((parent, index), ..)) = target.filter(|_| self.set_aside()) else { return };
         self.message = None;
         let done = match moving {
             Node::Project(p) => self.rearrange(|s| s.session.move_project(p, index)),
@@ -783,7 +825,16 @@ impl Studio {
         if let Some(given) = given {
             self.start_from(ui, asking, given);
         }
-        if let Asking::Project { like, home, .. } = &mut *asking {
+        if let Asking::Part { project, kind: ListKind::Scripts, language, copy_of: None, .. } = &mut *asking {
+            let fixed = self.session.has_language(*project);
+            language_box(ui, language, fixed);
+            if fixed {
+                note(ui, &tf!("A project of TestComplete only admits scripts of one language, and this one has {}. For another one, create another project", Language::called(*language)));
+            } else {
+                note(ui, t!("It will be the language of the whole project: TestComplete only admits one in each project"));
+            }
+        }
+        if let Asking::Project { like, language, home, .. } = &mut *asking {
             label(ui, t!("Start from"));
             let names: Vec<&str> = self.projects().iter().map(|p| p.name.as_str()).collect();
             let none = t!("Empty");
@@ -793,6 +844,9 @@ impl Studio {
                     ui.selectable_value(like, Some(i), *n);
                 }
             });
+            if like.is_none() {
+                language_box(ui, language, false);
+            }
             label(ui, t!("Folder"));
             let near = PathBuf::from(&*home);
             with_button(ui, home, || files::choose_folder(t!("Folder where that of the project is created"), Some(&near)));
@@ -802,7 +856,7 @@ impl Studio {
                 t!("The tested program is added later, in its TestedApps. Its folder is created on the disk now; that it is in the suite, when saving")
             });
         }
-        if let Asking::Suite { projects, home, .. } = &mut *asking {
+        if let Asking::Suite { projects, home, language, .. } = &mut *asking {
             label(ui, t!("Folder"));
             let near = PathBuf::from(&*home);
             with_button(ui, home, || files::choose_folder(t!("Folder where that of the suite is created"), Some(&near)));
@@ -814,6 +868,9 @@ impl Studio {
                         ui.checkbox(on, &p.name);
                     }
                 });
+            }
+            if !projects.contains(&true) {
+                language_box(ui, language, false);
             }
             note(ui, if projects.contains(&true) { t!("It is created on the disk now, and opened") } else { t!("It begins with an empty project, with the same name. It is created on the disk now, and opened. The tested program is added later, in its TestedApps") });
         }
@@ -903,18 +960,18 @@ impl Studio {
     pub(super) fn create_asked(&mut self, asking: &Asking) -> Result<String, String> {
         let mut said = t!("Created. It has to be saved").to_string();
         let done = match asking {
-            Asking::Project { like, home, name, .. } => {
-                let like = *like;
-                self.rearrange(|s| s.session.create_project(Some(Path::new(home.trim())), name, like)).map(|file| {
+            Asking::Project { like, language, home, name, .. } => {
+                let (like, language) = (*like, *language);
+                self.rearrange(|s| s.session.create_project_in(Some(Path::new(home.trim())), name, like, language)).map(|file| {
                     if let Some(p) = self.projects().iter().position(|x| file_id(&x.path) == file_id(&file)) {
                         self.choose(Chosen::Project(p));
                     }
                     said = t!("Project created. The suite has to be saved").into();
                 })
             }
-            Asking::Suite { name, home, projects, .. } => {
+            Asking::Suite { name, home, projects, language, .. } => {
                 let chosen: Vec<usize> = (0..projects.len()).filter(|p| projects[*p]).collect();
-                self.session.create_suite(Some(Path::new(home.trim())), name, &chosen).map(|file| {
+                self.session.create_suite_in(Some(Path::new(home.trim())), name, &chosen, *language).map(|file| {
                     self.request(Next::Open(file));
                     said = if chosen.is_empty() { t!("Suite created. Add the tested program in TestedApps") } else { t!("Suite created") }.into();
                 })
@@ -956,11 +1013,12 @@ impl Studio {
                 let folder = folders.get(*folder).cloned().unwrap_or_default();
                 self.keep_taken(*project, name, &folder, object, size.1, t).map(|s| said = s)
             }
-            Asking::Part { project, kind, copy_of, name, folder, folders, object, size, .. } => {
-                let (p, kind) = (*project, *kind);
+            Asking::Part { project, kind, language, copy_of, name, folder, folders, object, size, .. } => {
+                let (p, kind, language) = (*project, *kind, *language);
                 let folder = folders.get(*folder).cloned().unwrap_or_default();
                 self.rearrange(|s| match kind {
                     ListKind::Tables => s.session.create_table(p, name, &folder, copy_of.as_deref(), object, *size),
+                    _ if copy_of.is_none() => s.session.create_script_in(p, name, &folder, language),
                     _ => s.session.create_script(p, name, &folder, copy_of.as_deref()),
                 }).map(|file| {
                     self.catalog = None;
@@ -999,6 +1057,19 @@ impl Studio {
         };
         done.map(|_| said)
     }
+}
+
+/// The language of what is created, with how the names of its scripts end. `fixed`, it is seen and cannot be changed.
+fn language_box(ui: &mut Ui, language: &mut Option<Language>, fixed: bool) {
+    let said = |l: Option<Language>| format!("{} (.{})", Language::called(l), Language::ending(l));
+    dialog_ui::label(ui, t!("Language of the scripts"));
+    ui.add_enabled_ui(!fixed, |ui| {
+        ComboBox::from_id_salt("language").width(ui.available_width()).selected_text(said(*language)).show_ui(ui, |ui| {
+            for l in Language::ALL {
+                ui.selectable_value(language, l, said(l));
+            }
+        });
+    });
 }
 
 /// A box with a button that chooses what goes in it.

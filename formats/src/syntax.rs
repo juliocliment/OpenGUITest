@@ -38,6 +38,8 @@ pub enum Expr {
     Set(Vec<Expr>),
     Unary(&'static str, Box<Expr>),
     Binary(&'static str, Box<Expr>, Box<Expr>),
+    /// Of another language, as it is written. `whole`: it is some code, and not only a value.
+    Foreign { language: crate::languages::Language, text: String, whole: bool },
 }
 
 #[derive(Debug)]
@@ -89,6 +91,8 @@ pub struct Unit {
     pub uses: Vec<String>,
     pub globals: Vec<Decl>,
     pub routines: Vec<Rc<Routine>>,
+    /// The code, when it is not of DelphiScript: its routines have no body.
+    pub foreign: Option<crate::languages::Foreign>,
 }
 
 const SYMBOLS: &[&str] = &[
@@ -206,28 +210,51 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
 struct Parser {
     t: Vec<(Tok, u32)>,
     i: usize,
+    /// Where the code of the person ends: what is after it was put here.
+    end: usize,
+}
+
+impl Parser {
+    fn new(t: Vec<(Tok, u32)>, added: usize) -> Parser {
+        let end = t.len() - 1 - added;
+        Parser { t, i: 0, end }
+    }
+}
+
+/// As it is written in the code.
+impl std::fmt::Display for Tok {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Tok::Ident(x) => write!(f, "'{x}'"),
+            Tok::Str(s) => write!(f, "'{}'", s.replace('\'', "''")),
+            Tok::Int(n) => write!(f, "{n}"),
+            Tok::Float(n) => write!(f, "{n}"),
+            Tok::Sym(s) => write!(f, "'{s}'"),
+            Tok::Eof => f.write_str(t!("the end of the code")),
+        }
+    }
 }
 
 type P<T> = Result<T, String>;
 
 pub fn parse_unit(name: &str, src: &str) -> P<Unit> {
-    let mut p = Parser { t: lex(src)?, i: 0 };
+    let mut p = Parser::new(lex(src)?, 0);
     p.unit(name)
 }
 
 pub fn parse_expression(src: &str) -> P<Expr> {
-    let mut p = Parser { t: lex(src)?, i: 0 };
+    let mut p = Parser::new(lex(src)?, 0);
     let e = p.expr()?;
     p.sym(";");
     match p.peek() {
         Tok::Eof => Ok(e),
-        t => Err(tf!("{t} is left over at the end of the expression"; t = format_args!("{t:?}"))),
+        t => Err(tf!("{t} is left over at the end of the expression"; t = t)),
     }
 }
 
 /// Code snippet of a keyword test: one or more statements.
 pub fn parse_snippet(src: &str) -> P<Vec<Stmt>> {
-    let mut p = Parser { t: lex(&format!("{src}\nend"))?, i: 0 };
+    let mut p = Parser::new(lex(&format!("{src}\nend"))?, 1);
     p.statements(&["end"])
 }
 
@@ -263,7 +290,23 @@ impl Parser {
         hit
     }
     fn err<T>(&self, what: &str) -> P<T> {
-        Err(tf!("line {}: {what} was expected and there is {}", self.line(), format_args!("{:?}", self.peek()); what = what))
+        if self.i < self.end {
+            return Err(tf!("line {}: {what} was expected and there is {}", self.line(), self.peek(); what = what));
+        }
+        // It is not finished: what was left open says more than what comes next.
+        let mut open: Vec<(&str, u32)> = Vec::new();
+        for (t, line) in &self.t[..self.end] {
+            match t {
+                Tok::Sym(s @ ("(" | "[")) => open.push((*s, *line)),
+                Tok::Sym(")" | "]") => drop(open.pop()),
+                _ => {}
+            }
+        }
+        if let Some((s, line)) = open.pop() {
+            return Err(tf!("line {line}: the '{s}' is not closed"; line = line, s = s));
+        }
+        let line = self.t[..self.end].last().map_or(1, |t| t.1);
+        Err(tf!("line {line}: {what} was expected and the code ends there"; line = line, what = what))
     }
     fn need(&mut self, s: &str) -> P<()> {
         if self.sym(s) { Ok(()) } else { self.err(&format!("'{s}'")) }
@@ -622,5 +665,22 @@ impl Parser {
                 return Ok(e);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_wrong_is_said_with_the_words_of_the_code() {
+        let wrong = |code: &str| parse_snippet(code).unwrap_err();
+        assert_eq!(wrong("Sys.WaitProcess("), "line 1: the '(' is not closed");
+        assert_eq!(wrong("a := 1;\nb := List[2 + "), "line 2: the '[' is not closed");
+        assert_eq!(wrong("a := 1 +"), "line 1: a name was expected and the code ends there");
+        assert_eq!(wrong("a := ) + 1"), "line 1: a name was expected and there is ')'");
+        assert_eq!(parse_expression("(1 + 2").unwrap_err(), "line 1: the '(' is not closed");
+        assert_eq!(parse_expression("1 2").unwrap_err(), "2 is left over at the end of the expression");
+        assert!(parse_snippet("Log.Message('a (b');").is_ok() && parse_snippet("").is_ok());
     }
 }

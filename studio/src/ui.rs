@@ -25,6 +25,8 @@ mod find_ui;
 mod columns_ui;
 #[path = "ui_dialog.rs"]
 mod dialog_ui;
+#[path = "ui_drawers.rs"]
+mod drawers_ui;
 #[path = "ui_debug.rs"]
 mod debug_ui;
 #[path = "ui_declared.rs"]
@@ -69,6 +71,8 @@ mod events_ui;
 mod files_ui;
 #[path = "ui_data.rs"]
 mod data_ui;
+#[path = "ui_guide.rs"]
+mod guide_ui;
 #[path = "ui_run.rs"]
 mod run_ui;
 #[path = "ui_script.rs"]
@@ -83,6 +87,7 @@ mod table_ui;
 mod tabs_ui;
 #[path = "ui_updates.rs"]
 mod updates_ui;
+use drawers_ui::Drawer;
 use steps_ui::{contains, step_menu};
 
 /// What is chosen, and is seen in the middle.
@@ -148,6 +153,8 @@ enum Ask {
     Conflict(PathBuf, Option<Next>),
     /// The same, without having tried to save it.
     Changed(PathBuf),
+    /// Everything as it is on the disk.
+    Discard,
 }
 
 /// What the window with a list is choosing.
@@ -180,10 +187,47 @@ impl Picker {
     }
 }
 
+#[derive(Clone)]
 struct Typing {
     place: Place,
     text: String,
     error: Option<String>,
+}
+
+/// Whether a value of the plan or of a step is that of the test, though they do not write the decimals in the same way.
+fn same_value(a: &str, b: &str) -> bool {
+    let number = |t: &str| t.trim().replace(',', ".").parse::<f64>().ok();
+    a == b || a.eq_ignore_ascii_case(b) && ["true", "false"].contains(&a.to_ascii_lowercase().as_str()) || a.replace(',', ".") == b.replace(',', ".") && number(a).is_some()
+}
+
+/// A value to be read, with what would not be seen: the tabs, the ends of the lines and the spaces of its ends.
+fn with_marks(t: &str) -> String {
+    let spaces = |t: &str| "·".repeat(t.chars().count());
+    let inside = t.trim_matches(' ');
+    let (before, after) = if inside.is_empty() { (t, "") } else { let at = t.len() - t.trim_start_matches(' ').len(); (&t[..at], &t[at + inside.len()..]) };
+    format!("{}{}{}", spaces(before), inside.replace('\t', "→").replace("\r\n", "¶").replace('\n', "¶"), spaces(after))
+}
+
+/// Whether what a test is given is its default. A variable is not, whatever its name is.
+fn is_default(f: &Field, default: &str) -> bool {
+    f.format != Format::Variable && same_value(default, &f.value)
+}
+
+/// The test of a value that can wait until it is right.
+fn draft_file(place: &Place) -> Option<&Path> {
+    match place {
+        Place::Step(f, ..) | Place::Variable(f, _) | Place::Parameter(f, _) => Some(f),
+        _ => None,
+    }
+}
+
+/// A value that is going to come from a variable, while it is not said which one.
+struct Awaiting {
+    place: Place,
+    source: Source,
+    version: u64,
+    /// The last time that it was painted.
+    seen: u64,
 }
 
 pub struct Studio {
@@ -223,6 +267,8 @@ pub struct Studio {
     idle: find_ui::Behind<HashSet<(usize, PathBuf)>>,
     /// How many steps of each kind the suite has, looked at once.
     usual: find_ui::Behind<HashMap<&'static str, usize>>,
+    /// The defaults of the parameters of the tests.
+    defaults: find_ui::Behind<openguitest_studio::session::Defaults>,
     which: Option<bar_ui::Which>,
     /// The last suite, project or test opened: what is run.
     last_opened: Option<lists_ui::Identity>,
@@ -251,6 +297,11 @@ pub struct Studio {
     answers: events_ui::Answers,
     /// Name of a new header, while it is typed.
     new_header: String,
+    reading: Option<guide_ui::Reading>,
+    /// What was half typed when something else was done, and is not valid yet.
+    drafts: Vec<Typing>,
+    /// The box that has to be seen: what is in it stops something.
+    attention: Option<Place>,
     asking_data: Option<data_ui::AskingData>,
     /// Columns of the files with data, as they were when they were looked at.
     columns_seen: std::cell::RefCell<HashMap<String, Vec<String>>>,
@@ -272,8 +323,12 @@ pub struct Studio {
     /// as with another one the keyboard is for that.
     in_tree: Option<(Node, Option<(PathBuf, usize)>, Option<Vec<usize>>)>,
     debugging: debug_ui::Debugging,
+    drawers: drawers_ui::Drawers,
+    awaiting: Option<Awaiting>,
     /// To be taken out, when it is confirmed.
     removing: Option<Node>,
+    /// What uses it, when it is a test.
+    test_users: Option<openguitest_studio::session::TestUsers>,
     app_stopping: Option<(apps_ui::Stopping, std::sync::mpsc::Receiver<Result<(), String>>)>,
     /// When the file of settings was looked at, and when it had been written.
     updates: updates_ui::Updates,
@@ -380,20 +435,40 @@ fn step_icon(kind: &Kind) -> &'static str {
     }
 }
 
-/// Name of what is shown in the middle, and what is known of it.
-fn heading(ui: &mut Ui, symbol: &str, shade: Color32, name: &str, modified: bool, more: impl FnOnce(&mut Ui)) {
+/// How wide a text is, of the usual size.
+fn width_of(ui: &Ui, text: &str) -> f32 {
+    ui.painter().layout_no_wrap(text.into(), egui::TextStyle::Body.resolve(ui.style()), look().text).size().x
+}
+
+/// Something that is known of what is shown, beside its name. Without room for all of it, it is not there: it would be over the name.
+fn beside(ui: &mut Ui, text: &str, shade: Color32) -> Option<egui::Response> {
+    (width_of(ui, text) <= ui.available_width()).then(|| ui.label(RichText::new(text).color(shade)))
+}
+
+/// The name of the program in the title of its window, with its version.
+pub const TITLE: &str = concat!("OpenGUITest Studio ", env!("OPENGUITEST_VERSION"));
+
+/// Name of what is shown in the middle, and what is known of it. `least` is what has to fit beside the name, that is cut for it.
+fn heading(ui: &mut Ui, symbol: &str, shade: Color32, name: &str, modified: bool, least: &str, more: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.label(theme::symbol(symbol, 18.0, shade));
-        // At least the number of steps has to fit beside it.
-        let room = (ui.available_width() - 100.0).max(80.0);
+        let gap = ui.spacing().item_spacing.x;
+        let mark = if modified { width_of(ui, t!("● not saved")) + gap } else { 0.0 };
+        let taken = width_of(ui, least) + 2.0 * gap;
+        // What is said beside it goes away before the name.
+        let left = ui.available_width();
+        let (marked, told) = (left - mark > 80.0, left - mark - taken > 80.0);
+        let room = (left - if marked { mark } else { 0.0 } - if told { taken } else { 0.0 }).max(20.0);
         ui.scope(|ui| {
             ui.set_max_width(room);
             ui.add(egui::Label::new(RichText::new(name).font(FontId::new(18.0, theme::bold())).color(look().strong)).truncate()).on_hover_text(name);
         });
-        if modified {
+        if modified && marked {
             ui.label(RichText::new(t!("● not saved")).small().color(look().accent));
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), more);
+        if told {
+            ui.with_layout(Layout::right_to_left(Align::Center), more);
+        }
     });
 }
 
@@ -426,7 +501,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            in_tree: None, debugging: debug_ui::Debugging::default(), removing: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), which: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), answers: events_ui::Answers::default(), new_header: String::new(), asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, test_users: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -534,6 +609,7 @@ impl Studio {
                     }
                     groups(p, &project.items, &[], &mut self.open_nodes);
                 }
+                self.drafts.clear();
                 (self.chosen, self.test, self.step, self.typing, self.message) = (None, None, None, None, None);
                 (self.script, self.table, self.log) = (None, None, None);
                 self.note_runs();
@@ -545,7 +621,7 @@ impl Studio {
 
     /// Opens a suite, asking first when something would be lost.
     fn request(&mut self, next: Next) {
-        if self.commit() && self.session.modified().is_empty() {
+        if self.commit_all() && self.session.modified().is_empty() {
             self.go(next);
         } else {
             self.ask = Some(Ask::Unsaved(next));
@@ -567,6 +643,7 @@ impl Studio {
     /// Leaves the window as it is without a suite.
     fn close_suite(&mut self) {
         self.session = Session::new(std::mem::take(&mut self.session.settings));
+        self.drafts.clear();
         (self.script, self.table, self.chosen, self.typing, self.catalog) = (None, None, None, None, None);
         self.show(None);
         (self.log, self.past) = (None, vec![]);
@@ -591,6 +668,7 @@ impl Studio {
         self.insides.wait();
         self.idle.wait();
         self.usual.wait();
+        self.defaults.wait();
     }
 
     /// What was found out of another suite.
@@ -599,20 +677,102 @@ impl Studio {
         self.insides = find_ui::Behind::default();
         self.idle = find_ui::Behind::default();
         self.usual = find_ui::Behind::default();
+        self.defaults = find_ui::Behind::default();
         (self.finder, self.which, self.last_opened) = (None, None, None);
     }
 
     /// Takes what is being typed. A wrong value stays in its box, with the reason, and gives `false`.
+    /// It also asks for those that were set aside in the open test: what comes next changes it.
     fn commit(&mut self) -> bool {
+        let file = self.test.as_ref().map(|t| t.0.clone());
+        self.commit_those(|p| file.as_deref().is_some_and(|f| draft_file(p) == Some(f)))
+    }
+
+    /// The same, with those of any test: before saving, running or undoing.
+    fn commit_all(&mut self) -> bool {
+        self.commit_those(|_| true)
+    }
+
+    fn commit_those(&mut self, which: impl Fn(&Place) -> bool) -> bool {
+        if !self.commit_script() {
+            return false;
+        }
+        if let Some(mut t) = self.typing.take() {
+            if let Err(e) = self.set(&t.place, &t.text) {
+                self.said_wrong(&e);
+                self.attention = Some(t.place.clone());
+                t.error = Some(e);
+                self.typing = Some(t);
+                return false;
+            }
+        }
+        while let Some(i) = self.drafts.iter().position(|d| which(&d.place)) {
+            let mut t = self.drafts.remove(i);
+            // The test, or the step, may no longer be there.
+            let there = draft_file(&t.place).map(Path::to_path_buf).filter(|f| self.chosen_of_file(f).is_some() && self.session.open_test(f).is_ok());
+            if there.is_none() || self.session.field(&t.place).is_none() {
+                continue;
+            }
+            if let Err(e) = self.set(&t.place, &t.text) {
+                self.go_to_value(&t.place);
+                self.said_wrong(&e);
+                t.error = Some(e);
+                self.typing = Some(t);
+                return false;
+            }
+        }
+        true
+    }
+
+    fn said_wrong(&mut self, e: &str) {
+        self.message = Some((false, tf!("There is a value that is not valid: {e}. Correct it, or press Esc to leave the one that there was"; e = e)));
+    }
+
+    /// Takes what is being typed and, when it is not valid, leaves it apart: it goes on in its box, and nothing else has to wait for it. Not everything
+    /// can be left so: a name has to be right.
+    fn set_aside(&mut self) -> bool {
         if !self.commit_script() {
             return false;
         }
         let Some(mut t) = self.typing.take() else { return true };
         let Err(e) = self.set(&t.place, &t.text) else { return true };
-        self.message = Some((false, tf!("There is a value that is not valid: {e}. Correct it, or press Esc to leave the one that there was"; e = e)));
+        let apart = draft_file(&t.place).is_some();
+        if !apart {
+            self.said_wrong(&e);
+        }
         t.error = Some(e);
-        self.typing = Some(t);
-        false
+        if apart { self.drafts.push(t) } else { self.typing = Some(t) }
+        apart
+    }
+
+    /// Shows the box of a value, ready to be typed in.
+    fn go_to_value(&mut self, place: &Place) {
+        let Some(chosen) = draft_file(place).and_then(|f| self.chosen_of_file(f)) else { return };
+        if self.test.as_ref().map(|t| t.0.as_path()) != draft_file(place) {
+            self.choose(chosen);
+        }
+        match place {
+            Place::Step(_, path, _) => {
+                self.side = declared_ui::Side::Steps;
+                (self.step, self.anchor, self.follow) = (Some(path.clone()), None, true);
+                for n in 1..path.len() {
+                    self.folded.remove(&path[..n]);
+                }
+                self.search.clear();
+                if self.recent.no_values {
+                    self.drawers.open = Some(Drawer::Values);
+                }
+            }
+            Place::Variable(_, i) => (self.side, self.declared_row) = (declared_ui::Side::Variables, *i),
+            Place::Parameter(_, i) => (self.side, self.declared_row) = (declared_ui::Side::Parameters, *i),
+            _ => {}
+        }
+        self.attention = Some(place.clone());
+    }
+
+    /// Whether something is half typed.
+    fn half_typed(&self) -> bool {
+        self.typing.is_some() || !self.drafts.is_empty()
     }
 
     fn set(&mut self, place: &Place, value: &str) -> Result<(), String> {
@@ -632,7 +792,7 @@ impl Studio {
     }
 
     fn save_all(&mut self, next: Option<Next>) {
-        if !self.commit() {
+        if !self.commit_all() {
             return;
         }
         match self.session.save_all() {
@@ -653,6 +813,10 @@ impl Studio {
 
     fn travel(&mut self, back: bool) {
         self.typing = None;
+        // The steps may not be where they were.
+        if !self.drafts.is_empty() && !self.commit_all() {
+            return;
+        }
         let steps = |s: &Studio| s.test.as_ref().and_then(|(f, _)| s.session.test(f)).map_or(0, |t| t.count());
         let before = steps(self);
         let memory = self.remember();
@@ -687,6 +851,49 @@ impl Studio {
         }
     }
 
+    /// Before losing what has not been saved, when there is something.
+    fn ask_to_discard(&mut self) {
+        // What is right goes with the others in the list.
+        if self.set_aside() || self.half_typed() {
+            self.message = None;
+        }
+        if self.session.modified().is_empty() && !self.half_typed() {
+            self.message = Some((true, t!("There are no changes to discard").into()));
+        } else {
+            self.ask = Some(Ask::Discard);
+        }
+    }
+
+    /// The whole suite as it is on the disk, showing what was being shown.
+    fn discard_all(&mut self) {
+        let Some(suite) = self.session.suite.as_ref().map(|s| s.path.clone()) else { return };
+        self.typing = None;
+        self.drafts.clear();
+        (self.script, self.table) = (None, None);
+        let done = self.rearrange(|s| {
+            s.session.open_suite(&suite)?;
+            // One that was only here is no longer there.
+            if let Some((f, _)) = s.test.clone() {
+                let _ = s.session.open_test(&f);
+            }
+            Ok(())
+        });
+        self.forget_known();
+        self.after_change();
+        self.anchor = None;
+        let test = self.test.as_ref().and_then(|(f, _)| self.session.test(f));
+        self.step = self.step.take().filter(|p| test.is_some_and(|t| t.step(p).is_some()));
+        self.folded.clear();
+        let step = self.step.clone();
+        self.put(self.chosen.clone().unwrap_or(Chosen::Suite));
+        self.arrive(None);
+        self.step = step.filter(|_| self.test.is_some());
+        self.message = Some(match done {
+            Ok(()) => (true, t!("Changes discarded: everything is as in the disk").into()),
+            Err(e) => (false, e),
+        });
+    }
+
     /// Several files have changed at once: what is on the screen is read again.
     fn after_change(&mut self) {
         self.reread_script();
@@ -704,7 +911,7 @@ impl Studio {
     }
 
     fn choose(&mut self, chosen: Chosen) {
-        if !self.commit() {
+        if !self.set_aside() {
             return;
         }
         let from = self.leave();
@@ -872,7 +1079,7 @@ impl Studio {
         let ctx = ui.ctx().clone();
         self.keys(&ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.leaving {
-            if !self.commit() || !self.session.modified().is_empty() {
+            if !self.commit_all() || !self.session.modified().is_empty() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.ask = Some(Ask::Unsaved(Next::Close));
             }
@@ -908,7 +1115,7 @@ impl Studio {
         egui::Panel::bottom("status").frame(margin(12, 3).fill(if alarm { look().alarm } else { look().panel })).show(ui, |ui| self.status_bar(ui));
         let suite = self.session.suite.is_some();
         if suite {
-            egui::Panel::left("suite").frame(margin(8, 8).fill(look().panel)).default_size(330.0).size_range(240.0..=700.0).show(ui, |ui| self.tree(ui));
+            self.drawer(ui, Drawer::Projects, true);
         }
         if self.running.shown {
             egui::Panel::bottom("run").frame(margin(12, 8).fill(look().panel)).default_size(220.0).size_range(130.0..=700.0).show(ui, |ui| self.run_panel(ui));
@@ -926,8 +1133,8 @@ impl Studio {
         }
         let steps = self.side == declared_ui::Side::Steps;
         // Of the suite there is nothing to say: its table needs the room.
-        if suite && steps && !self.recent.no_values && !matches!(self.chosen, Some(Chosen::Suite | Chosen::Extra(..) | Chosen::Log(_) | Chosen::Map(_) | Chosen::Live)) {
-            egui::Panel::right("values").frame(margin(12, 10).fill(look().panel)).default_size(370.0).size_range(300.0..=700.0).show(ui, |ui| self.values(ui));
+        if suite && steps && !matches!(self.chosen, Some(Chosen::Suite | Chosen::Extra(..) | Chosen::Log(_) | Chosen::Map(_) | Chosen::Live)) {
+            self.drawer(ui, Drawer::Values, true);
         }
         if suite && (!self.tabs.list.is_empty() || self.can_travel(true)) {
             egui::Panel::top("tabs").frame(margin(2, 0).fill(look().panel)).show(ui, |ui| self.tab_bar(ui));
@@ -952,6 +1159,7 @@ impl Studio {
         self.asked(&ctx);
         self.questions(&ctx);
         self.help_window(&ctx);
+        self.guide_window(&ctx);
         self.options_window(&ctx);
         self.stop_window(&ctx);
         self.remove_app_window(&ctx);
@@ -973,11 +1181,16 @@ impl Studio {
 // ---- keyboard and top bar -------------------------------------------------------------------
 
 impl Studio {
+    /// Whether there is a small window that takes the keyboard.
+    fn is_asking(&self) -> bool {
+        self.removing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.app_removing.is_some() || self.regions.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
+    }
+
     fn keys(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.pointer.any_pressed()) {
             self.in_tree = None;
         }
-        if self.removing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.app_removing.is_some() || self.regions.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some()) {
+        if self.is_asking() {
             return;
         }
         let pressed = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
@@ -993,6 +1206,9 @@ impl Studio {
         }
         if pressed(Modifiers::CTRL, Key::Comma) {
             self.open_options(0);
+        }
+        if self.session.suite.is_some() && pressed(Modifiers::CTRL, Key::B) {
+            self.toggle_drawer(Drawer::Projects);
         }
         if pressed(Modifiers::CTRL, Key::P) {
             self.open_finder();
@@ -1072,7 +1288,7 @@ impl Studio {
             let rows = self.step_rows();
             let at = rows.iter().position(|r| Some(&r.path) == self.step.as_ref());
             let to = at.map_or(0, |a| a.saturating_add_signed(by as isize)).min(rows.len().saturating_sub(1));
-            if let Some(r) = rows.get(to).filter(|_| self.commit()) {
+            if let Some(r) = rows.get(to).filter(|_| self.set_aside()) {
                 self.step = Some(r.path.clone());
                 self.anchor = None;
                 self.follow = true;
@@ -1084,7 +1300,7 @@ impl Studio {
     fn title(&mut self, ctx: &egui::Context) {
         let name = self.session.suite.as_ref().map(|s| format!("{} · ", s.name)).unwrap_or_default();
         let mark = if self.session.modified().is_empty() { "" } else { "● " };
-        let title = format!("{mark}{name}OpenGUITest Studio");
+        let title = format!("{mark}{name}{TITLE}");
         if title != self.titled {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.titled = title;
@@ -1268,7 +1484,7 @@ impl Studio {
         if let Some(n) = clicked {
             self.in_tree = Some((n, self.test.clone(), self.step.clone()));
         }
-        if let Some((node, a)) = action.filter(|_| self.commit()) {
+        if let Some((node, a)) = action.filter(|a| self.ready_for(&a.1)) {
             self.change_list(&node, a);
         }
     }
@@ -1590,7 +1806,9 @@ impl Studio {
             let mut given = Line::default();
             for (i, f) in item.parameters.iter().enumerate() {
                 given.small(&format!("{}{} = ", if i > 0 { ";  " } else { "" }, f.name), look().faint);
-                given.plain(&f.shown(), if on { look().text } else { look().faint });
+                // What somebody has chosen stands out from what the test has by itself.
+                let own = if let Some(Target::Keyword(k)) = &target { self.default_of(&k.path, &f.name).is_none_or(|d| !is_default(f, &d)) } else { true };
+                if f.format == Format::Variable { given.plain(&f.shown(), if on { look().violet } else { look().faint }) } else if own { given.strong(&f.shown(), if on { look().strong } else { look().faint }) } else { given.plain(&f.shown(), if on { look().dim } else { look().faint }) };
             }
             if item.parameters.is_empty() && target.is_some() {
                 given.small(t!("none"), look().faint);
@@ -1680,18 +1898,22 @@ impl Studio {
         let own = project.map_or_else(|| name_of(&file), |(_, k)| k.name.clone());
         let listed = project.and_then(|(x, k)| Some(x.item(x.entries_of(k).first()?)?.name.clone()));
         let modified = self.session.is_modified(&file);
-        heading(ui, icon::TEST, look().accent, &own, modified, |ui| {
-            ui.label(RichText::new(if total == 1 { t!("1 step").into() } else { tf!("{total} steps"; total = total) }).color(look().dim));
+        let about = if total == 1 { t!("1 step").to_string() } else { tf!("{total} steps"; total = total) };
+        heading(ui, icon::TEST, look().accent, &own, modified, &about, |ui| {
+            beside(ui, &about, look().dim);
             if users.len() > 1 {
-                ui.label(RichText::new(tf!("Shared by {} projects", users.len())).color(look().warn)).on_hover_text(tf!("A change affects all of them:\n{}", users.join("\n")));
-                ui.label(theme::symbol(icon::WARNING, 13.0, look().warn));
+                let said = tf!("A change affects all of them:\n{}", users.join("\n"));
+                if ui.available_width() > 16.0 {
+                    ui.label(theme::symbol(icon::WARNING, 13.0, look().warn)).on_hover_text(&said);
+                }
+                beside(ui, &tf!("Shared by {} projects", users.len()), look().warn).map(|r| r.on_hover_text(said));
             }
             // Only with room for its name too.
             if ui.available_width() > 330.0 {
                 self.input(ui, &Place::Tags(file.clone()), 190.0);
                 ui.label(RichText::new(t!("Tags")).small().color(look().dim)).on_hover_text(t!("To choose which tests run, with --tags: @fast @web"));
             }
-            if let Some(l) = listed.filter(|l| *l != own) {
+            if let Some(l) = listed.filter(|l| *l != own && ui.available_width() > 60.0) {
                 ui.add(egui::Label::new(RichText::new(l).small().color(look().faint)).truncate()).on_hover_text(t!("Name that it has in the execution plan"));
             }
         });
@@ -1700,8 +1922,9 @@ impl Studio {
         }
         self.step_bar(ui, &file, locked);
         ui.add_space(4.0);
-        if !self.recent.no_palette && !locked && ui.available_width() > palette_ui::ROOM {
-            egui::Panel::left("operations").frame(Frame::new().inner_margin(Margin { left: 0, right: 8, top: 0, bottom: 0 })).default_size(200.0).size_range(150.0..=340.0).show(ui, |ui| self.palette(ui));
+        if !locked {
+            let fits = ui.available_width() > palette_ui::ROOM;
+            self.drawer(ui, Drawer::Operations, fits);
         }
         let rows = self.step_rows();
         if rows.is_empty() {
@@ -1717,7 +1940,7 @@ impl Studio {
 
     fn step_list(&mut self, ui: &mut Ui, file: &Path, rows: &[StepRow]) {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let (mut fold, mut choose, mut stop) = (None, None, None);
+        let (mut fold, mut choose, mut stop, mut values) = (None, None, None, false);
         let (stops, halted) = (self.stops_of(file), self.halted_in(file));
         let at = rows.iter().position(|r| Some(&r.path) == self.step.as_ref());
         let follow = std::mem::take(&mut self.follow);
@@ -1761,6 +1984,8 @@ impl Studio {
                     fold = Some(r.path.clone());
                 } else if done.response.clicked() {
                     choose = Some((r.path.clone(), wide));
+                    // Its values, when they are put away.
+                    values |= done.response.double_clicked() && r.fold.is_none();
                 }
                 if !locked {
                     if done.response.drag_started() && !flat {
@@ -1774,6 +1999,10 @@ impl Studio {
                 }
                 let object = step.field("Object").is_some_and(|o| !o.value.trim().is_empty());
                 done.response.context_menu(|ui| menu = menu.take().or(step_menu(ui, object, (!locked).then_some((step.disabled, !self.copied.is_empty(), step.kind == Kind::Group)))));
+                if fresh.is_some() {
+                    // It would cover the step that has just been added.
+                    continue;
+                }
                 done.response.on_hover_ui_at_pointer(|ui| {
                     ui.set_max_width(620.0);
                     ui.label(RichText::new(category_name(category)).small().color(color(category)));
@@ -1795,11 +2024,14 @@ impl Studio {
                 self.folded.insert(path);
             }
         }
-        if let Some((path, wide)) = choose.filter(|_| self.commit()) {
+        if let Some((path, wide)) = choose.filter(|_| self.set_aside()) {
             // With Shift, up to there when it is next to the others.
             let anchor = self.step.as_ref().filter(|s| wide && s.len() == path.len() && s[..s.len() - 1] == path[..path.len() - 1]).map(|s| self.anchor.unwrap_or(s[s.len() - 1]));
             self.anchor = anchor;
             self.step = Some(path);
+            if values && self.recent.no_values {
+                self.drawers.open = Some(Drawer::Values);
+            }
         }
         if let Some((path, own)) = start_drag.filter(|_| self.commit()) {
             if !own {
@@ -1961,7 +2193,7 @@ impl Studio {
         ui.label(RichText::new(&item.name).font(FontId::new(15.0, theme::bold())).color(look().strong));
         let mut on = item.is_enabled();
         let editable = !self.session.locked(&file);
-        if ui.add_enabled(editable, egui::Checkbox::new(&mut on, t!("Enabled"))).changed() && self.commit() {
+        if ui.add_enabled(editable, egui::Checkbox::new(&mut on, t!("Enabled"))).changed() && self.set_aside() {
             if let Err(e) = self.set(&Place::ItemEnabled(p, path.into()), if on { "True" } else { "False" }) {
                 self.message = Some((false, e));
             }
@@ -1972,29 +2204,71 @@ impl Studio {
         }
         if !item.parameters.is_empty() {
             ui.add_space(6.0);
-            ui.label(RichText::new(t!("Values with which it runs")).small().color(look().dim));
+            ui.label(RichText::new(t!("Values with which it runs. * Default value")).small().color(look().dim));
             ui.add_space(4.0);
         }
+        self.defaults.follow(&self.session, ui.ctx(), Session::defaults);
+        let test = self.projects().get(p).and_then(|x| match x.target(&item) { Some(Target::Keyword(k)) => Some(k.path.clone()), _ => None });
         for (i, f) in item.parameters.iter().enumerate() {
-            self.labelled(ui, &f.name, f, &Place::ItemParameter(p, path.into(), i));
+            let place = Place::ItemParameter(p, path.into(), i);
+            let default = test.as_ref().and_then(|t| self.default_of(t, &f.name));
+            let mut f = f.clone();
+            f.default = default.clone().map(|d| if is_default(&f, &d) { f.value.clone() } else { d });
+            self.labelled_or(ui, &f.name, &f, &place, default.as_deref());
+        }
+    }
+
+    /// The default that a parameter of a test has now.
+    fn default_of(&self, test: &Path, parameter: &str) -> Option<String> {
+        self.defaults.value.get(&file_id(test))?.get(&parameter.to_lowercase()).cloned()
+    }
+
+    /// Puts again the default of a value that a test is given.
+    fn back_to_default(&mut self, f: &Field, place: &Place, default: &str) {
+        // What was being typed in it is no longer wanted, right or wrong.
+        self.typing = self.typing.take().filter(|t| t.place != *place);
+        self.drafts.retain(|x| x.place != *place);
+        if !self.set_aside() {
+            return;
+        }
+        self.message = None;
+        let value = if f.format == Format::FloatComma { default.replace('.', ",") } else { default.into() };
+        // From a variable, to a value of its own kind.
+        let done = match f.sources().first() {
+            Some(own) if f.format == Format::Variable => self.session.assign(place, *own, &if *own == Source::Float { default.replace('.', ",") } else { default.into() }),
+            _ => self.set(place, &value),
+        };
+        if let Err(e) = done {
+            self.message = Some((false, e));
         }
     }
 
     /// A value with its name before it, or above when it is long.
     fn labelled(&mut self, ui: &mut Ui, label: &str, f: &Field, place: &Place) {
+        self.labelled_or(ui, label, f, place, None);
+    }
+
+    /// The same, for one that a test is given: `given` is the default that its parameter has now.
+    fn labelled_or(&mut self, ui: &mut Ui, label: &str, f: &Field, place: &Place, given: Option<&str>) {
+        // A sign apart from the colour, for those of a test that are as they come.
+        let starred = given.filter(|d| is_default(f, d) && f.format != Format::Empty).map(|_| format!("{label} *"));
+        let label = starred.as_deref().unwrap_or(label);
         const NAME: f32 = 118.0;
         // The longest one fits: if not, the panel grows by itself.
         const SOURCE: f32 = 58.0;
         let step_file = if let Place::Step(file, ..) = place { Some(file) } else { None };
-        let free = step_file.is_some_and(|f| !self.session.locked(f));
-        let object = free && (f.name == "Object" || matches!(f.source(), Some(Source::Object | Source::Property)));
+        let free = match place {
+            Place::ItemParameter(p, ..) => self.projects().get(*p).is_some_and(|p| !self.session.locked(&p.path)),
+            _ => step_file.is_some_and(|f| !self.session.locked(f)),
+        };
+        let object = free && step_file.is_some() && (f.name == "Object" || matches!(f.source(), Some(Source::Object | Source::Property)));
         let default = f.default.as_ref().filter(|d| !d.is_empty()).map(|d| f.choices.iter().find(|(v, _)| v == d).map_or(d, |(_, t)| t).clone());
         // What someone has changed stands out from what the step comes with.
         let changed = !f.unset && f.default.as_ref().is_none_or(|d| *d != f.value);
         let name = |ui: &mut Ui| {
             let mut hint = f.name.clone();
             if let Some(d) = &default {
-                hint += &tf!("\nDefault: {d}"; d = d);
+                hint += &tf!("\nDefault: {d}"; d = with_marks(d));
             }
             ui.add(egui::Label::new(RichText::new(label).color(if changed { look().text } else { look().dim })).truncate()).on_hover_text(hint);
         };
@@ -2011,13 +2285,13 @@ impl Studio {
                         if theme::tool(ui, icon::LOOK, t!("See in the inspector"), t!("How it is recognised and where it is used"), true) {
                             self.inspect_alias(&f.value);
                         }
-                        if theme::tool(ui, icon::SEARCH, t!("Search"), t!("Choose an object of the name mapping"), true) && self.commit() {
+                        if theme::tool(ui, icon::SEARCH, t!("Search"), t!("Choose an object of the name mapping"), true) && self.set_aside() {
                             self.picker = Some(Picker::new(Choice::Object(place.clone())));
                         }
                     }
                 });
             });
-            self.input(ui, place, f32::INFINITY);
+            self.input_or(ui, place, f32::INFINITY, given);
             if f.name == "Object" && step_file.is_some() {
                 self.unmapped_note(ui, &f.value, !free);
             }
@@ -2033,7 +2307,7 @@ impl Studio {
             let room = ui.available_width() - if source { SOURCE + ui.spacing().item_spacing.x } else { 0.0 };
             ui.allocate_ui_with_layout(egui::vec2(room, height), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(room);
-                self.input(ui, place, f32::INFINITY);
+                self.input_or(ui, place, f32::INFINITY, given);
             });
             if source {
                 self.source_of(ui, place, f, free);
@@ -2045,7 +2319,7 @@ impl Studio {
         if free {
             self.sources(ui, place, f);
         } else {
-            ui.label(RichText::new(steps_ui::short(f)).small().color(look().faint)).on_hover_text(describe::format_name(f.format));
+            ui.label(RichText::new(steps_ui::short(f)).small().color(look().dim)).on_hover_text(describe::format_name(f.format));
         }
     }
 
@@ -2054,6 +2328,11 @@ impl Studio {
         let same = |names: Vec<&str>| -> Vec<(String, String)> {
             if names.iter().any(|n| n.eq_ignore_ascii_case(&f.value)) { names.iter().map(|n| (n.to_string(), n.to_string())).collect() } else { vec![] }
         };
+        if let (Place::ItemParameter(p, ..), Format::Variable) = (place, f.format) {
+            let suite = self.session.suite.as_ref();
+            let list = if f.of_suite { suite.map(|s| &s.variables) } else { suite.and_then(|s| s.projects.get(*p)).map(|p| &p.variables) };
+            return same(list.into_iter().flatten().map(|d| d.field.name.as_str()).collect());
+        }
         let Place::Step(file, path, _) = place else {
             // Of the settings of a project, those with a list.
             return if f.format == Format::Bool { same(vec!["True", "False"]) } else { f.choices.clone() };
@@ -2102,6 +2381,12 @@ impl Studio {
     }
 
     fn input(&mut self, ui: &mut Ui, place: &Place, width: f32) {
+        self.input_or(ui, place, width, None);
+    }
+
+    /// The same, for one with a default. While it has it, it is seen as in the forms of the web: dimmed, and gone when one goes into the box to type
+    /// another one. With another one, a cross in the box puts the default again.
+    fn input_or(&mut self, ui: &mut Ui, place: &Place, width: f32, given: Option<&str>) {
         let Some(f) = self.session.field(place).cloned() else { return };
         let width = width.min(ui.available_width());
         let file = match place {
@@ -2110,6 +2395,9 @@ impl Studio {
             Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemParameter(p, ..) => self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).map(|p| p.path.clone()),
         };
         let locked = file.is_none_or(|f| self.session.locked(&f));
+        if !locked && self.awaiting_box(ui, place, width) {
+            return;
+        }
         if !f.editable() {
             let step = if let Place::Step(file, path, _) = place { self.session.test(file).and_then(|t| t.step(path)) } else { None };
             // Empty has nothing to be typed, but it means something.
@@ -2122,27 +2410,47 @@ impl Studio {
             ui.horizontal(|ui| ui.label(RichText::new(text).color(if f.unset || f.format != Format::Empty { look().faint } else { look().text })).on_hover_text(hint));
             return;
         }
+        // One that comes from another place, such as a variable, is changed with its button.
+        let given = given.filter(|_| matches!(place, Place::ItemParameter(..)) || matches!(f.source(), Some(Source::Text | Source::Int | Source::Float | Source::Bool)));
+        let usual = given.is_some_and(|d| is_default(&f, d));
+        let said = given.map(|d| {
+            let mut out = if d.is_empty() { t!("Back to the default one: empty").to_string() } else { tf!("Back to the default one: {}", with_marks(d)) };
+            if !usual && d.trim() == f.value.trim() {
+                out += "\n";
+                out += t!("Only the spaces or tabs of the ends are different");
+            }
+            out
+        });
         let choices = self.choices(place, &f);
         if !choices.is_empty() {
             let current = choices.iter().find(|(v, _)| v.eq_ignore_ascii_case(&f.value)).map_or(f.value.clone(), |(_, t)| t.clone());
-            let mut picked = None;
-            ui.add_enabled_ui(!locked, |ui| {
-                ComboBox::from_id_salt(place).selected_text(current).truncate().width(width.min(360.0)).show_ui(ui, |ui| {
+            let current = if usual { RichText::new(current).italics().color(look().dim) } else { RichText::new(current) };
+            let (mut picked, mut again) = (None, false);
+            let cross = !usual && !locked && said.is_some();
+            ui.horizontal(|ui| ui.add_enabled_ui(!locked, |ui| {
+                ComboBox::from_id_salt(place).selected_text(current).truncate().width((width - if cross { 30.0 } else { 0.0 }).min(360.0)).show_ui(ui, |ui| {
                     for (value, text) in &choices {
                         if ui.selectable_label(*value == f.value, text).clicked() {
                             picked = Some(value.clone());
                         }
                     }
                 });
-            });
-            if let Some(value) = picked.filter(|_| self.commit()) {
+                if let Some(said) = said.as_ref().filter(|_| cross) {
+                    again = theme::small_tool(ui, icon::CLOSE, said, true);
+                }
+            }));
+            if let Some(d) = given.filter(|_| again) {
+                self.back_to_default(&f, place, d);
+            }
+            if let Some(value) = picked.filter(|_| self.set_aside()) {
                 if let Err(e) = self.set(place, &value) {
                     self.message = Some((false, e));
                 }
             }
             return;
         }
-        let mine = self.typing.as_ref().filter(|t| t.place == *place);
+        let mine = self.typing.as_ref().filter(|t| t.place == *place).or_else(|| self.drafts.iter().find(|t| t.place == *place));
+        let usual = usual && mine.is_none();
         let (mut text, error) = mine.map_or_else(|| (f.to_edit(), None), |t| (t.text.clone(), t.error.clone()));
         let code = matches!(f.format, Format::Code | Format::Snippet);
         let rows = lines_of(&f);
@@ -2152,14 +2460,38 @@ impl Studio {
         // The middle of the window is darker than the sides.
         let back = if matches!(place, Place::Tags(..) | Place::Parameter(..) | Place::Variable(..) | Place::DeclaredName(..) | Place::DeclaredNote(..) | Place::Property(..) | Place::App(..) | Place::AppPath(..)) { look().field_over_back } else { look().field };
         let text_is_short = !text.contains('\n') && text.chars().count() < 44;
+        let cross = !usual && !locked && said.is_some();
+        // The default is not in the box: it is what is seen while nobody is in it.
+        let hint = if !usual { String::new() } else if ui.memory(|m| m.has_focus(id)) { std::mem::take(&mut text); String::new() } else {
+            let own = std::mem::take(&mut text);
+            if own.is_empty() { t!("empty").into() } else { with_marks(&own) }
+        };
         let taken = if code && !locked { self.code_keys(ui, place, id) } else { (None, false) };
         let edit = if long { TextEdit::multiline(&mut text).desired_rows(rows.max(if text_is_short { 1 } else { 2 })) } else { TextEdit::singleline(&mut text) };
+        let edit = if usual { edit.hint_text(RichText::new(hint).italics().color(look().dim)) } else { edit };
+        let edit = if cross { { let own = Margin::from(ui.spacing().button_padding); edit.margin(Margin { right: 26, ..own }) } } else { edit };
         let edit = edit.id(id).font(font).desired_width(width).background_color(back).text_color(if error.is_some() { look().bad } else { look().strong });
         let out = ui.add_enabled_ui(!locked, |ui| edit.show(ui)).inner;
         let (put, holding) = if code && !locked { self.code_offers(ui, place, &out, &mut text, taken) } else { (false, false) };
         let r = out.response;
+        if usual && f.format == Format::Text && r.has_focus() && !r.changed() {
+            // Empty is what is given, unless something is typed. With Escape, as it was.
+            self.typing = Some(Typing { place: place.clone(), text: String::new(), error: None });
+        }
+        if let (true, Some(said), Some(d)) = (cross, &said, given) && theme::box_tool(ui, r.rect, icon::CLOSE, t!("Back to the default one"), said) {
+            return self.back_to_default(&f, place, d);
+        }
         if r.changed() || put {
+            self.drafts.retain(|d| d.place != *place);
             self.typing = Some(Typing { place: place.clone(), text: f.from_edit(&text), error: None });
+        }
+        if self.attention.as_ref() == Some(place) {
+            self.attention = None;
+            r.request_focus();
+            r.scroll_to_me(None);
+        }
+        if error.is_some() {
+            ui.painter().rect_stroke(r.rect.expand(1.0), 4.0, egui::Stroke::new(2.0, look().bad), egui::StrokeKind::Outside);
         }
         if self.fresh_name.as_ref() == Some(place) {
             self.fresh_name = None;
@@ -2175,8 +2507,14 @@ impl Studio {
                 (self.typing, self.completing.offered) = (None, None);
                 self.message = None;
             } else if r.lost_focus() && !holding {
-                self.commit();
+                // Nothing is not a number: it is the default one.
+                if let Some(d) = given.filter(|_| f.format != Format::Text && self.typing.as_ref().is_some_and(|t| t.text.trim().is_empty())) {
+                    return self.back_to_default(&f, place, d);
+                }
+                self.set_aside();
             }
+        } else if (r.has_focus() || r.lost_focus()) && ui.input(|i| i.key_pressed(Key::Escape)) {
+            self.drafts.retain(|d| d.place != *place);
         }
         // In a table there is no room for the reason: it is at the bottom of the window.
         let in_table = matches!(place, Place::Parameter(..) | Place::Variable(..) | Place::DeclaredName(..) | Place::DeclaredNote(..));
@@ -2214,9 +2552,40 @@ impl Studio {
             "existing" => self.change_list(&Node::Suite, lists_ui::Change::Existing),
             "existing item" => self.change_list(&Node::Project(2), lists_ui::Change::Existing),
             "options" => self.open_options(0),
+            "projects" | "operations" | "values" => {
+                // Put away, and unfolded over the rest.
+                (self.recent.no_projects, self.recent.no_palette, self.recent.no_values) = (true, true, true);
+                self.drawers.open = Some(match name { "projects" => Drawer::Projects, "values" => Drawer::Values, _ => Drawer::Operations });
+            }
+            "added" => {
+                if let Some((file, _)) = self.test.clone() {
+                    let done = steps::create("comment", &steps::Near::default()).and_then(|text| self.insert(&file, &text, false));
+                    self.message = done.err().map(|e| (false, e));
+                }
+            }
             "run options" => self.open_options(options_ui::RUN),
             "about" => self.menus.help = Some(menu_ui::Help::About),
             "license" => self.menus.help = Some(menu_ui::Help::License),
+            "plan values" | "take out" => {
+                // The first entry with values, and what is asked before taking out its test.
+                let found = self.projects().iter().enumerate().find_map(|(p, x)| {
+                    let mut out = None;
+                    x.each_item(&mut |path, item, _| if out.is_none() && !item.parameters.is_empty() && matches!(x.target(item), Some(Target::Keyword(_))) { out = Some((p, path.to_vec())) });
+                    out
+                });
+                if let Some((p, path)) = found {
+                    let test = self.projects()[p].item(&path).and_then(|i| match self.projects()[p].target(i) {
+                        Some(Target::Keyword(k)) => self.projects()[p].keywords.iter().position(|x| x.key == k.key),
+                        _ => None,
+                    });
+                    self.choose(Chosen::Item(p, path));
+                    if let Some(i) = test.filter(|_| name == "take out") {
+                        self.ask_to_remove(Node::Keyword(p, i));
+                    }
+                }
+            }
+            "guide" => self.open_guide(0),
+            "guide of comparison" => self.open_guide(2),
             "help" => self.menus.help = Some(menu_ui::Help::Keys),
             "fold" => self.fold_script(),
             "names" => self.offer_names(),
@@ -2268,7 +2637,7 @@ impl Studio {
                     if !files.is_empty() {
                         dialog_ui::files(ui, &files, home.as_deref());
                     }
-                    if let Some(e) = self.typing.as_ref().and_then(|t| t.error.as_ref()) {
+                    if let Some(e) = self.typing.as_ref().or(self.drafts.first()).and_then(|t| t.error.as_ref()) {
                         ui.add_space(8.0);
                         ui.label(RichText::new(tf!("A value is not valid: {e}"; e = e)).color(look().bad));
                     }
@@ -2283,7 +2652,29 @@ impl Studio {
                     } else if lose {
                         answered = true;
                         self.typing = None;
+                        self.drafts.clear();
                         self.go(next.clone());
+                    }
+                }).1
+            }
+            Ask::Discard => {
+                let files = self.session.modified();
+                let about = t!("Everything goes back to how it is on the disk. It cannot be undone.");
+                dialog(ctx, "ask", 560.0, Head { icon: icon::WARNING, shade: look().bad, title: t!("Discard all the changes?"), about }, |ui| {
+                    if !files.is_empty() {
+                        dialog_ui::files(ui, &files, home.as_deref());
+                    }
+                    if self.half_typed() {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(t!("What is half typed is lost too")).color(look().warn));
+                    }
+                    let mut lose = false;
+                    foot(ui, |ui| lose = ui.add(danger(t!("Discard the changes"))).clicked(), |ui| {
+                        answered |= ui.add(main(t!("Cancel"))).clicked();
+                    });
+                    if lose {
+                        answered = true;
+                        self.discard_all();
                     }
                 }).1
             }
@@ -2298,6 +2689,7 @@ impl Studio {
                     if again {
                         answered = true;
                         self.typing = None;
+                        self.drafts.retain(|d| draft_file(&d.place) != Some(file.as_path()));
                         self.step = None;
                         if let Err(e) = self.rearrange(|s| s.session.reload(file)) {
                             self.message = Some((false, e));

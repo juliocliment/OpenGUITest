@@ -51,7 +51,29 @@ impl<'a> Part<'a> {
 
 /// Arguments by position; `None` keeps the default value of the parameter.
 pub fn run(rt: &Runtime, name: &str, args: Vec<Option<Value>>) -> Res<Value> {
+    let test = rt.project.keywords.get(&name.to_lowercase()).cloned();
+    let args = args.into_iter().enumerate().map(|(i, a)| match (test.as_ref().and_then(|t| t.params.get(i)), a) {
+        (Some((_, default)), Some(v)) => Some(like(default, v)),
+        (_, a) => a,
+    }).collect();
     run_part(rt, name, args, Part::default())
+}
+
+/// What the plan gives to each parameter of a test. A variable is read now, and keeps its own kind; one that does not exist gives nothing, as
+/// in TestComplete.
+pub fn planned(rt: &Runtime, test: &crate::project::KeywordTest, given: &[(String, Arg)]) -> Vec<Option<Value>> {
+    test.params.iter().map(|(n, default)| {
+        let (_, a) = given.iter().find(|(p, _)| p.eq_ignore_ascii_case(n))?;
+        Some(match a {
+            Arg::Value(v) => like(default, v.clone()),
+            _ => from_plan(rt, a),
+        })
+    }).collect()
+}
+
+/// The value of something of the plan.
+pub fn from_plan(rt: &Runtime, a: &Arg) -> Value {
+    value(rt, a).unwrap_or(Value::Empty)
 }
 
 pub fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) -> Res<Value> {
@@ -65,13 +87,14 @@ pub fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) 
     part.check(&test.ops).map_err(Flow::Error)?;
     let mut args = args.into_iter();
     let params = test.params.iter().map(|(n, default)| {
-        let given = args.next().flatten().map_or_else(|| default.clone(), |v| like(default, v));
+        let given = args.next().flatten().unwrap_or_else(|| default.clone());
         (n.to_lowercase(), given)
     }).collect();
     let variables = test.variables.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
     rt.keyword_frames.borrow_mut().push(KeywordFrame { test: test.name.clone(), params, variables, last: Value::Empty });
     rt.log.steps.borrow_mut().push((test.name.clone(), vec![]));
-    let done = block(rt, &test.ops, part);
+    // What a step does not find is for the step; the scripts that it calls are apart.
+    let done = rt.within(true, || block(rt, &test.ops, part));
     rt.log.steps.borrow_mut().pop();
     let frame = rt.keyword_frames.borrow_mut().pop();
     match done {

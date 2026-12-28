@@ -1,9 +1,9 @@
 # Comparison with TestComplete
 
-This document lists the features of **TestComplete 15.86** and whether **OpenGUITest 0.1.0** supports them. Last updated: 27 December 2026.
+This document lists the features of **TestComplete 15.86** and whether **OpenGUITest 0.1.0** supports them. Last updated: 28 December 2026.
 
 - ✅ **Yes.** · 🟡 **Partly:** the note says what is missing. · ❌ **No.**
-- "Yes" means that the feature is implemented, not that it is identical in every case. Details and limits are in the guides of the [runner](runner.md) and of [Studio](studio.md).
+- "Yes" means that, well configured, it does what TestComplete does, whatever it is made with; not that it is identical in every case. Details and limits are in the guides of the [runner](runner.md) and of [Studio](studio.md).
 - A ❌ does not mean that the feature is planned. Web and mobile testing are out of scope.
 - The features are taken from the official documentation listed in [Sources](#sources). Entries that do not come from one of its lists are marked with ◦.
 
@@ -11,15 +11,15 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 
 | Section | ✅ | 🟡 | ❌ | Total | Full | Full or partly | |
 |---|--:|--:|--:|--:|--:|--:|---|
-| Technologies | 2 | 6 | 8 | 16 | **13 %** | 50 % | █▒▒▒▒░░░░░ |
-| Project items | 3 | 4 | 11 | 18 | **17 %** | 39 % | ██▒▒░░░░░░ |
+| Technologies | 3 | 6 | 7 | 16 | **19 %** | 56 % | ██▒▒▒▒░░░░ |
+| Project items | 4 | 3 | 11 | 18 | **22 %** | 39 % | ██▒▒░░░░░░ |
 | Steps: running them | 46 | 4 | 32 | 82 | **56 %** | 61 % | ██████░░░░ |
 | Steps: creating them in the editor | 47 | 2 | 33 | 82 | **57 %** | 60 % | ██████░░░░ |
-| Languages | 1 | 0 | 6 | 7 | **14 %** | 14 % | █░░░░░░░░░ |
+| Languages | 5 | 0 | 2 | 7 | **71 %** | 71 % | ███████░░░ |
 | Script objects | 6 | 22 | 17 | 45 | **13 %** | 62 % | █▒▒▒▒▒░░░░ |
 | Everyday work ◦ | 11 | 6 | 5 | 22 | **50 %** | 77 % | █████▒▒▒░░ |
 | Exporting results | 3 | 0 | 3 | 6 | **50 %** | 50 % | █████░░░░░ |
-| Command line | 11 | 7 | 20 | 38 | **29 %** | 47 % | ███▒▒░░░░░ |
+| Command line | 14 | 4 | 20 | 38 | **37 %** | 47 % | ████▒░░░░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
 | Intelligent Quality | 0 | 1 | 6 | 7 | **0 %** | 14 % | ▒░░░░░░░░░ |
 
@@ -27,8 +27,8 @@ In the bars, █ is full support, ▒ is partial and ░ is missing.
 
 The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 72 % of the operations, and the editor creates 73 %.**
 
-OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests and DelphiScript, and has its deepest support for 32-bit Delphi (VCL) applications.
-It does not support web or mobile testing, or projects with scripts in other languages.
+OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests and scripts, and has its deepest support for 32-bit Delphi (VCL) applications.
+It does not support web or mobile testing.
 
 To find out whether a suite uses unsupported features, `runner check <suite>` reports them without running anything. A keyword test with an unknown kind of step does not run. Studio shows that step and keeps it unchanged when saving.
 
@@ -44,8 +44,8 @@ To find out whether a suite uses unsupported features, `runner check <suite>` re
 | Win32 and Visual C++ | 🟡 | The same. Tested with programs of Windows |
 | Dialogs of Windows | ✅ | Open, save, messages and classic menus |
 | Qt | 🟡 | What its accessibility says. Not tested |
-| Java: AWT, SWT and Swing | ❌ | It only finds out which Java the program uses (`runner java`). An experimental agent is in `tools/java`, not connected to the runner |
-| JavaFX | ❌ | The same. UI Automation may show part of its controls. Not tested |
+| Java: AWT, SWT and Swing | ❌ | It only finds out which Java the program uses (`runner java`) |
+| JavaFX | ✅ | From the inside, with an agent of its own: running tests, inspecting and recording, with the properties of TestComplete, its menus and the methods of Java. Tested with the JavaFX of Java 8, 11, 17 and 25, of 32 and 64 bits |
 | Visual Basic 6, PowerBuilder, FoxPro, Access, InfoPath, Oracle Forms | 🟡 | What their accessibility says. Not tested |
 | Enterprise Apps: SAP GUI, Salesforce, Dynamics 365 | ❌ | |
 | Web: Edge, Chrome, Firefox and Internet Explorer | ❌ | Out of scope |
@@ -62,7 +62,7 @@ To find out whether a suite uses unsupported features, `runner check <suite>` re
 | Execution Plan | ✅ | Groups, order, enabling, parameters, repetitions and the "On error" of each test. Repetitions are followed when running |
 | Keyword Testing | ✅ | Created, recorded, edited, run and debugged. Its steps are below |
 | Name Mapping | ✅ | Edited, filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects |
-| Script | 🟡 | Only DelphiScript |
+| Script | ✅ | A project has units of one language, chosen when it is created. The languages and the objects are below |
 | Stores | 🟡 | `Tables`, `Regions`, `Files` and `XML`. The others, such as those of databases or PDF, are missing. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. The other ways of launching them, such as with another user, are not there |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
@@ -188,6 +188,7 @@ What the runner understands in an On-Screen Action or in a script. TestComplete 
 |---|---|
 | Clicking | `Click`, `ClickR`, `DblClick`, `HoverMouse`, `Drag`, `MouseWheel` |
 | Typing | `Keys`, `SetText`, `Clear`, and `wText` |
+| Counters and dates | `wValue`, `wDate`, `wTime` |
 | Buttons and check boxes | `ClickButton`, `SetChecked`, `wState` |
 | Lists and trees | `ClickItem`, `ClickItemXY`, `SelectItem`, `wItem`, `wItemCount`, `wItemList`, `wSelectedItem` |
 | Grids | `ClickCell`, `DblClickCell`, `ClickColumnHeader`, `wValue`, `wRowCount`, `wColumnCount` |
@@ -203,10 +204,10 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | Language | | Notes |
 |---|---|---|
 | DelphiScript | ✅ | TestComplete calls it legacy |
-| JavaScript | ❌ | Recommended by TestComplete |
-| Python | ❌ | Recommended by TestComplete |
-| VBScript | ❌ | |
-| JScript | ❌ | Legacy |
+| JavaScript | ✅ | Recommended by TestComplete. It is that of 2017 too, with `require`, `async`, `$get`, `$set`, `equal`… |
+| Python | ✅ | Recommended by TestComplete. With a Python that is installed, 3.8 or later, chosen in Studio: with 3.13, the same version as TestComplete |
+| VBScript | ✅ | |
+| JScript | ✅ | Legacy |
 | C#Script | ❌ | Legacy |
 | C++Script | ❌ | Legacy |
 
@@ -231,7 +232,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | NameMapping | ✅ | |
 | Project | 🟡 | Path, file, name and variables, that can be added and removed |
 | ProjectSuite | 🟡 | Path, file and variables. Without `ConfigPath` or `TestItems` |
-| Runner | 🟡 | Only `Stop` |
+| Runner | 🟡 | `Stop` and `CallMethod` |
 | Options | 🟡 | Only the timeout, to read it or change it during the test |
 | ADO | 🟡 | Connection, command, query and recordset |
 | DDT | 🟡 | Excel and CSV. Without `ADODriver` |
@@ -273,9 +274,9 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Object Browser and Object Spy | ✅ | The inspector: tree, properties, methods, picture, pointing and highlighting |
 | Debugging | ✅ | Breakpoints, step by step, call stack, changing values, evaluating and watching, in tests and in scripts |
 | Running from a step | ✅ | To the end, or only some steps. Not inside a loop |
-| Script editor | 🟡 | Colours, errors, routines, who uses them, folding and code completion. Of a control it offers what is usual in its class, and not what a program adds |
+| Script editor | 🟡 | Colours, errors, routines, who uses them, folding and code completion. Of a control it offers what is usual in its class, and not what a program adds. In the other languages, colours, errors and routines, without completion |
 | Find and replace in the whole suite | ✅ | Shows each change before making it |
-| Variables and parameters of a test | ✅ | |
+| Variables and parameters of a test | ✅ | Each entry of the plan gives its values to the parameters, or a variable of the project or of the suite |
 | Project variables | ✅ | Also `Password` |
 | Suite variables | ✅ | Edited in Studio, and shared by the projects of a run. Chosen as the value of a step, or as where it stores something |
 | Data from Excel, CSV and databases | ✅ | With a variable and a "Data-Driven Loop", whose columns are the value of any step, or from a script |
@@ -330,10 +331,10 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | /SharedResultsName | ❌ | |
 | /SharedResultsExpireIn | ❌ | |
 | /exit | ✅ | |
-| /SilentMode | 🟡 | Accepted; it is not needed |
+| /SilentMode | ✅ | It never asks anything |
 | /ForceConversion | 🟡 | Accepted; it converts nothing |
 | /Timeout | ✅ | Seconds for the whole run. Also with `--max-run` |
-| /ns | 🟡 | Accepted; it is not needed |
+| /ns | ✅ | It never shows a splash screen |
 | /agpatcheroff | ❌ | |
 | /UsageStatistics | ❌ | |
 | /install | ❌ | |
@@ -345,7 +346,7 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | /ZephyrVersion | ❌ | |
 | /ZephyrCycle | ❌ | |
 | /DisableExternalReporting | ❌ | |
-| /AccessKey | 🟡 | Accepted; OpenGUITest needs no licence |
+| /AccessKey | ✅ | Accepted; no licence is needed |
 
 An argument with a ❌ is not ignored: the run does not begin, and says which one it is.
 

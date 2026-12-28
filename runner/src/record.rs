@@ -109,8 +109,8 @@ pub trait Eyes {
     /// Whether its list is unfolded.
     fn unfolded(&mut self, o: u32) -> bool;
     fn checked(&mut self, o: u32) -> Option<bool>;
-    /// The item chosen in a list, by its text.
-    fn item(&mut self, o: u32) -> Option<String>;
+    /// The item chosen in a list, by its text or, when it has none, by its position.
+    fn item(&mut self, o: u32) -> Option<Json>;
     /// The page of some tabs that is seen, by its text.
     fn page(&mut self, o: u32) -> Option<String>;
     /// Row and column of the cell chosen in a grid.
@@ -303,7 +303,8 @@ impl Recorder {
         if let Some(path) = target.about["menu"].as_str() {
             // An entry that opens another one does nothing by itself.
             if !path.is_empty() {
-                self.put("choose", &[("Item", json!(path))], &target);
+                // One of JavaFX says by which member it is reached.
+                self.put(if target.about["member"].is_string() { "main-menu" } else { "choose" }, &[("Item", json!(path))], &target);
             }
             return;
         }
@@ -329,7 +330,7 @@ impl Recorder {
             return Ok(());
         }
         // The first of the two had already been written down.
-        if double && self.steps.last().is_some_and(|s| ["click", "cell", "choose"].contains(&s["step"].as_str().unwrap_or(""))) {
+        if double && self.steps.last().is_some_and(|s| ["click", "cell", "choose", "button"].contains(&s["step"].as_str().unwrap_or(""))) {
             self.steps.pop();
         }
         let gone = || Flow::Error("it is no longer there".into());
@@ -337,7 +338,8 @@ impl Recorder {
             eyes.calm();
         }
         match t.kind {
-            "button" => self.put("button", &[], t),
+            // Two clicks apart are not the same: the program may only attend to the double one.
+            "button" if !double => self.put("button", &[], t),
             "check" => {
                 let state = eyes.checked(o).ok_or_else(gone)?;
                 self.put("check-box", &[("State", json!(i64::from(state)))], t);
@@ -490,14 +492,14 @@ impl Eyes for Delphi<'_> {
         }
         app::get_value(self.rt, o, "Checked").and_then(|v| v.truthy()).ok()
     }
-    fn item(&mut self, o: u32) -> Option<String> {
+    fn item(&mut self, o: u32) -> Option<Json> {
         if let Some(d) = self.dialog(o) {
             return d.item(o);
         }
         self.number(o, "ItemIndex").filter(|i| *i >= 0)?;
         let i = app::get_value(self.rt, o, "ItemIndex").ok()?;
         let item = app::get_with(self.rt, o, "Items", &[]).ok().and_then(app::native).and_then(|l| app::get_with(self.rt, l, "Strings", std::slice::from_ref(&i)).ok());
-        Some(item.map_or(i.text(), |v| v.text()))
+        Some(json!(item.map_or(i.text(), |v| v.text())))
     }
     fn page(&mut self, o: u32) -> Option<String> {
         if let Some(d) = self.dialog(o) {

@@ -4,6 +4,7 @@ use super::*;
 use eframe::egui::{Galley, Id, Rect, Stroke, TextFormat, pos2, text::{CCursor, CCursorRange, LayoutJob}, vec2};
 use super::offers_ui::Offered;
 use openguitest_studio::complete::{self, Names};
+use openguitest_studio::languages::{self, Language};
 use openguitest_studio::script::{self, Fold, Piece, Problem};
 use openguitest_studio::session::Use;
 use openguitest_studio::syntax::Unit;
@@ -44,8 +45,8 @@ pub(super) struct ScriptView {
     pub(super) folded: Vec<usize>,
     /// The text when it was coloured.
     seen: String,
-    routines: Vec<script::Place>,
-    problems: Vec<Problem>,
+    pub(super) routines: Vec<script::Place>,
+    pub(super) problems: Vec<Problem>,
     units: HashMap<String, Unit>,
     /// Place to go to, and whether its line is marked.
     pub(super) go: Option<usize>,
@@ -86,9 +87,14 @@ fn hidden(folds: &[Fold], folded: &[usize]) -> Vec<std::ops::Range<usize>> {
     out
 }
 
+/// What can be folded: only the blocks of DelphiScript are known.
+fn folds(file: &Path, text: &str) -> Vec<Fold> {
+    if Language::of(file).is_some() { vec![] } else { script::folds(text) }
+}
+
 /// A text with its colours. Every line has the same height, whatever it has, but for the folded ones: they are still there,
 /// so that the cursor, the searches and what is undone do not know about them, and take no room.
-fn coloured(text: &str, hidden: &[std::ops::Range<usize>]) -> LayoutJob {
+fn coloured(file: &Path, text: &str, hidden: &[std::ops::Range<usize>]) -> LayoutJob {
     let font = FontId::monospace(13.5);
     let mut job = LayoutJob::default();
     let starts: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|(i, _)| i + 1)).collect();
@@ -116,7 +122,7 @@ fn coloured(text: &str, hidden: &[std::ops::Range<usize>]) -> LayoutJob {
         }
     };
     let mut at = 0;
-    for (r, piece) in script::pieces(text) {
+    for (r, piece) in languages::pieces(file, text) {
         add(at..r.start, look().text);
         add(r.clone(), match piece {
             Piece::Keyword => look().keyword,
@@ -152,13 +158,17 @@ impl ScriptView {
 
     /// Colours, routines and problems of the text as it is now.
     pub(super) fn look(&mut self) {
-        self.folds = script::folds(&self.text);
+        self.folds = folds(&self.file, &self.text);
         self.folded = script::moved_folds(&self.folded, &self.seen, &self.text);
         self.folded.retain(|l| self.folds.iter().any(|f| f.head == *l));
         self.seen.clone_from(&self.text);
-        self.job = coloured(&self.text, &hidden(&self.folds, &self.folded));
-        self.routines = script::routines(&self.text);
-        self.problems = script::problems(&name_of(&self.file), &self.text, &self.units);
+        self.job = coloured(&self.file, &self.text, &hidden(&self.folds, &self.folded));
+        let foreign = Language::of(&self.file).is_some();
+        self.routines = if foreign { languages::places(&self.file, &self.text) } else { script::routines(&self.text) };
+        // Of the other languages, only their engine knows: it is asked for when it is shown.
+        if !foreign {
+            self.problems = script::problems(&name_of(&self.file), &self.text, &self.units);
+        }
     }
 
     #[cfg(test)]
@@ -391,13 +401,20 @@ impl Studio {
         let modified = v.changed || self.session.is_modified(&v.file);
         let users = self.session.suite.as_ref().map_or(0, |s| s.projects.iter().filter(|p| p.scripts.iter().any(|x| file_id(&x.path) == file_id(&v.file))).count());
         let about = tf!("{} lines · {}", v.text.matches('\n').count() + 1, if v.routines.len() == 1 { t!("1 routine").into() } else { tf!("{} routines", v.routines.len()) });
-        heading(ui, icon::CODE, look().violet, &name_of(&v.file), modified, |ui| {
-            ui.label(RichText::new(about).color(look().dim));
-            if users > 1 {
-                ui.label(RichText::new(tf!("{users} projects use it"; users = users)).color(look().warn)).on_hover_text(t!("Of this suite, and maybe others: a change affects all of them"));
-                ui.label(theme::symbol(icon::WARNING, 13.0, look().warn));
+        heading(ui, icon::CODE, look().violet, &name_of(&v.file), modified, &about, |ui| {
+            beside(ui, &about, look().dim);
+            if users > 1 && ui.available_width() > 16.0 {
+                let said = tf!("{users} projects use it"; users = users);
+                ui.label(theme::symbol(icon::WARNING, 13.0, look().warn)).on_hover_text(&said);
+                beside(ui, &said, look().warn).map(|r| r.on_hover_text(t!("Of this suite, and maybe others: a change affects all of them")));
             }
         });
+        if let Some(v) = &mut self.script && let Some(language) = Language::of(&v.file) {
+            let ctx = ui.ctx().clone();
+            if let Some(found) = openguitest_studio::engines::follow(&self.session.settings.runner_folder(), language, &v.text, move || ctx.request_repaint()) {
+                v.problems = found;
+            }
+        }
         let wish = self.script_bar(ui, locked);
         ui.add_space(4.0);
         self.script_box(ui, locked);
@@ -518,7 +535,7 @@ impl Studio {
         let Some(v) = &self.script else { return };
         let (id, length) = (Id::unique(("script", &v.file)), v.text.chars().count());
         match wish {
-            Wish::Undo | Wish::Redo if !self.commit() => {}
+            Wish::Undo | Wish::Redo if !self.commit_all() => {}
             Wish::Undo => self.travel(true),
             Wish::Redo => self.travel(false),
             Wish::Lines(change) => {
@@ -625,14 +642,14 @@ impl Studio {
                 let clip = ui.clip_rect();
                 let job = v.job.clone();
                 let length = v.text.len();
-                let (folded, before) = (v.folded.clone(), v.text.clone());
+                let (folded, before, file) = (v.folded.clone(), v.text.clone(), v.file.clone());
                 // The text of a key that is being typed too: without its colours, and its height, everything would jump.
                 let mut layout = |ui: &Ui, text: &dyn egui::TextBuffer, _: f32| -> Arc<Galley> {
                     let job = if text.as_str().len() == length && text.as_str() == job.text {
                         job.clone()
                     } else {
                         let text = text.as_str();
-                        coloured(text, &hidden(&script::folds(text), &script::moved_folds(&folded, &before, text)))
+                        coloured(&file, text, &hidden(&folds(&file, text), &script::moved_folds(&folded, &before, text)))
                     };
                     ui.fonts_mut(|f| f.layout_job(job))
                 };
@@ -959,7 +976,7 @@ impl Studio {
                 }
             });
         }
-        if let Some(name) = wanted.filter(|_| self.commit()) {
+        if let Some(name) = wanted.filter(|_| self.set_aside()) {
             let unit = self.script.as_ref().map(|v| name_of(&v.file)).unwrap_or_default();
             let uses = self.session.uses_of_routine(&unit, &name);
             if let Some(v) = &mut self.script {
@@ -969,7 +986,7 @@ impl Studio {
         if let (Some(at), Some(v)) = (go, &mut self.script) {
             v.go = Some(at);
         }
-        if let Some(u) = leave.filter(|_| self.commit()) {
+        if let Some(u) = leave.filter(|_| self.set_aside()) {
             self.go_to_use(&u);
         }
     }

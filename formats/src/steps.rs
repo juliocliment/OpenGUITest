@@ -4,7 +4,7 @@
 use crate::keyword::{Declared, Format, Kind};
 use crate::namemap::Map;
 use crate::suite::{Listed, Project};
-use crate::syntax::{self, Expr, Literal, Unit};
+use crate::syntax::{Expr, Literal, Unit};
 use crate::xml::{Doc, escape};
 use std::collections::HashMap;
 use std::path::Path;
@@ -445,7 +445,7 @@ pub fn routines(script: &Listed) -> Result<Vec<Routine>, String> {
 }
 
 fn routines_in(script: &Listed, text: &str) -> Result<Vec<Routine>, String> {
-    let unit = syntax::parse_unit(&script.name, text).map_err(|e| format!("{}: {e}", script.path.display()))?;
+    let unit = crate::languages::unit(&script.path, &script.name, text).map_err(|e| format!("{}: {e}", script.path.display()))?;
     Ok(unit.routines.iter().map(|r| Routine {
         unit: script.name.clone(), name: r.name.clone(),
         parameters: r.params.iter().map(|p| (p.name.clone(), p.default.as_ref().map(|d| constant(&unit, d).unwrap_or(Literal::Empty)))).collect(),

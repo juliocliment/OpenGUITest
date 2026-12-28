@@ -1,0 +1,27 @@
+name: Something is missing
+description: A feature of TestComplete that is not supported, or an idea
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [comparison](https://github.com/juliocliment/OpenGUITest/blob/main/docs/comparison.md) says what is known to be missing. Web and mobile testing are out of scope.
+
+        **This is public:** nothing of your company, please.
+  - type: textarea
+    id: what
+    attributes:
+      label: What is missing
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What you would use it for
+    validations:
+      required: true
+  - type: textarea
+    id: testcomplete
+    attributes:
+      label: How it is in TestComplete, if it has it
+      description: In your own words, or with a link to its documentation.

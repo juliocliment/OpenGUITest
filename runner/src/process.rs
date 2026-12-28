@@ -50,6 +50,12 @@ pub fn find(name: &str) -> Option<u32> {
     all().into_iter().find(|(_, n)| n.eq_ignore_ascii_case(name)).map(|(pid, _)| pid)
 }
 
+/// The first one of that name that has the windows of JavaFX.
+pub fn with_javafx(name: &str) -> Option<u32> {
+    let name = name_of(name);
+    all().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|p| p.0).find(|p| crate::java::of(*p).is_some_and(|j| j.windows.contains(&"JavaFX")))
+}
+
 /// Whether it ends in that time. One that cannot be opened is no longer there, unless the list says so.
 pub fn ends(pid: u32, time: Duration) -> bool {
     unsafe {

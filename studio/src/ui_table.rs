@@ -66,9 +66,9 @@ impl Studio {
             return;
         };
         let about = format!("{} · {}{}", many(t.rows.len(), t!("row")), many(t.columns.len(), t!("column")), if t.partial { t!(" · the control can have more rows") } else { "" });
-        heading(ui, icon::TABLE, look().good, &name, self.session.is_modified(&file), |ui| {
+        heading(ui, icon::TABLE, look().good, &name, self.session.is_modified(&file), if t.old { "" } else { &about }, |ui| {
             if !t.old {
-                ui.add(egui::Label::new(RichText::new(about).color(look().dim)).truncate());
+                beside(ui, &about, look().dim);
             }
         });
         if t.old {

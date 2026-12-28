@@ -6,17 +6,23 @@ mod resources {
     }
 }
 
-/// The library that is loaded in the program. It is compiled apart, before: without it the runner works for everything else.
-const AGENT: &str = "../agent/target/i686-pc-windows-msvc/release/openguitest_agent.dll";
+/// What is loaded in the programs, those of Delphi and those with JavaFX. It is compiled apart, before: without it the runner works for everything else.
+const AGENTS: [(&str, &str); 2] = [("../agent/target/i686-pc-windows-msvc/release/openguitest_agent.dll", "agent.dll"), ("../agent/target/agent.jar", "agent.jar")];
 
 fn main() {
     resources::put();
-    println!("cargo:rerun-if-changed={AGENT}");
-    // Next to the program that is being compiled: OUT_DIR is inside its `build` folder.
+    for (from, name) in AGENTS {
+        println!("cargo:rerun-if-changed={from}");
+        beside(from, name);
+    }
+}
+
+/// Next to the program that is being compiled: OUT_DIR is inside its `build` folder.
+fn beside(from: &str, name: &str) {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let place = out.ancestors().find(|a| a.ends_with("build")).and_then(|b| b.parent()).unwrap().join("agent.dll");
-    let Ok(library) = std::fs::read(AGENT) else {
-        println!("cargo:warning=without the agent: compile it before, or use build.ps1");
+    let place = out.ancestors().find(|a| a.ends_with("build")).and_then(|b| b.parent()).unwrap().join(name);
+    let Ok(library) = std::fs::read(from) else {
+        println!("cargo:warning=without {name}: compile it before, or use build.ps1");
         return;
     };
     if std::fs::read(&place).is_ok_and(|b| b == library) {

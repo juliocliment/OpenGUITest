@@ -107,7 +107,7 @@ impl Studio {
         let name = name_of(file);
         let stack = &self.halted()?.stack;
         let last = stack.len().checked_sub(1)?;
-        let script = suite::has_extension(file, "sd");
+        let script = openguitest_studio::languages::is_script(file);
         stack.iter().enumerate().rev().find_map(|(i, h)| match h {
             Here::Step(test, path) if !script && test.eq_ignore_ascii_case(&name) => Some((At::Step(path.clone()), i == last)),
             Here::Line(routine, line) if script && routine.split('.').next().is_some_and(|u| u.eq_ignore_ascii_case(&name)) => Some((At::Line(line.saturating_sub(1) as usize), i == last)),

@@ -278,6 +278,25 @@ struct Window {
     hung: bool,
 }
 
+/// The processes with some window that is seen, also without a title.
+pub fn with_windows() -> std::collections::HashSet<u32> {
+    unsafe extern "system" fn add(w: HWND, out: LPARAM) -> i32 {
+        // SAFETY: as in `windows_of_all`.
+        let out = unsafe { &mut *(out as *mut c_void).cast::<std::collections::HashSet<u32>>() };
+        unsafe {
+            let (mut process, mut r) = (0, std::mem::zeroed::<RECT>());
+            if IsWindowVisible(w) != 0 && GetWindowRect(w, &mut r) != 0 && r.right > r.left && r.bottom > r.top {
+                GetWindowThreadProcessId(w, &mut process);
+                out.insert(process);
+            }
+        }
+        1
+    }
+    let mut out = std::collections::HashSet::new();
+    unsafe { EnumWindows(Some(add), (&raw mut out) as LPARAM) };
+    out
+}
+
 /// Those that are seen and have a title.
 fn windows_of_all() -> Vec<Window> {
     unsafe extern "system" fn add(w: HWND, out: LPARAM) -> i32 {

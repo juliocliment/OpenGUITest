@@ -3,7 +3,7 @@
 
 use crate::edit::{elements, read};
 use crate::lists::{relative, take};
-use crate::suite::{has_extension, resolve};
+use crate::suite::{has_extension, placed, resolve};
 use crate::xml::{Doc, Edit, escape};
 use roxmltree::Node;
 use std::path::{Path, PathBuf};
@@ -36,7 +36,7 @@ fn without(doc: &Doc, keep: &dyn Fn(&str) -> bool) -> P<Vec<Edit>> {
     read(doc, |root, lines| {
         let Some(list) = root.children().find(|c| c.has_tag_name("children")) else { return Ok(vec![]) };
         let all: Vec<_> = elements(list).collect();
-        let out: Vec<usize> = (0..all.len()).filter(|i| !all[*i].attribute("path").is_some_and(keep)).collect();
+        let out: Vec<usize> = (0..all.len()).filter(|i| !placed(all[*i]).attribute("path").is_some_and(keep)).collect();
         if out.is_empty() {
             return Ok(vec![]);
         }
@@ -63,12 +63,12 @@ pub fn project(from: &Path, folder: &Path, name: &str, text: &dyn Fn(&Path) -> P
         }
         let parts = root.children().find(|c| c.has_tag_name("children")).ok_or(t!("it is not a project"))?;
         for n in parts.descendants().filter(|n| n.has_tag_name("child")) {
-            let (key, way) = (id(), n.attribute("path").unwrap_or(""));
+            let (key, way) = (id(), placed(n).attribute("path").unwrap_or(""));
             let file = resolve(from, way);
             edits.extend(value(n, "key", lines.offset, key.clone()));
             match file.strip_prefix(&home) {
                 Ok(inside) => pending.push((file.clone(), folder.join(inside), key)),
-                Err(_) => edits.extend(value(n, "path", lines.offset, escape(&relative(&target, &file)))),
+                Err(_) => edits.extend(value(placed(n), "path", lines.offset, escape(&relative(&target, &file)))),
             }
         }
         if let Some(list) = root.children().find(|c| c.has_tag_name("testItems")).and_then(|t| t.children().find(|c| c.has_tag_name("children"))) {
@@ -107,7 +107,7 @@ pub fn project(from: &Path, folder: &Path, name: &str, text: &dyn Fn(&Path) -> P
             edits.extend(without(&doc, &keep)?);
             doc.read(|root, offset| {
                 for n in root.descendants().filter(|n| n.has_tag_name("child")) {
-                    let way = n.attribute("path").unwrap_or("");
+                    let way = placed(n).attribute("path").unwrap_or("");
                     if !keep(way) {
                         continue;
                     }
@@ -118,7 +118,7 @@ pub fn project(from: &Path, folder: &Path, name: &str, text: &dyn Fn(&Path) -> P
                         continue;
                     }
                     // The scripts are the same files, seen from another place and with another key.
-                    edits.extend(value(n, "path", offset, escape(&relative(&to, &used))));
+                    edits.extend(value(placed(n), "path", offset, escape(&relative(&to, &used))));
                 }
             });
         }

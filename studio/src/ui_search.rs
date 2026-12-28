@@ -105,7 +105,7 @@ impl Studio {
     }
 
     fn look_everywhere(&mut self) {
-        if !self.commit() || self.searching.query.text.is_empty() {
+        if !self.set_aside() || self.searching.query.text.is_empty() {
             return;
         }
         let q = self.searching.query.clone();
@@ -161,7 +161,7 @@ impl Studio {
 
     fn replace_chosen(&mut self) {
         // What was being typed may change what there is.
-        if !self.commit() {
+        if !self.commit_all() {
             return;
         }
         let version = self.searching.version;

@@ -1,5 +1,6 @@
 //! Interpreter state and execution of DelphiScript.
 
+use crate::absent::{asked, assigned};
 use crate::agent::Agent;
 use crate::debug;
 use crate::host;
@@ -42,6 +43,10 @@ pub struct Runtime {
     /// Parameters and variables of the keyword tests in progress.
     pub keyword_frames: RefCell<Vec<KeywordFrame>>,
     pub exception: RefCell<String>,
+    /// The last object that did not exist, as its error says it.
+    pub lost: RefCell<Option<crate::absent::Lost>>,
+    /// What runs is something that a step asks for, and not the code of a script.
+    pub asking: Cell<bool>,
     pub events: crate::events::Events,
     pub list_separator: RefCell<String>,
     /// The one of `aqString.Quote`.
@@ -55,6 +60,12 @@ pub struct Runtime {
     pub hand: Cell<Option<(i32, i32)>>,
     pub clicked: Cell<Option<((i32, i32), u32, std::time::Instant)>>,
     pub unsettled: Cell<bool>,
+    /// What is being done has already been written in the log, and it is done again with the control that has taken the place of the one that was found.
+    pub again: Cell<bool>,
+    /// When the pause of the last action ended.
+    pub rested: Cell<Option<std::time::Instant>>,
+    /// The object of the map or of a script that is being used, to look for it again while it is waited for.
+    pub used: RefCell<Option<Rc<dyn Object>>>,
     /// Controls of this project that were found without being in the map.
     pub unmapped: RefCell<Vec<crate::filling::Found>>,
     /// Clicks notified by buttons before the last one that was pressed.
@@ -66,6 +77,12 @@ pub struct Runtime {
     /// Sources of data that `DDT` has open, and how many there have been.
     pub drivers: RefCell<Vec<std::rc::Rc<crate::data::Driver>>>,
     pub drivers_made: Cell<u32>,
+    /// The engines of the units that are not of DelphiScript, once they are used.
+    pub engines: RefCell<HashMap<String, Rc<crate::engine::Engine>>>,
+    /// That of all the units of JavaScript.
+    pub chakra: std::cell::OnceCell<crate::chakra::Chakra>,
+    /// The process of the units of Python.
+    pub python: RefCell<Option<Rc<crate::python::Python>>>,
     globals: RefCell<HashMap<String, Value>>,
     depth: Cell<u32>,
 }
@@ -160,23 +177,30 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), keyword_frames: Default::default(),
-            exception: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), globals: Default::default(), depth: Cell::new(0),
+            exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
         }
     }
 
     /// Evaluates an expression outside any routine (keyword tests).
     pub fn eval(&self, e: &Expr) -> Res<Value> {
-        let mut f = Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![] };
-        self.expr(e, &mut f)
+        self.within(true, || self.expr(e, &mut Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![] }))
+    }
+
+    /// Runs something as the code of a script or, `asking`, as what a step needs to know.
+    pub fn within<T>(&self, asking: bool, run: impl FnOnce() -> T) -> T {
+        let before = self.asking.replace(asking);
+        let done = run();
+        self.asking.set(before);
+        done
     }
 
     /// Runs the code of a keyword test. Its value is that of a single expression.
     pub fn run_snippet(&self, code: &[Stmt]) -> Res<Value> {
-        if let [Stmt::Expr(e, _)] = code {
-            return self.eval(e);
-        }
         let mut f = Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![] };
-        self.block(code, &mut f).map(|_| f.result)
+        self.within(false, || match code {
+            [Stmt::Expr(e, _)] => self.expr(e, &mut f),
+            _ => self.block(code, &mut f).map(|_| std::mem::replace(&mut f.result, Value::Empty)),
+        })
     }
 
     pub fn find_routine(&self, unit: Option<&str>, name: &str) -> Option<Rc<Routine>> {
@@ -201,7 +225,7 @@ impl Runtime {
     }
 
     /// Returns the result and the final value of the parameters, for the `var` ones.
-    fn call_ref(&self, routine: &Routine, args: Vec<Value>) -> Res<(Value, Vec<Value>)> {
+    pub fn call_ref(&self, routine: &Routine, args: Vec<Value>) -> Res<(Value, Vec<Value>)> {
         if args.len() > routine.params.len() {
             return fail(format!("{}: too many parameters ({} of {})", routine.name, args.len(), routine.params.len()));
         }
@@ -209,13 +233,19 @@ impl Runtime {
             return fail(format!("{}: too many nested calls", routine.name));
         }
         let mut f = Frame { routine: Some(routine), vars: HashMap::new(), result: Value::Empty, with: vec![] };
+        let foreign = self.project.units.get(&routine.unit.to_lowercase()).filter(|u| u.foreign.is_some()).cloned();
         let mut args = args.into_iter();
+        let mut given = Vec::new();
         for p in &routine.params {
             let value = match (args.next(), &p.default) {
                 (Some(v), _) => v,
                 (None, Some(d)) => self.expr(d, &mut f)?,
+                (None, None) if foreign.is_some() => break,
                 (None, None) => return fail(format!("{}: the parameter {} is missing", routine.name, p.name)),
             };
+            if foreign.is_some() {
+                given.push(value.clone());
+            }
             f.vars.insert(p.name.to_lowercase(), value);
         }
         for d in &routine.locals {
@@ -223,9 +253,17 @@ impl Runtime {
             f.vars.insert(d.name.to_lowercase(), value);
         }
         self.depth.set(self.depth.get() + 1);
+        let calls = self.calls.borrow().len();
         self.calls.borrow_mut().push((format!("{}.{}", routine.unit, routine.name), 0));
-        let done = self.block(&routine.body, &mut f);
-        self.calls.borrow_mut().pop();
+        let done = self.within(false, || match foreign.as_ref().and_then(|u| u.foreign.as_ref()) {
+            Some(code) => crate::engine::call(self, routine, code, &given).map(|(v, refs)| {
+                f.result = v;
+                routine.params.iter().zip(refs).for_each(|(p, v)| drop(f.vars.insert(p.name.to_lowercase(), v)));
+            }),
+            None => self.block(&routine.body, &mut f),
+        });
+        // An engine of other languages may have left its own.
+        self.calls.borrow_mut().truncate(calls);
         self.depth.set(self.depth.get() - 1);
         match done {
             Ok(()) | Err(Flow::Exit) => {}
@@ -369,7 +407,7 @@ impl Runtime {
                 } else if key == "result" || f.routine.is_some_and(|r| r.name.eq_ignore_ascii_case(n)) {
                     f.result = v;
                 } else if let Some(w) = f.with.iter().rev().find_map(|w| with_member(w, n)) {
-                    return w.assign(self, n, &[], v);
+                    return assigned(self, &w, n, &[], v);
                 } else if let Some(global) = self.global_key(f.routine, n) {
                     self.globals.borrow_mut().insert(global, v);
                 } else {
@@ -379,14 +417,14 @@ impl Runtime {
                 Ok(())
             }
             Expr::Member(o, name) => match self.expr(o, f)? {
-                Value::Obj(o) => o.assign(self, name, &[], v),
+                Value::Obj(o) => assigned(self, &o, name, &[], v),
                 other => fail(format!("{other:?} is not an object (assigning '{name}')")),
             },
             Expr::Call(callee, args) => {
                 let args = self.args(args, f)?;
                 match &**callee {
                     Expr::Member(o, name) => match self.expr(o, f)? {
-                        Value::Obj(o) => o.assign(self, name, &args, v),
+                        Value::Obj(o) => assigned(self, &o, name, &args, v),
                         other => fail(format!("{other:?} is not an object (assigning '{name}')")),
                     },
                     e => match self.expr(e, f)? {
@@ -435,7 +473,9 @@ impl Runtime {
         let args = self.args(exprs, f)?;
         let (result, refs) = self.call_ref(r, args)?;
         for ((p, e), v) in r.params.iter().zip(exprs).zip(refs) {
-            if p.by_ref && matches!(e, Expr::Name(_) | Expr::Member(..)) {
+            // In VBScript almost all of them are: a property is not written because of that.
+            let own = || self.project.units.get(&r.unit.to_lowercase()).is_none_or(|u| u.foreign.is_none());
+            if p.by_ref && (matches!(e, Expr::Name(_)) || matches!(e, Expr::Member(..)) && own()) {
                 self.assign(e, v, f)?;
             }
         }
@@ -455,7 +495,7 @@ impl Runtime {
         }
         if let Some(w) = f.with.iter().rev().find_map(|w| with_member(w, n)) {
             let args = self.args(args.unwrap_or(&[]), f)?;
-            return w.invoke(self, n, &args);
+            return asked(self, &w, n, &args);
         }
         if let Some(r) = self.visible_routine(f.routine, n) {
             return self.run_routine(&r, args.unwrap_or(&[]), f);
@@ -522,7 +562,7 @@ impl Runtime {
         let o = self.expr(object, f)?;
         let args = self.args(args, f)?;
         match o {
-            Value::Obj(o) => o.invoke(self, name, &args),
+            Value::Obj(o) => asked(self, &o, name, &args),
             Value::Empty | Value::Null => fail(format!("'{name}' is used on an empty object")),
             v => host::value_member(&v, name).ok_or_else(|| Flow::Error(format!("{v:?} has no '{name}'"))),
         }
@@ -531,6 +571,7 @@ impl Runtime {
     fn expr(&self, e: &Expr, f: &mut Frame) -> Res<Value> {
         match e {
             Expr::Lit(v) => Ok(v.into()),
+            Expr::Foreign { language, text, whole } => crate::engine::eval(self, *language, text, *whole),
             Expr::Name(n) => self.name(n, None, f),
             Expr::Member(o, n) => self.member(o, n, &[], f),
             Expr::Call(callee, args) => match &**callee {

@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const PORT: u16 = 11437;
-const NO_WINDOW: u32 = 0x0800_0000;
+/// How the runner says that it is in another one, because some program has that.
+const ELSEWHERE: &str = "status port: ";
+pub(crate) const NO_WINDOW: u32 = 0x0800_0000;
 
 /// What to run of a suite.
 #[derive(Debug, Clone, PartialEq)]
@@ -141,7 +143,8 @@ pub fn status(port: u16) -> Option<Status> {
     let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
     let count = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
-    v.is_object().then(|| Status {
+    // Any other program can be in that port, and answer something.
+    (v["program"] == openguitest_formats::NAME).then(|| Status {
         ended: v["ended"].as_bool().unwrap_or(false), suite: text(&v, "suite"), test: text(&v, "test"), action: text(&v, "action"),
         action_seconds: v["action_seconds"].as_f64().unwrap_or(0.0), total_seconds: v["total_seconds"].as_f64().unwrap_or(0.0),
         number: count("number"), total: count("total"), passed: count("passed"), failed: count("failed"),
@@ -216,7 +219,7 @@ fn collect(from: impl std::io::Read, lines: &Mutex<Vec<String>>) {
 }
 
 /// The runner of a folder, or a script with its name that does the same.
-fn program(folder: &Path) -> Result<Command, String> {
+pub(crate) fn program(folder: &Path) -> Result<Command, String> {
     let file = |extension: &str| Some(folder.join(format!("runner.{extension}"))).filter(|f| f.is_file());
     if let Some(exe) = file("exe") {
         return Ok(Command::new(exe));
@@ -265,6 +268,11 @@ impl Run {
 
     pub fn output(&self) -> Vec<String> {
         self.output.lock().unwrap().clone()
+    }
+
+    /// Where its status is, when it is not in the usual port.
+    pub fn port(&self) -> Option<u16> {
+        self.output.lock().unwrap().iter().find_map(|l| l.strip_prefix(ELSEWHERE)?.split(' ').next()?.parse().ok())
     }
 
     /// Whether the launcher has found the way clear and begun.
@@ -324,10 +332,17 @@ pub fn open_program(settings: &Settings, project: &Path, name: &str) -> Result<s
     Ok(answer)
 }
 
-/// Numbers of the processes of a program, with its extension or without it.
+/// Numbers of the processes of a program, with its extension or without it. Several programs may be called alike, as all those that are opened with
+/// `java.exe`: when only some of them have windows that are seen, those are the ones.
 pub fn processes_of(name: &str) -> Vec<u32> {
     let plain = |n: &str| n.to_lowercase().trim_end_matches(".exe").to_string();
-    processes().into_iter().filter(|p| plain(&p.1) == plain(name)).map(|p| p.0).collect()
+    let all: Vec<u32> = processes().into_iter().filter(|p| plain(&p.1) == plain(name)).map(|p| p.0).collect();
+    if all.len() < 2 {
+        return all;
+    }
+    let seen = crate::processes::with_windows();
+    let some: Vec<u32> = all.iter().copied().filter(|p| seen.contains(p)).collect();
+    if some.is_empty() { all } else { some }
 }
 
 /// Every process: number and name.

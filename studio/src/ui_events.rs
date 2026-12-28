@@ -85,8 +85,9 @@ impl Studio {
         let Some((_, _, controls, routines)) = &self.answers.read else { return };
         // Those of other things that TestComplete can have here are only shown.
         let names = events::names(controls);
-        heading(ui, icon::ACT, look().accent, "Events", modified, |ui| {
-            ui.label(RichText::new(plan_ui::count(names.len(), t!("event"), t!("events"))).color(look().dim));
+        let count = plan_ui::count(names.len(), t!("event"), t!("events"));
+        heading(ui, icon::ACT, look().accent, "Events", modified, &count, |ui| {
+            beside(ui, &count, look().dim);
         });
         ui.label(RichText::new(t!("While the project runs, the test or the routine of each event is called when it happens. It can change what goes to the log, or keep it out")).color(look().dim));
         ui.add_space(8.0);
@@ -189,11 +190,11 @@ impl Studio {
                 }
             }
         });
-        if add && self.commit() {
+        if add && self.set_aside() {
             self.ask_events(p);
             return;
         }
-        let Some((event, what)) = todo.filter(|_| self.commit()) else { return };
+        let Some((event, what)) = todo.filter(|_| self.set_aside()) else { return };
         self.message = None;
         let done = match what {
             Do::By(by) => self.session.answer(p, &event, Some(&by)),

@@ -139,3 +139,32 @@ fn the_program_is_the_one_that_the_projects_open() {
     assert_eq!(program(&["Tested.exe"], &[], forced), "Forced");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_project_has_scripts_of_its_language() {
+    use openguitest_studio::languages::Language;
+    let dir = std::env::temp_dir().join(format!("openguitest-language-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::new(Settings::default());
+    let suite = s.create_suite(Some(&dir), "S", &[]).unwrap();
+    let project = dir.join("S").join("S.mds");
+    for (language, name, begins) in [(None, "A.sd", "procedure"), (Some(Language::JavaScript), "B.js", "function"), (Some(Language::JScript), "C.sj", "function"), (Some(Language::VBScript), "D.svb", "Sub"), (Some(Language::Python), "E.py", "def")] {
+        // The project is changed by hand: here they are made of DelphiScript.
+        let text = std::fs::read_to_string(&project).unwrap();
+        let at = text.find("<config language=\"").unwrap() + 18;
+        std::fs::write(&project, format!("{}{}{}", &text[..at], Language::id(language), &text[at + 38..])).unwrap();
+        s.open_suite(&suite).unwrap();
+        assert_eq!(s.suite.as_ref().unwrap().projects[0].language, language);
+        let file = s.create_script(0, &name[..1], &dir.join("S").join("Script"), None).unwrap();
+        assert!(file.ends_with(name) && s.script_text(&file).unwrap().trim_start_matches('\u{feff}').starts_with(begins), "{}", file.display());
+        let test = s.create_test(0, &format!("T{}", &name[..1]), &dir.join("S").join("KeywordTests"), None, None).unwrap();
+        s.insert_steps(&test, &[], 0, &openguitest_studio::steps::create("message", &Default::default()).unwrap()).unwrap();
+        s.save_all().map_err(|_| "not saved").unwrap();
+        let written = std::fs::read_to_string(&test).unwrap();
+        assert!(written.contains(Language::id(language)) && (language.is_none() || !written.contains(Language::id(None))), "{written}");
+    }
+    // One of another language does not go in.
+    std::fs::write(dir.join("Loose.sj"), "function x() {}").unwrap();
+    assert!(s.add_part(0, openguitest_studio::suite::ListKind::Scripts, &dir.join("Loose.sj")).unwrap_err().contains("JScript"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

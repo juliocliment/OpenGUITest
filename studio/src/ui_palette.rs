@@ -107,7 +107,7 @@ impl Studio {
                 ui.label(RichText::new(t!("Nothing is called that")).color(look().dim));
             }
         });
-        if let Some(a) = add.filter(|_| self.commit()) {
+        if let Some(a) = add.filter(|_| self.set_aside()) {
             self.run(ui.ctx(), a);
         }
     }
@@ -145,7 +145,7 @@ impl Studio {
             return;
         }
         self.adding = None;
-        let Some((parent, index, ..)) = target.filter(|_| self.commit()) else { return };
+        let Some((parent, index, ..)) = target.filter(|_| self.set_aside()) else { return };
         // What it takes from the others is from the one above.
         self.anchor = None;
         self.step = if index > 0 { Some([&parent[..], &[index - 1]].concat()) } else { Some(parent.clone()).filter(|p| !p.is_empty()) };

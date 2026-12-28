@@ -77,6 +77,7 @@ impl Studio {
         let program = program.strip_suffix(".exe").unwrap_or(&program);
         let outside = f.control.mapped.is_some();
         let one = |(n, class): (&&str, &&str)| match class.strip_prefix("Window:") {
+            None if class.starts_with("JavaFX:") => mapping::Control { class: class.to_string(), name: n.to_string() }.in_javafx().map(|j| format!(".{j}")),
             Some(class) => Some(format!(".Window('{class}', '{n}')")),
             // Those without a name are left out of what is written, except in Delphi, where there would be no way to get to it.
             None if n.is_empty() => outside.then(String::new),
@@ -284,6 +285,8 @@ impl Studio {
         let builder = if std::env::var_os("OPENGUITEST_STUDIO_BACKGROUND").is_some() { builder.with_active(false) } else { builder.with_always_on_top() };
         let id = egui::ViewportId::from_hash_of("spy");
         let close = ctx.show_viewport_immediate(id, builder, |ui, _| {
+            #[cfg(not(test))]
+            theme::title_bar();
             egui::CentralPanel::no_frame().frame(Frame::new().fill(look().back).inner_margin(Margin::same(12))).show(ui, |ui| self.spy_view(ui));
             ui.ctx().input(|i| i.viewport().close_requested())
         });

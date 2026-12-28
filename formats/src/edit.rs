@@ -827,6 +827,11 @@ pub fn retype_item_parameter(project: &Doc, key: &str, name: &str, kind: Type) -
         let local = escape(n.attribute("localVarName").unwrap_or(""));
         let value = converted(n.attribute("value").unwrap_or(""), kind);
         let written = match kind {
+            // One that takes a variable goes on with it.
+            _ if !local.is_empty() => {
+                let number = match kind { Type::Int => 0, Type::Text => 1, Type::Bool => 2, Type::Float => 3 };
+                format!(" type=\"{number}\" localVarName=\"{local}\" localVarLevel=\"{}\" value=\"\"", n.attribute("localVarLevel").unwrap_or("1"))
+            }
             Type::Text => format!(" type=\"1\" localVarName=\"{local}\" value=\"{}\"", escape(&value)),
             Type::Int => format!(" type=\"0\" localVarName=\"{local}\" value=\"{value}\""),
             Type::Bool => format!(" type=\"2\" localVarName=\"{local}\" value=\"{value}\""),
