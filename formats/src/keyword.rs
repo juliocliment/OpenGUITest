@@ -533,6 +533,7 @@ pub enum Kind {
     Load,
     Save,
     CompareFiles,
+    ComparePictures,
     /// An HTTP request.
     Request,
     CounterStart,
@@ -544,6 +545,9 @@ pub enum Kind {
     ExcelWrite,
     ExcelRow,
     CheckExcel(String),
+    /// The text of a PDF, and the comparison of it with that of another one.
+    PdfText,
+    CheckPdf(String),
     Message(u8),
     PushFolder,
     PopFolder,
@@ -564,7 +568,9 @@ pub enum Kind {
     /// What is done when something goes wrong inside the `Try`, that goes no further.
     Catch,
     Finally,
-    Indicator,
+    /// The text of the indicator is another one, or the one that there was before.
+    PushIndicator,
+    PopIndicator,
     /// Kept and shown, but not understood.
     Unknown(String),
 }
@@ -939,6 +945,9 @@ fn step(n: Node, offset: usize) -> Step {
         "51174C35" => Kind::ExcelWrite,
         "9D363D3E" => Kind::ExcelRow,
         "75CEBD0F" => Kind::CheckExcel(attr("Checkpoint")),
+        "68CC7043" => Kind::PdfText,
+        "B7781ED9" => Kind::ComparePictures,
+        "05071558" => Kind::CheckPdf(attr("Checkpoint")),
         "FDA9DF5F" => Kind::CheckXml(attr("Checkpoint")),
         "BFB3C418" => Kind::Message(attr("MessageType").parse().unwrap_or(0)),
         "28D3E73B" => Kind::PushFolder,
@@ -952,7 +961,8 @@ fn step(n: Node, offset: usize) -> Step {
         "457A3880" => Kind::Try,
         "DA0842B1" => Kind::Catch,
         "4B9A062D" => Kind::Finally,
-        "B4307B61" => Kind::Indicator,
+        "B4307B61" => Kind::PushIndicator,
+        "ACACF149" => Kind::PopIndicator,
         "1C967ED8" => Kind::FindObject { action: attr("Action"), property: data.has_attribute("InvokeKind") },
         "FB11A755" => Kind::Screenshot,
         // Those of a plug-in are said by its name.
@@ -979,7 +989,7 @@ fn step(n: Node, offset: usize) -> Step {
                 fields.extend(all.into_iter().filter_map(|(a, format)| Field::attribute(records, offset, a, a, format)));
             }
         }
-        Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) => fields.extend(own("Checkpoint", "Checkpoint", Format::Text)),
+        Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) => fields.extend(own("Checkpoint", "Checkpoint", Format::Text)),
         Kind::RunApp(_) => {
             let mut app = own("TestedApp", "TestedApp", Format::Text);
             if let Some(f) = &mut app {

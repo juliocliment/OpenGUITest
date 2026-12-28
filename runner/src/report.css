@@ -14,6 +14,8 @@ nav a:hover{text-decoration:none;background:var(--on)}
 .details{display:none}
 body:has(.log:target) .summary{display:none}
 body:has(.log:target) .details{display:flex}
+body:not(:has(main)) .details{display:flex}
+body:not(:has(main)):not(:has(.log:target)) .log:first-child{display:block}
 @supports not selector(:has(a)){.details{display:flex}}
 .sum{display:flex;gap:28px;align-items:center;margin-bottom:20px}
 .sum svg{width:112px;height:112px;flex:none}

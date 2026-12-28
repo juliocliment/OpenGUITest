@@ -27,6 +27,14 @@ pub fn choose_any(title: &str, folder: Option<&Path>) -> Option<PathBuf> {
     choose(title, t!("All the files\0*.*\0"), folder)
 }
 
+pub fn choose_workbook(title: &str, folder: Option<&Path>) -> Option<PathBuf> {
+    choose(title, t!("Excel (*.xlsx, *.xls)\0*.xlsx;*.xlsm;*.xls\0All\0*.*\0"), folder)
+}
+
+pub fn choose_pdf(title: &str, folder: Option<&Path>) -> Option<PathBuf> {
+    choose(title, "PDF (*.pdf)\0*.pdf\0", folder)
+}
+
 pub fn choose_log(folder: Option<&Path>) -> Option<PathBuf> {
     choose(t!("Open the log of a run"), t!("Logs (junit.xml, Description.tcLog)\0junit.xml;*.tcLog\0All\0*.*\0"), folder)
 }

@@ -263,6 +263,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn click_menu(rt: &Runtime, o: &Rc<dyn Object>, args: &[Value]) -> Res<Value>`: `PopupMenu.Click('A|B|C')` of a control.
 - `struct Region`: Part of a control: `Regions.CreateRegionInfo(control, x, y, width, height, mouse)`.
 - `fn log_picture(rt: &Runtime, what: &Value, text: String, detail: String) -> Res<Value>`: `Log.Picture`: what is given may be a picture, or something that can be seen.
+- `fn seen(rt: &Runtime, o: &Rc<dyn Object>) -> Res<crate::screen::Picture>`: What is seen of a control, or of all the screens.
 - `fn picture_of(rt: &Runtime, o: &Rc<dyn Object>) -> Res<crate::screen::Picture>`: How a control, or a part of it, is seen now.
 - `fn contents(rt: &Runtime, o: &Rc<dyn Object>) -> Value`: What a control says when it is used as a value: its text, or its items separated by '|'. Nothing when it does not exist.
 - `struct AliasRoot`: `Aliases`.
@@ -406,6 +407,7 @@ OLE dates (days since 1899-12-30) without external libraries.
 - `fn add_months(date: f64, months: i64) -> f64`
 - `fn now() -> f64`: Local time.
 - `fn iso(date: f64) -> String`: `2026-12-25T10:53:31`
+- `fn iso_here(date: f64) -> String`: The same with its thousandths and how far this computer is from the universal time: `2026-12-25T10:53:31.250+01:00`
 - `fn format_default(date: f64) -> String`
 - `fn parse(text: &str) -> Option<f64>`: `dd/mm/yyyy [hh:mm[:ss]]` or `yyyy-mm-dd ...`.
 - `fn format(date: f64, pattern: &str) -> String`: strftime-like patterns of `aqConvert.DateTimeToFormatStr`.
@@ -695,6 +697,13 @@ It is the only thing that can be asked of them from another thread.
 - `fn soon()`: The run is over, and nothing answers to the scripts any more: one that catches its errors and does not end is cut.
 - `fn was_cut() -> bool`: Whether something has been cut, once.
 
+## machine.rs
+
+What `Sys` says of the computer: its name, who uses it, its Windows and how busy it is.
+
+- `fn sys(name: &str) -> Option<Value>`
+- `fn desktop(name: &str) -> Option<Value>`
+
 ## main.rs
 
 Runs TestComplete suites against the program without TestComplete or TestExecute.
@@ -716,25 +725,32 @@ It works without any script, because Jenkins and others do not run those of the 
 follows what is in a file apart, and for the same reason nothing has a style of its own.
 
 - `fn style(tests: usize) -> String`: The style of a page with so many tests: the one that is seen is marked in the tree.
+- `fn without_summary(page: String) -> String`: Only the tree and the logs, as with `/NoSummary`.
 - `fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, about: &str) -> String`: The page of a run. `about` is how it was run.
 
 ## pdf.rs
 
-Text of a PDF, page by page, and what the scripts ask for it: `PDF.ConvertToText`, and the classes of PDFBox that reach through `JavaClasses`.
-Two documents made in the same way give the same text: it is for comparing them, and for looking for something in them.
+What the scripts ask for of a PDF: `PDF.ConvertToText`, and the classes of PDFBox that reach through `JavaClasses`. It is read in `openguitest_formats::pdf`.
 
-- `struct Pdf`
+- `fn java(name: &str) -> Res<Value>`: `JavaClasses.<package>`.
+- `fn content(rt: &Runtime, file: &str) -> Res<openguitest_formats::pdf::Content>`: The texts of a PDF, for `PDF.ConvertToText` and the steps. One that cannot be read ends the test.
 
-**`Pdf`**
+## pictures.rs
 
-- `fn open(path: &Path) -> Result<Pdf, String>`
-- `fn len(&self) -> usize`
-- `fn text(&self, page: usize, paragraph: &str) -> String`: Text of a page, from 0. `paragraph`, what goes after each one, besides its new line.
+Pictures in the scripts and in the steps: those that are taken, those of a file, and how two of them are compared. What each thing gives was seen in
+TestComplete 15.86 (28/12/2026).
+
+- `struct Taken(pub RefCell<Rc<Picture>>)`: A picture that a script has, `Utils.Picture` or taken from the screen.
+
+**`Taken`**
+
+- `fn new(p: Picture) -> Value`
 
 **In the file**
 
-- `fn java(name: &str) -> Res<Value>`: `JavaClasses.<package>`.
-- `fn convert(rt: &Runtime, file: &str) -> Res<Value>`: `PDF.ConvertToText(file)`.
+- `fn utils(name: &str) -> Option<Res<Value>>`: `Utils`: each time, a new one.
+- `fn given(rt: &Runtime, v: &Value) -> Res<Option<Rc<Picture>>>`: The picture that something is: one that has been taken, a control as it is seen now, the name of one of `Regions` or a file. Nothing when it is not there.
+- `fn compare(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Compare Pictures`, and `Regions.Compare`: the two pictures, whether the first colour is transparent, whether the mouse is in them, whether the difference is shown, how many pixels may be different, and how it is said: not at all, or as a message, a warning or an error.
 
 ## process.rs
 
@@ -814,6 +830,7 @@ used, and only what is not turned off.
 - `fn empty() -> Project`: Without anything, for what does not need a project.
 - `fn load(path: &Path) -> P<Project>`
 - `fn runnable(&self) -> Vec<(String, &TestItem)>`: Runnable items in order, with the names of their groups.
+- `fn group_limits(&self) -> Vec<Vec<(usize, u64)>>`: The groups with a longest time that contain each of those of `runnable`, in the same order: which one, and its minutes.
 - `fn source(&self, moniker: &str) -> crate::report::Source`: What a test item runs: a keyword test, or a routine of a unit. What a test is, as TestComplete says it in its logs.
 - `fn target(&self, moniker: &str) -> Option<Target>`
 
@@ -827,6 +844,7 @@ The scripts of Python, with the one that is installed in the computer, in a proc
 its standard input and output.
 
 - `struct Python`
+- `fn registry(root: HKEY, path: &str, name: &str) -> Option<String>`: A text of the registry.
 - `fn call(rt: &Runtime, routine: &Routine, args: &[Value]) -> Res<Value>`: Runs a routine of a unit.
 - `fn eval(rt: &Runtime, text: &str, whole: bool) -> Res<Value>`: What some code of a keyword test gives. It sees all the units of the project by their names.
 - `fn variable(rt: &Runtime, unit: &str, name: &str, value: Option<&Value>) -> Res<Value>`: A variable of a unit, or another value for it.
@@ -888,6 +906,7 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 **`Log`**
 
 - `fn new(quiet: bool) -> Log`
+- `fn point_out(&self, change: impl FnOnce(&mut Vec<String>)) -> crate::value::Value`: Changes the texts of the indicator, that the status window shows.
 - `fn keep_pictures(&self, when: Pictures, folder: &Path)`: When there are pictures, and the folder of the results.
 - `fn drop_pictures(&self, folder: &Path)`: Removes the pictures of this run, and nothing else that there may be in their folder.
 - `fn as_testcomplete(&self, said: impl FnOnce() -> Option<String>)`: How TestComplete says what comes next, when its log is written.
@@ -900,6 +919,7 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `fn add(&self, level: Level, text: impl Into<String>, detail: impl Into<String>)`
 - `fn add_table(&self, text: String, table: Option<String>)`: An error of a table, with what the control had when it is known.
 - `fn add_picture(&self, text: String, detail: String, picture: &crate::screen::Picture) -> String`: A message with a picture that the test gives. It is kept whatever pictures there are of the run. Says where its file is, or nothing when this run keeps none.
+- `fn add_picture_as(&self, level: Level, text: String, detail: String, picture: &crate::screen::Picture) -> String`
 - `fn place_of(&self, source: &Path) -> Option<(String, PathBuf)>`: Where the next file of the test would be kept, from the folder of the results and whole; nothing when this run keeps none.
 - `fn add_link(&self, text: String, detail: String, link: Option<Link>)`: A message that points to something.
 - `fn late(&self) -> bool`: Whether the test in progress, or the whole run, has gone over its longest time.
@@ -915,9 +935,11 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 
 **In the file**
 
-- `fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> Vec<(String, Vec<u8>)>`: The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
+- `fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path, summed: bool) -> Vec<(String, Vec<u8>)>`: The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
+- `fn web_archive(files: &[(String, Vec<u8>)]) -> String`: A page and what it needs in a single file, as mail does it. The first one is the page.
 - `fn esc(s: &str) -> String`: Escaped for HTML and XML. Control characters are not valid XML.
 - `fn steps(list: &[(String, Vec<usize>)], first: usize, level: &str, then: &str) -> String`: `Outer 2/0 > Inner 4`: for programs, from 0 and with "/"; for people, from 1 and with ".".
+- `fn short(results: &[TestResult], title: &str) -> String`: The summary that TestComplete makes with `/ExportSummary`: JUnit, with each project apart and only the errors. The tests that did not run are not in it.
 - `fn address(to: &str) -> Option<String>`: What a page can open: an address, or a file by its whole path. Anything else is only said.
 
 ## runtime.rs
@@ -987,6 +1009,7 @@ Pictures of the program's windows, even when other programs cover them.
 - `fn load(path: &std::path::Path) -> Result<Picture, String>`: A stored picture, without its transparency.
 - `fn picture(pid: u32) -> Option<Vec<u8>>`
 - `fn capture(pid: u32) -> Option<Picture>`: All the windows of the process, one over another as they are on the screen.
+- `fn real<T>(f: impl FnOnce() -> T) -> T`: With the real pixels of each screen, and not those that Windows says to who does not know their scale.
 - `fn desktop() -> Option<Picture>`: All that is on the screens, of any program. Nothing when Windows does not let it be seen, as with the session locked.
 
 ## secret.rs
@@ -1089,6 +1112,7 @@ Steps that only need their values: files, HTTP requests, counters of time and Ex
 15.86 did (27/12/2026): those that give something end the test, unless a `Try` catches it, and the others leave an error and `False`.
 
 - `fn run(rt: &Runtime, what: &Kind, args: Vec<(&str, Value)>) -> Res<Value>`: What the step leaves for the next one.
+- `fn base64(bytes: &[u8]) -> String`
 
 ## tclog.rs
 
@@ -1097,9 +1121,10 @@ The log as TestComplete keeps it, in the `Log` folder of the suite (`Keeper`), s
 same way; and those that the TestComplete/TestExecute plugin of Jenkins reads (versions 14.10 and later):
   .tclogx  a ZIP with `Description.tcLog`, the totals, and `Summary.dat`, the projects and tests
   .htmlx   a ZIP with the page it shows, `index.htm`, and its pictures
+  .mht     the same page and its pictures, in a single file that a browser opens
 ```
 
-- `fn export(log: &Log, title: &str, file: &Path, folder: &Path) -> Result<(), String>`: `folder` is that of the results, with the pictures.
+- `fn export(log: &Log, title: &str, file: &Path, folder: &Path, summed: bool) -> Result<(), String>`: `folder` is that of the results, with the pictures.
 - `fn stamp(date: f64) -> String`: Folder of a run, as TestComplete calls it: `25_12_2026_15_38_36_751`.
 - `struct Keeper`: Writes a run in the `Log` folder of a suite while it goes on, and in the list that TestComplete shows.
 

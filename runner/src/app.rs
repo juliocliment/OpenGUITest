@@ -3,6 +3,7 @@
 //! program is made, in `vcl.rs` (Delphi). Another kind of program needs its own file like that one, another
 //! `Place` and, if it is not enough with what Windows tells, its own agent.
 
+use crate::pictures::Taken;
 use crate::absent::{goes_on, lost};
 use crate::agent::{Agent, Trouble, Val};
 use crate::host::matches_pattern;
@@ -991,32 +992,17 @@ impl Object for Region {
     }
 }
 
-/// A picture that a script has taken.
-struct Taken(crate::screen::Picture);
-
-impl Object for Taken {
-    fn describe(&self) -> String {
-        format!("picture of {}×{}", self.0.width, self.0.height)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
-        fail(format!("'{name}' is not implemented for a picture"))
-    }
-}
-
 /// `Picture(x, y, width, height)` of a control or of the desktop: all of it, or that part.
 fn part_of(all: crate::screen::Picture, a: &[Value]) -> Res<Value> {
     let n = |i: usize| a.get(i).map_or(Ok(0), Value::to_int);
     let (x, y, width, height) = (n(0)?, n(1)?, n(2)?, n(3)?);
     if x <= 0 && y <= 0 && width <= 0 && height <= 0 {
-        return Ok(Value::obj(Taken(all)));
+        return Ok(Taken::new(all));
     }
     let (x, y) = (x.max(0), y.max(0));
     let long = |given: i64, whole: usize, from: i64| if given > 0 { given } else { whole as i64 - from }.max(0) as usize;
     let part = all.part(all.left + x as i32, all.top + y as i32, long(width, all.width, x), long(height, all.height, y));
-    part.filter(|p| p.width > 0 && p.height > 0).map(|p| Value::obj(Taken(p))).ok_or_else(|| Flow::Error("the area is outside the picture".into()))
+    part.filter(|p| p.width > 0 && p.height > 0).map(Taken::new).ok_or_else(|| Flow::Error("the area is outside the picture".into()))
 }
 
 fn of_desktop(rt: &Runtime) -> Res<crate::screen::Picture> {
@@ -1026,16 +1012,16 @@ fn of_desktop(rt: &Runtime) -> Res<crate::screen::Picture> {
 
 /// `Log.Picture`: what is given may be a picture, or something that can be seen.
 pub fn log_picture(rt: &Runtime, what: &Value, text: String, detail: String) -> Res<Value> {
-    let Value::Obj(o) = what else { return fail("Log.Picture needs a picture, a control or Sys.Desktop") };
-    let any = o.as_any();
-    let made;
-    let picture = if let Some(t) = any.downcast_ref::<Taken>() {
-        &t.0
-    } else {
-        made = if any.is::<Desktop>() { of_desktop(rt)? } else { picture_of(rt, o)? };
-        &made
-    };
-    Ok(Value::str(rt.note_picture(text, detail, picture)))
+    if !matches!(what, Value::Obj(_)) {
+        return fail("Log.Picture needs a picture, a control or Sys.Desktop");
+    }
+    let picture = crate::pictures::given(rt, what)?.ok_or_else(|| Flow::Error("Log.Picture needs a picture".into()))?;
+    Ok(Value::str(rt.note_picture(text, detail, &picture)))
+}
+
+/// What is seen of a control, or of all the screens.
+pub fn seen(rt: &Runtime, o: &Rc<dyn Object>) -> Res<crate::screen::Picture> {
+    if o.as_any().is::<Desktop>() { of_desktop(rt) } else { picture_of(rt, o) }
 }
 
 /// How a control, or a part of it, is seen now.
@@ -2578,6 +2564,7 @@ pub fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
         }
         "refresh" => Ok(Value::Empty),
         "oleobject" => crate::host::ole_object(rt, &arg(0)),
+        "osinfo" | "hostname" | "username" | "domainname" | "cpuusage" | "memusage" | "name" | "fullname" => Ok(crate::machine::sys(name).unwrap_or(Value::Empty)),
         // `Sys.Program`, besides `Sys.Process('Program')`.
         own if rt.project.map.process(own).is_some() || process::find(own).is_some() => Ok(Value::obj(Process::named(own))),
         _ => return None,
@@ -2599,6 +2586,9 @@ impl Object for Desktop {
         }
         if name.eq_ignore_ascii_case("picture") {
             return part_of(of_desktop(rt)?, a);
+        }
+        if let Some(v) = crate::machine::desktop(&name.to_ascii_lowercase()) {
+            return Ok(v);
         }
         Ok(Value::Empty)
     }

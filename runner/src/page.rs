@@ -108,6 +108,15 @@ impl<'a> Branch<'a> {
     }
 }
 
+/// Only the tree and the logs, as with `/NoSummary`.
+pub fn without_summary(page: String) -> String {
+    let page = page.replacen("<a href=\"#summary\">Summary</a>", "", 1);
+    match (page.find("<main class=\"summary\""), page.find("</main>\n")) {
+        (Some(a), Some(b)) => format!("{}{}", &page[..a], &page[b + "</main>\n".len()..]),
+        _ => page,
+    }
+}
+
 /// The page of a run. `about` is how it was run.
 pub fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, about: &str) -> String {
     let count = |h: &str| results.iter().filter(|r| how(r) == h).count();
@@ -262,6 +271,8 @@ mod tests {
         // The folders with the error are open, and both close before what goes after them.
         assert!(page.contains("</div></details></div></details><div class=\"r Message leaf\"") && count("<details open><summary><div class=\"r Folder") == 2);
         assert_eq!((page.matches("href=\"#t0\"").count(), html(&[], &[], "x", "").contains("Tests run: <b>0</b>")), (4, true));
+        let bare = without_summary(page.clone());
+        assert!(!bare.contains("Test Execution Summary") && !bare.contains("#summary") && bare.contains("<header>") && bare.contains("id=\"t0\""));
         // The picture of the colours goes all around once.
         assert!(pie(&[(1, "a"), (1, "b")]).contains("stroke-dasharray=\"25.000 50\" stroke-dashoffset=\"-25.000\""));
     }

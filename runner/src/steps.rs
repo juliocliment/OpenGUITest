@@ -19,6 +19,7 @@ pub fn run(rt: &Runtime, what: &Kind, args: Vec<(&str, Value)>) -> Res<Value> {
         Kind::Load => load(rt, &of("FileName").text(), of("Encoding").to_int().unwrap_or(0)),
         Kind::Save => save(rt, &of("FileName").text(), &of("Content"), of("Encoding").to_int().unwrap_or(0)),
         Kind::CompareFiles => crate::keyword::compare_files(rt, &["File1", "File2", "HashValue", "ReportDifference", "MessageType"].map(of)),
+        Kind::ComparePictures => crate::pictures::compare(rt, &["Picture1", "Picture2", "Transparent", "Mouse", "ReportDifference", "PixelTolerance", "MessageType"].map(of)),
         Kind::Request => request(rt, &args),
         Kind::CounterStart => counter(rt, "start", &[of("CounterName"), of("WarnIfExists")]),
         Kind::CounterCheck => counter(rt, "check", &[of("MaxExecTime"), of("OperationName"), of("CounterName")]),
@@ -27,10 +28,12 @@ pub fn run(rt: &Runtime, what: &Kind, args: Vec<(&str, Value)>) -> Res<Value> {
         Kind::ExcelWrite => write_cell(rt, &of("FileName").text(), &of("Cell").text(), of("Value")),
         Kind::ExcelRow => add_row(rt, &of("FileName").text(), &of("Sheet").text(), &args),
         Kind::CheckExcel(name) => check(rt, name, &of("FileName").text()),
+        Kind::PdfText => crate::pdf::content(rt, &of("PathToPDF").text()).map(|c| Value::str(c.text())),
+        Kind::CheckPdf(name) => check_pdf(rt, name, &of("FileName").text()),
         _ => fail("it is not one of these steps"),
     };
     match done {
-        Err(Flow::Error(m)) if !matches!(what, Kind::Load | Kind::ExcelRead) => {
+        Err(Flow::Error(m)) if !matches!(what, Kind::Load | Kind::ExcelRead | Kind::PdfText | Kind::CheckPdf(_)) => {
             rt.note(Level::Error, m, "");
             Ok(if matches!(what, Kind::Request | Kind::CounterValue) { Value::Empty } else { Value::Bool(false) })
         }
@@ -80,7 +83,7 @@ fn save(rt: &Runtime, path: &str, content: &Value, encoding: i64) -> Res<Value> 
     Ok(Value::Bool(true))
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub fn base64(bytes: &[u8]) -> String {
     const ALL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     bytes.chunks(3).flat_map(|c| {
         let n = c.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - c.len()));
@@ -157,5 +160,20 @@ fn check(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
     let more = if found.len() > 10 { format!("; and {} more", found.len() - 10) } else { String::new() };
     rt.log.as_testcomplete(|| Some(format!("The Excel '{name}' check failed. See Details for additional information.")));
     rt.note(Level::Error, format!("Excel {name}: it is not the same: {}{more}", found.iter().take(10).cloned().collect::<Vec<_>>().join("; ")), found.iter().take(200).cloned().collect::<Vec<_>>().join("\n"));
+    Ok(Value::Bool(false))
+}
+
+/// The text of a PDF with the one that is kept: each part of it, and where it is. A file that is not a PDF ends the test, as in TestComplete.
+fn check_pdf(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
+    let stored = rt.project.pictures.get(&name.to_lowercase()).ok_or_else(|| Flow::Error(format!("PDF {name}: it is not in the project")))?;
+    let kept = openguitest_formats::xml::read_text(stored).ok().and_then(|t| openguitest_formats::pdf::Content::read(&t)).ok_or_else(|| Flow::Error(format!("PDF {name}: {} does not keep the text of a PDF", stored.display())))?;
+    let found = kept.differences(&crate::pdf::content(rt, path)?);
+    rt.log.as_testcomplete(|| Some(crate::said::stored("PDF", name, found.is_empty())));
+    if found.is_empty() {
+        rt.note(Level::Checkpoint, format!("PDF {name}: right"), "");
+        return Ok(Value::Bool(true));
+    }
+    let more = if found.len() > 10 { format!("; and {} more", found.len() - 10) } else { String::new() };
+    rt.note(Level::Error, format!("PDF {name}: it is not the same: {}{more}", found.iter().take(10).cloned().collect::<Vec<_>>().join("; ")), found.iter().take(200).cloned().collect::<Vec<_>>().join("\n"));
     Ok(Value::Bool(false))
 }

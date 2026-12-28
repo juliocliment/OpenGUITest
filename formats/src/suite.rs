@@ -40,6 +40,8 @@ pub struct Project {
     pub enabled_field: Option<Field>,
     /// Whether the suite stops when it fails, for TestComplete.
     pub stops_field: Option<Field>,
+    /// Its longest time in the suite, in minutes.
+    pub limit_field: Option<Field>,
     pub items: Vec<TestItem>,
     pub variables: Vec<Declared>,
     pub properties: Vec<Property>,
@@ -117,6 +119,7 @@ pub struct TestItem {
     pub case: bool,
     /// Its longest time, in minutes; 0, without it.
     pub timeout: u64,
+    pub limit: Option<Field>,
     /// Test it runs, as TestComplete writes it.
     pub moniker: String,
     pub label: Option<Field>,
@@ -242,13 +245,13 @@ impl Suite {
         self.variables = variables(doc);
         let order = order(doc);
         let mut known = std::mem::take(&mut self.projects);
-        for Placed { path: file, enabled: field, stops, .. } in order {
+        for Placed { path: file, enabled: field, stops, limit, .. } in order {
             let enabled = field.as_ref().is_some_and(|f| f.value == "True");
             let mut p = match known.iter().position(|p| file_id(&p.path) == file_id(&file)) {
                 Some(i) => known.swap_remove(i),
                 None => Project::load(&file, enabled),
             };
-            (p.enabled, p.enabled_field, p.stops_field) = (enabled, field, stops);
+            (p.enabled, p.enabled_field, p.stops_field, p.limit_field) = (enabled, field, stops, limit);
             self.projects.push(p);
         }
     }
@@ -290,6 +293,7 @@ pub struct Placed {
     pub stops: Option<Field>,
     /// Its longest time, in minutes; 0, without it.
     pub timeout: u64,
+    pub limit: Option<Field>,
 }
 
 /// `timeout` of an entry: the longest that it can take.
@@ -304,7 +308,7 @@ pub fn order(doc: &Doc) -> Vec<Placed> {
             .filter_map(|c| Some((c.attribute("key")?, resolve(&doc.path, c.attribute("path")?)))).collect();
         root.descendants().filter(|n| n.has_tag_name("testItem")).filter_map(|n| {
             let field = |name: &str| Field::attribute(n, offset, name, name, Format::Bool);
-            Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError"), timeout: minutes(n) })
+            Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError"), timeout: minutes(n), limit: Field::attribute(n, offset, "timeout", "timeout", Format::Int) })
         }).collect()
     })
 }
@@ -400,6 +404,7 @@ fn test_items(parent: Node, offset: usize) -> Vec<TestItem> {
             group: n.attribute("group") == Some("True"),
             count: n.attribute("count").and_then(|c| c.parse().ok()).unwrap_or(1),
             timeout: minutes(n),
+            limit: Field::attribute(n, offset, "timeout", "timeout", Format::Int),
             case: n.attribute("testCase") != Some("False"),
             moniker: n.attribute("testMoniker").unwrap_or("").into(),
             label: Field::attribute(n, offset, "name", "name", Format::Text),
@@ -425,7 +430,7 @@ pub fn with_language(doc: &Doc, language: Option<crate::languages::Language>) ->
 
 impl Project {
     pub fn load(path: &Path, enabled: bool) -> Project {
-        let mut p = Project { name: stem(path), path: path.into(), language: None, enabled, enabled_field: None, stops_field: None, items: vec![], variables: vec![], properties: vec![], keywords: vec![], scripts: vec![], tables: vec![], maps: vec![], extras: vec![], lists: vec![], problems: vec![] };
+        let mut p = Project { name: stem(path), path: path.into(), language: None, enabled, enabled_field: None, stops_field: None, limit_field: None, items: vec![], variables: vec![], properties: vec![], keywords: vec![], scripts: vec![], tables: vec![], maps: vec![], extras: vec![], lists: vec![], problems: vec![] };
         match Doc::open(path) {
             Ok(doc) => {
                 p.items = items(&doc);

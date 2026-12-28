@@ -27,11 +27,11 @@ pub enum Category {
 pub fn category(kind: &Kind) -> Category {
     match kind {
         Kind::Action { .. } | Kind::Menu | Kind::RunApp(_) | Kind::Process { .. } | Kind::FindObject { .. } => Category::Action,
-        Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) | Kind::CompareFiles | Kind::CounterCheck => Category::Check,
+        Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) | Kind::CompareFiles | Kind::ComparePictures | Kind::CounterCheck => Category::Check,
         Kind::Script { .. } | Kind::Keyword(_) | Kind::Code => Category::Call,
         Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::DataLoop(_) | Kind::Label(_) | Kind::GoTo(_) | Kind::GroupTime | Kind::Stop | Kind::Return | Kind::Try | Kind::Catch | Kind::Finally => Category::Flow,
-        Kind::Comment | Kind::Group | Kind::Message(_) | Kind::PushFolder | Kind::PopFolder | Kind::Screenshot | Kind::LogAttributes | Kind::Indicator | Kind::Unknown(_) => Category::Note,
-        Kind::SetVariable(_) | Kind::Delay | Kind::Load | Kind::Save | Kind::Request | Kind::CounterStart | Kind::CounterValue | Kind::ExcelRead | Kind::ExcelWrite | Kind::ExcelRow => Category::Data,
+        Kind::Comment | Kind::Group | Kind::Message(_) | Kind::PushFolder | Kind::PopFolder | Kind::Screenshot | Kind::LogAttributes | Kind::PushIndicator | Kind::PopIndicator | Kind::Unknown(_) => Category::Note,
+        Kind::SetVariable(_) | Kind::Delay | Kind::Load | Kind::PdfText | Kind::Save | Kind::Request | Kind::CounterStart | Kind::CounterValue | Kind::ExcelRead | Kind::ExcelWrite | Kind::ExcelRow => Category::Data,
     }
 }
 
@@ -468,7 +468,9 @@ pub fn step(s: &Step) -> Vec<Part> {
             out
         },
         Kind::Load => vec![text(t!("Read the file ")), named(s, "FileName")],
+        Kind::PdfText => vec![text(t!("Read the text of the PDF ")), named(s, "PathToPDF")],
         Kind::Save => vec![text(t!("Write ")), named(s, "Content"), text(t!(" in the file ")), named(s, "FileName")],
+        Kind::ComparePictures => vec![text(t!("Compare the picture ")), named(s, "Picture1"), text(t!(" with ")), named(s, "Picture2")],
         Kind::CompareFiles => vec![text(t!("Compare the file ")), named(s, "File1"), text(t!(" with ")), named(s, "File2")],
         Kind::Request => vec![text(t!("Request ")), named(s, "Method"), text(" "), named(s, "URL")],
         Kind::CounterStart => vec![text(t!("Begin to count time in ")), named(s, "CounterName")],
@@ -479,6 +481,7 @@ pub fn step(s: &Step) -> Vec<Part> {
         Kind::ExcelWrite => vec![text(t!("Write ")), named(s, "Value"), text(t!(" in ")), named(s, "Cell"), text(t!(" of ")), named(s, "FileName")],
         Kind::ExcelRow => vec![text(t!("Add a row to ")), named(s, "FileName")],
         Kind::CheckExcel(name) => vec![text(t!("Compare with the Excel ")), Part::Code(name.clone())],
+        Kind::CheckPdf(name) => vec![text(t!("Compare the text of ")), named(s, "FileName"), text(t!(" with that of the PDF ")), Part::Code(name.clone())],
         Kind::Label(name) => vec![text(t!("Label ")), Part::Code(name.clone())],
         Kind::GoTo(name) => vec![text(t!("Go to the label ")), Part::Code(name.clone())],
         Kind::DataLoop(name) => {
@@ -505,7 +508,12 @@ pub fn step(s: &Step) -> Vec<Part> {
         },
         Kind::LogAttributes => vec![text(t!("From here on, the log in ")), text(look(s))],
         Kind::Finally => vec![text("Finally")],
-        Kind::Indicator => vec![text(t!("Change the text of the indicator"))],
+        Kind::PushIndicator => {
+            let mut out = vec![text(t!("Say in the indicator "))];
+            out.extend(coded_field(s, "Value"));
+            out
+        }
+        Kind::PopIndicator => vec![text(t!("Give back its previous text to the indicator"))],
         Kind::Unknown(id) => vec![text(tf!("Step that Studio does not know ({id})"; id = id))],
     }
 }
@@ -569,6 +577,7 @@ pub fn columns(s: &Step) -> Columns {
         Kind::For => Columns { item: word("For"), operation: coded_field(s, "Loop Variable"), value: range(s), whole: false },
         Kind::Load => of(coded_field(s, "FileName"), "Load from File", vec![]),
         Kind::Save => of(coded_field(s, "FileName"), "Save to File", coded_field(s, "Content")),
+        Kind::ComparePictures => of(coded_field(s, "Picture1"), "Compare Pictures", coded_field(s, "Picture2")),
         Kind::CompareFiles => of(coded_field(s, "File1"), "Compare Files", coded_field(s, "File2")),
         Kind::Request => of(coded_field(s, "URL"), "Send Request", coded_field(s, "Method")),
         Kind::CounterStart => of(coded_field(s, "CounterName"), "Performance - Start", vec![]),
@@ -579,6 +588,8 @@ pub fn columns(s: &Step) -> Columns {
         Kind::ExcelWrite => of(coded_field(s, "FileName"), "Excel - Write Value", { let mut v = coded_field(s, "Cell"); v.push(text(" := ")); v.extend(coded_field(s, "Value")); v }),
         Kind::ExcelRow => of(coded_field(s, "FileName"), "Excel - Add Row", coded_list(&s.fields.iter().filter(|f| f.name.starts_with("Column")).collect::<Vec<_>>())),
         Kind::CheckExcel(n) => of(name(n), "Excel Checkpoint", vec![]),
+        Kind::CheckPdf(n) => of(name(n), "PDF Checkpoint", coded_field(s, "FileName")),
+        Kind::PdfText => of(coded_field(s, "PathToPDF"), "PDF to Text", vec![]),
         Kind::Label(n) => of(word("Label"), "", name(n)),
         Kind::GoTo(n) => of(word("Go to Label"), "", name(n)),
         Kind::DataLoop(n) => of(name(n), "Data-Driven Loop", rows(s).map(|r| word(&r)).unwrap_or_default()),
@@ -625,7 +636,8 @@ pub fn columns(s: &Step) -> Columns {
         Kind::Process { name: n, action, .. } => of(name(n), if action.eq_ignore_ascii_case("Close") { "Close Process" } else { action }, vec![]),
         Kind::Stop => of(word("Stop Execution"), if s.field("CurrentTestOnly").is_some_and(|f| f.value == "True") { "Current test" } else { "All" }, coded_field(s, "ErrorMessage")),
         Kind::Return => of(word("Return"), "", first()),
-        Kind::Indicator => of(word("Indicator"), "", values()),
+        Kind::PushIndicator => of(word("Push Indicator Text"), "", first()),
+        Kind::PopIndicator => of(word("Pop Indicator Text"), "", vec![]),
     }
 }
 
@@ -673,9 +685,9 @@ pub fn label(s: &Step, f: &Field) -> String {
         "Operator" => t!("Comparison"),
         "Joint" => t!("What has to be met"),
         "Checkpoint" if matches!(s.kind, Kind::CheckPicture(_)) => t!("Picture"),
-        "Checkpoint" if matches!(s.kind, Kind::CheckFile(_) | Kind::CheckExcel(_)) => t!("File"),
-        "FileName" if !matches!(s.kind, Kind::CheckFile(_) | Kind::CheckExcel(_)) => t!("File"),
-        "MessageType" if s.kind == Kind::CompareFiles => t!("If they are different"),
+        "Checkpoint" if matches!(s.kind, Kind::CheckFile(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_)) => t!("File"),
+        "FileName" if !matches!(s.kind, Kind::CheckFile(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_)) => t!("File"),
+        "MessageType" if matches!(s.kind, Kind::CompareFiles | Kind::ComparePictures) => t!("If they are different"),
         "Encoding" => t!("Encoding"),
         "Content" => t!("What is written"),
         "File1" => t!("File, or its name in Files"),
@@ -691,6 +703,12 @@ pub fn label(s: &Step, f: &Field) -> String {
         "WarnIfExists" => t!("Warn if it is already running"),
         "MaxExecTime" => t!("Longest time (ms)"),
         "OperationName" => t!("Name in the log"),
+        "PathToPDF" => "PDF",
+        "Picture1" => t!("First picture"),
+        "Picture2" => t!("Second picture"),
+        "Transparent" => t!("Its first colour is transparent"),
+        "Mouse" => t!("With the mouse pointer"),
+        "PixelTolerance" => t!("Pixels that may be different"),
         "Cell" => t!("Cell, as Sheet1!B2"),
         "Sheet" => t!("Sheet"),
         "Checkpoint" if matches!(s.kind, Kind::CheckXml(_)) => "XML",

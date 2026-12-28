@@ -68,6 +68,11 @@ impl Object for Theirs {
 /// The properties of our own objects that are not done: the rest of what they have are methods.
 const PROPERTIES: &[&str] = &["listseparator", "quotesymbol", "enabled", "filename", "name", "path", "variables", "desktop", "currentdriver", "drives", "currenttestcase", "variablecount", "timeout"];
 
+fn property(object: &str, name: &str) -> bool {
+    let same = |n: &str| object.eq_ignore_ascii_case(n);
+    PROPERTIES.contains(&name.to_lowercase().as_str()) || same("aqHttpStatusCode") || same("Utils") || same("Sys") && ["hostname", "username", "domainname", "osinfo", "cpuusage", "memusage", "fullname"].contains(&name.to_lowercase().as_str()) || same("Indicator") && name.eq_ignore_ascii_case("Text")
+}
+
 /// The programs of Python that there are, the ones to try first at the beginning. The one of TestComplete is only for TestComplete.
 fn installed() -> Vec<PathBuf> {
     let mut found: Vec<(bool, (u32, u32), PathBuf)> = Vec::new();
@@ -117,6 +122,11 @@ fn keys(root: HKEY, path: &str) -> Vec<String> {
     }
     let _ = unsafe { RegCloseKey(key) };
     out
+}
+
+/// A text of the registry.
+pub fn registry(root: HKEY, path: &str, name: &str) -> Option<String> {
+    text(root, path, name)
 }
 
 fn text(root: HKEY, path: &str, name: &str) -> Option<String> {
@@ -266,7 +276,7 @@ impl Python {
             "same" => Ok(Value::Bool(args.len() == 2 && args[0].same(&args[1]))),
             "method" => {
                 let o = object()?;
-                Ok(Value::Bool(host::is_global(&*o) && !PROPERTIES.contains(&of("name").to_lowercase().as_str()) && host::member_known(&o.describe(), of("name"))))
+                Ok(Value::Bool(host::is_global(&*o) && !property(&o.describe(), of("name")) && host::member_known(&o.describe(), of("name"))))
             }
             "function" => What::Globals { unit: String::new(), exact: true }.invoke(rt, Some(of("name")), &mut args.clone(), DISPATCH_METHOD),
             "stops" => {
@@ -538,6 +548,7 @@ mod tests {
         assert_eq!(ask("P.a + P.two()", false), Ok("3".into()));
         assert_eq!(ask("n = 5\nLog.Message(n)", true), Ok("(empty)".into()));
         assert_eq!(ask("n + 1", false), Ok("6".into()));
+        assert_eq!(ask("[aqHttpStatusCode.OK, Indicator.PushText('x'), Indicator.Text][::2]", false).map(|t| t.contains("200") && t.contains('x')), Ok(true));
         assert!(ask("1 +", false).unwrap_err().starts_with("SyntaxError") && ask("aqConvert.StrToInt('x')", false).unwrap_err() == "'x' is not a number");
         assert_eq!(super::variable(&rt, "p", "a", None).unwrap().text(), "1");
     }

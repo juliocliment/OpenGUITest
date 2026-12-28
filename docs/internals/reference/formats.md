@@ -182,6 +182,8 @@ Settings of the two programs: `key=value` by sections, written by hand and by th
 lines of its key: the comments and the rest stay as they are.
 
 - `fn place(folder: &Path, program: &str) -> PathBuf`: Where the settings of a program are, from its folder: in `conf`, with its name.
+- `fn example(file: &Path) -> PathBuf`: The one that comes with the program, with every setting explained: a new version changes it, and never that of who uses it.
+- `fn begun(file: &Path) -> String`: What a change begins with: what the file has or, while there is none, the example.
 - `fn write(file: &Path, text: &str) -> std::io::Result<()>`: Writes them, with their folder when it is not there yet.
 - `fn with(text: &str, section: &str, key: &str, values: &[String]) -> String`: Text with those values for a key, one in each line, or without it when there are none. They take the place of the ones it has; if it has none, they go at the end of the section, which is made when it is not there.
 - `fn values(text: &str) -> impl Iterator<Item = (String, String, &str)>`: Lines with a key and a value: section, key and value, the first two in lower case.
@@ -474,6 +476,33 @@ mapped name from the alias of its parent.
 - `fn processes(&self) -> impl Iterator<Item = &str>`: Names of the processes it has.
 - `fn is_process(&self, node: usize) -> bool`
 
+## pdf.rs
+
+Text of a PDF: page by page, or each text with its place, that is what `PDF Checkpoint` keeps and compares.
+Two documents made in the same way give the same text: it is for comparing them, and for looking for something in them.
+
+- `struct Pdf`
+
+**`Pdf`**
+
+- `fn open(path: &Path) -> Result<Pdf, String>`
+- `fn len(&self) -> usize`
+- `fn text(&self, page: usize, paragraph: &str) -> String`: Text of a page, from 0, as PDFBox gives it. `paragraph`, what goes after each one, besides its new line.
+- `fn content(&self) -> Content`: Its texts as TestComplete takes them apart: each one with its place, from the top and to the right.
+
+**In the file**
+
+- `struct Entry`: A text of a PDF, with its page from 1 and its place in points.
+- `struct Content`: What a PDF says: what `PDF Checkpoint` keeps, and compares with another one.
+
+**`Content`**
+
+- `fn text(&self) -> String`: Its texts, one in each line: what `PDF to Text` leaves.
+- `fn stored(&self) -> String`: As `PDF Checkpoint` keeps it in its file.
+- `fn given(&self) -> String`: As `PDF.GetTextContent` gives it.
+- `fn read(text: &str) -> Option<Content>`: What there is in the file of a checkpoint.
+- `fn differences(&self, other: &Content) -> Vec<String>`: What another PDF has in another way: with other pages, only that. A point of difference in a place does not count: it depends on how it is measured. What is ignored is so with whatever there is in its place.
+
 ## properties.rs
 
 Settings of a project (`settings` of a `.mds`) that are worth changing. TestComplete keeps more than a hundred, and nearly
@@ -595,7 +624,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 
 - `type Offer = (&'static str, &'static str, &'static str)`: Steps that can be created without anything else, by groups: identifier and name. Identifier, name in TestComplete and what it does.
 - `const MENU: [(&str, &[Offer]); 6]`
-- `const KINDS: [Offer; 48]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
+- `const KINDS: [Offer; 53]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
 - `const GROUPS: [(&str, &[&str]); 8]`: The groups of `KINDS`, with the names and the order of TestComplete.
 - `fn groups() -> impl Iterator<Item = (&'static str, Vec<&'static Offer>)>`: Each group with its kinds of step.
 - `const FREQUENT: usize`: How many of the kinds of step that are offered first there are always.

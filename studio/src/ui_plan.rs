@@ -8,6 +8,11 @@ use openguitest_studio::suite::ExtraKind;
 const NUMBER: f32 = 44.0;
 const BOX: f32 = 92.0;
 
+/// What is inside of `Stores`.
+pub(super) fn in_stores(kind: ExtraKind) -> bool {
+    matches!(kind, ExtraKind::Regions | ExtraKind::Files | ExtraKind::Xml)
+}
+
 pub(super) fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -267,6 +272,10 @@ impl Studio {
         let mut on = project.enabled;
         let locked = self.session.suite.as_ref().is_none_or(|s| self.session.locked(&s.path));
         let changed = ui.add_enabled(!locked, egui::Checkbox::new(&mut on, t!("It runs with the suite"))).changed();
+        if project.limit_field.is_some() {
+            self.limit_box(ui, &Place::ProjectLimit(p), t!("For the whole project, when it runs with its suite. 0, without it"));
+        }
+        let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
         ui.add_space(6.0);
         let helpers = project.keywords.iter().filter(|k| project.entries_of(k).is_empty()).count();
         egui::Grid::new("project counts").num_columns(2).spacing([18.0, 4.0]).show(ui, |ui| {

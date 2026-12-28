@@ -1,4 +1,4 @@
-# Reference: agent
+# Reference: agent-delphi
 
 `agent.dll`: what is loaded in the Delphi programs.
 

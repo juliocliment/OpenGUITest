@@ -231,6 +231,7 @@ impl Runtime {
             Due::Run => ("the run went over its longest time: it is cut here, and nothing else is run", None),
             Due::Project => ("the project went over the longest time that its suite gives it", Some(("Project Suite", self.project.name.clone()))),
             Due::Item => ("the test went over the longest time that the plan gives it", Some(("Project", self.events.item.borrow().clone()))),
+            Due::Group => ("the group of this test went over the longest time that the plan gives it", Some(("Project", self.events.item.borrow().clone()))),
             Due::Test => ("the test went over its longest time and is cut here", None),
         };
         if source.is_some() {

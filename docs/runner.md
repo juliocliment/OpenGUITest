@@ -56,7 +56,7 @@ The messages of that log are the sentences of TestComplete, so that two runs can
 TestComplete, execute `runner logs <suite>`, which adds the missing ones again, and open it again. The log is not lost: it is still in its folder.
 
 **Time limit of a test**, with `--max-test <minutes>` (no limit by default): after it, the test fails and the next one runs. Some loops in tests never end if the application is waiting for something. When the settings of the projects are
-followed, the one that an entry of the plan has in TestComplete also counts, and that of each project in its suite. As there, going over one of those is only an error: the test goes on, unless `OnTimeout` says that it ends. Those of the groups of the plan are not followed.
+followed, the one that an entry of the plan has in TestComplete also counts, and that of each project in its suite. As there, going over one of those is only an error: the test goes on, unless `OnTimeout` says that it ends. That of a group of the plan is for all that it has inside, and counts from its first test.
 
 **Time limit of the whole run**, with `--max-run <seconds>` (no limit by default), or `max_run` in `runner.ini`: after it, the test in progress fails and nothing else is run or repeated. The time spent waiting for another run
 to end does not count. It is what `/Timeout` does in the command line of TestExecute. Both limits are checked between steps, lines and pauses: something that does not return, such as a database query, is not interrupted.
@@ -71,7 +71,7 @@ not prevent anybody from locking it with `Win+L`, and maybe not a policy of your
 **Status window**: it appears at the top right. It turns red with the first error of the test in progress, and says how many there are. With Ctrl pressed it can be dragged, and it stays there for the next times; Ctrl and a double
 click return it to its place. `--window` chooses a corner (`top-right`, `top-left`, `bottom-right`, `bottom-left`), a point (`x,y`) or `no`.
 
-All of this can be fixed in `conf\runner.ini`, in the folder of the program, which explains each setting and says which option it corresponds to. It can also be changed in the settings window of Studio, which runs the tests with the same ones.
+All of this can be fixed in `conf\runner.ini`, in the folder of the program. While it is not there, it is a copy of `conf\runner.example.ini`, which explains each setting and says which option it corresponds to. It can also be changed in the settings window of Studio, which runs the tests with the same ones.
 
 `--project`, `--test` and `--skip` choose projects and tests of the plan. What is not in it can be run too:
 
@@ -118,7 +118,8 @@ There are two outputs, that can be asked for together:
   If a table fails, `error.N.table` says which file of the results has what the control contained (`tables/3-12.json`: `{"columns":[…],"rows":[[…]]}`). It is not there if it had more than 5000 rows or had already changed.
 - `junit.xml` also says when the run and each test began (`timestamp`), and which projects ran (`projects`, separated by `|`).
 - **That of TestExecute:** `--formats testexecute`, the files that its Jenkins plugin reads (format of version 14.10 and later). Tests that did not run appear with a warning, because that format has no such state.
-  `--export-log <file>` chooses the name.
+  `--export-log <file>` chooses the name and, with `.mht`, leaves the page and its pictures in a single file, that a browser opens; `--no-summary` leaves the summary out of the `.htmlx` or the `.mht`, as `/NoSummary`.
+- **A short summary:** `--export-summary <file>`, as `/ExportSummary`: the JUnit of TestComplete, with each project apart, its tests and their errors, and without those that did not run.
 
 The runner also accepts the command line of TestExecute, with its exit codes (0 right, 1 with warnings, 2 with errors, 3 could not run, 4 cut by `/Timeout`), and its own options can be added:
 
@@ -191,6 +192,11 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
   language, network drives, restarting) are left out on purpose; binary files and the lists of members of an object are missing too. `check` lists what a script uses and is not there, under **Not implemented**.
 - Copying and moving files does not overwrite, as in TestComplete: if there is one already, the new one is called `Copy of …`, unless the third value is `False`.
 - `MainMenu.Click('File|Open')` chooses in the menu of a window, without opening it. It understands those of Windows and those of Delphi; those of Delphi have not been tested.
+- **Compare Pictures** and `Regions.Compare(one, other, transparent, mouse, report, pixels, message)` accept `.png` files, names of `Regions`, controls and pictures of a script. `pixels` is how many may be different. When they are not the same, the log has both and where they differ.
+- `Utils.Picture` is an empty picture, with `LoadFromFile`, `SaveToFile`, `Size`, `Pixels`, `Compare` and `Difference`. `Utils.Point`, `Utils.Rect` and `Utils.Size` only have their numbers.
+- `Sys` also says `HostName`, `UserName`, `DomainName`, `CPUUsage`, `MemUsage` and `OSInfo`, with `Name`, `Version`, `FullName`, `Edition` and `Windows64bit`; and `Sys.Desktop`, its `Width`, its `Height` and where the mouse is.
+- `aqHttpStatusCode` has the codes of HTTP by their name, as `aqHttpStatusCode.NotFound`.
+- **Push Indicator Text**, **Pop Indicator Text** and `Indicator` write in the status window, instead of the action in progress. The text lasts until it is taken out, also in the next tests.
 - `Files.X.Check(file)` compares with a file stored in the project, and `Files.Compare(one, other)`, any two files, byte by byte. A difference is an error of the test.
 - `Log.Picture(picture, text, details)` keeps the picture in the log, whatever `--pictures` says, and returns the path of its file. It accepts a control, `Sys.Desktop` (everything on the screens, of any program) or the result of
   their `Picture(x, y, width, height)`. With the session locked there may be no desktop to capture: an error is logged and the script goes on.
@@ -199,7 +205,7 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
   array of each.
 - **Post Screenshot** is `Log.Picture` as a step. **Log Attributes** is accepted, but the results are shown with their usual letters and colours: it says so.
 - **Catch** leaves as the last result what went wrong, its code or both, as the step says. The code is always -2147418113, that TestComplete gives to what fails in a script.
-- `PDF.ConvertToText(file)` returns the text of a PDF.
+- `PDF.ConvertToText(file)` returns the text of a PDF, each part of it in its own line, and `PDF.GetTextContent(file)` a JSON that says also where each one is. The steps "PDF to Text" and "PDF Checkpoint" are done here, without sending the file anywhere.
 - In `Keys`, `^` is Ctrl, `~` is Alt and `!` is Shift, with whatever follows: `^a`, `![End]`, `^![F4]`.
 - The names of the keys are case-sensitive, as in TestComplete: `[Tab]` is sent; `[TAB]` and `[tab]` are not, and a warning is logged. `check` and the problems of Studio also say so, without running.
 

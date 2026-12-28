@@ -4,11 +4,13 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-const PARTS: [(&str, &str); 4] = [
-    ("formats", "The library that both programs share: how the files of TestComplete are, to read them and to change them."),
-    ("runner", "`runner.exe`: runs the suites."),
-    ("studio", "`OpenGUITestStudio.exe`: the editor. The files that begin with `ui` are the window; the others do not need it."),
-    ("agent", "`agent.dll`: what is loaded in the Delphi programs."),
+/// Its page, where its code is and what it is. The agent of another kind of program is one line more.
+const PARTS: [(&str, &str, &str); 5] = [
+    ("formats", "formats/src", "The library that both programs share: how the files of TestComplete are, to read them and to change them."),
+    ("runner", "runner/src", "`runner.exe`: runs the suites."),
+    ("studio", "studio/src", "`OpenGUITestStudio.exe`: the editor. The files that begin with `ui` are the window; the others do not need it."),
+    ("agent-delphi", "agent/src", "`agent.dll`: what is loaded in the Delphi programs."),
+    ("agent-java", "agent/java", "`agent.jar`: what is loaded in the programs with JavaFX. All of it is in a class, that offers nothing to the others: here is what it has inside, by its parts."),
 ];
 
 /// Kinds of things that are listed, in their order inside of a line.
@@ -20,7 +22,7 @@ fn sources(folder: &Path, out: &mut Vec<PathBuf>) {
     for p in all {
         if p.is_dir() {
             sources(&p, out);
-        } else if p.extension().is_some_and(|e| e == "rs") && !p.file_stem().unwrap().to_string_lossy().ends_with("tests") {
+        } else if p.extension().is_some_and(|e| e == "rs" || e == "java") && !p.file_stem().unwrap().to_string_lossy().ends_with("tests") {
             out.push(p);
         }
     }
@@ -49,13 +51,54 @@ fn signature(lines: &[&str], i: usize, first: &str) -> String {
     out.split(" {").next().unwrap().trim_end().trim_end_matches([';', ',']).to_string()
 }
 
-fn write(part: &str, about: &str, root: &Path) -> String {
-    let home = root.join(part).join("src");
+/// What a file of Java has: its classes and its methods, whoever can use them, below the title of their part (`// ---- Title ----`).
+fn java(text: &str, out: &mut String) {
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut doc, mut inside, mut title) = (Vec::new(), false, None);
+    for (i, l) in lines.iter().enumerate() {
+        let t = l.trim();
+        if inside || t.starts_with("/**") {
+            let said = t.trim_start_matches("/**").trim_end_matches("*/").trim_start_matches('*').trim();
+            doc.extend((!said.is_empty()).then_some(said));
+            inside = !t.ends_with("*/");
+            continue;
+        }
+        if let Some(name) = t.strip_prefix("// ---- ").and_then(|t| t.strip_suffix(" ----")) {
+            title = Some(name.trim_end_matches('.'));
+        }
+        // Those of the class of the file, and not what is inside of another one.
+        let depth = l.len() - l.trim_start().len();
+        let own = ["public ", "private ", "static ", "protected "].iter().any(|v| t.starts_with(v));
+        let kind = own && !t.split('(').next().unwrap().contains('=') && (t.contains('(') || t.contains(" class ") || t.contains(" interface ")) && !t.ends_with(';');
+        if depth == 0 && kind {
+            write!(out, "\n{}\n", doc.join(" ")).unwrap();
+        } else if depth == 4 && kind {
+            if let Some(name) = title.take() {
+                write!(out, "\n\n**{name}**\n").unwrap();
+            }
+            let words = signature(&lines, i, t);
+            let plain = words.trim_start_matches("public ").trim_start_matches("private ").trim_start_matches("static ").trim_start_matches("final ");
+            write!(out, "\n- `{plain}`{}", if doc.is_empty() { String::new() } else { format!(": {}", doc.join(" ")) }).unwrap();
+        }
+        if !t.starts_with('@') {
+            doc.clear();
+        }
+    }
+    out.push('\n');
+}
+
+fn write(part: &str, code: &str, about: &str, root: &Path) -> String {
+    let home = root.join(code);
     let mut files = Vec::new();
     sources(&home, &mut files);
-    let mut out = format!("# Reference: {part}\n\n{about}\n\nMade from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand. Only what a file offers to the others.\n");
+    let mut out = format!("# Reference: {part}\n\n{about}\n\nMade from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand.{}\n", if code.ends_with("java") { "" } else { " Only what a file offers to the others." });
     for f in files {
         let text = std::fs::read_to_string(&f).unwrap().replace("\r\n", "\n");
+        if f.extension().is_some_and(|e| e == "java") {
+            write!(out, "\n## {}\n", f.strip_prefix(&home).unwrap().to_string_lossy().replace('\\', "/")).unwrap();
+            java(&text, &mut out);
+            continue;
+        }
         // The tests that are at the end of a file.
         let text = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
         let lines: Vec<&str> = text.lines().collect();
@@ -116,12 +159,16 @@ fn the_reference_is_up_to_date() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let folder = root.join("docs/internals/reference");
     let again = std::env::var_os("OPENGUITEST_REFERENCE").is_some();
-    for (part, about) in PARTS {
-        let (file, now) = (folder.join(format!("{part}.md")), write(part, about, &root));
+    for (part, code, about) in PARTS {
+        let (file, now) = (folder.join(format!("{part}.md")), write(part, code, about, &root));
         if again {
             std::fs::write(&file, &now).unwrap();
         }
         let there = std::fs::read_to_string(&file).unwrap_or_default().replace("\r\n", "\n");
         assert!(there == now, "{} is not up to date: $env:OPENGUITEST_REFERENCE = 1; cargo test -p openguitest-formats --test reference", file.display());
     }
+    // One that nobody makes any more would stay as it was.
+    let known = |f: &Path| PARTS.iter().any(|p| f.file_stem().is_some_and(|s| s == p.0));
+    let lost: Vec<PathBuf> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|f| !known(f)).collect();
+    assert!(lost.is_empty(), "nobody makes {lost:?}");
 }

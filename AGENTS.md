@@ -14,7 +14,7 @@ OpenGUITest edits and runs TestComplete projects without TestComplete. Windows o
 | `runner` | `runner.exe`, 64-bit: runs suites from the command line |
 | `studio` | `OpenGUITestStudio.exe`, 64-bit: the editor, made with `egui`. It runs tests by calling `runner.exe` |
 | `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace. In `agent/java`, the same for applications with JavaFX: `agent.jar` |
-| `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, and `notices.ps1` gathers the licenses of the libraries |
+| `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, `notes.ps1` what is new in it, `toolchain.ps1` installs the version of Rust, and `notices.ps1` gathers the licenses of the libraries |
 | `lang` | Languages of the editor, one file each |
 | `docs` | Guides of both programs, the comparison with TestComplete and, in `internals`, how all this is made |
 
@@ -50,12 +50,15 @@ cargo test --profile testing -p openguitest-runner
 - Code, comments, options, settings files, messages, documentation and commits are in English. The texts of the editor go through `t!`, `tf!` or `n!` (`formats/src/lang.rs`), with their Spanish in `lang/es.tsv`: a test fails when one is missing.
 - Comments say why, or what cannot be seen in the code.
 - Commits: `Type - Description`, with `Feat`, `Fix`, `Doc`, `Test`, `Refactor` or `Chore`.
-- The work goes to `develop`; what arrives to `main` is published. Each change of `develop` that builds and passes its tests is a pre-release, and only the last 5 are kept (`KEEP`, in `build.yml`). Versions come from the tags of Git (`tools/version.ps1`): the second number goes up with each one of `main`, and the third with each commit of the other branches, with `-dev`, also in the zip.
+- The work goes to `develop`; what arrives to `main` is published. Each change of `develop` that builds and passes its tests is a pre-release, and only the last 5 are kept (`KEEP`, in `build.yml`). Versions come from the tags of Git and from the commits (`tools/version.ps1`). The next one of `main` raises the third number when all its commits are `Fix`, `Doc`, `Test`, `Refactor` or `Chore`, and the second one when any is `Feat`: that is why their type matters. Those of the other branches are on their way to it, with the number of commits: `0.2.1-dev.3.1a2b3c4`.
+- What somebody who uses the programs would notice goes in [CHANGELOG.md](CHANGELOG.md) with the change, below the number of the next version, that `tools/version.ps1 -Next` says. It may go up with a later commit. Before going to `main` it gets the date. `tools/notes.ps1` puts that part in the page of the version.
 - Add a test with each change. The tests of the window (`studio/src/ui_tests.rs`) click and type without a screen.
 
 ## Common changes
 
 **A setting.** The command line goes first, then `conf\<program>.ini`, then the default; without the file everything has to work.
+
+The zip only has an example of each file, `conf\<program>.example.ini`, and the real one begins as a copy of it: a new version never touches what somebody has chosen.
 
 1. Read it in `runner/src/settings.rs`, or in `studio/src/settings.rs` when it is only of the editor. How tests run belongs to the runner.
 2. Explain it, commented out and with its default, in `runner/runner.ini` or `studio/OpenGUITestStudio.ini`.

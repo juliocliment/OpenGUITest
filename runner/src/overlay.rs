@@ -95,6 +95,10 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                 LRESULT(0)
             }
             WM_TIMER => {
+                let shown = !status::with(|s| s.hidden).unwrap_or(false);
+                if shown != IsWindowVisible(h).as_bool() {
+                    let _ = ShowWindow(h, if shown { SW_SHOWNOACTIVATE } else { SW_HIDE });
+                }
                 // The program's own windows also ask to be on top.
                 let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 let _ = InvalidateRect(Some(h), None, false);
@@ -185,7 +189,8 @@ unsafe fn paint(dc: HDC, width: i32, height: i32) {
         line(9, 12, 400, soft, &s.suite, 0);
         line(9, 12, 400, soft, &format!("{}/{}   {} passed   {} failed", s.number, s.total, s.passed, s.failed), 14);
         line(28, 16, 600, bright, &s.test, 0);
-        line(52, 12, 400, bright, &s.action, 0);
+        // What the test wants to say, in its place.
+        if s.indicator.is_empty() { line(52, 12, 400, bright, &s.action, 0) } else { line(52, 12, 600, rgb(120, 190, 250), &s.indicator, 0) }
         line(71, 11, 400, soft, &format!("test {}   total {}", clock(s.test_begun.elapsed()), clock(s.begun.elapsed())), 0);
         // Without waiting for the test to end.
         if s.errors > 0 {

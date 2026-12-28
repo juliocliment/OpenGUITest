@@ -113,7 +113,8 @@ pub enum Kind {
     /// What it leaves as the last result: 0, a code; 1, what has happened, and 2, both.
     Catch(u8),
     Finally,
-    Indicator,
+    /// Another text for the indicator or, without it, the one that it had.
+    Indicator(Option<Vec<Named>>),
 }
 
 #[derive(Debug)]
@@ -384,8 +385,8 @@ fn operation(s: &Step) -> P<Op> {
                 from: if said("FromBegin") == "False" { row("StartRecord")? } else { 1 }, to: if said("ToEnd") == "False" { Some(row("StopIndex")?) } else { None },
             }
         }
-        keyword::Kind::Load | keyword::Kind::Save | keyword::Kind::CompareFiles | keyword::Kind::Request | keyword::Kind::CounterStart | keyword::Kind::CounterCheck | keyword::Kind::CounterValue
-        | keyword::Kind::ExcelRead | keyword::Kind::ExcelWrite | keyword::Kind::ExcelRow | keyword::Kind::CheckExcel(_) => Kind::Plain(s.kind.clone(), args()?),
+        keyword::Kind::Load | keyword::Kind::Save | keyword::Kind::CompareFiles | keyword::Kind::ComparePictures | keyword::Kind::Request | keyword::Kind::CounterStart | keyword::Kind::CounterCheck | keyword::Kind::CounterValue
+        | keyword::Kind::ExcelRead | keyword::Kind::ExcelWrite | keyword::Kind::ExcelRow | keyword::Kind::CheckExcel(_) | keyword::Kind::PdfText | keyword::Kind::CheckPdf(_) => Kind::Plain(s.kind.clone(), args()?),
         keyword::Kind::GroupTime => Kind::GroupTime(args()?),
         keyword::Kind::Label(name) => Kind::Label(name.clone()),
         keyword::Kind::GoTo(name) => Kind::GoTo(name.clone()),
@@ -410,7 +411,8 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::Screenshot => Kind::Screenshot(args()?),
         keyword::Kind::LogAttributes => Kind::LogAttributes,
         keyword::Kind::Finally => Kind::Finally,
-        keyword::Kind::Indicator => Kind::Indicator,
+        keyword::Kind::PushIndicator => Kind::Indicator(Some(args()?)),
+        keyword::Kind::PopIndicator => Kind::Indicator(None),
         keyword::Kind::Unknown(id) => return Err(format!("unknown kind of operation {id}")),
     };
     let wait = s.wait.as_ref().and_then(|t| t.parse().ok()).map(Duration::from_millis);
@@ -595,6 +597,23 @@ impl Project {
         }
         let mut out = Vec::new();
         walk(&self.items, "", &mut out);
+        out
+    }
+
+    /// The groups with a longest time that contain each of those of `runnable`, in the same order: which one, and its minutes.
+    pub fn group_limits(&self) -> Vec<Vec<(usize, u64)>> {
+        fn walk(items: &[TestItem], above: &[(usize, u64)], groups: &mut usize, out: &mut Vec<Vec<(usize, u64)>>) {
+            for i in items.iter().filter(|i| i.enabled) {
+                *groups += 1;
+                let own = (i.group && i.timeout > 0).then_some((*groups, i.timeout));
+                if !i.group && !i.moniker.is_empty() {
+                    out.push(above.to_vec());
+                }
+                walk(&i.children, &above.iter().copied().chain(own).collect::<Vec<_>>(), groups, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.items, &[], &mut 0, &mut out);
         out
     }
 

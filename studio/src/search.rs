@@ -142,7 +142,7 @@ pub(crate) fn names(s: &Step) -> Vec<String> {
     match &s.kind {
         Kind::Action { method, .. } => vec![method.clone()],
         Kind::Script { unit, routine } => vec![format!("{unit}.{routine}")],
-        Kind::Keyword(n) | Kind::SetVariable(n) | Kind::CheckTable(n) | Kind::CheckPicture(n) | Kind::CheckFile(n) | Kind::CheckXml(n) | Kind::CheckExcel(n) | Kind::RunApp(n) | Kind::Process { name: n, .. } => vec![n.clone()],
+        Kind::Keyword(n) | Kind::SetVariable(n) | Kind::CheckTable(n) | Kind::CheckPicture(n) | Kind::CheckFile(n) | Kind::CheckXml(n) | Kind::CheckExcel(n) | Kind::CheckPdf(n) | Kind::RunApp(n) | Kind::Process { name: n, .. } => vec![n.clone()],
         _ => vec![],
     }
 }

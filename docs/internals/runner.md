@@ -67,7 +67,10 @@ A script like these can make objects of Windows that nobody watches, so it is no
 | `app.rs` | `Aliases`, `Sys`, `NameMapping`, `TestedApps`, `Regions`, and the controls |
 | `app/given.rs` | `wValue`, `wDate` and `wTime`. Windows does not tell a program about a date that comes in a message, so after putting it one part goes up and comes back, as with the arrows |
 | `data.rs` | `DDT`, and the variables that are a table: `DataVariable` reads its rows from a CSV, from a sheet or, with `com::rows`, from a database, when they are first needed and each time the loop begins |
-| `com.rs`, `pdf.rs` | COM objects, and what is read of a PDF |
+| `pictures.rs` | `Utils`, the pictures that a script has, and how two of them are compared: `Regions.Compare` and the step |
+| `machine.rs` | What `Sys` and `Sys.Desktop` say of the computer |
+| `com.rs` | COM objects |
+| `pdf.rs` | `PDF`, and the classes of PDFBox. The PDF itself is read by `formats/src/pdf.rs`, because Studio needs it too: `text()` gives the pages as PDFBox, and `content()` each text with its place, as TestComplete |
 
 `formats/src/members.rs` lists what each object has. `check` says with it what is not implemented, and the editor offers it. A function that is added to one of these files has to be added there too.
 
@@ -112,6 +115,8 @@ other one, and ends when the pipe is closed. It is loaded again by the next run.
 
 `report.rs` has the results in memory and writes them as text, HTML and JUnit. `tclog.rs` writes the log of TestComplete, in the `Log` folder of the suite, and the files that its Jenkins plugin reads.
 
+What is exported apart comes from the same results: `report::short` is the JUnit of `/ExportSummary`, and `report::page` the page and its pictures, that `tclog::export` puts in a ZIP (`.htmlx`) or in a single file (`.mht`, `report::web_archive`). `page::without_summary` is `/NoSummary`.
+
 What goes to the log has two ways, and it matters which one is used:
 
 | Function | For what | Is it told to the events? |
@@ -128,11 +133,14 @@ What goes to the log has two ways, and it matters which one is used:
 `events.rs` keeps the handlers of the project. `tell()` calls all those of an event; `told()` does it for something that is going to be written, with a `LogParams` that they can change. An error in a handler is an error of the test, that goes on. `Runner.Stop` in a handler
 is kept in `events.stop`, and `over()`, that is looked at before each step and each line, ends the test. `over()` also looks at the longest times.
 
+**The longest times** are in `Log`, one for each thing that has it: the run, the project, the groups, the entry and the test. `due()` says which one is over, once. Those of the plan are only an error, and the test goes on; those of the runner's own settings end it. That of a group counts from its first
+test: `Project::group_limits` says in which groups each test is.
+
 ## Other pieces
 
 | File | What it is |
 |---|---|
-| `api.rs`, `status.rs`, `overlay.rs` | What the run is doing now, through HTTP and in the small window over the others |
+| `api.rs`, `status.rs`, `overlay.rs` | What the run is doing now, through HTTP and in the small window over the others. The texts of `Indicator` are in `Log`, because they last the whole run; the window has a copy of the last one |
 | `debug.rs` | Stopping between two steps or two lines |
 | `inspect.rs`, `record.rs` | The object inspector and the recording, for the editor |
 | `filling.rs` | Controls that are used and are not in the map: they are added at the end |

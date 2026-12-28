@@ -274,7 +274,7 @@ impl Recent {
 
     pub fn save(&self) {
         let Some(file) = &self.file else { return };
-        let before = std::fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let before = ini::begun(file);
         let mut text = before.clone();
         for (key, values) in self.written() {
             let section = KEYS.iter().find(|s| s.1.contains(&key)).map_or("State", |s| s.0);
@@ -330,7 +330,7 @@ impl Choices {
     pub fn set(&mut self, section: &str, key: &str, value: Option<&str>) -> Result<(), String> {
         let file = self.file.clone().ok_or(t!("there is nowhere to keep the settings"))?;
         // Somebody may have written in it meanwhile.
-        self.text = Choices::load(Some(file.clone()), vec![]).text;
+        self.text = ini::begun(&file);
         let text = ini::with(&self.text, section, key, &value.map(String::from).into_iter().collect::<Vec<_>>());
         if text != self.text {
             ini::write(&file, &text).map_err(|e| tf!("{} cannot be written: {e}", file.display(); e = e))?;
@@ -461,6 +461,21 @@ mod tests {
         c.set("Run", "max_test", None).unwrap();
         assert_eq!((c.get("max_test"), Choices::load(Some(dir.clone()), vec![]).set("Run", "x", Some("1")).is_err()), (None, true));
         assert_eq!((formats("junit, testexecute"), formats("all").len()), (vec!["junit", "tclogx", "htmlx"], 6));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A new version only brings the example: what is chosen goes in a file apart, with its explanations.
+    #[test]
+    fn the_first_change_begins_from_the_example() {
+        let dir = std::env::temp_dir().join(format!("openguitest-example-{}", std::process::id()));
+        let file = ini::place(&dir, "OpenGUITestStudio");
+        let example = include_str!("../OpenGUITestStudio.ini");
+        ini::write(&ini::example(&file), example).unwrap();
+        let mut c = Choices::load(Some(file.clone()), vec![]);
+        c.set("Editor", "theme", Some("dark")).unwrap();
+        let now = std::fs::read_to_string(&file).unwrap();
+        assert!(now.contains("theme=dark") && now.contains("; Colours: auto") && Recent::load(file.clone(), vec![], true).light == Some(false));
+        assert_eq!(std::fs::read_to_string(ini::example(&file)).unwrap(), example);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

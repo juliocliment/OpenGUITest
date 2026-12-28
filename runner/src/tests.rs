@@ -441,7 +441,7 @@ fn each_step_leaves_its_picture() {
         rt.log.add(Level::Checkpoint, "well", "");
         rt.log.finish();
         rt.log.save(&folder, "s").unwrap();
-        crate::tclog::export(&rt.log, "s", &folder.join("s.htmlx"), &folder).unwrap();
+        crate::tclog::export(&rt.log, "s", &folder.join("s.htmlx"), &folder, true).unwrap();
         let said: Vec<String> = rt.log.results.borrow()[0].entries.iter().map(|e| e.text.clone()).collect();
         let pictures = std::fs::read_dir(folder.join("pictures")).map_or(0, |d| d.count());
         rt.log.drop_pictures(&folder);
@@ -1694,7 +1694,7 @@ fn objects_are_looked_for_by_their_properties() {
 
 /// What a step without anything on the screen leaves, and what it writes in the log.
 fn plain_step(rt: &Runtime, id: &str, args: &[(&str, Value)]) -> (Value, Vec<String>) {
-    let near = openguitest_formats::steps::Near { file: Some("book".into()), ..Default::default() };
+    let near = openguitest_formats::steps::Near { file: Some("book".into()), pdf: Some("book".into()), ..Default::default() };
     let text = openguitest_formats::steps::create(id, &near).unwrap();
     let file = std::env::temp_dir().join(format!("openguitest-one-{id}-{}.tcKDTest", std::process::id()));
     std::fs::write(&file, format!("<Root><TestData><Children>{text}</Children></TestData><Parameters /></Root>")).unwrap();
@@ -1808,4 +1808,121 @@ fn a_request_is_a_step_too() {
     assert!(ask("404 No", &[("CheckStatusCode", Value::Int(-1))]).1.is_empty() && ask("404 No", &[("CheckStatusCode", Value::Int(404))]).1.is_empty());
     assert!(ask("404 No", &[]).1[0].contains("answered 404") && ask("200 Fine", &[("CheckStatusCode", Value::Int(201))]).1[0].contains("instead of 201"));
     assert!(plain_step(&rt, "request", &[("URL", Value::str("example.com"))]).1[0].contains("http://"));
+}
+
+/// Seen in TestComplete: a pile of texts, over its own one, that the tests share.
+#[test]
+fn the_indicator_and_the_status_codes() {
+    let src = "function f; var s; begin s := Indicator.Text; Indicator.PushText('one'); Indicator.PushText(2); s := s + ' ' + Indicator.Text; Indicator.PopText; s := s + ' ' + Indicator.Text; Indicator.PopText(); Indicator.PopText(); s := s + ' ' + Indicator.Text; \
+        Indicator.PushText('a'); Indicator.PushText('b'); Indicator.Clear(); Indicator.Hide(); Indicator.Show(); result := s + ' ' + Indicator.Text; end;";
+    assert_eq!(ok(&src.replace("\\\n", "")), "Playback 2 one Playback Playback");
+    assert_eq!(ok("function f; begin result := inttostr(aqHttpStatusCode.OK + aqHttpStatusCode.NotFound); end;"), "604");
+}
+
+/// The steps of the indicator, made as the editor does.
+#[test]
+fn the_indicator_has_its_steps() {
+    let near = openguitest_formats::steps::Near::default();
+    let step = |id: &str, text: &str| openguitest_formats::steps::create(id, &near).unwrap().replace("ValueValue=\"\"", &format!("ValueValue=\"{text}\""));
+    let file = std::env::temp_dir().join(format!("openguitest-indicator-{}.tcKDTest", std::process::id()));
+    let steps = [step("push-indicator", "one"), step("push-indicator", "two"), step("pop-indicator", "")].concat();
+    std::fs::write(&file, format!("<Root><TestData><Children>{steps}</Children></TestData><Parameters /></Root>")).unwrap();
+    let mut rt = runtime(&[]);
+    rt.project.keywords.insert("t".into(), std::rc::Rc::new(crate::project::load_keyword("T", &file).unwrap()));
+    std::fs::remove_file(file).unwrap();
+    rt.log.start("p", "t");
+    crate::keyword::run(&rt, "T", vec![]).unwrap();
+    assert_eq!(*rt.log.indicator.borrow(), ["one"]);
+}
+
+/// What each one leaves and says was seen in TestComplete 15.86.
+#[test]
+fn a_pdf_has_its_steps() {
+    let folder = std::env::temp_dir().join(format!("openguitest-pdf-steps-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let pdf = |total: &str| {
+        let content = format!("BT /F 10 Tf 50 700 Td (Order 7) Tj 0 -20 Td (Total) Tj 200 0 Td ({total}) Tj ET");
+        format!("%PDF-1.4\n1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj\n2 0 obj <</Type /Pages /Kids [3 0 R] /Resources <</Font <</F 5 0 R>>>>>> endobj\n3 0 obj <</Type /Page /Contents 4 0 R>> endobj\n4 0 obj <</Length {}>> stream\n{content}\nendstream endobj\n5 0 obj <</Type /Font /Subtype /TrueType /FirstChar 32 /Widths [{}]>> endobj\n", content.len(), "600 ".repeat(200))
+    };
+    let at = |n: &str| Value::str(folder.join(n).to_string_lossy());
+    for (n, t) in [("one.pdf", pdf("12")), ("two.pdf", pdf("13")), ("not.pdf", "nothing".into())] {
+        std::fs::write(folder.join(n), t).unwrap();
+    }
+    let mut content = openguitest_formats::pdf::Pdf::open(&folder.join("one.pdf")).unwrap().content();
+    let mut rt = runtime(&[]);
+    std::fs::write(folder.join("kept.json"), content.stored()).unwrap();
+    rt.project.pictures.insert("book".into(), folder.join("kept.json"));
+    // `plain_step` compares with that one.
+    let check = |n: &str| plain_step(&rt, "check-pdf", &[("FileName", at(n))]);
+    assert_eq!(plain_step(&rt, "pdf-text", &[("PathToPDF", at("one.pdf"))]).0.text(), "Order 7\nTotal\n12");
+    let (done, said) = check("one.pdf");
+    assert!(matches!(done, Value::Bool(true)) && said[0].starts_with("Checkpoint"), "{said:?}");
+    let (done, said) = check("two.pdf");
+    assert!(matches!(done, Value::Bool(false)) && said.len() == 1 && said[0].contains("it says '13' instead of '12'"), "{said:?}");
+    content.entries[2].ignored = true;
+    std::fs::write(folder.join("kept.json"), content.stored()).unwrap();
+    assert!(matches!(check("two.pdf").0, Value::Bool(true)));
+    assert!(check("not.pdf").1[0].starts_with("Ends") && check("lost.pdf").1[0].starts_with("Ends") && plain_step(&rt, "pdf-text", &[("PathToPDF", at("not.pdf"))]).1[0].starts_with("Ends"));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// As TestComplete 15.86 answers with the same pictures.
+#[test]
+fn pictures_are_compared_and_read() {
+    let folder = std::env::temp_dir().join(format!("openguitest-pictures-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let make = |name: &str, width: usize, dots: &[(usize, [u8; 3])]| {
+        let mut rgb = vec![240; width * 10 * 3];
+        dots.iter().for_each(|(i, c)| rgb[i * 3..i * 3 + 3].copy_from_slice(c));
+        let p = crate::screen::Picture { left: 0, top: 0, width, height: 10, rgb };
+        std::fs::write(folder.join(name), p.png().unwrap()).unwrap();
+    };
+    make("a.png", 20, &[(30, [200, 30, 30])]);
+    make("few.png", 20, &[(30, [200, 30, 30]), (0, [0, 0, 255]), (1, [0, 0, 255])]);
+    make("wide.png", 21, &[]);
+    let at = |n: &str| Value::str(folder.join(n).to_string_lossy());
+    let mut rt = runtime(&[]);
+    rt.project.pictures.insert("kept".into(), folder.join("a.png"));
+    let step = |one: &str, other: &str, more: &[(&str, Value)]| {
+        let (v, said) = plain_step(&rt, "compare-pictures", &[&[("Picture1", if one == "Kept" { Value::str(one) } else { at(one) }), ("Picture2", at(other))], more].concat());
+        (v.text(), said.first().map(|s| s.split(' ').next().unwrap_or("").to_string()).unwrap_or_default())
+    };
+    let t = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(step("Kept", "a.png", &[]), t("True", "Message"));
+    assert_eq!(step("a.png", "few.png", &[]), t("False", "Warning"));
+    assert_eq!((step("a.png", "few.png", &[("PixelTolerance", Value::Int(1))]), step("a.png", "few.png", &[("PixelTolerance", Value::Int(2))])), (t("False", "Warning"), t("True", "Message")));
+    assert_eq!((step("a.png", "few.png", &[("MessageType", Value::Int(0))]), step("a.png", "few.png", &[("MessageType", Value::Int(3))])), (t("False", ""), t("False", "Error")));
+    assert_eq!(step("few.png", "a.png", &[("Transparent", Value::Bool(true))]), t("True", "Message"));
+    assert_eq!((step("a.png", "wide.png", &[("PixelTolerance", Value::Int(5000))]), step("a.png", "lost.png", &[])), (t("False", "Warning"), t("False", "Error")));
+    let src = format!("function f; var p, q, r; begin p := Utils.Picture; q := Utils.Picture; r := Utils.Rect; r.Left := 1; r.Right := 11; result := VarToStr(p.Size.Width) + ' ' + VarToStr(p.LoadFromFile('{0}\\a.png')) + ' ' + VarToStr(p.Size.Width) + ' ' \
+        + VarToStr(p.Pixels(10, 1)) + ' ' + VarToStr(q.LoadFromFile('{0}\\lost.png')) + ' ' + VarToStr(q.LoadFromFile('{0}\\few.png')) + ' ' + VarToStr(p.Compare(q)) + ' ' + VarToStr(p.Compare(q, false, 2)) + ' ' + VarToStr(r.Width) + ' ' + VarToStr(Sys.HostName <> ''); end;", folder.display());
+    assert_eq!(ok(&src), "0 true 20 1973960 false true false true 10 true");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The time of a group is that of all it has inside, and is said once, in the test that is running then.
+#[test]
+fn a_group_has_its_longest_time() {
+    let item = |name: &str, group: bool, timeout: u64, children: Vec<crate::project::TestItem>| crate::project::TestItem {
+        name: name.into(), enabled: true, group, count: 1, case: true, timeout, on_error: None, moniker: if group { String::new() } else { "{K}f".into() }, params: vec![], children,
+    };
+    let mut rt = runtime(&[]);
+    rt.project.items = vec![item("G", true, 5, vec![item("a", false, 0, vec![]), item("H", true, 2, vec![item("b", false, 0, vec![])]), item("c", false, 0, vec![])]), item("d", false, 0, vec![])];
+    let minutes: Vec<Vec<u64>> = rt.project.group_limits().iter().map(|l| l.iter().map(|g| g.1).collect()).collect();
+    assert_eq!((minutes, rt.project.runnable().len()), (vec![vec![5], vec![5, 2], vec![5], vec![]], 4));
+    rt.log.start("P", "a");
+    let now = std::time::Instant::now();
+    *rt.log.groups.borrow_mut() = vec![(1, now + Duration::from_secs(60)), (2, now)];
+    std::thread::sleep(Duration::from_millis(5));
+    // The test goes on.
+    assert!(rt.over().is_ok() && rt.over().is_ok());
+    let all = rt.log.results.borrow();
+    assert!(all[0].count(Level::Error) == 1 && all[0].entries[0].text.contains("the group of this test") && rt.log.groups.borrow().len() == 1);
+}
+
+#[test]
+fn a_page_goes_in_a_single_file() {
+    let all = crate::report::web_archive(&[("index.htm".into(), b"<html>".to_vec()), ("pictures/a b.png".into(), vec![0; 100])]);
+    assert!(all.starts_with("From: ") && all.contains("Content-Location: http://localhost/index.htm\r\n\r\nPGh0bWw+\r\n") && all.contains("Content-Type: image/png") && all.contains("/pictures/a%20b.png"));
+    assert!(all.trim_end().ends_with("--") && all.lines().all(|l| l.len() <= 100));
 }

@@ -95,14 +95,15 @@ pub(super) fn kind_look(id: &str) -> (&'static str, Color32) {
         "check-property" | "compare" => (icon::DONE, color(Category::Check)),
         "check-table" => (icon::TABLE, color(Category::Check)),
         "check-picture" => (icon::PICTURE, color(Category::Check)),
-        "check-file" | "check-xml" | "compare-files" => (icon::PAGE, color(Category::Check)),
+        "check-file" | "check-xml" | "check-pdf" | "compare-files" => (icon::PAGE, color(Category::Check)),
         "check-excel" => (icon::TABLE, color(Category::Check)),
+        "compare-pictures" => (icon::PICTURE, color(Category::Check)),
         "counter-check" => (icon::TIMER, color(Category::Check)),
         "find-object" => (icon::SEARCH, color(Category::Action)),
         "label" => (icon::TAG, color(Category::Flow)),
         "go-to" => (icon::RIGHT, color(Category::Flow)),
         "group-time" => (icon::TIMER, color(Category::Flow)),
-        "load-file" | "save-file" => (icon::PAGE, color(Category::Data)),
+        "load-file" | "save-file" | "pdf-text" => (icon::PAGE, color(Category::Data)),
         "request" => (icon::OUT, color(Category::Data)),
         "excel-read" | "excel-write" | "excel-row" => (icon::TABLE, color(Category::Data)),
         "screenshot" => (icon::PICTURE, look().dim),
@@ -112,7 +113,7 @@ pub(super) fn kind_look(id: &str) -> (&'static str, Color32) {
         "stop" | "return" => (icon::STOP, color(Category::Flow)),
         "set-variable" => (icon::TAG, color(Category::Data)),
         "delay" | "counter-start" | "counter-value" => (icon::TIMER, color(Category::Data)),
-        "message" | "log-attributes" => (icon::INFO, look().dim),
+        "message" | "log-attributes" | "push-indicator" | "pop-indicator" => (icon::INFO, look().dim),
         "group" => (icon::GROUP, look().accent),
         "open-folder" | "close-folder" => (icon::FOLDER, look().dim),
         _ => (icon::COMMENT, look().dim),
@@ -317,6 +318,11 @@ impl Studio {
             }
             // Several that are chosen are what goes in it.
             Action::Add("group") if self.anchor.is_some() && self.drop_at.is_none() => self.act(ctx, file, Action::Group),
+            // It is compared with one that there is now.
+            Action::Add("check-pdf") => match files::choose_pdf(t!("PDF whose text is right"), self.session.home().as_deref()) {
+                Some(pdf) => self.add_pdf_step(file, &pdf),
+                None => Ok(()),
+            },
             Action::Add(id) => {
                 let near = self.near(file);
                 let text = steps::create(id, &near)?;
@@ -663,7 +669,7 @@ impl Studio {
             rows = t.variables.iter().find(|v| v.data.is_some() || v.kind == "Table").map(|v| v.field.name.clone());
         }
         let new_label = (1..).map(|n| format!("Label{n}")).find(|n| !labels.iter().any(|l| l.eq_ignore_ascii_case(n)));
-        steps::Near { rows, new_label, label: labels.into_iter().next(), xml: self.xml_names().into_iter().next(), file: self.file_names().into_iter().next(), process, object, variable, table: self.catalog().and_then(|c| c.tables.first().cloned()), picture: self.picture_names().into_iter().next(), app: self.app_names().into_iter().next() }
+        steps::Near { rows, new_label, label: labels.into_iter().next(), xml: self.xml_names().into_iter().next(), file: self.file_names().into_iter().next(), pdf: self.pdf_names().into_iter().next(), process, object, variable, table: self.catalog().and_then(|c| c.tables.first().cloned()), picture: self.picture_names().into_iter().next(), app: self.app_names().into_iter().next() }
     }
 
     /// Something that will not work when the test runs, or that may not.
@@ -792,6 +798,17 @@ impl Studio {
         self.session.change_step(file, &path, text).or_else(|_| self.session.replace_step(file, &path, text))
     }
 
+    /// A step that compares a PDF with the text that it has now, that goes to the files of the project.
+    pub(super) fn add_pdf_step(&mut self, file: &Path, pdf: &Path) -> Result<(), String> {
+        let project = self.test.as_ref().map_or(0, |t| t.1);
+        let (_, name) = self.rearrange(|s| s.session.add_pdf(project, pdf))?;
+        let text = steps::create("check-pdf", &steps::Near { pdf: Some(name.clone()), ..Default::default() })?;
+        let text = text.replacen("ValueValue=\"\"", &format!("ValueValue=\"{}\"", openguitest_studio::xml::escape(&pdf.display().to_string())), 1);
+        self.insert(file, &text, false)?;
+        self.message = Some((true, tf!("Its text is in Files, as {name}. There it can be chosen what is not compared"; name = name)));
+        Ok(())
+    }
+
     fn call_test(&mut self, file: &Path, project: usize, name: &str, instead: bool) -> Result<(), String> {
         let test = self.session.suite.as_ref().and_then(|s| s.projects.get(project)).and_then(|p| p.keyword(name)).ok_or(t!("that test is no longer there"))?.clone();
         if file_id(&test.path) == file_id(file) {
@@ -818,7 +835,7 @@ impl Studio {
             Kind::CheckTable(_) => first(t!("Table")),
             Kind::CheckPicture(_) => first(t!("Picture")),
             Kind::RunApp(_) | Kind::Process { .. } => first(t!("Program")),
-            Kind::CheckFile(_) | Kind::CheckExcel(_) => first(t!("File")),
+            Kind::CheckFile(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) => first(t!("File")),
             Kind::CheckXml(_) => first("XML"),
             Kind::CompareProperty => at("Property").map(|i| (i, t!("Object"))),
             Kind::For => at("Loop Variable").map(|i| (i, "Variable")),

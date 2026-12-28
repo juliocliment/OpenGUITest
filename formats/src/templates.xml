@@ -563,6 +563,20 @@
 			<Data Description="Pops the folder that is currently at the top of the folder stack out of the stack. This makes the folder that will become the top of the stack the default folder of the test log." />
 		</Operation>
 	</Step>
+	<Step Id="push-indicator">
+		<Operation Type="{B4307B61-1844-412C-B5A0-0C5D77D2AD28}">
+			<Data Description="Replaces the current indicator text with the specified one.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Value" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="pop-indicator">
+		<Operation Type="{ACACF149-6FF2-4BCD-9ECE-A41603E445A1}">
+			<Data Description="Restores the previous indicator text." />
+		</Operation>
+	</Step>
 	<Step Id="code">
 		<Operation Type="{DCEB53DA-FEB9-4BC3-93B2-33BCD89569F5}">
 			<Data Description="Executes the specified code snippet." LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" CodeExpression="" />
@@ -667,6 +681,21 @@
 			</Data>
 		</Operation>
 	</Step>
+	<Step Id="compare-pictures">
+		<Operation Type="{B7781ED9-0368-470A-85A9-576521A74403}">
+			<Data Description="Compares an image stored in the Regions collection with another image and returns True or False depending on whether they are identical or not.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Picture1" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Picture2" DefVarType="12" VarType="8" ValueType="6" ValueValue="" />
+					<Parameter Name="Transparent" DefVarType="11" DefValueType="7" DefValueValue="False" VarType="11" ValueType="7" ValueValue="False" />
+					<Parameter Name="Mouse" DefVarType="11" DefValueType="7" DefValueValue="False" VarType="11" ValueType="7" ValueValue="False" />
+					<Parameter Name="ReportDifference" DefVarType="11" DefValueType="7" DefValueValue="True" VarType="11" ValueType="7" ValueValue="True" />
+					<Parameter Name="PixelTolerance" DefVarType="3" DefValueType="1" DefValueValue="0" VarType="3" ValueType="1" ValueValue="0" />
+					<Parameter Name="MessageType" DefVarType="12" DefValueType="1" DefValueValue="2" VarType="3" ValueType="1" ValueValue="2" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
 	<Step Id="request">
 		<Operation Type="{4D7C45F6-68A3-4AA0-AF0C-910A0747E655}">
 			<Data Description="Create and send an HTTP request with the specified method">
@@ -756,6 +785,24 @@
 	<Step Id="check-excel">
 		<Operation Type="{75CEBD0F-945E-447D-9F9C-410DECDB36DF}">
 			<Data Description="Compares the Stores.Files.%n item with the contents of the whole Excel file." Checkpoint="@file">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="FileName" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="pdf-text">
+		<Operation Type="{68CC7043-2A67-4E56-8BA7-A7B8B695C0C7}">
+			<Data Description="Extracts plain text from a *.pdf document.">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="PathToPDF" DefVarType="8" ParamType="{A6C17AFB-EA54-4E23-8160-6C3EF6C97F0F}" FileName="" Filter="PDF files (*.pdf)|*.pdf|All files|*.*" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
+	<Step Id="check-pdf">
+		<Operation Type="{05071558-912E-4104-9730-FD329C2BDC20}">
+			<Data Description="Check whether %n matches the text extracted from the PDF file %p1." Checkpoint="@pdf">
 				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
 					<Parameter Name="FileName" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
 				</Parameters>

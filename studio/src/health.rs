@@ -141,7 +141,7 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
         // A text of the test, but the name of something of the project.
         Kind::CheckTable(name) if !project.tables.iter().any(|t| t.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the table {name}"; name = name)),
         Kind::CheckPicture(name) if !entries(ExtraKind::Regions).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the picture {name}"; name = name)),
-        Kind::CheckFile(name) | Kind::CheckExcel(name) if !entries(ExtraKind::Files).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the file {name}"; name = name)),
+        Kind::CheckFile(name) | Kind::CheckExcel(name) | Kind::CheckPdf(name) if !entries(ExtraKind::Files).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the file {name}"; name = name)),
         Kind::CheckXml(name) if !entries(ExtraKind::Xml).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the XML document {name}"; name = name)),
         Kind::RunApp(name) if !entries(ExtraKind::Apps).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the program {name}"; name = name)),
         Kind::Script { unit, routine } => {
@@ -509,7 +509,7 @@ impl Session {
             let mut steps = Vec::new();
             running(&t.steps, &[], &mut 0, true, &mut steps);
             for (path, _) in steps {
-                if let Some(Kind::CheckPicture(n) | Kind::CheckFile(n) | Kind::CheckExcel(n) | Kind::CheckXml(n)) = t.step(&path).map(|s| &s.kind) {
+                if let Some(Kind::CheckPicture(n) | Kind::CheckFile(n) | Kind::CheckExcel(n) | Kind::CheckPdf(n) | Kind::CheckXml(n)) = t.step(&path).map(|s| &s.kind) {
                     let by = compared.entry(n.to_lowercase()).or_default();
                     if !by.contains(&k.name.as_str()) {
                         by.push(&k.name);

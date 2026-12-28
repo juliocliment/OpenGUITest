@@ -39,11 +39,10 @@ jobs:
             target
           key: cargo-${{ hashFiles('Cargo.lock', '**/Cargo.toml', 'rust-toolchain.toml') }}
 
-      # MinGW, with its windres, comes with the machine. The toolchain of rust-toolchain.toml has to be there: with that name, it is not installed alone.
+      # MinGW, with its windres, comes with the machine. The toolchain is that of rust-toolchain.toml.
       - name: Tools and libraries
         run: |
-          rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --target i686-pc-windows-msvc --no-self-update
-          if ($LASTEXITCODE) { exit 1 }
+          .\tools\toolchain.ps1
           windres --version | Select-Object -First 1
           cargo fetch --locked
           if ($LASTEXITCODE) { exit 1 }
@@ -62,13 +61,16 @@ jobs:
           $name = "OpenGUITest-$version-windows-x64"
           Move-Item dist $name
           Compress-Archive $name "$name.zip"
+          New-Item -ItemType Directory page | Out-Null
+          Move-Item "$name.zip" page
+          .\tools\notes.ps1 $version | Set-Content page\notes.md
           "name=$name" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.zip.outputs.name }}
-          path: ${{ steps.zip.outputs.name }}.zip
+          path: page
           if-no-files-found: error
 
   release:
@@ -86,9 +88,7 @@ jobs:
         # It makes the tag too. When it is there already, it has been built again.
         run: |
           gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" && exit 0
-          # The changes are those since the last version, and not since the last one of develop.
-          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName || true)
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --generate-notes ${last:+--notes-start-tag "$last"} OpenGUITest-*/*.zip
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --notes-file OpenGUITest-*/notes.md OpenGUITest-*/*.zip
 
   preview:
     if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
@@ -108,8 +108,7 @@ jobs:
       - name: Publish
         run: |
           gh release view "v$VERSION" && exit 0
-          last=$(gh release view --json tagName --jq .tagName || true)
-          gh release create "v$VERSION" --prerelease --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --generate-notes ${last:+--notes-start-tag "$last"} OpenGUITest-*/*.zip
+          gh release create "v$VERSION" --prerelease --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --notes-file OpenGUITest-*/notes.md OpenGUITest-*/*.zip
       # Their tags go too. Those of main have neither the mark nor that name.
       - name: Remove the old ones
         run: |

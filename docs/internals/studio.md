@@ -8,6 +8,7 @@
 - **`Session::apply`** applies changes to several files as one. `done` and `undone` are lists of the files of each change, so undoing takes back all of them, in whatever file they are. `version` goes up each time: what was calculated before may be in another place.
 - **After a change**, `refresh` reads again only the file that changed, and updates the suite with it.
 - **A `Place`** is something that can be edited: a value of a step, the name of a variable, a cell. `field()` gives its value and how it is written, and `set()` changes it with whatever has to change with it. A box of the window only needs a `Place`.
+- **A file that is taken away** is a change as any other: its text becomes a mark (`Doc::removal`), so undoing brings it back, also after saving, and its name is free meanwhile. Those of `Session::binned` go to the Recycle Bin when saving.
 - **Saving** writes the files that changed. If another program has changed one meanwhile, it says so and asks.
 
 | File | What it does |
@@ -47,6 +48,8 @@ calculated, and is calculated again when that changes.
 
 `runner.rs` makes the command line and follows the run through its API. `trace.rs` and `tclog.rs` read the results, those of the runner and those of TestComplete, and go from an error to its step. `inspect.rs` talks to `runner inspect`: the questions have a number, nobody waits
 for the answers, and each one is taken when it arrives.
+
+The logs of the tree are what `log.rs` finds in the `Log` folders. A log is of the suite, or of the project, whose file is next to that folder, and not of the name of the folder. Deleting some (`log::delete`) also takes them out of the `.tcLogs` lists, that TestComplete numbers without gaps.
 
 ## Testing the window
 

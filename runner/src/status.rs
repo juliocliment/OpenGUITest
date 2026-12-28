@@ -14,6 +14,9 @@ pub struct Status {
     pub suite: String,
     pub test: String,
     pub action: String,
+    /// What the test says with `Indicator`, instead of the action, and whether it has hidden the window.
+    pub indicator: String,
+    pub hidden: bool,
     pub action_begun: Instant,
     pub number: usize,
     pub total: usize,
@@ -45,7 +48,7 @@ pub fn with<T>(f: impl FnOnce(&mut Status) -> T) -> Option<T> {
 pub fn begin(total: usize) {
     let now = Instant::now();
     *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Status {
-        suite: String::new(), test: String::new(), action: String::new(), action_begun: now, number: 0, total, passed: 0, failed: 0, errors: 0,
+        suite: String::new(), test: String::new(), action: String::new(), indicator: String::new(), hidden: false, action_begun: now, number: 0, total, passed: 0, failed: 0, errors: 0,
         begun: now, test_begun: now, pid: 0, program: String::new(), ended: false, warnings: 0, recent: VecDeque::new(), finished: vec![],
     });
 }

@@ -51,7 +51,7 @@ impl Doc {
     }
 
     fn check(&self, text: &str) -> Result<(), String> {
-        if text.is_empty() || text == GONE || self.is_script() {
+        if text.is_empty() || text == GONE || self.is_script() || crate::suite::has_extension(&self.path, "json") {
             return Ok(());
         }
         if text.contains("<!DOCTYPE Nodes") {

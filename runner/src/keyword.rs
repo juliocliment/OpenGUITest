@@ -254,7 +254,7 @@ fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
         // Only what has gone wrong is caught: neither the end of the test nor that of the run.
         let caught = matches!(op.kind, Kind::Catch(_)) && matches!(pending, Some(Flow::Error(_)));
         if pending.is_none() || caught || matches!(op.kind, Kind::Finally) {
-            let quiet = matches!(op.kind, Kind::Comment | Kind::Indicator) || matches!(op.kind, Kind::Else) && taken || matches!(op.kind, Kind::Catch(_)) && !caught;
+            let quiet = matches!(op.kind, Kind::Comment | Kind::Indicator(_)) || matches!(op.kind, Kind::Else) && taken || matches!(op.kind, Kind::Catch(_)) && !caught;
             debug::before(rt, || rt.log.steps.borrow().last().map_or(debug::Place::Step(String::new(), vec![]), |(t, p)| debug::Place::Step(t.to_lowercase(), p.clone())), quiet, &mut Here(rt))?;
         }
         let part = part.inside(i);
@@ -368,7 +368,15 @@ fn object_is(rt: &Runtime, o: &Value, check: ObjectCheck) -> Res<bool> {
 
 fn step(rt: &Runtime, op: &Op) -> Res<()> {
     match &op.kind {
-        Kind::Comment | Kind::Indicator | Kind::Label(_) => {}
+        Kind::Comment | Kind::Label(_) => {}
+        Kind::Indicator(args) => {
+            let given = args.as_ref().map(|a| values(rt, a)).transpose()?.map(|v| v.first().map(|v| v.text()).unwrap_or_default());
+            let done = rt.log.point_out(|all| match given {
+                Some(text) => all.push(text),
+                None => drop(all.pop()),
+            });
+            frame(rt, |f| f.last = done);
+        }
         Kind::Plain(what, args) => {
             let v = crate::steps::run(rt, what, args.iter().map(|a| Ok((a.name.as_str(), value(rt, &a.arg)?))).collect::<Res<Vec<_>>>()?)?;
             frame(rt, |f| f.last = v);

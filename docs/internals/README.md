@@ -8,7 +8,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 | [studio.md](studio.md) | The editor: the session, the window, and how it uses the runner |
 | [files.md](files.md) | The files of TestComplete, one by one, and how they are changed |
 | [testcomplete.md](testcomplete.md) | What TestComplete does and its documentation does not say, measured |
-| [reference](reference) | Functions and types of [formats](reference/formats.md), [runner](reference/runner.md), [studio](reference/studio.md) and [agent](reference/agent.md), taken from the comments of the code |
+| [reference](reference) | Functions and types of [formats](reference/formats.md), [runner](reference/runner.md), [studio](reference/studio.md) and the agents, one for each kind of program: [Delphi](reference/agent-delphi.md) and [Java](reference/agent-java.md), taken from the comments of the code |
 
 ## The parts
 

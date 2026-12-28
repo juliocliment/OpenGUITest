@@ -39,7 +39,7 @@ pub const MENU: [(&str, &[Offer]); 6] = [
     (n!("Files, requests and times"), &[
         ("load-file", "Load from File", n!("Read a text file")),
         ("save-file", "Save to File", n!("Write a text file")),
-        ("compare-files", "Compare Files", n!("Compare two files")),
+        ("compare-files", "Compare Files", n!("Compare two files")), ("compare-pictures", "Compare Pictures", n!("Compare two pictures")),
         ("request", "Send Request", n!("Make an HTTP request")),
         ("counter-start", "Performance - Start", n!("Begin to count time")),
         ("counter-check", "Performance - Check", n!("Check the time that has passed")),
@@ -49,18 +49,20 @@ pub const MENU: [(&str, &[Offer]); 6] = [
         ("excel-write", "Excel - Write Value", n!("Write a cell of an Excel file")),
         ("excel-row", "Excel - Add Row", n!("Add a row to an Excel file")),
         ("check-excel", "Excel Checkpoint", n!("Compare with an Excel file")),
+        ("pdf-text", "PDF to Text", n!("Read the text of a PDF")), ("check-pdf", "PDF Checkpoint", n!("Compare the text of a PDF")),
     ]),
     (n!("Notes and log"), &[
         ("comment", "Comment", n!("Comment")), ("group", "Group", n!("Group")), ("message", "Log Message", n!("Write in the log¦menu")), ("event", "Log Event", n!("Write an event")),
         ("warning", "Log Warning", n!("Give a warning")), ("error", "Log Error", n!("Give an error")), ("open-folder", "Append Log Folder", n!("Open a log folder")),
         ("close-folder", "Pop Log Folder", n!("Close the log folder")),
         ("screenshot", "Post Screenshot", n!("Put a picture in the log")), ("log-attributes", "Log Attributes", n!("How the messages of the log look from here on")),
+        ("push-indicator", "Push Indicator Text", n!("Say something in the status window")), ("pop-indicator", "Pop Indicator Text", n!("Give back its previous text to the status window")),
     ]),
 ];
 
 /// What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on
 /// an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
-pub const KINDS: [Offer; 48] = [
+pub const KINDS: [Offer; 53] = [
     ("click", "On-Screen Action", n!("Do something in a control: click, type, choose…")),
     ("menu", "Menu Action", n!("Choose in the popup menu")),
     ("test", "Run Keyword Test", n!("Do another test")),
@@ -97,6 +99,7 @@ pub const KINDS: [Offer; 48] = [
     ("load-file", "Load from File", n!("Read a text file")),
     ("save-file", "Save to File", n!("Write a text file")),
     ("compare-files", "Compare Files", n!("Compare two files")),
+    ("compare-pictures", "Compare Pictures", n!("Compare two pictures")),
     ("request", "Send Request", n!("Make an HTTP request")),
     ("counter-start", "Performance - Start", n!("Begin to count time")),
     ("counter-check", "Performance - Check", n!("Check the time that has passed")),
@@ -109,17 +112,21 @@ pub const KINDS: [Offer; 48] = [
     ("find-object", "Find Object", n!("Look for an object by its properties")),
     ("screenshot", "Post Screenshot", n!("Put a picture in the log")),
     ("log-attributes", "Log Attributes", n!("How the messages of the log look from here on")),
+    ("push-indicator", "Push Indicator Text", n!("Say something in the status window")),
+    ("pop-indicator", "Pop Indicator Text", n!("Give back its previous text to the status window")),
+    ("pdf-text", "PDF to Text", n!("Read the text of a PDF")),
+    ("check-pdf", "PDF Checkpoint", n!("Compare the text of a PDF")),
 ];
 
 /// The groups of `KINDS`, with the names and the order of TestComplete.
 pub const GROUPS: [(&str, &[&str]); 8] = [
     ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "code", "find-object", "if-object"]),
     ("Logging", &["message", "open-folder", "close-folder", "screenshot", "log-attributes"]),
-    ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "compare", "compare-files"]),
+    ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "check-pdf", "compare", "compare-files", "compare-pictures"]),
     ("Statements", &["if", "else", "for", "while", "label", "go-to", "set-variable", "stop", "return", "try", "catch", "finally", "group"]),
-    ("Miscellaneous", &["comment", "delay"]),
+    ("Miscellaneous", &["comment", "delay", "push-indicator", "pop-indicator"]),
     ("Performance", &["counter-start", "counter-check", "counter-value", "group-time"]),
-    ("Data Access", &["data-loop", "load-file", "save-file", "request"]),
+    ("Data Access", &["data-loop", "load-file", "save-file", "pdf-text", "request"]),
     ("Excel", &["excel-read", "excel-write", "excel-row", "check-excel"]),
 ];
 
@@ -168,10 +175,13 @@ pub fn kind_of(kind: &Kind) -> Option<&'static str> {
         Kind::FindObject { .. } => "find-object",
         Kind::Screenshot => "screenshot",
         Kind::LogAttributes => "log-attributes",
+        Kind::PushIndicator => "push-indicator",
+        Kind::PopIndicator => "pop-indicator",
         Kind::Try => "try",
         Kind::Load => "load-file",
         Kind::Save => "save-file",
         Kind::CompareFiles => "compare-files",
+        Kind::ComparePictures => "compare-pictures",
         Kind::Request => "request",
         Kind::CounterStart => "counter-start",
         Kind::CounterCheck => "counter-check",
@@ -181,6 +191,8 @@ pub fn kind_of(kind: &Kind) -> Option<&'static str> {
         Kind::ExcelWrite => "excel-write",
         Kind::ExcelRow => "excel-row",
         Kind::CheckExcel(_) => "check-excel",
+        Kind::PdfText => "pdf-text",
+        Kind::CheckPdf(_) => "check-pdf",
         Kind::DataLoop(_) => "data-loop",
         Kind::Label(_) => "label",
         Kind::GoTo(_) => "go-to",
@@ -232,6 +244,8 @@ pub struct Near {
     pub app: Option<String>,
     /// First file of the project.
     pub file: Option<String>,
+    /// First one that keeps the text of a PDF.
+    pub pdf: Option<String>,
     /// First XML document of the project.
     pub xml: Option<String>,
     /// First variable that is a table, first label, and how a new one can be called.
@@ -256,6 +270,7 @@ pub fn create(id: &str, near: &Near) -> Result<String, String> {
         ("@picture", &near.picture, Some(t!("the project has no pictures in Regions"))),
         ("@app", &near.app, Some(t!("the project has no programs in TestedApps"))),
         ("@file", &near.file, Some(t!("the project has no files in Files"))),
+        ("@pdf", &near.pdf, Some(t!("the project has no text of a PDF in Files"))),
         ("@rows", &near.rows, Some(t!("the test needs first a variable with data: it is added in the \"Variables\" tab, with \"Data…\""))),
         ("@label", &near.label, Some(t!("the test has no labels: a \"Label\" step has to be added first"))),
         ("@new", &near.new_label.clone().or(Some("Label1".into())), None),

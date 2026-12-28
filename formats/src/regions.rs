@@ -50,7 +50,7 @@ impl Stored {
 
     /// How the steps that compare with one begin.
     fn steps(self) -> &'static [&'static str] {
-        match self { Stored::Picture => &["5006C6DA"], Stored::File => &["BC54211C", "75CEBD0F"], Stored::Xml => &["FDA9DF5F"] }
+        match self { Stored::Picture => &["5006C6DA"], Stored::File => &["BC54211C", "75CEBD0F", "05071558"], Stored::Xml => &["FDA9DF5F"] }
     }
 
     fn signature(self) -> &'static str {

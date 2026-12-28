@@ -146,7 +146,31 @@ Measured on 28 December 2026 on a label of WinForms, from a script, with *Delay 
 - After a click in the same point it waits, so that the two are not a double one: then each one takes some 700 ms. *`--input physical` waits too, and by default nothing has to be waited for.*
 - *Here, a click takes some 100 ms by default, without moving the mouse, and some 150 with `--input physical`.*
 
+## Indicator, and what is exported
+
+- **`Indicator`** is a pile of texts over its own one, that `Text` says as `Playback`. `PopText` with nothing in it does nothing, and `Clear` empties it. It is of the whole run: what a test leaves is still there in the next one. `Text` cannot be changed.
+- **`/ExportSummary`:** a `testsuite` for each project, in the order in which they run. A test inside a group has only its own name, one that is repeated is there each time, each error is a `failure`, and the times are whole seconds. The tests that did not run are not in it, and nor are the warnings.
+- **`/ExportDetailedSummary`** writes nothing in 15.86, and does not complain.
+- **`/NoSummary`** only takes the summary page out of the exported log; the one of the `Log` folder is the same. **`/ExportLogToXMLAlso`** puts an XML of each part of the log inside of the exported file.
+- **The steps of PDF and OCR** are only there with the plug-ins of Intelligent Quality, that begin disabled: "Intelligent Quality Core" and, for those of PDF, "PDF to Text".
+
+## PDF
+
+- **A PDF is a list of texts**, each one with its page and its place in points, from the top left corner and without decimals: that of its first letter, on the line where it is written. They go from top to bottom and, at the same height, from left to right. A gap as wide as the letters are high makes another one: the cells of a table are apart, and so are two columns. What is inside a picture is not there.
+- **PDF to Text** and `PDF.ConvertToText` give the texts, one in each line. `PDF.GetTextContent` gives a JSON with their places.
+- **PDF Checkpoint** keeps that JSON in `Files`, and not the PDF. Every text has to be the same **and in the same place**: a line more makes those below it fail. An ignored one is left out with whatever there is in its place, and only there. With another number of pages nothing else is said. *Here a point of difference in the place does not count, and what has moved is told apart from what has changed.*
+- A file that is not a PDF is an exception that ends the test.
+
+## Pictures
+
+- **Compare Pictures** and `Regions.Compare` count the pixels that are not exactly the same: `PixelTolerance` is how many there may be. With `Transparent`, those of the first picture with the colour of its first pixel are not looked at. With another size they are never the same.
+  `MessageType` is 0, nothing; 1, a message; 2, a warning, and 3, an error; `ReportDifference` only says whether the picture of the difference goes to the log. A picture that is not there is an error and `False`, and the test goes on. `Regions` is only there in a project that has it.
+- **`Utils.Picture`** is a new one each time. `LoadFromFile` gives `False` when it cannot read it, and says nothing. `Pixels(x, y)` has the red in its lowest byte.
+- **`Utils`** has nothing else than `Picture`, `Point`, `Rect`, `Size`, `Timers`, `Enumerator` and `CreateStubObject`: the functions of texts and numbers are not there.
+
 ## Longest times
+
+**That of a group** counts from its first test, and is said once, in the test that is running then; that test and the others go on.
 
 When an entry of the plan goes over its `timeout` there is an error, `OnTimeout` is called with `Break` as `False`, and **the test goes on**, also its next iterations. With `Break := True` it ends there, and it is not repeated.
 

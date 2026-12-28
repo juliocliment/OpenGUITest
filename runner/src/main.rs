@@ -26,7 +26,9 @@ mod jvm;
 mod keyword;
 mod limit;
 mod overlay;
+mod machine;
 mod page;
+mod pictures;
 mod pdf;
 mod process;
 mod python;
@@ -130,7 +132,11 @@ Results:
                         runs; one for each run)
   --formats <list>      Which ones: tclog (in the Log folder of the suite, as TestComplete), log, html, junit, tclogx, htmlx,
                         testexecute (the last two) or all, separated by commas (default, tclog,html,junit)
-  --export-log <file>   Also the log as TestExecute gives it: .tclogx or .htmlx (it can be repeated)
+  --export-log <file>   Also the log as TestExecute gives it: .tclogx, .htmlx or .mht (it can be repeated)
+  --export-summary <file>
+                        Also a short summary in JUnit, as that of /ExportSummary of TestComplete: each project, its tests and
+                        their errors
+  --no-summary          Without its summary in the exported .htmlx or .mht
   --pictures <when>     Pictures of the program: errors (default), the first ones of each test; log, in everything that is
                         written in it; steps, also before each click, key or text
   --window <where>      Status window: top-right, top-left, bottom-right, bottom-left, x,y or no.
@@ -152,7 +158,7 @@ What the command line says goes first; then, conf\\runner.ini, next to the progr
 ";
 
 /// Options without a value.
-pub const FLAGS: [&str; 11] = ["--debug", "--close-windows", "--keep-windows", "--quiet", "--no-wait", "--retry", "--no-retry", "--hold-documents", "--only-local", "--fill-map", "--keep-map"];
+pub const FLAGS: [&str; 12] = ["--debug", "--close-windows", "--keep-windows", "--quiet", "--no-wait", "--retry", "--no-retry", "--hold-documents", "--only-local", "--fill-map", "--keep-map", "--no-summary"];
 
 #[derive(Default)]
 struct Options {
@@ -163,6 +169,9 @@ struct Options {
     whole: Vec<String>,
     exact: Vec<String>,
     export: Vec<PathBuf>,
+    /// Where the summary in JUnit goes, and whether the exported logs go without theirs.
+    summary: Vec<PathBuf>,
+    no_summary: bool,
     skip: Vec<String>,
     /// Tests and routines that are not in the plan, by their path.
     items: Vec<String>,
@@ -228,7 +237,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             return Err(format!("unknown option {a}"));
         }
         if let Some(i) = FLAGS.iter().position(|f| f == a) {
-            *[&mut o.debug, &mut o.close_windows, &mut o.keep_windows, &mut o.quiet, &mut o.no_wait, &mut o.retry, &mut o.no_retry, &mut o.hold_documents, &mut o.only_local, &mut o.fill_map, &mut o.keep_map][i] = true;
+            *[&mut o.debug, &mut o.close_windows, &mut o.keep_windows, &mut o.quiet, &mut o.no_wait, &mut o.retry, &mut o.no_retry, &mut o.hold_documents, &mut o.only_local, &mut o.fill_map, &mut o.keep_map, &mut o.no_summary][i] = true;
             continue;
         }
         let v = it.next().ok_or(format!("the value of {a} is missing"))?;
@@ -243,6 +252,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--test" => o.tests.push(v.to_lowercase()),
             "--exact" => o.exact.push(v.to_lowercase()),
             "--export-log" => o.export.push(v.into()),
+            "--export-summary" => o.summary.push(v.into()),
             "--whole" => o.whole.push(v.to_lowercase()),
             "--skip" => o.skip.push(v.to_lowercase()),
             "--item" => o.items.push(v.clone()),
@@ -759,7 +769,10 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
         let first = next;
         let mut opens = false;
         let mut failed = false;
-        for (test, item) in rt.project.runnable() {
+        // The time of a group counts from its first test.
+        let mut begun = BTreeSet::new();
+        rt.log.groups.borrow_mut().clear();
+        for ((test, item), within) in rt.project.runnable().into_iter().zip(rt.project.group_limits()) {
             if !wanted(o, &name, &test) {
                 continue;
             }
@@ -776,6 +789,12 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             if stop {
                 rt.log.skipped.borrow_mut().push((name.clone(), test.clone()));
                 continue;
+            }
+            rt.log.groups.borrow_mut().retain(|g| within.iter().any(|w| w.0 == g.0));
+            for (group, n) in within.iter().filter(|_| follow) {
+                if begun.insert(*group) {
+                    rt.log.groups.borrow_mut().extend(minutes(*n).map(|end| (*group, end)));
+                }
             }
             let open = |rt: &Runtime| rt.agent.borrow().as_ref().filter(|a| a.alive()).map(|a| a.pid);
             let before = open(&rt);
@@ -850,7 +869,10 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
     let mut export = if only.is_none() { o.export.clone() } else { vec![] };
     export.extend([(formats.tclogx, "tclogx"), (formats.htmlx, "htmlx")].into_iter().filter(|(yes, _)| *yes).map(|(_, kind)| named(kind)));
     for f in &export {
-        tclog::export(&log, &title, f, results)?;
+        tclog::export(&log, &title, f, results, !o.no_summary)?;
+    }
+    for f in o.summary.iter().filter(|_| only.is_none()) {
+        std::fs::write(f, report::short(&log.results.borrow(), &title)).map_err(|e| format!("{}: {e}", f.display()))?;
     }
     if !(formats.html || formats.junit) {
         // Those of the other formats are inside of them.

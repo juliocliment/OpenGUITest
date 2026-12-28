@@ -7,6 +7,7 @@ use openguitest_studio::runner::Scope;
 
 /// What a menu asks for.
 pub(super) enum Do {
+    News,
     Drawer(Drawer),
     Description,
     ChooseSuite,
@@ -368,6 +369,9 @@ impl Studio {
         if entry(ui, icon::PAGE, t!("User guide"), "", true) {
             *done = Some(Do::Guide);
         }
+        if entry(ui, icon::LIST, t!("What is new"), "", true) {
+            *done = Some(Do::News);
+        }
         ui.separator();
         if entry(ui, icon::PAGE, t!("Licence"), "", true) {
             *done = Some(Do::Help(Help::License));
@@ -472,6 +476,7 @@ impl Studio {
             }
             Do::Help(h) => self.menus.help = Some(h),
             Do::Guide => self.open_guide(0),
+            Do::News => self.open_guide(openguitest_studio::guide::CHANGES),
         }
     }
 

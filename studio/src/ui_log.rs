@@ -65,6 +65,8 @@ enum Said {
 
 /// Results of a search in all the tests that are shown.
 const MOST: usize = 500;
+/// How many of the last logs can stay when the others are deleted.
+const KEEP: [usize; 3] = [1, 5, 10];
 
 /// Icon and colour of a kind of message, and its name for one and for many.
 fn look_of(level: &str) -> (&'static str, Color32, &'static str, &'static str) {
@@ -243,6 +245,74 @@ impl Studio {
     pub(super) fn note_runs(&mut self) {
         let results = self.run_setup().2;
         self.past = self.session.suite.as_ref().map(|s| log::all_runs(&results, &s.path, &s.projects.iter().map(|p| p.path.as_path()).collect::<Vec<_>>())).unwrap_or_default();
+    }
+
+    /// The runs of a node of the tree, the last one first, without the one in progress.
+    pub(super) fn runs_of(&self, node: &Node) -> Vec<&Past> {
+        let now = self.results_in_progress();
+        self.past.iter().filter(|p| match node {
+            Node::Log(f) => p.folder == *f,
+            Node::LogsOf(name) => p.of_project().is_some_and(|o| o.eq_ignore_ascii_case(name)),
+            Node::Logs => true,
+            _ => false,
+        }).filter(|p| now.as_deref() != Some(p.folder.as_path())).collect()
+    }
+
+    pub(super) fn ask_to_erase(&mut self, node: Node) {
+        let many = self.runs_of(&node).len();
+        if many > 0 {
+            // The last ones are what is usually wanted.
+            let keep = if let Node::Log(_) = node { 0 } else { KEEP.into_iter().rev().find(|k| *k < many).unwrap_or(0) };
+            self.erasing = Some((node, keep));
+        }
+    }
+
+    /// Before deleting logs: which ones.
+    pub(super) fn erase_window(&mut self, ctx: &egui::Context) {
+        let Some((node, mut keep)) = self.erasing.take() else { return };
+        let runs = self.runs_of(&node);
+        if runs.is_empty() {
+            return;
+        }
+        let one = matches!(node, Node::Log(_));
+        let title = match &node {
+            Node::LogsOf(name) => tf!("Delete logs of {}", name),
+            Node::Log(_) => tf!("Delete the log of {}", runs[0].when()),
+            _ => t!("Delete logs of the suite").into(),
+        };
+        let (mut yes, mut no) = (false, false);
+        let (_, leave) = dialog_ui::dialog(ctx, "erase", 460.0, dialog_ui::Head { icon: icon::DELETE, shade: look().bad, title: &title, about: t!("They go to the Recycle Bin of Windows, with their pictures") }, |ui| {
+            if !one {
+                let said = |k: usize| match k { 0 => tf!("All of them, {}", runs.len()), 1 => t!("All but the last one").into(), k => tf!("All but the last {}", k) };
+                dialog_ui::label(ui, t!("Which ones"));
+                ComboBox::from_id_salt("which").width(ui.available_width()).selected_text(said(keep)).show_ui(ui, |ui| {
+                    for k in [0].into_iter().chain(KEEP).filter(|k| *k < runs.len()) {
+                        ui.selectable_value(&mut keep, k, said(k));
+                    }
+                });
+            }
+            let many = runs.len() - keep;
+            dialog_ui::foot(ui, |_| {}, |ui| {
+                yes = ui.add(dialog_ui::danger(&if many == 1 { t!("Delete 1 log").to_string() } else { tf!("Delete {} logs", many) })).clicked();
+                no = ui.add(dialog_ui::other(t!("Cancel"))).clicked();
+            });
+        });
+        if yes {
+            let folders: Vec<PathBuf> = runs[keep..].iter().map(|p| p.folder.clone()).collect();
+            self.erase(&folders);
+        } else if !no && !leave {
+            self.erasing = Some((node, keep));
+        }
+    }
+
+    fn erase(&mut self, folders: &[PathBuf]) {
+        let done = openguitest_studio::log::delete(folders);
+        self.close_logs();
+        self.note_runs();
+        self.message = Some(match done {
+            Ok(n) => (true, plan_ui::count(n, t!("log sent to the Recycle Bin"), t!("logs sent to the Recycle Bin"))),
+            Err(e) => (false, tf!("Not all the logs could be sent to the Recycle Bin: {e}"; e = e)),
+        });
     }
 
     /// Reads a log, unless it is the one that is being seen.

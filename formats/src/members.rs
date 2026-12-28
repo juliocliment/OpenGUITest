@@ -20,16 +20,22 @@ pub const HELPERS: &[(&str, &str)] = &[
     ("aqUtils", "Beep Delay IsValidIdent SysErrorMessage"),
     ("aqPerformance", "Check Start Value"),
     ("aqTestCase", "Begin CurrentTestCase End"),
+    ("aqHttpStatusCode", "Accepted BadGateway BadRequest Conflict Continue Created ExpectationFailed Forbidden Found GatewayTimeout Gone HttpVersionNotSupported \
+        InternalServerError LengthRequired MethodNotAllowed MovedPermanently MultipleChoices NoContent NonAuthoritativeInformation NotAcceptable NotFound \
+        NotImplemented NotModified OK PartialContent PaymentRequired PreconditionFailed ProxyAuthenticationRequired RequestedRangeNotSatisfiable \
+        RequestEntityTooLarge RequestTimeout RequestUriTooLong ResetContent SeeOther ServiceUnavailable SwitchingProtocols TemporaryRedirect Unauthorized \
+        UnsupportedMediaType Unused UseProxy"),
+    ("Indicator", "Clear Hide PopText PushText Show Text"),
 ];
 
 /// The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
 pub const OBJECTS: &[(&str, &str)] = &[
-    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", ""), ("Tables", ""), ("Files", "Compare"), ("Regions", "CreateRegionInfo"),
+    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", ""), ("Tables", ""), ("Files", "Compare"), ("Regions", "Compare CreateRegionInfo"), ("Utils", "Picture Point Rect Size"),
     ("Log", "AppendFolder Checkpoint CreateFolder Enabled Error Event File Link Message Picture PopLogFolder Warning"),
     ("Project", "FileName Name Path Variables"), ("ProjectSuite", "FileName Path Variables"),
-    ("Sys", "Desktop Find FindChild Keys OleObject Process Refresh WaitProcess"),
+    ("Sys", "CPUUsage Desktop DomainName Find FindChild FullName HostName Keys MemUsage Name OleObject OSInfo Process Refresh UserName WaitProcess"),
     ("aqHttp", "CreateGetRequest CreatePostRequest CreateRequest"), ("ADO", "CreateADOCommand CreateADOQuery CreateCommand CreateConnection CreateRecordset"),
-    ("DDT", "CloseDriver CSVDriver CurrentDriver ExcelDriver"), ("PDF", "ConvertToText"), ("Runner", "CallMethod Stop"), ("Options", ""), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
+    ("DDT", "CloseDriver CSVDriver CurrentDriver ExcelDriver"), ("PDF", "ConvertToText GetTextContent"), ("Runner", "CallMethod Stop"), ("Options", ""), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
     ("HISUtils", "RegExpr StopWatch"), ("WshShell", "SpecialFolders"), ("JavaClasses", ""),
 ];
 

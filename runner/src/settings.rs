@@ -264,7 +264,7 @@ pub fn path() -> PathBuf {
 
 /// Leaves a value in the file, or takes it away. It is only a convenience: when it cannot be written, nothing happens.
 pub fn keep(section: &str, key: &str, value: Option<String>) {
-    let before = std::fs::read(path()).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let before = ini::begun(&path());
     let after = ini::with(&before, section, key, value.as_slice());
     if after != before {
         let _ = ini::write(&path(), &after);

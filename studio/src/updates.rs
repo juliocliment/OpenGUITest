@@ -21,12 +21,21 @@ pub enum Answer {
     Failed(String),
 }
 
-/// The numbers of a version, also of one of develop, as `0.1.3-dev.1a2b3c4`: they count the changes since the last release, so `0.1.0-dev` is `0.1.0`.
-fn parts(version: &str) -> Option<Vec<u32>> {
+/// The numbers of a version and what it is among those that have the same. One of develop, as `0.2.1-dev.3.1a2b3c4`, is on its way to `0.2.1` and goes
+/// before it: it has the changes since the last release and the commit. The first ones had no changes, only the commit.
+fn parts(version: &str) -> Option<(Vec<u32>, u32)> {
     let (numbers, more) = version.split_once('-').map_or((version, None), |(n, m)| (n, Some(m)));
-    let known = |m: &str| m == "dev" || m.strip_prefix("dev.").is_some_and(|c| !c.is_empty() && c.chars().all(|c| c.is_ascii_alphanumeric()));
     let numbers = numbers.split('.').map(|n| n.parse().ok()).collect::<Option<Vec<u32>>>()?;
-    more.is_none_or(known).then_some(numbers)
+    let Some(more) = more else { return Some((numbers, u32::MAX)) };
+    let more: Vec<&str> = more.split('.').collect();
+    if !more.iter().all(|m| !m.is_empty() && m.chars().all(|c| c.is_ascii_alphanumeric())) {
+        return None;
+    }
+    match more[..] {
+        ["dev"] | ["dev", _] => Some((numbers, 0)),
+        ["dev", changes, _] => Some((numbers, changes.parse().ok()?)),
+        _ => None,
+    }
 }
 
 /// Whether a version such as `0.10.0` goes after another one. What is not one goes before all.
@@ -142,14 +151,13 @@ mod tests {
     }
 
     #[test]
-    fn those_of_develop_go_after_the_release_they_come_from() {
-        for (new, now) in [("0.1.3-dev.1a2b3c4", "0.1.0"), ("0.1.12-dev.b", "0.1.3-dev.a"), ("0.2.0", "0.1.40-dev.a")] {
+    fn those_of_develop_go_between_two_releases() {
+        for (new, now) in [("0.2.1-dev.1.1a2b3c4", "0.2.0"), ("0.2.1-dev.12.b", "0.2.1-dev.3.a"), ("0.2.1", "0.2.1-dev.12.b"), ("0.3.0-dev.13.c", "0.2.1-dev.12.b"), ("0.2.1-dev.1.a", "0.1.2-dev.d8e8052"), ("0.2.0", "0.1.40-dev.a")] {
             assert!(is_later(new, now) && !is_later(now, new), "{new} {now}");
         }
-        // The same commit, or nobody knows which one goes first.
-        assert!(!is_later("0.2.0", "0.2.0-dev.a") && !is_later("0.2.0-dev.a", "0.2.0"));
+        // Nobody knows which one goes first.
         assert!(!is_later("0.1.3-dev.b", "0.1.3-dev.a") && !is_later("0.1.3-dev.a", "0.1.3-dev.b"));
-        assert!(!is_later("0.9.0-dev.a/b", "0.1.0") && !is_later("0.9.0-dev.", "0.1.0"));
+        assert!(!is_later("0.9.0-dev.a/b", "0.1.0") && !is_later("0.9.0-dev.", "0.1.0") && !is_later("0.9.0-dev.x.a", "0.1.0") && !is_later("0.9.0-dev.1.a.b", "0.1.0"));
         let all = br#"[{"tag_name":"v0.1.2-dev.a"},{"tag_name":"v0.1.10-dev.b"},{"tag_name":"v0.1.0"},{"tag_name":"other"}]"#;
         assert_eq!(read_all(all), Answer::Version("0.1.10-dev.b".into()));
         assert_eq!(read_all(br#"[{"tag_name":"v0.1.10-dev.b"},{"tag_name":"v0.2.0"}]"#), Answer::Version("0.2.0".into()));

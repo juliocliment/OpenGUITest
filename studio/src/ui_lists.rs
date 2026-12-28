@@ -8,6 +8,10 @@ use openguitest_studio::languages::Language;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Change {
+    /// Some logs. It changes nothing in the suite.
+    Erase,
+    /// Asks before `Remove`, as the key does.
+    AskRemove,
     /// Runs it. It changes nothing.
     Run,
     NewTest,
@@ -46,7 +50,7 @@ pub(super) enum Asking {
     /// A suite with some of the projects of this one, or with an empty one.
     Suite { language: Option<Language>, name: String, home: String, projects: Vec<bool>, fresh: bool, error: Option<String> },
     /// The map of names of a project that has none.
-    Map { project: usize, name: String, fresh: bool, error: Option<String> },
+    Map { project: usize, name: String, folder: usize, folders: Vec<PathBuf>, fresh: bool, error: Option<String> },
 }
 
 impl Asking {
@@ -118,6 +122,8 @@ impl Studio {
             Node::Stores(p) => Identity::Stores(file_id(&project(p)?.path)),
             Node::Map(p) => Identity::Map(file_id(&project(p)?.path)),
             Node::Extra(p, e) => Identity::Extra(file_id(&project(p)?.path), file_id(&project(p)?.extras.get(*e)?.path)),
+            // It is known by what it is inside of.
+            Node::Stored(..) => return None,
             Node::Item(p, path) => Identity::Item(file_id(&project(p)?.path), project(p)?.item(path)?.key.clone()),
             Node::Parts(p, k) => Identity::Parts(file_id(&project(p)?.path), *k),
             Node::Part(p, k, i) => Identity::Part(file_id(&project(p)?.path), *k, file_id(&project(p)?.files(*k).get(*i)?.path)),
@@ -269,6 +275,12 @@ impl Studio {
                 run_ui::open_outside(&folder);
                 ui.close();
             }
+            let some = !self.runs_of(node).is_empty();
+            let name = if let Node::Log(_) = node { t!("Delete this log…") } else { t!("Delete logs…") };
+            if ui.add_enabled(some, Button::new(name).shortcut_text(if let Node::Log(_) = node { t!("Del") } else { "" })).clicked() {
+                ui.close();
+                return Some((node.clone(), Change::Erase));
+            }
             return None;
         }
         let mut out = None;
@@ -323,11 +335,12 @@ impl Studio {
                     (if item.is_enabled() { t!("Disable") } else { t!("Enable") }, Change::Toggle), (t!("Remove from the list"), Change::Remove),
                 ]);
             }
-            Node::Parts(..) | Node::Stores(_) => {}
+            Node::Parts(..) | Node::Stores(_) | Node::Stored(..) => {}
             Node::Part(_, kind, _) => list.extend([
                 (t!("Rename…"), Change::Rename), (if *kind == ListKind::Tables { t!("New table like this one…") } else { t!("New script like this one…") }, Change::CopyPart), (t!("Remove from the project"), Change::Remove),
             ]),
-            Node::Suite | Node::Logs | Node::LogsOf(_) | Node::Live | Node::Log(_) | Node::Folder(..) | Node::Map(_) | Node::Extra(..) => {}
+            Node::Suite | Node::Logs | Node::LogsOf(_) | Node::Live | Node::Log(_) | Node::Folder(..) => {}
+            Node::Map(_) | Node::Extra(..) => list.extend(self.whole(node).map(|_| (t!("Remove from the project…"), Change::AskRemove))),
             Node::Keyword(..) => list.extend([(t!("Rename…"), Change::Rename), (t!("Add to the execution plan"), Change::Repeat), (t!("New test with the same steps…"), Change::CopyTest), (t!("Remove from the project"), Change::Remove)]),
         }
         if list.is_empty() && self.new_in(node).is_empty() {
@@ -362,12 +375,39 @@ impl Studio {
         if matches!(change, Change::Remove | Change::Rename | Change::CopyTest | Change::Run) { self.commit_all() } else { self.set_aside() }
     }
 
+    /// The map of names or the list of programs of a node: what goes out of a project as a whole. With its name.
+    fn whole(&self, node: &Node) -> Option<(PathBuf, String)> {
+        let project = self.projects().get(project_of(node)?)?;
+        match node {
+            Node::Map(_) => project.maps.last().map(|m| (m.clone(), name_of(m))),
+            Node::Extra(_, e) => project.extras.get(*e).filter(|x| x.kind == suite::ExtraKind::Apps).map(|x| (x.path.clone(), "TestedApps".into())),
+            _ => None,
+        }
+    }
+
     /// Before taking out what was clicked in the tree, with the keyboard. What is used is not, and it is said.
     pub(super) fn ask_to_remove(&mut self, node: Node) {
-        if !matches!(node, Node::Keyword(..) | Node::Part(..) | Node::Project(_)) || !self.commit_all() {
+        if let Node::Log(_) = node {
+            return self.ask_to_erase(node);
+        }
+        if !matches!(node, Node::Keyword(..) | Node::Part(..) | Node::Project(_)) && self.whole(&node).is_none() || !self.commit_all() {
             return;
         }
         self.test_users = None;
+        if let (Some((file, _)), Some(p)) = (self.whole(&node), project_of(&node)) {
+            self.test_users = Some(openguitest_studio::session::TestUsers { projects: self.session.others_with(p, &file), ..Default::default() });
+        }
+        self.whole_users = match &node {
+            Node::Map(p) => self.session.users_of_map(*p),
+            Node::Extra(p, e) => {
+                let names: Vec<&str> = self.projects()[*p].extras[*e].entries.iter().map(|x| x.name.as_str()).collect();
+                let mut all: Vec<String> = self.session.uses_of_programs(*p, &names).into_iter().flatten().map(|u| u.name).collect();
+                all.sort_by_key(|n| n.to_lowercase());
+                all.dedup();
+                all
+            }
+            _ => vec![],
+        };
         if let Node::Keyword(p, i) = node {
             match self.session.users_of_test(p, i) {
                 Ok(users) => self.test_users = Some(users),
@@ -389,6 +429,7 @@ impl Studio {
         let (name, from) = match &node {
             Node::Keyword(_, i) => (project.keywords.get(*i).map(|k| k.name.clone()), tf!("from the project {}", project.name)),
             Node::Part(_, kind, i) => (project.files(*kind).get(*i).map(|k| k.name.clone()), tf!("from the project {}", project.name)),
+            Node::Map(_) | Node::Extra(..) => (self.whole(&node).map(|w| w.1), tf!("from the project {}", project.name)),
             _ => (Some(project.name.clone()), t!("from the suite").into()),
         };
         let title = tf!("Remove {}", name.unwrap_or_default());
@@ -398,7 +439,7 @@ impl Studio {
         } else {
             tf!("It is removed {from}. Its file stays on the disk, and Ctrl+Z brings it back."; from = from)
         };
-        let test = matches!(node, Node::Keyword(..));
+        let test = matches!(node, Node::Keyword(..) | Node::Map(_) | Node::Extra(..));
         let (mut yes, mut file) = (None, false);
         let (_, leave) = dialog_ui::dialog(ctx, "take out", 560.0, dialog_ui::Head { icon: icon::DELETE, shade: look().warn, title: &title, about: &about }, |ui| {
             let list = |names: &[String]| if names.len() > 8 { tf!("{} and {} more", names[..8].join(", "), names.len() - 8) } else { names.join(", ") };
@@ -406,6 +447,9 @@ impl Studio {
                 ui.add_space(6.0);
                 ui.add(egui::Label::new(RichText::new(text).color(look().warn)).wrap());
             };
+            if !self.whole_users.is_empty() {
+                warn(tf!("These use it, and will fail: {}", list(&self.whole_users)));
+            }
             if !users.tests.is_empty() {
                 warn(tf!("These tests call it, and will fail: {}", list(&users.tests)));
             }
@@ -436,13 +480,33 @@ impl Studio {
             }
             return;
         }
-        if yes == Some(true) {
+        if file {
+            self.message = self.take_whole(&node, true).err().map(|e| (false, e)).or(self.message.take());
+        } else if yes == Some(true) {
             self.change_list(&node, Change::Remove);
         }
     }
 
+    /// Takes the map of names or the programs out of a project, and with `gone` also their file from the disk.
+    fn take_whole(&mut self, node: &Node, gone: bool) -> Result<(), String> {
+        let ((file, _), p) = self.whole(node).zip(project_of(node)).ok_or(t!("it is no longer there"))?;
+        self.rearrange(|s| s.session.remove_whole(p, &file, gone))?;
+        self.catalog = None;
+        if self.chosen.is_none() {
+            self.choose(Chosen::Project(p));
+        }
+        self.message = Some((true, if gone { t!("Removed from the project. Its file goes to the Recycle Bin when the suite is saved") } else { t!("Removed from the project. Its file stays on the disk") }.into()));
+        Ok(())
+    }
+
     pub(super) fn change_list(&mut self, node: &Node, change: Change) {
         self.message = None;
+        if change == Change::Erase {
+            return self.ask_to_erase(node.clone());
+        }
+        if change == Change::AskRemove {
+            return self.ask_to_remove(node.clone());
+        }
         if let Err(e) = self.try_change(node, change) {
             self.message = Some((false, e));
         }
@@ -557,6 +621,7 @@ impl Studio {
                 self.message = Some((true, t!("Removed from the project. Its file stays on the disk").into()));
                 Ok(())
             }
+            Node::Map(_) | Node::Extra(..) if change == Change::Remove => self.take_whole(node, false),
             _ => Ok(()),
         }
     }
@@ -598,7 +663,10 @@ impl Studio {
             New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
             New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
             New::App | New::Region | New::File | New::Xml => return Err(t!("it is always a file that already exists").into()),
-            New::Map => Asking::Map { project: p?, name: String::new(), fresh, error },
+            New::Map => {
+                let project = p?;
+                Asking::Map { project, name: String::new(), folder: 0, folders: self.session.folders_of_maps(project), fresh, error }
+            }
         };
         let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. }) = &mut out;
         *n = name;
@@ -891,7 +959,7 @@ impl Studio {
                 ui.add(egui::DragValue::new(&mut size.1).range(1..=1000));
             });
         }
-        if let Asking::Test { folder, folders, .. } | Asking::Part { folder, folders, .. } = &mut *asking {
+        if let Asking::Test { folder, folders, .. } | Asking::Part { folder, folders, .. } | Asking::Map { folder, folders, .. } = &mut *asking {
             label(ui, t!("Folder of the file"));
             // Seen from the folder of the suites.
             let home = self.session.home().unwrap_or_default();
@@ -976,9 +1044,9 @@ impl Studio {
                     said = if chosen.is_empty() { t!("Suite created. Add the tested program in TestedApps") } else { t!("Suite created") }.into();
                 })
             }
-            Asking::Map { project, name, .. } => {
-                let p = *project;
-                self.rearrange(|s| s.session.create_map(p, name)).map(|_| {
+            Asking::Map { project, name, folder, folders, .. } => {
+                let (p, folder) = (*project, folders.get(*folder).cloned().unwrap_or_default());
+                self.rearrange(|s| s.session.create_map(p, name, &folder)).map(|_| {
                     self.catalog = None;
                     self.choose(Chosen::Map(p));
                 })
@@ -1088,6 +1156,6 @@ fn with_button(ui: &mut Ui, text: &mut String, choose: impl FnOnce() -> Option<P
 pub(super) fn project_of(node: &Node) -> Option<usize> {
     match node {
         Node::Suite | Node::Logs | Node::LogsOf(_) | Node::Live | Node::Log(_) => None,
-        Node::Project(p) | Node::Tests(p) | Node::Folder(p, _) | Node::Item(p, _) | Node::Keyword(p, _) | Node::Parts(p, _) | Node::Part(p, ..) | Node::Stores(p) | Node::Map(p) | Node::Extra(p, _) => Some(*p),
+        Node::Project(p) | Node::Tests(p) | Node::Folder(p, _) | Node::Item(p, _) | Node::Keyword(p, _) | Node::Parts(p, _) | Node::Part(p, ..) | Node::Stores(p) | Node::Map(p) | Node::Extra(p, _) | Node::Stored(p, ..) => Some(*p),
     }
 }

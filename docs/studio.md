@@ -52,6 +52,8 @@ the place from which it is asked for:
 
 - With the **+** of a project or its right button, all the kinds: test, script, table, program, and name mapping if it has none. With **Add**, above the tree, the same, beginning with the kind of what is being seen.
 - In `KeywordTests`, `Script`, `Tables` or `TestedApps`, with the right button, only what belongs to each one.
+- The name mapping and `TestedApps` are taken out of a project with their menu or with `Del`. Studio says before which tests and scripts use them. The file stays on the disk or, with **Delete also the file**, goes to the Recycle Bin when the suite is saved; not if another project near the suite has it too. `Ctrl+Z` brings back both.
+- A new name mapping asks for its folder: that of the project, that of the suite, those where other projects have theirs, or any other.
 - In the suite, a project: in **Existing**, if there is one nearby that it does not have.
 - A program is always a file that already exists, so it has no **New**.
 - `Ctrl+O` opens the same window for suites: the recent ones and those nearby, or a new one.
@@ -136,7 +138,7 @@ expected comes from a variable or from code, or if the step has already changed.
 
 **Logs of the suite**, below it in the tree, has the runs made with Studio, with `runner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
 kept in its `Log` folder; below are those of the suite, which are in its own. When a run ends, **See the log** opens it. Those from elsewhere are opened with **Run** → **Open a log…**, choosing
-their `Description.tcLog` or `junit.xml`. There are two views, changed at the bottom:
+their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with `Del`, and that of the list or of a project, all of them but the last ones. They go to the Recycle Bin, and out of the list that TestComplete shows. There are two views, changed at the bottom:
 
 - **Summary**: how many tests went well, with warnings, with errors or did not run, and the table of those that ran, with their errors below. The percentages refer to those. The check boxes above leave only some of them, or show
   the ones that did not run, and the names of the columns sort the table; by duration, the slowest first. Clicking a test, or an error, goes to its details. **General** has the dates and the folder.
@@ -192,10 +194,12 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
 - **Data for a loop:** **Data…**, in the **Variables** tab of a test, adds a variable with rows, that "Data-Driven Loop" goes through: those of an Excel sheet, a CSV file, a table of a database or a query. The pencil next to its value changes where they come from. For any value of a step, **column of some data**, in
   the button at its right, takes one of its columns; those of a database are typed, as `People.Name`.
 - **File > Discard all the changes…** leaves the whole suite as it is on the disk, after showing which files have changed.
-- **Help > User guide** has this guide, that of the runner and the comparison with TestComplete, in a window.
+- **Help > User guide** has this guide, that of the runner and the comparison with TestComplete, in a window, and **Help > What is new** has the changes of each version.
 - **Something half typed**, such as a code without its closing parenthesis, does not stop the rest: it stays in its box, and its step has a warning. Saving, running, undoing or moving the steps of that test leads to it, to finish it or to leave with `Esc` the value that there was.
 - **Narrow windows:** the bar at the top cuts the long names and leaves some buttons only with their icon, whose name is read with the mouse on it.
 - **Values of a call and of the plan:** each one says its kind (`abc`, `123`, `1,5`, yes/no). In the plan, that button also lets take a variable of the project or of the suite, as "Test Parameters" of TestComplete: it is read when the test begins, and keeps its own kind. Those that are the default of their parameter, in the test itself, have an asterisk after their name and are in grey italics, and go away when one goes into the box to type another one. Leaving a text empty gives it empty, and a number goes back to its default; `Esc` leaves it as it was. The cross in the box of the others puts the default again, and says which one it is, also when only a space or a tab at the end is different. They are copies: a new default in the test does not change them, and is seen here at once.
+- **Longest time**, in minutes: at the right of an entry or a group of the plan and, with its suite, of a project. 0 is without it.
+- **Browse…**, the folder next to a value, chooses the file of the steps that work with one: PDF, Excel, pictures, or any other.
 - **Taking a test out** (`Del`, or its menu) asks first, takes it also out of the execution plan and says which tests and events use it. **Delete also the file** sends it to the Recycle Bin when the suite is saved, unless another project has it.
 - **Find Object** has a value for each property that is looked for, and more can be added by their name. What is done with what is found is chosen in **Operation**, and so is what **Process Action** asks to a program.
 - **Headers and columns:** "Send Request" has as many headers as are added in its form, by their name, and "Excel - Add Row", as many columns.
@@ -222,6 +226,8 @@ their `Description.tcLog` or `junit.xml`. There are two views, changed at the bo
   first one is added with the **+** of the project, in **Region**.
 - **Files (`Files`):** those that others are compared with, in the step "File Checkpoint" or with `Files.X.Check`. They are added, by copying them next to the others, named, also in the steps, and removed from the list when nobody uses them; the
   file stays. The **+** of the project adds them too, in **File**.
+- Each one is also in the tree, below `Files`, `Regions` or `XML`, inside of `Stores`, and leads to its own.
+- **Text of a PDF:** the step "PDF Checkpoint" asks for a PDF whose text is right, and leaves it in `Files`, without the PDF; also **Add the text of a PDF…**. There, each part of the text has a box: without its mark it may be another one, as a date or a number. What is compared is each text and its place.
 - **XML documents (`XML`):** the same, for the step "XML Checkpoint" or `XML.X.Check`. Each one says how it is compared: in any order, without attributes, without prefixes… They cannot be given another name.
 - **Changes from outside:** if another program changes a file of the suite, such as TestComplete or Git, it is read again in a few seconds and it is said at the bottom. If it has unsaved changes in Studio, it asks first: read it again, and
   lose them, or go on with the changes. While something is being typed in a box, it waits until the end.
@@ -291,7 +297,7 @@ They are all in one window, **Settings**, by sections and with a search box. Eac
 **Reset everything…** does it with all of them, after asking. The menus keep the ones that are changed often.
 
 - **How the tests are run** (what to do on failure, waits, pictures, isolation…) is kept in `conf\runner.ini`, the file of the runner, so they run in the same way from Studio and from the console. The rest is in
-  `conf\OpenGUITestStudio.ini`. Both files explain each setting, and writing in them does not touch anything else. If they are changed with Studio open, they are read again.
+  `conf\OpenGUITestStudio.ini`. They are made with the first change, from the examples that are next to them. Both files explain each setting, and writing in them does not touch anything else. If they are changed with Studio open, they are read again.
 - **Those of each project** are not there, but in its **Properties** tab: they are stored in the project, for everybody who uses it.
 - **The use of the real mouse and keyboard** is turned off by itself when Studio is closed: if it stayed on, it would take the computer in the next run.
 - What is said when opening it (`OpenGUITestStudio.exe --theme=light --pictures=errors`) goes first, only counts that time, and cannot be changed in the window.

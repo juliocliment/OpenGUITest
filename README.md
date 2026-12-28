@@ -45,7 +45,7 @@ The windows of the editor are in **English** and **Spanish**: that of Windows, u
 | [**Stable**](https://github.com/juliocliment/OpenGUITest/releases/latest) | The usual one |
 | [**Development**](https://github.com/juliocliment/OpenGUITest/releases?q=prerelease%3Atrue) | The last changes of `develop`, less tested. The first of the list is the newest |
 
-Get the zip and extract it anywhere: there is nothing to install. The settings are in the `conf` folder. The programs are not signed, so Windows may warn the first time.
+Get the zip and extract it anywhere: there is nothing to install. A new version can go over the old one: your settings, in the `conf` folder, stay. [What is new in each one](CHANGELOG.md). The programs are not signed, so Windows may warn the first time.
 
 ```powershell
 .\OpenGUITestStudio.exe
@@ -59,7 +59,7 @@ toolchain, the one of `rust-toolchain.toml`, is installed once with the first li
 needs any JDK, from the 8 on; without one, only that is missing.
 
 ```powershell
-rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --target i686-pc-windows-msvc
+.\tools\toolchain.ps1
 cargo fetch
 .\build.ps1
 cargo test --profile testing

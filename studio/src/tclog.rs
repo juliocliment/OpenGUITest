@@ -125,9 +125,24 @@ fn walk<'a>(all: &'a HashMap<String, Item>, at: &str, project: Option<&'a str>, 
     i.children.iter().for_each(|c| walk(all, c, project, &group, out));
 }
 
-/// The name of what was opened, that is the one of its folder: `Suite/Log/<run>`.
-fn suite_of(folder: &Path) -> String {
-    folder.parent().and_then(Path::parent).and_then(Path::file_name).map_or(String::new(), |n| n.to_string_lossy().into())
+/// The name of what was opened, a suite or a project, that is next to its logs: `Suite/Log/<run>`. It is usually the one of its folder and, if not, the
+/// one that the log says; but that may be the name of a test that was run alone.
+fn suite_of(folder: &Path, title: &str) -> String {
+    let Some(home) = folder.parent().and_then(Path::parent) else { return String::new() };
+    let own = home.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+    let there = |name: &str| ["pjs", "mds"].iter().any(|e| home.join(format!("{name}.{e}")).is_file());
+    if there(&own) {
+        return own;
+    }
+    if !title.is_empty() && !title.contains(['\\', '/', ':']) && there(title) {
+        return title.into();
+    }
+    // The only one that there is.
+    let files: Vec<_> = std::fs::read_dir(home).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    ["pjs", "mds"].iter().find_map(|e| {
+        let mut all = files.iter().filter(|f| f.extension().is_some_and(|x| x.eq_ignore_ascii_case(e)));
+        all.next().filter(|_| all.next().is_none())?.file_stem().map(|n| n.to_string_lossy().into_owned())
+    }).unwrap_or(own)
 }
 
 pub fn past(folder: &Path) -> Option<Past> {
@@ -147,11 +162,12 @@ pub fn past(folder: &Path) -> Option<Past> {
     }
     // One of a project goes with it, and not with those of the suite.
     let first = all.get(roots.first()?)?;
-    let project = if first.suite { None } else if first.whole { Some(first.name.clone()) } else { Some(suite_of(folder)) };
+    let opened = suite_of(folder, value(root, "root logdata name"));
+    let project = if first.suite { None } else if first.whole { Some(first.name.clone()) } else { Some(opened.clone()) };
     let skipped = left(folder).len();
     let ended = if stop > start { crate::log::local(stop) } else { folder.join(RESULTS).metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH) };
     Some(Past {
-        folder: folder.into(), suite: suite_of(folder), started: moment(start), projects, ended, tests: tests.len() + skipped, failed: tests.iter().filter(|t| t.2.status == 2).count(),
+        folder: folder.into(), suite: opened, started: moment(start), projects, ended, tests: tests.len() + skipped, failed: tests.iter().filter(|t| t.2.status == 2).count(),
         skipped, seconds: ((stop - start) * 86400.0).max(0.0), testcomplete: true, project, status: value(root, "status").parse().unwrap_or(0),
     })
 }
@@ -255,7 +271,9 @@ pub fn read(folder: &Path) -> Result<Vec<TestResult>, String> {
     let (times, stopped) = times(folder, &all);
     let mut found = Vec::new();
     roots.iter().for_each(|r| walk(&all, r, None, "", &mut found));
-    let suite = suite_of(folder);
+    let said = text(&folder.join(RESULTS)).unwrap_or_default();
+    let title = Document::parse(&said).ok().and_then(|x| Some(value(inside(x.root_element(), "root")?, "root logdata name").to_string())).unwrap_or_default();
+    let suite = suite_of(folder, &title);
     let mut out: Vec<TestResult> = Vec::new();
     for (project, name, item) in found {
         let time = times.get(&item.file);
@@ -273,8 +291,60 @@ pub fn read(folder: &Path) -> Result<Vec<TestResult>, String> {
     Ok(out)
 }
 
+/// The list of logs of a suite, or of a project, without those of some folders. The others keep their order and are numbered again, as TestComplete has
+/// them. Nothing when none is there, or the list is not understood.
+pub fn without(text: &str, folders: &[String]) -> Option<String> {
+    const ENTRY: &str = "<Node name=\"log idx=";
+    let first = text.find(ENTRY)?;
+    let (mut out, mut at, mut number) = (text[..first].to_string(), first, 0);
+    while text[at..].starts_with(ENTRY) {
+        // Each entry has only values inside.
+        let end = at + text[at..].find("</Node>")? + "</Node>".len();
+        let (entry, value) = (&text[at..end], |f: &String| format!("value=\"{}\\description.tclog\"", f.to_lowercase()));
+        let low = entry.to_lowercase();
+        if !folders.iter().any(|f| low.contains(&value(f))) {
+            let rest = &entry[ENTRY.len()..];
+            out += &format!("{ENTRY}{number:04}{}", &rest[rest.find('"')?..]);
+            number += 1;
+        }
+        at = end;
+    }
+    out += &text[at..];
+    (out != text).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_log_is_of_the_suite_next_to_it() {
+        let home = std::env::temp_dir().join(format!("openguitest-owner-{}", std::process::id())).join("folder");
+        let run = home.join("Log").join("one");
+        std::fs::create_dir_all(&run).unwrap();
+        let put = |f: &str| std::fs::write(home.join(f), "").unwrap();
+        assert_eq!(suite_of(&run, "Title"), "folder");
+        put("Own.mds");
+        assert_eq!((suite_of(&run, "One test"), suite_of(&run, "own")), ("Own".into(), "own".into()));
+        // The suite goes before the project, and the title says which one of several.
+        put("A.pjs");
+        assert_eq!(suite_of(&run, "One test"), "A");
+        put("B.pjs");
+        assert_eq!((suite_of(&run, "B"), suite_of(&run, r"..\B")), ("B".into(), "Own".into()));
+        put("folder.pjs");
+        assert_eq!(suite_of(&run, "B"), "folder");
+        std::fs::remove_dir_all(home.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_log_goes_out_of_its_list() {
+        let entry = |i: usize, f: &str| format!("<Node name=\"log idx={i:04}\"><Prp name=\"key\" type=\"S\" value=\"{{K}}\"/><Prp name=\"relpath\" type=\"S\" value=\"{f}\\Description.tcLog\"/></Node>");
+        let list = |all: &[&str]| format!("<Nodes><Node name=\"root\"><Node name=\"folders\"></Node><Node name=\"logs\">{}</Node><Prp name=\"version\"/></Node></Nodes>", all.iter().enumerate().map(|(i, f)| entry(i, f)).collect::<String>());
+        let text = list(&["1_a", "2_b", "3_c", "4_d"]);
+        assert_eq!(without(&text, &["2_B".into(), "4_d".into()]), Some(list(&["1_a", "3_c"])));
+        assert_eq!(without(&text, &["1_a", "2_b", "3_c", "4_d"].map(String::from)), Some(list(&[])));
+        // One is not another one that begins the same.
+        assert_eq!((without(&text, &["1".into(), "a".into()]), without(&list(&[]), &["1_a".into()]), without("", &["1_a".into()])), (None, None, None));
+    }
+
     use super::*;
 
     #[test]

@@ -3,11 +3,15 @@
 use std::sync::OnceLock;
 
 /// Name of the file, its title and its text.
-const GUIDES: [(&str, &str, &str); 3] = [
+const GUIDES: [(&str, &str, &str); 4] = [
     ("studio", "Studio", include_str!("../../docs/studio.md")),
     ("runner", "Runner", include_str!("../../docs/runner.md")),
     ("comparison", "TestComplete", include_str!("../../docs/comparison.md")),
+    ("CHANGELOG", "What is new", include_str!("../../CHANGELOG.md")),
 ];
+
+/// The one with what is new in each version.
+pub const CHANGES: usize = 3;
 
 /// Where the documents are that do not go inside.
 const ONLINE: &str = "https://github.com/juliocliment/OpenGUITest/blob/main/docs/";
@@ -232,10 +236,11 @@ mod tests {
                 }
             }
         }
+        assert_eq!(GUIDES[CHANGES].0, "CHANGELOG");
         for g in all() {
             let mut spans = Vec::new();
             walk(&g.blocks, &mut spans);
-            assert!(spans.len() > 100, "{}", g.title);
+            assert!(spans.len() > 30, "{}", g.title);
             for s in &spans {
                 assert!(s.code || !["**", "```", "]("].iter().any(|m| s.text.contains(m)), "{}: {}", g.title, s.text);
                 if let Some(To::Guide(i, place)) = &s.to {

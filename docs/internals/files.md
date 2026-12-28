@@ -24,13 +24,13 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `.tcAX` | The events | `events.rs` |
 | `.tcStores` | The stores, each one in its own list | `suite.rs` |
 | `.tcTbls`, `.tcTbl` | Tables, and one of them | `table.rs` |
-| `.tcRegions`, `.tcFiles` | Pictures and files, that are next to the list | `regions.rs` |
+| `.tcRegions`, `.tcFiles` | Pictures and files, that are next to the list. The text of a PDF is one of these files, a `.json` | `regions.rs`, `pdf.rs` |
 | `.tcXmls`, `.tcXmlCheckpoint` | XML documents. Each one has its folder, with how it is compared and the document, with the same name and `.xml` | `xmls.rs` |
 | `.tcLogs`, `Log\<date>\` | The logs | `runner/src/tclog.rs`, `studio/src/tclog.rs` |
 
 **What something runs** is said in the same way everywhere, in the plan and in the events: `KDT\{key of the test}`, or `{key of the script}Routine`. It is called a *moniker*.
 
-**An entry of the plan** (`testItem`): `enabled`, `count`, `timeout` in minutes (0, without limit), `stopOnError` (0 continues, 1 stops the project, 2 the entry, 3 what the project says), `testCase`, and the parameters that it gives.
+**An entry of the plan** (`testItem`): `enabled`, `count`, `timeout` in minutes (0, without limit), `stopOnError` (0 continues, 1 stops the project, 2 the entry, 3 what the project says), `testCase`, and the parameters that it gives. A group has them too: its `timeout` is for all that it has inside. The projects of a suite have theirs in the same way.
 
 **What it gives to a parameter** (`param0`, `param1`…) is in `value`, and `type` says of which kind: 0 a whole number, 1 a text, 2 yes or no, and 3 another one, with `varType` (5, a decimal, with a comma). With a variable, `localVarName` has its name and `localVarLevel` where it is, 0 in the suite and 1 in the project; then `value` is empty, `type` is still the same and there is no `varType`. Without one, `localVarName` is empty and there is no `localVarLevel`.
 
@@ -53,7 +53,8 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `792A19F3`, `80DF6CF2` | Stop Execution, Return | `2F0A05A2`, `CDD7459C` | Property Checkpoint, Compare Properties |
 | `5B065688`, `D993D251` | Comment, Group | `29FFF95E`, `5006C6DA`, `BC54211C` | Table, Region and File Checkpoint |
 | `1C967ED8` | Find Object | `FB11A755` | Post Screenshot |
-| `B4307B61` | Indicator | `2ED75FE4`, `FDA9DF5F`, `75CEBD0F` | Compare Files, XML and Excel Checkpoint |
+| `68CC7043`, `05071558` | PDF to Text, PDF Checkpoint | `B7781ED9` | Compare Pictures |
+| `B4307B61`, `ACACF149` | Push and Pop Indicator Text | `2ED75FE4`, `FDA9DF5F`, `75CEBD0F` | Compare Files, XML and Excel Checkpoint |
 
 "Log Attributes" has no `Type`: it is of a plug-in, and says it in its `Moniker`. Its values are elements of another `Data`, inside of the first one, with the colours as Windows numbers them. "Find Object" has what it looks for in a `PropertyList`, with an `Item` for each property, after its `ObjectSyntax`, and
 `CatchLastResultType`, in a Catch, is 0 for the code, 1 for the description and 2 for both. An `InvokeKind="1"` says that a property is read, and not a method called.
@@ -75,6 +76,10 @@ The whole identifiers and the shape of each step are in `formats/src/templates.x
 `DefVarType`, `DefValueType` and `DefValueValue` are the kind and the value that the parameter has by default.
 
 **A step can have as many values as it needs** in two cases: the headers of a request are parameters called `Header:Name`, and the columns of a new row, `ColumnA`, `ColumnB`…
+
+## The text of a PDF
+
+`{"pages":[{"page":1,"width":612,"height":792}],"entries":[{"page":1,"text":"Total","x":33,"y":242,"ignored":false}]}`, in UTF-8 with its mark, and with what is not ASCII as `\u20AC`. The places are in points, from the top left corner. It is what "PDF Checkpoint" compares; the PDF is not kept.
 
 ## Variables
 

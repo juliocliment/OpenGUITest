@@ -3,6 +3,7 @@
 
 use super::*;
 use eframe::egui::{TextEdit, vec2};
+use openguitest_formats::ini;
 use openguitest_studio::settings::{Choices, FORMATS, formats};
 
 #[derive(Clone, Copy)]
@@ -482,9 +483,13 @@ fn open_files(ui: &mut Ui, files: &[Choices; 2]) {
     ui.label(RichText::new(t!("The files")).color(look().strong));
     ui.horizontal(|ui| {
         for (f, name) in files.iter().zip([t!("Open OpenGUITestStudio.ini"), t!("Open runner.ini")]) {
-            let file = f.file().filter(|f| f.is_file());
-            if ui.add_enabled(file.is_some(), dialog_ui::other(name)).clicked() {
-                file.iter().for_each(|f| run_ui::open_outside(f));
+            // While nothing has been changed there is only the example: it is copied, to write in it.
+            let file = f.file().filter(|f| f.is_file() || ini::example(f).is_file());
+            if ui.add_enabled(file.is_some(), dialog_ui::other(name)).clicked() && let Some(f) = file {
+                if !f.is_file() {
+                    let _ = ini::write(f, &ini::begun(f));
+                }
+                run_ui::open_outside(f);
             }
         }
     });

@@ -8,9 +8,24 @@ use openguitest_studio::session::Use;
 #[derive(Default)]
 pub(super) struct StoredFiles {
     uses: Option<(PathBuf, u64, Vec<Vec<Use>>)>,
+    /// The one that is chosen in the tree has to be seen.
+    follow: bool,
+    /// The texts of the PDF that are open, of the same moment.
+    texts: (u64, HashMap<PathBuf, Option<openguitest_studio::pdf::Content>>),
 }
 
 impl Studio {
+    /// Shows one of the pictures, files or documents, that has been chosen in the tree.
+    pub(super) fn see_stored(&mut self, p: usize, e: usize, i: usize) {
+        let Some(extra) = self.projects().get(p).and_then(|x| x.extras.get(e)) else { return };
+        let (list, kind) = (extra.path.clone(), extra.kind);
+        self.stored_at = Some((p, e, i));
+        self.stored.follow = true;
+        if kind == suite::ExtraKind::Regions {
+            self.regions.see(list, i);
+        }
+    }
+
     pub(super) fn files_view(&mut self, ui: &mut Ui, p: usize, e: usize) {
         let Some(extra) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)?.extras.get(e)) else { return };
         let (list, xml) = (extra.path.clone(), extra.kind == suite::ExtraKind::Xml);
@@ -22,14 +37,21 @@ impl Studio {
                 if xml { self.session.uses_of_xmls(p, &names) } else { self.session.uses_of_files(p, &names) }
             }));
         }
+        if self.stored.texts.0 != version {
+            self.stored.texts = (version, HashMap::new());
+        }
         let uses = self.stored.uses.as_ref().map(|u| u.2.clone()).unwrap_or_default();
         let about = plan_ui::count(all.len(), t!("file"), t!("files"));
         heading(ui, if xml { icon::CODE } else { icon::PAGE }, look().accent, if xml { "XML" } else { "Files" }, modified, &about, |ui| {
             beside(ui, &about, look().dim).map(|r| r.on_hover_text(t!("Files to compare others with")));
         });
-        let (mut add, mut remove, mut go, mut change) = (false, None, None, None);
+        let (mut add, mut remove, mut go, mut change, mut ignore) = (false, None, None, None, None);
+        let mut add_pdf = false;
         if !locked {
-            add = ui.add(theme::button(icon::ADD, if xml { t!("Add an XML document…") } else { t!("Add a file…") })).on_hover_text(t!("Copies it next to the others and puts it in the list")).clicked();
+            ui.horizontal(|ui| {
+                add = ui.add(theme::button(icon::ADD, if xml { t!("Add an XML document…") } else { t!("Add a file…") })).on_hover_text(t!("Copies it next to the others and puts it in the list")).clicked();
+                add_pdf = !xml && ui.add(theme::button(icon::ADD, t!("Add the text of a PDF…"))).on_hover_text(t!("For the PDF Checkpoint: only its text is kept")).clicked();
+            });
             ui.add_space(6.0);
         }
         ScrollArea::vertical().id_salt(("files", &list)).auto_shrink(false).show(ui, |ui| {
@@ -38,7 +60,9 @@ impl Studio {
             }
             for (i, (name, file)) in all.iter().enumerate() {
                 let there = file.is_file();
-                Frame::new().fill(look().panel).corner_radius(6.0).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                let seen = self.stored_at == Some((p, e, i));
+                let border = if seen { egui::Stroke::new(1.5, look().accent) } else { egui::Stroke::NONE };
+                let card = Frame::new().fill(look().panel).stroke(border).corner_radius(6.0).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(theme::symbol(if there { icon::PAGE } else { icon::WARNING }, 14.0, if there { look().accent } else { look().warn }));
@@ -73,6 +97,26 @@ impl Studio {
                             }
                         });
                     }
+                    if there && suite::has_extension(file, "json") {
+                        let session = &self.session;
+                        if let Some(content) = self.stored.texts.1.entry(file.clone()).or_insert_with(|| session.pdf_text(file)) {
+                            let hidden = content.entries.iter().filter(|e| e.ignored).count();
+                            let title = tf!("Text of a PDF: {}, {} not compared", plan_ui::count(content.entries.len(), t!("part"), t!("parts")), hidden);
+                            egui::CollapsingHeader::new(RichText::new(title).color(look().dim)).id_salt(("pdf", file)).show(ui, |ui| {
+                                let locked = session.locked(file);
+                                for (n, e) in content.entries.iter().enumerate() {
+                                    let mut on = !e.ignored;
+                                    let text = RichText::new(&e.text).color(if on { look().text } else { look().faint });
+                                    ui.horizontal(|ui| {
+                                        if ui.add_enabled(!locked, egui::Checkbox::new(&mut on, text)).on_hover_text(t!("If not checked, it may be another one")).changed() {
+                                            ignore = Some((file.clone(), n, !on));
+                                        }
+                                        ui.label(RichText::new(tf!("page {}, ({}, {})", e.page, e.x, e.y)).small().color(look().faint));
+                                    });
+                                }
+                            });
+                        }
+                    }
                     let users = uses.get(i).map(Vec::as_slice).unwrap_or_default();
                     if users.is_empty() {
                         ui.label(RichText::new(tf!("Nobody in this project: no step or script names {name}"; name = name)).small().color(look().faint));
@@ -85,15 +129,25 @@ impl Studio {
                         }
                     });
                 });
+                if seen && std::mem::take(&mut self.stored.follow) {
+                    card.response.scroll_to_me(Some(Align::Center));
+                }
                 ui.add_space(6.0);
             }
         });
-        if !(add || remove.is_some() || go.is_some() || change.is_some()) || !self.set_aside() {
+        if !(add || add_pdf || ignore.is_some() || remove.is_some() || go.is_some() || change.is_some()) || !self.set_aside() {
             return;
         }
         self.message = None;
         let done = if let Some((checkpoint, option, on)) = change {
             self.session.set_xml_option(&checkpoint, option, on)
+        } else if let Some((file, n, on)) = ignore {
+            self.session.ignore_text(&file, n, on)
+        } else if add_pdf {
+            match files::choose_pdf(t!("PDF whose text is right"), self.session.home().as_deref()) {
+                Some(f) => self.session.add_pdf(p, &f).map(|(_, name)| self.message = Some((true, tf!("{name} added. The list has to be saved"; name = name)))),
+                None => Ok(()),
+            }
         } else if add && xml {
             match files::choose_existing(t!("Add an XML document"), &[("XML", "xml")], self.session.home().as_deref()).into_iter().next() {
                 Some(f) => self.session.add_xml(p, &f).map(|(_, name)| self.message = Some((true, tf!("{name} added. The list has to be saved"; name = name)))),

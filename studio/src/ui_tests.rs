@@ -346,6 +346,13 @@ fn everything_can_be_done_from_the_menus() {
     s.frame(vec![]);
     assert!(s.sees("END OF TERMS AND CONDITIONS"));
     s.click("Cerrar");
+    // What is new has its own window.
+    menu(&mut s, "Ayuda", "Novedades");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Novedades") && s.sees("0.1.0 - 2026-12-27") && !s.sees("Comparación con TestComplete"), "{:?}", s.texts);
+    s.key(Key::Escape, Modifiers::NONE);
+    s.frame(vec![]);
     // Closing the suite asks when there is something to save.
     s.app.step = Some(vec![0]);
     s.key(Key::Delete, Modifiers::NONE);
@@ -5611,4 +5618,270 @@ fn the_bar_makes_and_records_and_shows_the_last_run() {
     s.frame(vec![]);
     s.frame(vec![]);
     assert_eq!((tool(&s, "Guardar"), tool(&s, "Nuevo")), (Some(28.0), Some(28.0)));
+}
+
+/// The logs go to the Recycle Bin, one or many, and out of the list of TestComplete. Those of others stay.
+#[test]
+fn logs_are_deleted() {
+    let mut s = Screen::new("erase");
+    let results = s.dir.join("S/Log");
+    let entry = |i: usize, f: &str| format!("<Node name=\"log idx={i:04}\"><Prp name=\"relpath\" type=\"S\" value=\"{f}\\Description.tcLog\"/></Node>");
+    let names = ["a1", "a2", "a3", "a4", "a5", "a6", "a7"];
+    for f in names.iter().chain(&["other"]) {
+        std::fs::create_dir_all(results.join(f)).unwrap();
+        let suite = if *f == "other" { "Another" } else { "S" };
+        std::fs::write(results.join(f).join("junit.xml"), format!(r#"<testsuite name="{suite}" tests="1"><testcase classname="{suite}.P" name="Good" time="3"/></testsuite>"#)).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    std::fs::create_dir_all(results.join("mine")).unwrap();
+    std::fs::write(results.join("mine/notes.txt"), "x").unwrap();
+    let list = results.join("S.pjs.tcLogs");
+    std::fs::write(&list, names.iter().enumerate().map(|(i, f)| entry(i, f)).collect::<String>()).unwrap();
+    s.app.running.test_setup = Some((1, 0, results.clone()));
+    s.app.note_runs();
+    s.frame(vec![]);
+    let there = || names.iter().filter(|f| results.join(f).is_dir()).copied().collect::<Vec<_>>();
+    // One, that is being seen: its tab goes too.
+    s.app.open_log(&results.join("a7"));
+    s.frame(vec![]);
+    s.app.ask_to_remove(Node::Log(results.join("a7")));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Cancelar");
+    assert!(there().len() == 7 && s.app.erasing.is_none());
+    s.app.ask_to_remove(Node::Log(results.join("a7")));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Eliminar 1 registro");
+    s.frame(vec![]);
+    assert!(there() == names[..6] && s.app.past.iter().all(|p| p.folder != results.join("a7")), "{:?}", s.app.message);
+    assert!(!matches!(s.app.chosen, Some(Chosen::Log(_))) && std::fs::read_to_string(&list).unwrap() == names[..6].iter().enumerate().map(|(i, f)| entry(i, f)).collect::<String>());
+    // Those of a project: usually the last ones stay.
+    s.app.change_list(&Node::LogsOf("P".into()), lists_ui::Change::Erase);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Todos menos los 5 últimos") && s.sees("Eliminar 1 registro") && !s.sees("Todos, 6"), "{:?}", s.texts);
+    s.click("Todos menos los 5 últimos");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Todos, 6") && !s.sees("Todos menos los 10 últimos"), "{:?}", s.texts);
+    s.click("Todos menos el último");
+    s.frame(vec![]);
+    s.click("Eliminar 5 registros");
+    s.frame(vec![]);
+    assert_eq!(there(), ["a6"]);
+    assert_eq!(std::fs::read_to_string(&list).unwrap(), entry(0, "a6"));
+    // What is not a log, or is of another suite, is not touched.
+    assert_eq!(openguitest_studio::log::delete(&[results.join("mine"), results.clone()]), Ok(0));
+    assert!(results.join("mine/notes.txt").is_file() && results.join("other").is_dir());
+    assert_eq!(s.app.session.modified().len(), 0);
+}
+
+/// The map of names and the programs go out of a project, after saying who uses them, and come back.
+#[test]
+fn the_map_and_the_programs_go_out_of_a_project() {
+    let mut s = Screen::new("whole");
+    s.app.open_suite(&s.dir.join("S/S.pjs"));
+    s.app.session.add_program_to(0, std::path::Path::new(r"C:\Bin\My.exe")).unwrap();
+    s.key(Key::S, Modifiers::CTRL);
+    s.frame(vec![]);
+    let apps = |s: &Screen| s.app.projects()[0].extras.iter().position(|x| x.kind == suite::ExtraKind::Apps);
+    let list = s.dir.join("P/TestedApps/TestedApps.tcTAs");
+    let map = s.app.projects()[0].maps[0].clone();
+    // A script that names both.
+    let script = s.app.projects()[0].scripts[0].path.clone();
+    let before = std::fs::read_to_string(&script).unwrap();
+    std::fs::write(&script, format!("{before}\nprocedure Both; begin TestedApps.My.Run; Aliases.My.Click; end;\n")).unwrap();
+    s.app.session.look_again();
+    let name = s.app.projects()[0].scripts[0].name.clone();
+
+    // Those that are being seen: they stop being so.
+    let e = apps(&s).unwrap();
+    s.app.choose(Chosen::Extra(0, e));
+    s.app.change_list(&Node::Extra(0, e), lists_ui::Change::AskRemove);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Quitar TestedApps") && s.texts.iter().any(|(t, _)| t.starts_with("Lo usan estos") && t.contains(&name)), "{:?}", s.texts);
+    s.click("Cancelar");
+    assert!(apps(&s).is_some());
+    s.app.ask_to_remove(Node::Extra(0, e));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Quitar");
+    s.frame(vec![]);
+    assert!(apps(&s).is_none() && list.is_file() && s.app.chosen == Some(Chosen::Project(0)), "{:?} {:?}", s.app.message, s.app.chosen);
+    s.app.ask_to_remove(Node::Map(0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.texts.iter().any(|(t, _)| t.starts_with("Lo usan estos") && t.contains(&name)), "{:?}", s.texts);
+    s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.app.projects()[0].maps.is_empty() && map.is_file());
+    s.key(Key::S, Modifiers::CTRL);
+    let saved = std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap();
+    assert!(!saved.contains("tcNM") && !saved.contains("tcTAs"), "{saved}");
+    // Both come back, each one with its step.
+    s.key(Key::Z, Modifiers::CTRL);
+    assert!(s.app.projects()[0].maps == [map] && apps(&s).is_none());
+    s.key(Key::Z, Modifiers::CTRL);
+    assert!(apps(&s).is_some());
+    s.key(Key::Y, Modifiers::CTRL);
+    // Another program does not find the old list in its way.
+    let other = s.app.session.add_program_to(0, std::path::Path::new(r"C:\Bin\Other.exe")).unwrap();
+    assert_eq!(other, s.dir.join("P/TestedApps/TestedApps_2.tcTAs"));
+    assert_eq!(s.app.projects()[0].extras[apps(&s).unwrap()].entries.len(), 1);
+}
+
+/// The file of a map goes to the Recycle Bin when nobody else has it, and another one can be made in its place or somewhere else.
+#[test]
+fn the_file_of_a_map_goes_too() {
+    let mut s = Screen::new("mapfile");
+    let map = s.dir.join("P/Map.tcNM");
+    let before = std::fs::read_to_string(&map).unwrap();
+    // Another project, that is not in the suite, has the same map.
+    let other = s.dir.join("Q/Q.mds");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::write(&other, "<Root><children><child name=\"Map\" key=\"{9}\" path=\"..\\P\\Map.tcNM\" /></children></Root>").unwrap();
+    s.app.open_suite(&s.dir.join("S/S.pjs"));
+    let ask = |s: &mut Screen| {
+        s.app.ask_to_remove(Node::Map(0));
+        s.frame(vec![]);
+        s.frame(vec![]);
+    };
+    ask(&mut s);
+    assert!(s.texts.iter().any(|(t, _)| t.contains("otros proyectos") && t.ends_with("Q")), "{:?}", s.texts);
+    s.click("Eliminar también el archivo");
+    assert!(s.app.projects()[0].maps.len() == 1 && s.app.session.remove_whole(0, &map, true).unwrap_err().ends_with("Q"));
+    s.click("Cancelar");
+    // Without it, the file goes when saving.
+    std::fs::remove_file(&other).unwrap();
+    ask(&mut s);
+    s.click("Eliminar también el archivo");
+    s.frame(vec![]);
+    assert!(s.app.projects()[0].maps.is_empty() && map.is_file(), "{:?}", s.app.message);
+    s.app.save_all(None);
+    assert!(!map.exists() && !std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap().contains("tcNM"), "{:?}", s.app.message);
+    // Undone after saving, it is as it was.
+    s.app.travel(true);
+    s.app.save_all(None);
+    assert!(std::fs::read_to_string(&map).unwrap() == before && s.app.projects()[0].maps.len() == 1);
+    // Before saving, its name and its place are free.
+    ask(&mut s);
+    s.click("Eliminar también el archivo");
+    s.app.session.create_map(0, "Map", &s.dir.join("P")).unwrap();
+    s.app.save_all(None);
+    assert!(std::fs::read_to_string(&map).unwrap() != before && s.app.projects()[0].maps == [map.clone()]);
+    // One that stays does not let another one be made there, but it does in another folder.
+    ask(&mut s);
+    s.click("Quitar");
+    s.app.save_all(None);
+    assert!(s.app.session.create_map(0, "Map", &s.dir.join("P")).is_err() && map.is_file());
+    assert!(s.app.session.folders_of_maps(0).iter().map(|f| file_id(f)).eq([s.dir.join("P"), s.dir.join("S")].iter().map(|f| file_id(f))));
+    let Ok(mut asking) = s.app.lists_asking(&Node::Project(0), create_ui::New::Map, "Map".into()) else { panic!() };
+    if let lists_ui::Asking::Map { folder, .. } = &mut asking {
+        *folder = 1;
+    }
+    s.app.create_asked(&asking).unwrap();
+    s.app.save_all(None);
+    assert!(s.dir.join("S/Map.tcNM").is_file() && std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap().contains(r"..\S\Map.tcNM"));
+}
+
+/// The step comes with the text of the PDF, that goes to the project, and what is not compared is chosen there.
+#[test]
+fn the_text_of_a_pdf_is_compared() {
+    let mut s = Screen::new("pdf");
+    let pdf = |total: &str| {
+        let content = format!("BT /F 10 Tf 50 700 Td (Order 7) Tj 0 -20 Td (Total) Tj 200 0 Td ({total}) Tj ET");
+        format!("%PDF-1.4\n1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj\n2 0 obj <</Type /Pages /Kids [3 0 R] /Resources <</Font <</F 5 0 R>>>>>> endobj\n3 0 obj <</Type /Page /Contents 4 0 R>> endobj\n4 0 obj <</Length {}>> stream\n{content}\nendstream endobj\n5 0 obj <</Type /Font /Subtype /TrueType /FirstChar 32 /Widths [{}]>> endobj\n", content.len(), "600 ".repeat(200))
+    };
+    let file = s.dir.join("Order 7.pdf");
+    std::fs::write(&file, pdf("12")).unwrap();
+    s.click("First");
+    let test = s.app.test.clone().unwrap().0;
+    s.app.add_pdf_step(&test, &file).unwrap();
+    s.frame(vec![]);
+    let path = s.app.step.clone().unwrap();
+    let step = s.app.session.test(&test).unwrap().step(&path).unwrap().clone();
+    assert!(step.kind == Kind::CheckPdf("Order_7".into()) && step.field("FileName").unwrap().value == file.display().to_string(), "{:?}", step.kind);
+    assert!(s.app.problem(&test, &path).is_none() && s.app.pdf_names() == ["Order_7"]);
+    // Its text can be seen, and a part of it left out.
+    let e = s.app.projects()[0].extras.iter().position(|x| x.kind == suite::ExtraKind::Files).unwrap();
+    let kept = s.app.projects()[0].extras[e].entries[0].file.clone().unwrap();
+    s.app.choose(Chosen::Extra(0, e));
+    s.frame(vec![]);
+    s.click("Texto de un PDF: 3 trozos, 0 sin comparar");
+    for _ in 0..40 {
+        s.frame(vec![]);
+    }
+    s.click("12");
+    s.frame(vec![]);
+    assert!(s.sees("Texto de un PDF: 3 trozos, 1 sin comparar"), "{:?} {:?}", s.app.message, s.texts);
+    assert_eq!(s.app.session.pdf_text(&kept).unwrap().entries.iter().map(|e| e.ignored).collect::<Vec<_>>(), [false, false, true]);
+    s.key(Key::Z, Modifiers::CTRL);
+    assert!(s.sees("Texto de un PDF: 3 trozos, 0 sin comparar"));
+    s.key(Key::Y, Modifiers::CTRL);
+    s.app.save_all(None);
+    assert!(std::fs::read_to_string(&kept).unwrap().contains("\"text\":\"12\",\"x\":250,\"y\":112,\"ignored\":true"));
+    // A picture has nothing to compare.
+    std::fs::write(&file, pdf("").replace("Tj", "Xx")).unwrap();
+    assert!(s.app.session.add_pdf(0, &file).unwrap_err().contains("puede ser una imagen"));
+}
+
+/// What is in `Stores` is seen one by one in the tree, and each one leads to its own.
+#[test]
+fn the_files_are_in_the_tree() {
+    let mut s = Screen::new("stored");
+    for n in ["one.txt", "two.txt"] {
+        std::fs::write(s.dir.join(n), n).unwrap();
+        s.app.session.add_file(0, &s.dir.join(n)).unwrap();
+    }
+    std::fs::write(s.dir.join("doc.xml"), "<a/>").unwrap();
+    s.app.session.add_xml(0, &s.dir.join("doc.xml")).unwrap();
+    let at = |s: &Screen, kind: suite::ExtraKind| s.app.projects()[0].extras.iter().position(|x| x.kind == kind).unwrap();
+    let (files, xml) = (at(&s, suite::ExtraKind::Files), at(&s, suite::ExtraKind::Xml));
+    // Getting there from somewhere else opens `Stores`.
+    s.app.open_nodes.remove(&Node::Stores(0));
+    s.app.choose(Chosen::Extra(0, files));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let left = |s: &Screen, t: &str| s.texts.iter().filter(|(x, r)| x.trim_end_matches([' ', '●']) == t && r.left() < 300.0).count();
+    assert!(s.texts.iter().any(|(t, r)| t.starts_with("Files") && r.left() < 300.0) && left(&s, "two") == 0, "{:?}", s.texts);
+    s.app.open_nodes.extend([Node::Extra(0, files), Node::Extra(0, xml)]);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert_eq!((left(&s, "one"), left(&s, "two"), left(&s, "doc")), (1, 1, 1));
+    let row = s.texts.iter().find(|(x, r)| x.trim() == "two" && r.left() < 300.0).unwrap().1;
+    s.click_at(row.center());
+    s.frame(vec![]);
+    assert!(s.app.chosen == Some(Chosen::Extra(0, files)) && s.app.stored_at == Some((0, files, 1)) && s.app.is_chosen(&Node::Stored(0, files, 1)) && !s.app.is_chosen(&Node::Extra(0, files)));
+    let row = s.texts.iter().find(|(x, r)| x.trim_end_matches([' ', '●']) == "doc" && r.left() < 300.0).unwrap().1;
+    s.click_at(row.center());
+    assert!(s.app.chosen == Some(Chosen::Extra(0, xml)) && s.app.stored_at == Some((0, xml, 0)));
+}
+
+/// Those of an entry, of a group and of a project in its suite. They are numbers.
+#[test]
+fn the_longest_times_are_changed() {
+    let mut s = Screen::new("limits");
+    let (plan, suite) = (s.dir.join("P/P.mds"), s.dir.join("S/S.pjs"));
+    let with = |t: String| t.replace("<testItem ", "<testItem timeout=\"0\" ");
+    for f in [&plan, &suite] {
+        let text = std::fs::read_to_string(f).unwrap();
+        if !text.contains("timeout=") {
+            std::fs::write(f, with(text)).unwrap();
+        }
+    }
+    s.app.open_suite(&suite);
+    s.app.choose(Chosen::Item(0, vec![0]));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Tiempo máximo (minutos)") && s.sees("desde su primer test"), "{:?}", s.texts);
+    for (place, n) in [(Place::ItemLimit(0, vec![0]), "5"), (Place::ItemLimit(0, vec![0, 0]), "3"), (Place::ProjectLimit(0), "20")] {
+        assert!(s.app.session.set(&place, "soon").is_err() && s.app.session.set(&place, "-1").is_err());
+        s.app.session.set(&place, n).unwrap();
+        assert_eq!(s.app.session.field(&place).unwrap().value, n);
+    }
+    s.app.save_all(None);
+    let read = |f: &PathBuf| std::fs::read_to_string(f).unwrap();
+    assert!(read(&plan).contains("timeout=\"5\"") && read(&plan).contains("timeout=\"3\"") && read(&suite).contains("timeout=\"20\""));
 }

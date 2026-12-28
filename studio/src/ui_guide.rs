@@ -24,16 +24,18 @@ impl Studio {
         let Some(mut r) = self.reading.take() else { return };
         let all = guide::all();
         let (mut close, mut to) = (false, None);
-        let head = dialog_ui::Head { icon: icon::PAGE, shade: look().accent, title: t!("User guide"), about: t!("It is only in English") };
+        // What is new has its own window: it is not one more of the guides.
+        let news = r.guide == guide::CHANGES;
+        let head = dialog_ui::Head { icon: if news { icon::LIST } else { icon::PAGE }, shade: look().accent, title: if news { t!("What is new") } else { t!("User guide") }, about: t!("It is only in English") };
         let area = ctx.content_rect();
         let (_, leave) = dialog_ui::dialog(ctx, "guide", (area.width() - 120.0).min(1200.0), head, |ui| {
-            ui.horizontal(|ui| {
+            if !news { ui.horizontal(|ui| {
                 for (i, name) in [t!("Studio"), t!("Runner"), t!("Comparison with TestComplete")].into_iter().enumerate() {
                     if ui.selectable_label(r.guide == i, name).clicked() {
                         to = Some(To::Guide(i, String::new()));
                     }
                 }
-            });
+            }); }
             ui.add_space(8.0);
             let high = (area.height() - 260.0).max(200.0);
             let blocks = &all[r.guide].blocks;
@@ -205,34 +207,42 @@ fn sentence(ui: &mut Ui, spans: &[Span], to: &mut Option<To>) {
         }
     }
     let spans = &own;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
+    ui.scope(|ui| {
+        // Before the row begins: it would be as high as a button.
         ui.spacing_mut().interact_size.y = 0.0;
-        for s in spans {
-            if let Some((symbol, shade)) = s.text.chars().next().and_then(mark) {
-                ui.label(theme::symbol(symbol, 13.0, shade));
-                continue;
-            }
-            let mut text = RichText::new(&s.text).color(look().text);
-            if s.bold {
-                text = text.font(FontId::new(14.0, theme::bold())).color(look().strong);
-            }
-            if s.slanted {
-                text = text.italics();
-            }
-            if s.code {
-                text = text.monospace().color(look().violet);
-            }
-            match &s.to {
-                Some(t) => {
-                    let r = ui.link(text.color(look().accent));
-                    let r = if let To::Web(address) = t { r.on_hover_text(address) } else { r };
-                    if r.clicked() {
-                        *to = Some(t.clone());
-                    }
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 3.0);
+            // What goes together is one text: only the links and the marks are apart.
+            let mut words = egui::text::LayoutJob::default();
+            let say = |ui: &mut Ui, words: &mut egui::text::LayoutJob| {
+                if !words.is_empty() {
+                    ui.add(egui::Label::new(std::mem::take(words)).wrap().selectable(true));
                 }
-                None => drop(ui.add(egui::Label::new(text).wrap().selectable(true))),
+            };
+            for s in spans {
+                if let Some((symbol, shade)) = s.text.chars().next().and_then(mark) {
+                    say(ui, &mut words);
+                    ui.label(theme::symbol(symbol, 13.0, shade));
+                    continue;
+                }
+                let (font, shade) = if s.code { (egui::TextStyle::Monospace.resolve(ui.style()), look().violet) } else if s.bold { (FontId::new(14.0, theme::bold()), look().strong) } else { (FontId::proportional(14.0), look().text) };
+                // All over the same line, though their letters are not as high.
+                let format = egui::TextFormat { font_id: font, color: if s.to.is_some() { look().accent } else { shade }, italics: s.slanted, valign: Align::Max, ..Default::default() };
+                match &s.to {
+                    Some(t) => {
+                        say(ui, &mut words);
+                        let mut link = egui::text::LayoutJob::default();
+                        link.append(&s.text, 0.0, format);
+                        let r = ui.link(link);
+                        let r = if let To::Web(address) = t { r.on_hover_text(address) } else { r };
+                        if r.clicked() {
+                            *to = Some(t.clone());
+                        }
+                    }
+                    None => words.append(&s.text, 0.0, format),
+                }
             }
-        }
+            say(ui, &mut words);
+        });
     });
 }

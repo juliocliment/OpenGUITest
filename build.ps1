@@ -1,5 +1,5 @@
 ﻿<#
-Compiles the runner and the editor (64 bits) and the agent (32 bits) without internet, and leaves them in dist\, with their .ini files in dist\conf\ and the languages in dist\lang\.
+Compiles the runner and the editor (64 bits) and the agent (32 bits) without internet, and leaves them in dist\, with an example of their .ini files in dist\conf\ and the languages in dist\lang\.
   .\build.ps1 [-App <folder>]    with the runner.ini of that folder, for an application
 #>
 param([string]$App)
@@ -21,7 +21,7 @@ foreach ($part in "$PSScriptRoot\agent", $PSScriptRoot) {
 }
 Get-ChildItem "$dist\*.old" | Remove-Item -ErrorAction SilentlyContinue
 $built = 'runner.exe', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
-foreach ($f in $built + "$PSScriptRoot\LICENSE.txt") {
+foreach ($f in $built + "$PSScriptRoot\LICENSE.txt", "$PSScriptRoot\CHANGELOG.md") {
     $target = Join-Path $dist (Split-Path $f -Leaf)
     if ((Test-Path $target) -and (Get-FileHash $f).Hash -eq (Get-FileHash $target).Hash) { continue }
     # What is open cannot be replaced, but it can be moved: it goes on until it is closed.
@@ -35,13 +35,12 @@ foreach ($f in $built + "$PSScriptRoot\LICENSE.txt") {
 # As the properties of the programs say it.
 $of = (Get-Item "$dist\OpenGUITestStudio.exe").VersionInfo
 Set-Content "$dist\version.txt" "$($of.ProductName) $($of.ProductVersion)"
-# The settings that are already there stay.
+# Of the settings, only the examples: those that are used are made with the first change, and a new version over the old one leaves them.
 New-Item -ItemType Directory -Force "$dist\conf" | Out-Null
-$runner = if ($App) { (Join-Path $App runner.ini) } else { "$PSScriptRoot\runner\runner.ini" }
-foreach ($f in $runner, "$PSScriptRoot\studio\OpenGUITestStudio.ini") {
-    $target = Join-Path "$dist\conf" (Split-Path $f -Leaf)
-    if (-not (Test-Path $target)) { Copy-Item $f $target }
+foreach ($f in "$PSScriptRoot\runner\runner.ini", "$PSScriptRoot\studio\OpenGUITestStudio.ini") {
+    Copy-Item $f (Join-Path "$dist\conf" "$((Get-Item $f).BaseName).example.ini")
 }
+if ($App -and -not (Test-Path "$dist\conf\runner.ini")) { Copy-Item (Join-Path $App runner.ini) "$dist\conf" }
 # The languages of the editor. Those of others stay.
 New-Item -ItemType Directory -Force "$dist\lang" | Out-Null
 Copy-Item "$PSScriptRoot\lang\*.tsv" "$dist\lang"

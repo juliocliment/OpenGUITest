@@ -13,19 +13,19 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 |---|--:|--:|--:|--:|--:|--:|---|
 | Technologies | 3 | 6 | 7 | 16 | **19 %** | 56 % | ██▒▒▒▒░░░░ |
 | Project items | 4 | 3 | 11 | 18 | **22 %** | 39 % | ██▒▒░░░░░░ |
-| Steps: running them | 46 | 4 | 32 | 82 | **56 %** | 61 % | ██████░░░░ |
-| Steps: creating them in the editor | 47 | 2 | 33 | 82 | **57 %** | 60 % | ██████░░░░ |
+| Steps: running them | 51 | 3 | 28 | 82 | **62 %** | 66 % | ██████▒░░░ |
+| Steps: creating them in the editor | 52 | 2 | 28 | 82 | **63 %** | 66 % | ██████▒░░░ |
 | Languages | 5 | 0 | 2 | 7 | **71 %** | 71 % | ███████░░░ |
-| Script objects | 6 | 22 | 17 | 45 | **13 %** | 62 % | █▒▒▒▒▒░░░░ |
-| Everyday work ◦ | 11 | 6 | 5 | 22 | **50 %** | 77 % | █████▒▒▒░░ |
-| Exporting results | 3 | 0 | 3 | 6 | **50 %** | 50 % | █████░░░░░ |
-| Command line | 14 | 4 | 20 | 38 | **37 %** | 47 % | ████▒░░░░░ |
+| Script objects | 8 | 23 | 14 | 45 | **18 %** | 69 % | ██▒▒▒▒▒░░░ |
+| Everyday work ◦ | 12 | 5 | 5 | 22 | **55 %** | 77 % | ██████▒▒░░ |
+| Exporting results | 4 | 0 | 2 | 6 | **67 %** | 67 % | ███████░░░ |
+| Command line | 17 | 3 | 18 | 38 | **45 %** | 53 % | █████░░░░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
-| Intelligent Quality | 0 | 1 | 6 | 7 | **0 %** | 14 % | ▒░░░░░░░░░ |
+| Intelligent Quality | 1 | 0 | 6 | 7 | **14 %** | 14 % | █░░░░░░░░░ |
 
 In the bars, █ is full support, ▒ is partial and ░ is missing.
 
-The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 72 % of the operations, and the editor creates 73 %.**
+The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 80 % of the operations, and the editor creates 81 %.**
 
 OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests and scripts, and has its deepest support for 32-bit Delphi (VCL) applications.
 It does not support web or mobile testing.
@@ -63,7 +63,7 @@ To find out whether a suite uses unsupported features, `runner check <suite>` re
 | Keyword Testing | ✅ | Created, recorded, edited, run and debugged. Its steps are below |
 | Name Mapping | ✅ | Edited, filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects |
 | Script | ✅ | A project has units of one language, chosen when it is created. The languages and the objects are below |
-| Stores | 🟡 | `Tables`, `Regions`, `Files` and `XML`. The others, such as those of databases or PDF, are missing. Tables of version 14 are run, but not edited |
+| Stores | 🟡 | `Tables`, `Regions`, `Files` and `XML`. The others, such as those of databases, are missing. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. The other ways of launching them, such as with another user, are not there |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
 | Image Repository | ❌ | |
@@ -120,7 +120,7 @@ but it can be done with code.
 | Compare Properties | ✅ | ✅ | |
 | File Checkpoint | ✅ | ✅ | |
 | Compare Files | ✅ | ✅ | Without calculating `HashValue`, the difference that is allowed |
-| Compare Pictures | ❌ | ❌ | |
+| Compare Pictures | ✅ | ✅ | Files `.png`, controls and those of `Regions` |
 | Database Table Checkpoint | ❌ | ❌ | |
 | XML Checkpoint | ✅ | ✅ | |
 | Web Service Checkpoint | ❌ | ❌ | |
@@ -136,8 +136,8 @@ but it can be done with code.
 | **Miscellaneous** | | | |
 | Comment | ✅ | ✅ | |
 | Delay | ✅ | ✅ | |
-| Push Indicator Text | 🟡 | ❌ | The step that changes the text of the indicator is recognised, and does nothing |
-| Pop Indicator Text | ❌ | ❌ | |
+| Push Indicator Text | ✅ | ✅ | It is seen in the status window |
+| Pop Indicator Text | ✅ | ✅ | |
 | **Data Access** | | | |
 | Data-Driven Loop | ✅ | ✅ | CSV, Excel without needing it, tables and queries of a database, and `Table` variables. For a database, its provider has to be of 64 bits |
 | Load from File | ✅ | ✅ | |
@@ -156,8 +156,8 @@ but it can be done with code.
 | **AI** | | | |
 | OCR Action | ❌ | ❌ | |
 | OCR Checkpoint | ❌ | ❌ | |
-| PDF Checkpoint | ❌ | ❌ | From a script, with `PDF.ConvertToText` |
-| PDF to Text | ❌ | ❌ | From a script, with `PDF.ConvertToText`. An encrypted PDF is not read |
+| PDF Checkpoint | ✅ | ✅ | Without any add-on or server. As there, texts inside pictures are not read, and nor is an encrypted PDF |
+| PDF to Text | ✅ | ✅ | The same. From a script, with `PDF.ConvertToText` or `PDF.GetTextContent` |
 | Web Audits Checkpoint | ❌ | ❌ | |
 | **Web** | | | |
 | Browser Loop | ❌ | ❌ | |
@@ -223,10 +223,10 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqEnvironment | 🟡 | Environment variables and version of Windows. Without what changes the computer: time, language, restarting |
 | aqUtils | 🟡 | `Beep`, `Delay`, `IsValidIdent` and `SysErrorMessage` |
 | aqHttp | 🟡 | `CreateRequest`, `CreateGetRequest` and `CreatePostRequest` |
-| aqHttpStatusCode | ❌ | |
+| aqHttpStatusCode | ✅ | |
 | aqPerformance ◦ | 🟡 | `Start`, `Value` and `Check` |
 | aqTestCase ◦ | ✅ | |
-| Sys | 🟡 | Processes, searching for a process, keys and OLE objects. Without data of the computer |
+| Sys | 🟡 | Processes, searching for a process, keys, OLE objects, and the name, the user, the Windows and the load of the computer. Without the clipboard |
 | Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links. Without their attributes |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
@@ -237,7 +237,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | ADO | 🟡 | Connection, command, query and recordset |
 | DDT | 🟡 | Excel and CSV. Without `ADODriver` |
 | Files | 🟡 | Comparing with a stored one, and any two of them |
-| Regions | 🟡 | Only `CreateRegionInfo` |
+| Regions | 🟡 | `Compare` and `CreateRegionInfo` |
 | BuiltIn | 🟡 | What is used most. TestComplete calls it obsolete |
 | HISUtils | 🟡 | `StopWatch` and `RegExpr` |
 | JavaClasses | 🟡 | Only reading the text of a PDF with PDFBox |
@@ -245,9 +245,9 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | XML | 🟡 | `Check` of a stored document |
 | OCR | ❌ | |
 | Objects | ❌ | |
-| Indicator | ❌ | |
+| Indicator | ✅ | Its text is seen in the status window |
 | UserForms | ❌ | |
-| Utils | ❌ | |
+| Utils | 🟡 | `Picture`, `Point`, `Rect` and `Size`. Without `Timers`, `Enumerator` or `CreateStubObject` |
 | Win32API | ❌ | |
 | DLL | ❌ | |
 | dotNET | ❌ | |
@@ -284,13 +284,13 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Playback settings of the project | 🟡 | The seven that change most. "On object recognition error" is not told apart, nor is the test run again with "Stop and rerun current item" |
 | Real mouse and keyboard | ✅ | `--input physical`. By default they are sent to the application, and the computer is free |
 | Running again the tests that fail | ✅ | `--retry`, and it says which ones are unstable |
-| Time limit of a test | 🟡 | That of each entry of the plan and of each project of the suite, one for all, with `--max-test`, and another one for the whole run, with `--max-run`. Those of the groups are not followed, and they are not edited |
+| Time limit of a test | ✅ | That of each entry and each group of the plan, and of each project of the suite, also edited; one for all, with `--max-test`, and another one for the whole run, with `--max-run` |
 | Tags | 🟡 | Of keyword tests and of routines, to choose what runs. They cannot be given to an entry of the plan |
 | Running tests in parallel | ❌ | One run at a time in each computer |
 | Distributing tests among computers | ❌ | |
 | Self-healing | ❌ | A control that is not in the map is looked for by its Delphi name, and nothing else |
 | Log with details and pictures | ✅ | Kept in the `Log` folder in the format of TestComplete, and those of TestComplete are read |
-| Accepting the new value from a failure | 🟡 | Properties and tables. Not pictures or files |
+| Accepting the new value from a failure | 🟡 | Properties and tables. Not pictures, files or PDF |
 
 <!-- table: Exporting results -->
 | Format | | Notes |
@@ -298,7 +298,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | JUnit | ✅ | |
 | HTML | ✅ | A report of its own, and the `.htmlx` that the Jenkins plugin reads |
 | tcLogX | ✅ | |
-| MHT | ❌ | |
+| MHT | ✅ | A single file, with its pictures |
 | XML | ❌ | |
 | PDF | ❌ | |
 
@@ -320,13 +320,13 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | /SelfHealing | ❌ | |
 | /PSVar | ✅ | |
 | /PrjVar | ✅ | |
-| /ExportLog | 🟡 | `.tclogx` and `.htmlx`. Without `.mht` |
+| /ExportLog | ✅ | `.tclogx`, `.htmlx` and `.mht` |
 | /ExportLogToXMLAlso | ❌ | |
 | /SkipVisualizerData | ❌ | `--pictures` says which pictures are taken |
-| /ExportSummary | ❌ | `junit.xml` is always made, unless something else is asked for |
-| /ExportDetailedSummary | ❌ | |
+| /ExportSummary | ✅ | The same JUnit as TestComplete. Also with `--export-summary` |
+| /ExportDetailedSummary | ❌ | TestComplete 15.86 writes nothing with it |
 | /ErrorLog | ✅ | |
-| /NoSummary | ❌ | |
+| /NoSummary | ✅ | In the exported `.htmlx`. Also with `--no-summary` |
 | /ShareResults | ❌ | |
 | /SharedResultsName | ❌ | |
 | /SharedResultsExpireIn | ❌ | |
@@ -377,7 +377,7 @@ An argument with a ❌ is not ignored: the run does not begin, and says which on
 <!-- table: Intelligent Quality -->
 | Feature | | Notes |
 |---|---|---|
-| PDF to Text | 🟡 | Only from a script |
+| PDF to Text | ✅ | Its two steps and its two methods, without the add-on |
 | Optical Character Recognition | ❌ | |
 | Visual Object Detection | ❌ | |
 | Self-Healing Tests | ❌ | |

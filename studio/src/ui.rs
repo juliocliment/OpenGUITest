@@ -112,6 +112,12 @@ enum Chosen {
     Live,
 }
 
+/// Whether a value of a step is where a file is, written as it is.
+fn is_file(f: &Field) -> bool {
+    const NAMES: [&str; 7] = ["FileName", "PathToPDF", "File1", "File2", "Picture1", "Picture2", "xmlSource"];
+    f.format == Format::Text && NAMES.contains(&f.name.as_str())
+}
+
 /// The tree is like the one of TestComplete. The entries of what runs are in the list of each project, in the middle.
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Node {
@@ -128,6 +134,8 @@ enum Node {
     Stores(usize),
     Map(usize),
     Extra(usize, usize),
+    /// One of the pictures, files or documents of an `Extra`.
+    Stored(usize, usize, usize),
     /// The runs of the suite, and one of them.
     Logs,
     /// Those of a project.
@@ -327,6 +335,12 @@ pub struct Studio {
     awaiting: Option<Awaiting>,
     /// To be taken out, when it is confirmed.
     removing: Option<Node>,
+    /// Which one of the pictures, files or documents has been chosen in the tree.
+    stored_at: Option<(usize, usize, usize)>,
+    /// What uses the map or the programs that are going to be taken out.
+    whole_users: Vec<String>,
+    /// The logs that are going to be deleted, while it is asked: which ones, and how many of the last ones stay.
+    erasing: Option<(Node, usize)>,
     /// What uses it, when it is a test.
     test_users: Option<openguitest_studio::session::TestUsers>,
     app_stopping: Option<(apps_ui::Stopping, std::sync::mpsc::Receiver<Result<(), String>>)>,
@@ -416,15 +430,15 @@ fn step_icon(kind: &Kind) -> &'static str {
         Kind::SetVariable(_) => icon::TAG,
         Kind::CheckProperty | Kind::CompareProperty => icon::DONE,
         Kind::CheckTable(_) => icon::TABLE,
-        Kind::CheckPicture(_) => icon::PICTURE,
-        Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::Load | Kind::Save | Kind::CompareFiles => icon::PAGE,
+        Kind::CheckPicture(_) | Kind::ComparePictures => icon::PICTURE,
+        Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::Load | Kind::Save | Kind::CompareFiles | Kind::PdfText | Kind::CheckPdf(_) => icon::PAGE,
         Kind::Request => icon::OUT,
         Kind::CounterStart | Kind::CounterCheck | Kind::CounterValue | Kind::GroupTime => icon::TIMER,
         Kind::ExcelRead | Kind::ExcelWrite | Kind::ExcelRow | Kind::CheckExcel(_) => icon::TABLE,
         Kind::Comment => icon::COMMENT,
         Kind::Group => icon::GROUP,
         Kind::PushFolder | Kind::PopFolder => icon::FOLDER,
-        Kind::Message(_) | Kind::LogAttributes | Kind::Indicator => icon::INFO,
+        Kind::Message(_) | Kind::LogAttributes | Kind::PushIndicator | Kind::PopIndicator => icon::INFO,
         Kind::Screenshot => icon::PICTURE,
         Kind::FindObject { .. } => icon::SEARCH,
         Kind::Delay => icon::TIMER,
@@ -501,7 +515,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, test_users: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, whole_users: vec![], erasing: None, test_users: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -969,8 +983,11 @@ impl Studio {
             Chosen::Part(p, kind, _) => [Node::Suite, Node::Project(*p), Node::Parts(*p, *kind)].into_iter().chain((*kind == ListKind::Tables).then_some(Node::Stores(*p))).collect(),
         };
         self.open_nodes.extend(nodes);
-        if let Chosen::Extra(p, _) = chosen {
+        if let Chosen::Extra(p, e) = chosen {
+            // Those of `Stores` are inside of it.
+            let inside = self.projects().get(*p).and_then(|x| x.extras.get(*e)).is_some_and(|x| plan_ui::in_stores(x.kind));
             self.open_nodes.insert(Node::Project(*p));
+            self.open_nodes.extend(inside.then_some(Node::Stores(*p)));
         }
     }
 
@@ -1167,6 +1184,7 @@ impl Studio {
         self.data_window(&ctx);
         self.region_window(&ctx);
         self.remove_window(&ctx);
+        self.erase_window(&ctx);
         self.clean_window(&ctx);
         // At the end, when the box that had the focus has already given its value.
         if std::mem::take(&mut self.save) {
@@ -1183,7 +1201,7 @@ impl Studio {
 impl Studio {
     /// Whether there is a small window that takes the keyboard.
     fn is_asking(&self) -> bool {
-        self.removing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.app_removing.is_some() || self.regions.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
+        self.removing.is_some() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.app_removing.is_some() || self.regions.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -1497,13 +1515,17 @@ impl Studio {
             Node::Item(p, path) => Chosen::Item(*p, path.clone()),
             Node::Keyword(p, i) => Chosen::Keyword(*p, *i),
             Node::Part(p, k, i) => Chosen::Part(*p, *k, *i),
-            Node::Extra(p, e) => Chosen::Extra(*p, *e),
+            Node::Extra(p, e) | Node::Stored(p, e, _) => Chosen::Extra(*p, *e),
             Node::Log(f) => Chosen::Log(f.clone()),
             Node::Map(p) => Chosen::Map(*p),
             Node::Live => Chosen::Live,
             Node::Tests(_) | Node::Folder(..) | Node::Parts(..) | Node::Stores(_) | Node::Logs | Node::LogsOf(_) => return,
         };
         self.choose(chosen);
+        self.stored_at = None;
+        if let Node::Stored(p, e, i) = node && matches!(self.chosen, Some(Chosen::Extra(q, f)) if (q, f) == (*p, *e)) {
+            self.see_stored(*p, *e, *i);
+        }
         if fix {
             self.fix_tab();
         }
@@ -1516,7 +1538,8 @@ impl Studio {
             (Node::Item(p, a), Some(Chosen::Item(q, b))) => p == q && a == b,
             (Node::Keyword(p, i), Some(Chosen::Keyword(q, j))) => p == q && i == j,
             (Node::Part(p, k, i), Some(Chosen::Part(q, l, j))) => p == q && k == l && i == j,
-            (Node::Extra(p, e), Some(Chosen::Extra(q, f))) => p == q && e == f,
+            (Node::Extra(p, e), Some(Chosen::Extra(q, f))) => p == q && e == f && self.stored_at.is_none_or(|s| (s.0, s.1) != (*p, *e)),
+            (Node::Stored(p, e, i), Some(Chosen::Extra(q, f))) => p == q && e == f && self.stored_at == Some((*p, *e, *i)),
             (Node::Log(a), Some(Chosen::Log(b))) => a == b,
             (Node::Map(p), Some(Chosen::Map(q))) => p == q,
             _ => false,
@@ -1740,7 +1763,7 @@ impl Studio {
         };
         list(ListKind::Scripts, "Script", 2, icon::CODE, look().violet, &mut out);
         let extra = |stores: bool, depth: usize, out: &mut Vec<TreeRow>| {
-            for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| matches!(x.kind, suite::ExtraKind::Regions | suite::ExtraKind::Files | suite::ExtraKind::Xml) == stores) {
+            for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| plan_ui::in_stores(x.kind) == stores) {
                 let (name, symbol) = plan_ui::extra_name(x.kind);
                 let entry = x.entries.iter().any(|n| matches(&n.name, wanted));
                 if entry || matches(name, wanted) {
@@ -1750,7 +1773,16 @@ impl Studio {
                     if let Some(level) = wrong.get(&x.path) {
                         (r.mark, r.icon, r.right, r.tag) = (trouble_color(*level), icon::WARNING, if x.kind == suite::ExtraKind::Events { t!("answers are missing") } else { t!("files are missing") }.into(), Some(trouble_color(*level)));
                     }
+                    // Each one below, as TestComplete does with those of XML.
+                    let all: Vec<usize> = (0..x.entries.len()).filter(|&i| stores && (matches(name, wanted) || matches(&x.entries[i].name, wanted))).collect();
+                    let open = !all.is_empty() && is_open(&r.node);
+                    r.fold = (!all.is_empty()).then_some(open);
                     out.push(r);
+                    for i in all.into_iter().filter(|_| open) {
+                        let entry = &x.entries[i];
+                        let file = entry.file.clone().unwrap_or_default();
+                        out.push(leaf(Node::Stored(p, e, i), depth + 1, &entry.name, &file, symbol, look().dim));
+                    }
                 }
             }
         };
@@ -2202,6 +2234,9 @@ impl Studio {
             ui.add_space(4.0);
             self.labelled(ui, t!("Name in the list"), f, &Place::ItemName(p, path.into()));
         }
+        if item.limit.is_some() {
+            self.limit_box(ui, &Place::ItemLimit(p, path.into()), if item.group { t!("For all that the group has inside, from its first test. 0, without it") } else { t!("For each time that it runs. 0, without it") });
+        }
         if !item.parameters.is_empty() {
             ui.add_space(6.0);
             ui.label(RichText::new(t!("Values with which it runs. * Default value")).small().color(look().dim));
@@ -2216,6 +2251,16 @@ impl Studio {
             f.default = default.clone().map(|d| if is_default(&f, &d) { f.value.clone() } else { d });
             self.labelled_or(ui, &f.name, &f, &place, default.as_deref());
         }
+    }
+
+    /// The longest time of something of the plan.
+    pub(super) fn limit_box(&mut self, ui: &mut Ui, place: &Place, hint: &str) {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(t!("Longest time (minutes)")).on_hover_text(hint);
+            self.input(ui, place, 70.0);
+        });
+        ui.label(RichText::new(hint).small().color(look().dim));
     }
 
     /// The default that a parameter of a test has now.
@@ -2275,11 +2320,12 @@ impl Studio {
         let height = ui.spacing().interact_size.y;
         // Cut names are often the same: they have the whole line.
         let wide = ui.painter().layout_no_wrap(label.into(), FontId::proportional(14.0), look().text).size().x > NAME;
-        if object || wide || lines_of(f) > 0 || long(f, &f.to_edit()) {
+        if object || wide || step_file.is_some() && is_file(f) || lines_of(f) > 0 || long(f, &f.to_edit()) {
             ui.horizontal(|ui| {
                 name(ui);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     self.source_of(ui, place, f, free);
+                    self.browse_button(ui, place, f, free);
                     if object {
                         self.aim_button(ui, inspect_ui::To::Object(place.clone()), "");
                         if theme::tool(ui, icon::LOOK, t!("See in the inspector"), t!("How it is recognised and where it is used"), true) {
@@ -2304,15 +2350,37 @@ impl Studio {
                 name(ui);
             });
             let source = if free { f.source().is_some() } else { !steps_ui::short(f).is_empty() };
-            let room = ui.available_width() - if source { SOURCE + ui.spacing().item_spacing.x } else { 0.0 };
+            let browse = free && step_file.is_some() && is_file(f);
+            let room = ui.available_width() - if browse { 30.0 } else { 0.0 } - if source { SOURCE + ui.spacing().item_spacing.x } else { 0.0 };
             ui.allocate_ui_with_layout(egui::vec2(room, height), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(room);
                 self.input_or(ui, place, f32::INFINITY, given);
             });
+            self.browse_button(ui, place, f, free);
             if source {
                 self.source_of(ui, place, f, free);
             }
         });
+    }
+
+    /// To choose the file that a step works with, instead of typing where it is.
+    fn browse_button(&mut self, ui: &mut Ui, place: &Place, f: &Field, free: bool) {
+        if !free || !matches!(place, Place::Step(..)) || !is_file(f) || !theme::tool(ui, icon::FOLDER, t!("Browse…"), t!("Choose the file"), true) {
+            return;
+        }
+        // Where the one that it has is, if it is somewhere.
+        let now = Path::new(&f.value).parent().filter(|d| d.is_dir()).map(Path::to_path_buf).or_else(|| self.session.home());
+        let title = t!("Choose the file");
+        let kind = if let Place::Step(file, path, _) = place { self.session.test(file).and_then(|t| t.step(path)).map(|s| s.kind.clone()) } else { None };
+        let found = match kind {
+            Some(Kind::PdfText | Kind::CheckPdf(_)) => files::choose_pdf(title, now.as_deref()),
+            Some(Kind::ComparePictures) => files::choose_picture(title, now.as_deref()),
+            Some(Kind::ExcelRead | Kind::ExcelWrite | Kind::ExcelRow | Kind::CheckExcel(_)) => files::choose_workbook(title, now.as_deref()),
+            _ => files::choose_any(title, now.as_deref()),
+        };
+        if let Some(file) = found && self.set_aside() {
+            self.message = self.set(place, &file.display().to_string()).err().map(|e| (false, e));
+        }
     }
 
     fn source_of(&mut self, ui: &mut Ui, place: &Place, f: &Field, free: bool) {
@@ -2358,7 +2426,7 @@ impl Studio {
             }
             Format::Int if f.name == "Joint" => [("1", t!("all the comparisons")), ("0", t!("at least one"))].map(|(v, t)| (v.into(), t.into())).to_vec(),
             Format::Int if check && f.name == "Condition" => numbered(&OPERATORS),
-            Format::Int if f.name == "MessageType" && (check || test.step(path).is_some_and(|s| s.kind == Kind::CompareFiles)) => numbered(&[n!("nothing is said"), n!("write a message"), n!("give a warning"), n!("give an error")]),
+            Format::Int if f.name == "MessageType" && (check || test.step(path).is_some_and(|s| matches!(s.kind, Kind::CompareFiles | Kind::ComparePictures))) => numbered(&[n!("nothing is said"), n!("write a message"), n!("give a warning"), n!("give an error")]),
             Format::Int if f.name == "Operator" => numbered(&COMPARISONS),
             Format::Int => f.choices.clone(),
             Format::Text if f.name == "LabelName" => {
@@ -2370,6 +2438,7 @@ impl Studio {
             Format::Text if f.name == "TestedApp" => same(self.app_names().iter().map(String::as_str).collect()),
             Format::Text if f.name == "Checkpoint" && test.step(path).is_some_and(|s| matches!(s.kind, Kind::CheckPicture(_))) => same(self.picture_names().iter().map(String::as_str).collect()),
             Format::Text if f.name == "Checkpoint" && test.step(path).is_some_and(|s| matches!(s.kind, Kind::CheckFile(_) | Kind::CheckExcel(_))) => same(self.file_names().iter().map(String::as_str).collect()),
+            Format::Text if f.name == "Checkpoint" && test.step(path).is_some_and(|s| matches!(s.kind, Kind::CheckPdf(_))) => same(self.pdf_names().iter().map(String::as_str).collect()),
             Format::Text if f.name == "Checkpoint" && test.step(path).is_some_and(|s| matches!(s.kind, Kind::CheckXml(_))) => same(self.xml_names().iter().map(String::as_str).collect()),
             Format::Text if f.name == "Checkpoint" => {
                 // Loaded since the step is shown.
@@ -2391,8 +2460,8 @@ impl Studio {
         let width = width.min(ui.available_width());
         let file = match place {
             Place::Step(f, ..) | Place::Parameter(f, _) | Place::Variable(f, _) | Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) | Place::Tags(f) | Place::TableObject(f) | Place::Cell(f, ..) | Place::App(f, ..) | Place::AppPath(f, _) | Place::Property(f, _) => Some(f.clone()),
-            Place::ProjectEnabled(_) | Place::ProjectStops(_) => self.session.suite.as_ref().map(|s| s.path.clone()),
-            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemParameter(p, ..) => self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).map(|p| p.path.clone()),
+            Place::ProjectEnabled(_) | Place::ProjectStops(_) | Place::ProjectLimit(_) => self.session.suite.as_ref().map(|s| s.path.clone()),
+            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemLimit(p, _) | Place::ItemParameter(p, ..) => self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).map(|p| p.path.clone()),
         };
         let locked = file.is_none_or(|f| self.session.locked(&f));
         if !locked && self.awaiting_box(ui, place, width) {
@@ -2585,6 +2654,13 @@ impl Studio {
                 }
             }
             "guide" => self.open_guide(0),
+            "erase" => {
+                self.note_runs();
+                self.ask_to_erase(Node::Logs);
+            }
+            "map" => self.add(Node::Project(0), vec![create_ui::New::Map], create_ui::New::Map, Some(create_ui::Side::New)),
+            "remove" => self.ask_to_remove(Node::Map(0)),
+            "news" => self.open_guide(openguitest_studio::guide::CHANGES),
             "guide of comparison" => self.open_guide(2),
             "help" => self.menus.help = Some(menu_ui::Help::Keys),
             "fold" => self.fold_script(),

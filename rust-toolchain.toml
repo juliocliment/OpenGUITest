@@ -1,4 +1,5 @@
 # GNU toolchain: links with the MinGW tools, no Visual Studio needed.
+# A given version, the same in every computer and in GitHub: a later one is chosen here, on purpose, and goes with all the tests.
 [toolchain]
-channel = "stable-x86_64-pc-windows-gnu"
+channel = "1.101.0-x86_64-pc-windows-gnu"
 targets = ["i686-pc-windows-msvc"]

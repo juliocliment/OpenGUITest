@@ -219,6 +219,11 @@ impl Studio {
         self.running.status = Some(s);
     }
 
+    /// Where the run in progress leaves its results.
+    pub(super) fn results_in_progress(&self) -> Option<PathBuf> {
+        self.running.run.as_ref().filter(|r| r.end.is_none()).map(|r| r.results.clone())
+    }
+
     pub(super) fn running_end(&self) -> Option<End> {
         self.running.run.as_ref()?.end.clone()
     }

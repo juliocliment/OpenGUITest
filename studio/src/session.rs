@@ -58,6 +58,9 @@ pub enum Place {
     ItemName(usize, Vec<usize>),
     /// Whether an entry of a project runs: position of the project and of the entry.
     ItemEnabled(usize, Vec<usize>),
+    /// The longest time of an entry of the plan, or of a project in its suite.
+    ItemLimit(usize, Vec<usize>),
+    ProjectLimit(usize),
     ItemParameter(usize, Vec<usize>, usize),
 }
 
@@ -85,6 +88,8 @@ pub struct Session {
     mains: RefCell<HashMap<PathBuf, Vec<String>>>,
     /// Files to be thrown away when all is saved.
     leaving: Vec<PathBuf>,
+    /// Those that go to the Recycle Bin, and are not just deleted, if they are taken away when saving.
+    binned: std::collections::HashSet<PathBuf>,
 }
 
 /// The defaults of the parameters of each test, by its file and their names in lower case.
@@ -102,13 +107,16 @@ pub struct TestUsers {
     pub projects: Vec<String>,
 }
 
-/// Sends a file to the Recycle Bin of Windows.
-fn recycle(file: &Path) -> Result<(), String> {
+/// Sends some files, or folders, to the Recycle Bin of Windows. It asks before deleting what the Recycle Bin does not take, such as that of a network.
+pub(crate) fn recycle(files: &[PathBuf]) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, SHFILEOPSTRUCTW, SHFileOperationW};
+    use windows_sys::Win32::UI::Shell::{FO_DELETE, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING, SHFILEOPSTRUCTW, SHFileOperationW};
+    if files.is_empty() {
+        return Ok(());
+    }
     // A list, that ends with another zero.
-    let from: Vec<u16> = file.as_os_str().encode_wide().chain([0, 0]).collect();
-    let mut order = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: from.as_ptr(), fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16, ..unsafe { std::mem::zeroed() } };
+    let from: Vec<u16> = files.iter().flat_map(|f| f.as_os_str().encode_wide().chain([0])).chain([0]).collect();
+    let mut order = SHFILEOPSTRUCTW { wFunc: FO_DELETE, pFrom: from.as_ptr(), fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING) as u16, ..unsafe { std::mem::zeroed() } };
     let code = unsafe { SHFileOperationW(&mut order) };
     if code != 0 || order.fAnyOperationsAborted != 0 { Err(tf!("Windows gives the error {code}"; code = code)) } else { Ok(()) }
 }
@@ -223,6 +231,7 @@ impl Session {
         self.done.clear();
         self.undone.clear();
         self.leaving.clear();
+        self.binned.clear();
         self.known.borrow_mut().clear();
         self.suite = Some(suite);
         Ok(())
@@ -276,8 +285,8 @@ impl Session {
         match place {
             Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) | Place::Tags(f) => Some(f.clone()),
             Place::Step(f, ..) | Place::Parameter(f, _) | Place::Variable(f, _) | Place::TableObject(f) | Place::Cell(f, ..) | Place::App(f, ..) | Place::AppPath(f, _) | Place::Property(f, _) => Some(f.clone()),
-            Place::ProjectEnabled(_) | Place::ProjectStops(_) => Some(self.suite.as_ref()?.path.clone()),
-            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemParameter(p, ..) => Some(self.suite.as_ref()?.projects.get(*p)?.path.clone()),
+            Place::ProjectEnabled(_) | Place::ProjectStops(_) | Place::ProjectLimit(_) => Some(self.suite.as_ref()?.path.clone()),
+            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemLimit(p, _) | Place::ItemParameter(p, ..) => Some(self.suite.as_ref()?.projects.get(*p)?.path.clone()),
         }
     }
 
@@ -301,6 +310,8 @@ impl Session {
             Place::Property(f, i) => Some(&self.suite.as_ref()?.projects.get(self.project_at(f)?)?.properties.get(*i)?.field),
             Place::ItemName(p, path) => item(p, path)?.label.as_ref(),
             Place::ItemEnabled(p, path) => item(p, path)?.enabled.as_ref(),
+            Place::ItemLimit(p, path) => item(p, path)?.limit.as_ref(),
+            Place::ProjectLimit(p) => self.suite.as_ref()?.projects.get(*p)?.limit_field.as_ref(),
             Place::ItemParameter(p, path, i) => item(p, path)?.parameters.get(*i),
         }
     }
@@ -321,6 +332,9 @@ impl Session {
         let field = self.field(place).ok_or(t!("that value is no longer there"))?;
         if field.value == value {
             return Ok(());
+        }
+        if matches!(place, Place::ItemLimit(..) | Place::ProjectLimit(_)) && value.parse::<u32>().is_err() {
+            return Err(t!("the longest time is a number of minutes, and 0 is without it").into());
         }
         if self.is_secret(place) && openguitest_formats::secrets::read(value).is_none() {
             return Err(t!("it is a password, and it cannot be left in view").into());
@@ -999,7 +1013,12 @@ impl Session {
         if self.read_only(path) {
             return Err(Problem::Other(tf!("{} is read-only", path.display())));
         }
-        let Some(open) = self.files.get_mut(&file_id(path)) else { return Ok(()) };
+        let id = file_id(path);
+        let Some(open) = self.files.get_mut(&id) else { return Ok(()) };
+        // What somebody else has changed is asked about first, below.
+        if open.doc.is_empty() && self.binned.contains(&id) && std::fs::read(path).is_ok_and(|now| overwrite || open.doc.is_saved_as(&now)) {
+            recycle(&[open.doc.path().to_path_buf()]).map_err(|e| Problem::Other(tf!("{} could not be sent to the Recycle Bin: {e}", path.display(); e = e)))?;
+        }
         open.doc.save(overwrite).map_err(|e| match e {
             SaveError::ChangedOnDisk => Problem::ChangedOnDisk(path.into()),
             SaveError::Other(e) => Problem::Other(e),
@@ -1191,8 +1210,9 @@ impl Session {
             return Ok(list);
         }
         let own = project.path.clone();
-        let list = own.with_file_name("TestedApps").join("TestedApps.tcTAs");
-        self.free_file(&list)?;
+        // One that was taken out of the project stays in the disk.
+        let list = (1..100).map(|n| own.with_file_name("TestedApps").join(if n == 1 { "TestedApps.tcTAs".into() } else { format!("TestedApps_{n}.tcTAs") })).find(|f| self.free_file(f).is_ok());
+        let list = list.ok_or(t!("there is no free name for the list of programs"))?;
         let key = new_id();
         let mut doc = Doc::create(&list);
         doc.apply(vec![Edit { range: 0..0, text: crate::create::programs(&key) }])?;
@@ -1211,21 +1231,67 @@ impl Session {
         if !project.maps.is_empty() {
             return Err(tf!("the project {} already has a name mapping", project.name));
         }
+        if self.files.get(&file_id(file)).is_some_and(|f| f.doc.is_empty()) {
+            return Err(t!("it is no longer there").into());
+        }
         let own = project.path.clone();
         self.open_list(&own)?;
         let edits = lists::add_map(self.doc(&own)?, &new_id(), &stem(file), file)?;
         self.apply(vec![(own, edits)])
     }
 
+    /// The other projects near the suite that have a file as their map of names or their programs, saved or not.
+    pub fn others_with(&self, p: usize, part: &Path) -> Vec<String> {
+        let (Some(suite), Ok(own)) = (&self.suite, self.project(p)) else { return vec![] };
+        let (own, id) = (file_id(&own.path), file_id(part));
+        suite::projects_near(&suite.path).into_iter().filter(|f| file_id(f) != own && self.list_now(f).iter().any(|l| file_id(&l.path) == id)).map(|f| stem(&f)).collect()
+    }
+
+    /// Takes out of a project its map of names, or its programs. With `file`, its file goes to the Recycle Bin when the suite is saved.
+    pub fn remove_whole(&mut self, p: usize, part: &Path, file: bool) -> Result<(), String> {
+        let own = self.project_file(p)?;
+        let key = self.list_now(&own).into_iter().find(|l| file_id(&l.path) == file_id(part)).ok_or(t!("it is no longer there"))?.key;
+        let mut changes = vec![(own.clone(), lists::remove_file(self.doc(&own)?, &key)?)];
+        if file {
+            let others = self.others_with(p, part);
+            if !others.is_empty() {
+                return Err(tf!("Its file cannot be deleted from here: other projects have it too: {}", some_of(&others)));
+            }
+            self.open_list(part)?;
+            changes.push((part.into(), self.doc(part)?.removal()));
+            self.binned.insert(file_id(part));
+        }
+        self.apply(changes)
+    }
+
+    /// Where the map of names of a project can be: next to it, next to its suite, or with those of others.
+    pub fn folders_of_maps(&self, p: usize) -> Vec<PathBuf> {
+        let Ok(project) = self.project(p) else { return vec![] };
+        let near: Vec<PathBuf> = self.maps_near().into_iter().map(|m| m.1).collect();
+        let suite = self.suite.iter().map(|s| s.path.clone());
+        let mut seen = std::collections::HashSet::new();
+        std::iter::once(project.path.clone()).chain(suite).chain(near).filter_map(|f| f.parent().map(Path::to_path_buf)).filter(|f| seen.insert(file_id(f))).collect()
+    }
+
+    /// Tests, scripts and tables of a project that name something of its map.
+    pub fn users_of_map(&self, p: usize) -> Vec<String> {
+        let Ok(project) = self.project(p) else { return vec![] };
+        let all = project.keywords.iter().chain(&project.scripts).chain(&project.tables);
+        all.filter(|l| self.text_now(&l.path).is_some_and(|t| {
+            let t = t.to_lowercase();
+            t.contains("aliases.") || t.contains("namemapping.")
+        })).map(|l| l.name.clone()).collect()
+    }
+
     /// Gives a map of names to a project that has none.
-    pub fn create_map(&mut self, p: usize, name: &str) -> Result<PathBuf, String> {
+    pub fn create_map(&mut self, p: usize, name: &str, folder: &Path) -> Result<PathBuf, String> {
         let name = crate::create::valid_file_name(name)?.to_string();
         let project = self.project(p)?;
         if !project.maps.is_empty() {
             return Err(tf!("the project {} already has a name mapping", project.name));
         }
         let own = project.path.clone();
-        let map = own.with_file_name(format!("{name}.tcNM"));
+        let map = folder.join(format!("{name}.tcNM"));
         self.free_file(&map)?;
         self.open_list(&own)?;
         let edits = lists::add_map(self.doc(&own)?, &new_id(), &name, &map)?;
@@ -1272,6 +1338,35 @@ impl Session {
             roxmltree::Document::parse_with_options(&text, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|e| tf!("{} is not a right XML: {}", file.display(), e))?;
         }
         self.add_stored(p, Stored::Xml, file)
+    }
+
+    /// The text of a PDF, to compare that of others with: as TestComplete, only it is kept, and not the PDF.
+    pub fn add_pdf(&mut self, p: usize, pdf: &Path) -> Result<(PathBuf, String), String> {
+        let content = openguitest_formats::pdf::Pdf::open(pdf)?.content();
+        if content.entries.is_empty() {
+            return Err(tf!("{} has no text that can be read: it may be a picture", pdf.display()));
+        }
+        // It is copied from there, as any other one.
+        let folder = std::env::temp_dir().join(format!("openguitest-pdf-{}", std::process::id()));
+        let half = folder.join(format!("{}.json", stem(pdf)));
+        std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&half, content.stored())).map_err(|e| format!("{}: {e}", half.display()))?;
+        let done = self.add_stored(p, Stored::File, &half);
+        let _ = std::fs::remove_dir_all(&folder);
+        done
+    }
+
+    /// The text of a PDF that a file of the project keeps, as it is now, saved or not.
+    pub fn pdf_text(&self, file: &Path) -> Option<openguitest_formats::pdf::Content> {
+        suite::has_extension(file, "json").then(|| openguitest_formats::pdf::Content::read(&self.text_now(file)?)).flatten()
+    }
+
+    /// Whether one of its texts is not compared.
+    pub fn ignore_text(&mut self, file: &Path, index: usize, on: bool) -> Result<(), String> {
+        let mut content = self.pdf_text(file).ok_or(t!("it is no longer there"))?;
+        content.entries.get_mut(index).ok_or(t!("it is no longer there"))?.ignored = on;
+        self.open_list(file)?;
+        let edits = self.doc(file)?.retype(&content.stored());
+        self.apply(vec![(file.into(), edits)])
     }
 
     /// How an XML document is compared, as it is now, saved or not.
@@ -1433,7 +1528,7 @@ impl Session {
         let fits = |s: &crate::keyword::Step| match &s.kind {
             Kind::RunApp(n) => group == "testedapps" && n.eq_ignore_ascii_case(name),
             Kind::CheckPicture(n) if group == "regions" => n.eq_ignore_ascii_case(name),
-            Kind::CheckFile(n) | Kind::CheckExcel(n) if group == "files" => n.eq_ignore_ascii_case(name),
+            Kind::CheckFile(n) | Kind::CheckExcel(n) | Kind::CheckPdf(n) if group == "files" => n.eq_ignore_ascii_case(name),
             Kind::CheckXml(n) if group == "xml" => n.eq_ignore_ascii_case(name),
             Kind::Script { .. } => s.fields.iter().any(|f| f.format == Format::Text && f.value.eq_ignore_ascii_case(name) || has(&f.value)),
             _ => s.fields.iter().any(|f| matches!(f.format, Format::Code | Format::Snippet) && has(&f.value)),
@@ -1742,7 +1837,7 @@ impl Session {
         for file in std::mem::take(&mut self.leaving) {
             let id = file_id(&file);
             if file.is_file() && !self.belongings().iter().flat_map(|b| &b.lists).flat_map(|l| &l.2).any(|l| file_id(&l.path) == id) {
-                recycle(&file).map_err(|e| tf!("{} could not be sent to the Recycle Bin: {e}", file.display(); e = e))?;
+                recycle(std::slice::from_ref(&file)).map_err(|e| tf!("{} could not be sent to the Recycle Bin: {e}", file.display(); e = e))?;
             }
         }
         Ok(())

@@ -21,6 +21,8 @@ The window of Windows to choose a file.
 - `fn choose_python(folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_picture(title: &str, folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_any(title: &str, folder: Option<&Path>) -> Option<PathBuf>`
+- `fn choose_workbook(title: &str, folder: Option<&Path>) -> Option<PathBuf>`
+- `fn choose_pdf(title: &str, folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_log(folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_folder(title: &str, folder: Option<&Path>) -> Option<PathBuf>`: Asks for a folder, beginning in one.
 - `fn choose_existing(title: &str, kinds: &[(&str, &str)], folder: Option<&Path>) -> Vec<PathBuf>`: Several files of some kinds: how each kind is called, and its extension. The first one offers all of them.
@@ -58,6 +60,7 @@ without a graphics card.
 
 The guides, that go inside the program: few computers have something for the `.md` files. Here they are cut into what the window shows.
 
+- `const CHANGES: usize`: The one with what is new in each version.
 - `enum To`: Where a link goes.
 - `struct Span`: Some text with the same look.
 - `enum Block`
@@ -190,6 +193,7 @@ The log of a run that has ended, and those of before.
 
 - `fn tests(folder: &Path) -> Result<Vec<TestResult>, String>`: The tests of a run, whoever made it. Of those of the runner more is known: the step of each error, and what a table had.
 - `fn all_runs(results: &Path, suite: &Path, projects: &[&Path]) -> Vec<Past>`: Runs of a suite and of its projects: those whose results are in a folder and those that each one has next to it, the last one first.
+- `fn delete(folders: &[PathBuf]) -> Result<usize, String>`: Sends some runs to the Recycle Bin, and takes them out of the lists that TestComplete shows. Only folders with the results of a run. How many went.
 - `fn runs(results: &Path, suite: &str) -> Vec<Past>`: Runs of a suite whose results are in a folder, the last one first.
 - `struct Again`: A test that failed and was run again at the end.
 - `fn again(folder: &Path, tests: &[TestResult]) -> Vec<Option<Again>>`: How each test of a run went when it was repeated. Each repetition has its folder; the tests that open the program go before.
@@ -309,6 +313,7 @@ What is open and what has been changed: everything the window does, without the 
 - `struct Session`
 - `type Defaults = HashMap<PathBuf, HashMap<String, String>>`: The defaults of the parameters of each test, by its file and their names in lower case.
 - `struct TestUsers`: What uses a test of a project.
+- `fn recycle(files: &[PathBuf]) -> Result<(), String>`: Sends some files, or folders, to the Recycle Bin of Windows. It asks before deleting what the Recycle Bin does not take, such as that of a network.
 - `struct Use`: A test or a script that uses something.
 - `struct Added`: What has been added to a project with a test.
 - `enum Problem`: Why something was not saved.
@@ -386,13 +391,20 @@ What is open and what has been changed: everything the window does, without the 
 - `fn programs(&self, file: &Path) -> Option<&[suite::Entry]>`: Programs of a `.tcTAs`.
 - `fn add_program_to(&mut self, p: usize, program: &Path) -> Result<PathBuf, String>`: Adds a program to a project, that gets its list of programs when it has none. Returns the list.
 - `fn add_map(&mut self, p: usize, file: &Path) -> Result<(), String>`: The same, with one that is already in the disk.
-- `fn create_map(&mut self, p: usize, name: &str) -> Result<PathBuf, String>`: Gives a map of names to a project that has none.
+- `fn others_with(&self, p: usize, part: &Path) -> Vec<String>`: The other projects near the suite that have a file as their map of names or their programs, saved or not.
+- `fn remove_whole(&mut self, p: usize, part: &Path, file: bool) -> Result<(), String>`: Takes out of a project its map of names, or its programs. With `file`, its file goes to the Recycle Bin when the suite is saved.
+- `fn folders_of_maps(&self, p: usize) -> Vec<PathBuf>`: Where the map of names of a project can be: next to it, next to its suite, or with those of others.
+- `fn users_of_map(&self, p: usize) -> Vec<String>`: Tests, scripts and tables of a project that name something of its map.
+- `fn create_map(&mut self, p: usize, name: &str, folder: &Path) -> Result<PathBuf, String>`: Gives a map of names to a project that has none.
 - `fn add_program(&mut self, file: &Path, program: &Path) -> Result<(), String>`: Adds a program, that takes its name from its file.
 - `fn copy_program(&mut self, file: &Path, index: usize) -> Result<(), String>`
 - `fn remove_program(&mut self, file: &Path, index: usize) -> Result<(), String>`
 - `fn add_region(&mut self, p: usize, picture: &Path) -> Result<(PathBuf, String), String>`: Puts a picture in a project, that gets its list when it has none, and copies its file next to the others. The copy is there at once, and the list when it is saved. Returns the list and the name of the picture.
 - `fn add_file(&mut self, p: usize, file: &Path) -> Result<(PathBuf, String), String>`: The same with a file of any kind, to compare others with it.
 - `fn add_xml(&mut self, p: usize, file: &Path) -> Result<(PathBuf, String), String>`: An XML document to compare others with, that is copied. It has to be right: with another one nothing could be compared.
+- `fn add_pdf(&mut self, p: usize, pdf: &Path) -> Result<(PathBuf, String), String>`: The text of a PDF, to compare that of others with: as TestComplete, only it is kept, and not the PDF.
+- `fn pdf_text(&self, file: &Path) -> Option<openguitest_formats::pdf::Content>`: The text of a PDF that a file of the project keeps, as it is now, saved or not.
+- `fn ignore_text(&mut self, file: &Path, index: usize, on: bool) -> Result<(), String>`: Whether one of its texts is not compared.
 - `fn xml_options(&self, checkpoint: &Path) -> Vec<Field>`: How an XML document is compared, as it is now, saved or not.
 - `fn set_xml_option(&mut self, checkpoint: &Path, option: usize, on: bool) -> Result<(), String>`
 - `fn uses_of_xmls(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`
@@ -606,6 +618,7 @@ a file for each test, with its messages. All of them are `Node` with `Prp`.
 - `const RESULTS: &str`: File that says what a run was.
 - `fn past(folder: &Path) -> Option<Past>`
 - `fn read(folder: &Path) -> Result<Vec<TestResult>, String>`: The tests of a run, in their order.
+- `fn without(text: &str, folders: &[String]) -> Option<String>`: The list of logs of a suite, or of a project, without those of some folders. The others keep their order and are numbered again, as TestComplete has them. Nothing when none is there, or the list is not understood.
 
 ## theme.rs
 
@@ -783,6 +796,7 @@ The window: suite on the left, steps in the middle and values on the right.
 - `fn read_recent(&mut self)`: What is chosen in the window, as its file says it now.
 - `fn remember_from(&mut self, recent: Recent)`: What is known from other times. Without a suite, it goes on where it was.
 - `fn go_to(&mut self, name: &str, step: Option<usize>)`: Shows a test by its name in the list, or by the one of its file, and one of its steps by its number.
+- `fn limit_box(&mut self, ui: &mut Ui, place: &Place, hint: &str)`: The longest time of something of the plan.
 - `fn show_window(&mut self, name: &str)`: Shows one of the small windows, for the captures.
 
 ## ui_accept.rs
@@ -852,6 +866,7 @@ Programs that the tests of a project open: `TestedApps`.
 - `fn app_names(&self) -> Vec<String>`: Names of the programs of the project of the test.
 - `fn picture_names(&self) -> Vec<String>`: The same, of its pictures.
 - `fn file_names(&self) -> Vec<String>`: The same, of its files.
+- `fn pdf_names(&self) -> Vec<String>`: Those of its files that keep the text of a PDF.
 - `fn xml_names(&self) -> Vec<String>`
 - `fn watch_settings(&mut self)`: Reads the settings again when their file changes.
 
@@ -1034,6 +1049,7 @@ Files and XML documents that others are compared with: their names, where they a
 
 **`Studio`**
 
+- `fn see_stored(&mut self, p: usize, e: usize, i: usize)`: Shows one of the pictures, files or documents, that has been chosen in the tree.
 - `fn files_view(&mut self, ui: &mut Ui, p: usize, e: usize)`
 
 ## ui_find.rs
@@ -1199,6 +1215,9 @@ The log of a run that has ended: its totals, what each test said, and its pictur
 **`Studio`**
 
 - `fn note_runs(&mut self)`: Looks again at the runs of the suite that is open.
+- `fn runs_of(&self, node: &Node) -> Vec<&Past>`: The runs of a node of the tree, the last one first, without the one in progress.
+- `fn ask_to_erase(&mut self, node: Node)`
+- `fn erase_window(&mut self, ctx: &egui::Context)`: Before deleting logs: which ones.
 - `fn put_log(&mut self, folder: &Path)`: Reads a log, unless it is the one that is being seen.
 - `fn open_log(&mut self, folder: &Path)`
 - `fn next_error(&mut self, forward: bool)`: The next error of the log that is being seen, or the one before.
@@ -1337,6 +1356,7 @@ A picture of a log over the whole window: nearer and farther, moved, copied, and
 
 What runs: the projects of the suite, the entries of a project, and the parts that are only shown.
 
+- `fn in_stores(kind: ExtraKind) -> bool`: What is inside of `Stores`.
 - `fn count(n: usize, one: &str, many: &str) -> String`
 - `fn extra_name(kind: ExtraKind) -> (&'static str, &'static str)`
 - `fn end_of_path(whole: &str, fits: impl Fn(&str) -> bool) -> String`: A path, or only its end when it does not fit: the beginning is the same for all of them.
@@ -1389,6 +1409,7 @@ Pictures that the screen is compared with: the list at the left and, at the righ
 **`Regions`**
 
 - `fn choose(&mut self, i: usize)`
+- `fn see(&mut self, list: PathBuf, i: usize)`: One that has been chosen in the tree, before its list is seen.
 - `fn is_asking(&self) -> bool`
 
 **`Studio`**
@@ -1415,6 +1436,7 @@ Running tests from the window: what to run, how it goes and what went wrong.
 - `fn busy(&self) -> bool`
 - `fn chosen_names_for_tests(&self) -> Scope`
 - `fn last_status(&mut self, s: Status)`
+- `fn results_in_progress(&self) -> Option<PathBuf>`: Where the run in progress leaves its results.
 - `fn running_end(&self) -> Option<End>`
 - `fn tell_run(&mut self, order: &str)`
 - `fn pause_run(&mut self)`: Stops it at its next step, to go on afterwards.
@@ -1511,6 +1533,7 @@ Editing steps in the window: selection, menus, dragging, and the lists of object
 - `fn catalog(&mut self) -> Option<&Catalog>`
 - `fn problem(&self, file: &Path, path: &[usize]) -> Option<(health::Level, String)>`: Something that will not work when the test runs, or that may not.
 - `fn picking(&mut self, ctx: &egui::Context)`
+- `fn add_pdf_step(&mut self, file: &Path, pdf: &Path) -> Result<(), String>`: A step that compares a PDF with the text that it has now, that goes to the files of the project.
 - `fn step_form(&mut self, ui: &mut Ui, file: &Path, project: usize, path: &[usize], step: &Step)`: All that a step is: its kind and, depending on it, the object, what it does and with which values.
 - `fn sources(&mut self, ui: &mut Ui, place: &Place, f: &Field)`: List of the places a value can come from.
 - `fn awaiting_box(&mut self, ui: &mut Ui, place: &Place, width: f32) -> bool`: The box to choose a variable, when a value is going to take one. Whether it is there.
@@ -1549,6 +1572,7 @@ Tabs of what is open, and going back to where one was.
 - `fn leave(&mut self) -> Option<Tab>`: Before showing something else: keeps how this one is seen, and gives it to be able to come back.
 - `fn arrive(&mut self, from: Option<Tab>)`: After showing something: its tab, that may be there already. `from` is what was being seen.
 - `fn prune_tabs(&mut self)`: Without the tabs of what is no longer in the suite.
+- `fn close_logs(&mut self)`: Without the tabs of the logs that are no longer there, also when one of them is being seen.
 - `fn move_tab(&mut self, old: &Path, new: &Path)`: A file has another name now: its tab is still the same.
 - `fn show_tab(&mut self, i: usize)`
 - `fn show_changed(&mut self, file: &Path)`: The tab of a file, if there is one that is not being seen. Its view is of before the change.

@@ -90,6 +90,8 @@ pub enum Due {
     Project,
     /// An entry of the plan, by what the plan says.
     Item,
+    /// A group of the plan, that all it has inside shares.
+    Group,
     Test,
 }
 
@@ -138,6 +140,8 @@ pub struct Log {
     pub project: Cell<Option<Instant>>,
     /// The same, of the entry of the plan in progress.
     pub item: Cell<Option<Instant>>,
+    /// The same, of the groups that it is in: each one, once.
+    pub groups: RefCell<Vec<(usize, Instant)>>,
     over: Cell<bool>,
     /// Project and test of those that did not run because another one failed.
     pub skipped: RefCell<Vec<(String, String)>>,
@@ -151,12 +155,23 @@ pub struct Log {
     folder: RefCell<Option<PathBuf>>,
     /// How they are run, when it is not as usual: with the real mouse, in a slow computer.
     pub how: RefCell<String>,
+    /// The texts of `Indicator`, the last one is what is seen.
+    pub indicator: RefCell<Vec<String>>,
     quiet: bool,
 }
 
 impl Log {
     pub fn new(quiet: bool) -> Log {
-        Log { results: Default::default(), depth: Cell::new(0), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), quiet }
+        Log { results: Default::default(), depth: Cell::new(0), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
+    }
+
+    /// Changes the texts of the indicator, that the status window shows.
+    pub fn point_out(&self, change: impl FnOnce(&mut Vec<String>)) -> crate::value::Value {
+        let mut all = self.indicator.borrow_mut();
+        change(&mut all);
+        let now = all.last().cloned().unwrap_or_default();
+        crate::status::with(|s| s.indicator = now);
+        crate::value::Value::Empty
     }
 
     /// When there are pictures, and the folder of the results.
@@ -285,6 +300,10 @@ impl Log {
     /// A message with a picture that the test gives. It is kept whatever pictures there are of the run. Says where its file is, or nothing when
     /// this run keeps none.
     pub fn add_picture(&self, text: String, detail: String, picture: &crate::screen::Picture) -> String {
+        self.add_picture_as(Level::Message, text, detail, picture)
+    }
+
+    pub fn add_picture_as(&self, level: Level, text: String, detail: String, picture: &crate::screen::Picture) -> String {
         if !self.enabled.get() {
             return String::new();
         }
@@ -294,7 +313,7 @@ impl Log {
         };
         let copy = || crate::screen::Picture { rgb: picture.rgb.clone(), ..*picture };
         let file = name.as_ref().and_then(|n| self.shots.borrow().as_ref()?.keep(n, copy()));
-        self.write(Level::Message, if text.is_empty() { "Picture".into() } else { text }, detail, None, false);
+        self.write(level, if text.is_empty() { "Picture".into() } else { text }, detail, None, false);
         if file.is_some() && let Some(e) = self.results.borrow_mut().last_mut().and_then(|r| r.entries.last_mut()) {
             e.picture = name;
         }
@@ -339,11 +358,20 @@ impl Log {
             Some(Due::Project)
         } else if gone(&self.item) {
             Some(Due::Item)
+        } else if self.spent() {
+            Some(Due::Group)
         } else if gone(&self.until) {
             Some(Due::Test)
         } else {
             None
         }
+    }
+
+    /// Whether a group has gone over its time.
+    fn spent(&self) -> bool {
+        let mut all = self.groups.borrow_mut();
+        let late = all.iter().position(|g| Instant::now() > g.1);
+        late.is_some_and(|i| all.remove(i).0 != usize::MAX)
     }
 
     /// Whether an error has to end the test. Once.
@@ -444,11 +472,37 @@ fn plain(results: &[TestResult], skipped: &[(String, String)]) -> String {
 }
 
 /// The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
-pub fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> Vec<(String, Vec<u8>)> {
+pub fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path, summed: bool) -> Vec<(String, Vec<u8>)> {
     // The same one may be in several places.
     let files: std::collections::BTreeSet<&String> = results.iter().flat_map(|r| &r.entries).flat_map(|e| [e.picture.as_ref(), if let Some(Link::File(f)) = &e.link { Some(f) } else { None }]).flatten().collect();
     let pictures = files.into_iter().filter_map(|f| Some((f.clone(), std::fs::read(folder.join(f)).ok()?)));
-    [("index.htm".to_string(), page::html(results, skipped, title, "").into_bytes()), ("report.css".to_string(), page::style(results.len()).into_bytes())].into_iter().chain(pictures).collect()
+    let html = page::html(results, skipped, title, "");
+    let html = if summed { html } else { page::without_summary(html) };
+    [("index.htm".to_string(), html.into_bytes()), ("report.css".to_string(), page::style(results.len()).into_bytes())].into_iter().chain(pictures).collect()
+}
+
+/// A page and what it needs in a single file, as mail does it. The first one is the page.
+pub fn web_archive(files: &[(String, Vec<u8>)]) -> String {
+    const LIMIT: &str = "----=_OpenGUITest_0F1E2D3C4B5A";
+    let mut out = format!("From: <OpenGUITest>\r\nSubject: Log of the run\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related;\r\n\tboundary=\"{LIMIT}\";\r\n\ttype=\"text/html\"\r\n\r\nThis is a multi-part message in MIME format.\r\n");
+    for (name, data) in files {
+        let kind = match Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
+            Some("htm" | "html") => "text/html; charset=utf-8",
+            Some("css") => "text/css; charset=utf-8",
+            Some("png") => "image/png",
+            Some("jpg" | "jpeg") => "image/jpeg",
+            Some("txt" | "log" | "xml" | "json") => "text/plain; charset=utf-8",
+            _ => "application/octet-stream",
+        };
+        let place: String = name.replace('\\', "/").bytes().map(|b| if b.is_ascii_alphanumeric() || b"/._-".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+        out += &format!("\r\n--{LIMIT}\r\nContent-Type: {kind}\r\nContent-Transfer-Encoding: base64\r\nContent-Location: http://localhost/{place}\r\n\r\n");
+        let text = crate::steps::base64(data);
+        for line in text.as_bytes().chunks(76) {
+            out += std::str::from_utf8(line).unwrap_or("");
+            out += "\r\n";
+        }
+    }
+    out + &format!("\r\n--{LIMIT}--\r\n")
 }
 
 /// Escaped for HTML and XML. Control characters are not valid XML.
@@ -472,6 +526,37 @@ pub fn steps(list: &[(String, Vec<usize>)], first: usize, level: &str, then: &st
 
 fn table_path(test: usize, entry: usize) -> String {
     format!("tables/{test}-{entry}.json")
+}
+
+/// The summary that TestComplete makes with `/ExportSummary`: JUnit, with each project apart and only the errors. The tests that did not run are not in it.
+pub fn short(results: &[TestResult], title: &str) -> String {
+    let esc = |s: &str| esc(s).replace('\'', "&apos;");
+    let failed = |all: &[&TestResult]| all.iter().filter(|r| r.count(Level::Error) > 0).count();
+    let time = |all: &[&TestResult]| all.iter().map(|r| r.seconds).sum::<f64>().round();
+    let mut projects: Vec<(&str, Vec<&TestResult>)> = Vec::new();
+    for r in results {
+        match projects.iter_mut().find(|p| p.0 == r.project) {
+            Some(p) => p.1.push(r),
+            None => projects.push((&r.project, vec![r])),
+        }
+    }
+    let all: Vec<&TestResult> = results.iter().collect();
+    let mut out = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"{}\" tests=\"{}\"  failures=\"{}\" errors=\"0\" time=\"{}\" >\n", esc(title), all.len(), failed(&all), time(&all));
+    let host = std::env::var("COMPUTERNAME").unwrap_or_default();
+    for (name, tests) in projects {
+        out += &format!("  <testsuite name=\"{0}\" tests=\"{1}\" failures=\"{2}\" errors=\"0\" hostname=\"{3}\" time=\"{4}\" timestamp=\"{5}\">\n", esc(name), tests.len(), failed(&tests), esc(&host), time(&tests), crate::dates::iso_here(tests[0].begun));
+        for t in tests {
+            // Without its groups.
+            let own = t.name.rsplit(" / ").next().unwrap_or(&t.name);
+            out += &format!("    <testcase name=\"{}\" time=\"{}\" classname=\"{}\">\n", esc(own), t.seconds.round(), esc(name));
+            for e in t.entries.iter().filter(|e| e.level == Level::Error) {
+                out += &format!("      <failure message=\"{}\"></failure>\n", esc(e.said.as_ref().unwrap_or(&e.text)));
+            }
+            out += "    </testcase>\n";
+        }
+        out += "  </testsuite>\n";
+    }
+    out + "</testsuites>\n"
 }
 
 /// JUnit as Jenkins and GitLab read it: every error of the test, its log, and the pictures as
@@ -580,5 +665,39 @@ mod tests {
         let when = crate::dates::iso(all[0].begun);
         assert!(junit(&all, &[("q".into(), "later".into())], "s", Path::new("x")).contains(&format!("timestamp=\"{when}\" projects=\"p|q\">")));
         assert!(junit(&all, &[("p".into(), "later".into())], "s", Path::new("x")).contains("tests=\"2\" failures=\"1\" errors=\"0\" skipped=\"1\""));
+    }
+
+    /// As TestComplete 15.86 wrote it for the same run.
+    #[test]
+    fn the_short_summary_is_that_of_testcomplete() {
+        let log = Log::new(true);
+        for (project, test, wrong) in [("Old", "One", &[][..]), ("New", "Outer / Two", &["bad <one>", "the 'b'"]), ("New", "Three", &[])] {
+            log.start(project, test);
+            log.add(Level::Warning, "careful", "");
+            wrong.iter().for_each(|w| log.add(Level::Error, *w, ""));
+            let mut all = log.results.borrow_mut();
+            let last = all.last_mut().unwrap();
+            (last.seconds, last.begun) = (1.6, 46384.5);
+        }
+        let said = short(&log.results.borrow(), "Asked");
+        let here = crate::dates::iso_here(46384.5);
+        assert!(here.starts_with("2026-12-28T12:00:00.000") && here.len() == 29, "{here}");
+        let host = std::env::var("COMPUTERNAME").unwrap_or_default();
+        assert_eq!(said, format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<testsuites name=\"Asked\" tests=\"3\"  failures=\"1\" errors=\"0\" time=\"5\" >
+  <testsuite name=\"Old\" tests=\"1\" failures=\"0\" errors=\"0\" hostname=\"{host}\" time=\"2\" timestamp=\"{here}\">
+    <testcase name=\"One\" time=\"2\" classname=\"Old\">
+    </testcase>
+  </testsuite>
+  <testsuite name=\"New\" tests=\"2\" failures=\"1\" errors=\"0\" hostname=\"{host}\" time=\"3\" timestamp=\"{here}\">
+    <testcase name=\"Two\" time=\"2\" classname=\"New\">
+      <failure message=\"bad &lt;one&gt;\"></failure>
+      <failure message=\"the &apos;b&apos;\"></failure>
+    </testcase>
+    <testcase name=\"Three\" time=\"2\" classname=\"New\">
+    </testcase>
+  </testsuite>
+</testsuites>
+"));
     }
 }

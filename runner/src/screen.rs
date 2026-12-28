@@ -149,9 +149,18 @@ unsafe fn pixels(screen: HDC, bitmap: HBITMAP, left: i32, top: i32, width: i32, 
     (lines != 0).then(|| Picture { left, top, width: width as usize, height: height as usize, rgb: rgb.collect() })
 }
 
+/// With the real pixels of each screen, and not those that Windows says to who does not know their scale.
+pub fn real<T>(f: impl FnOnce() -> T) -> T {
+    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
+    let before = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let done = f();
+    unsafe { SetThreadDpiAwarenessContext(before) };
+    done
+}
+
 /// All that is on the screens, of any program. Nothing when Windows does not let it be seen, as with the session locked.
 pub fn desktop() -> Option<Picture> {
-    unsafe {
+    real(|| unsafe {
         let [left, top, width, height] = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|m| GetSystemMetrics(m));
         if width <= 0 || height <= 0 {
             return None;
@@ -167,7 +176,7 @@ pub fn desktop() -> Option<Picture> {
         let _ = DeleteDC(dc);
         ReleaseDC(None, screen);
         read
-    }
+    })
 }
 
 fn png(width: u32, height: u32, rgb: &[u8]) -> Option<Vec<u8>> {

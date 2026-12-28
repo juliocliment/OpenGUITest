@@ -8,6 +8,17 @@ pub fn place(folder: &Path, program: &str) -> PathBuf {
     folder.join("conf").join(format!("{program}.ini"))
 }
 
+/// The one that comes with the program, with every setting explained: a new version changes it, and never that of who uses it.
+pub fn example(file: &Path) -> PathBuf {
+    file.with_extension("example.ini")
+}
+
+/// What a change begins with: what the file has or, while there is none, the example.
+pub fn begun(file: &Path) -> String {
+    let read = |f: &Path| std::fs::read(f).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    read(file).or_else(|| read(&example(file))).unwrap_or_default()
+}
+
 /// Writes them, with their folder when it is not there yet.
 pub fn write(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
@@ -84,6 +95,19 @@ mod tests {
         assert_eq!((set(text, "C", "n", &[]).as_str(), set("", "C", "n", &["1"]).as_str()), (text, "[C]\r\nn=1\r\n"));
         // Where it is goes before where it should be.
         assert_eq!(set("[B]\r\nx=1\r\n", "A", "x", &["2"]), "[B]\r\nx=2\r\n");
+    }
+
+    #[test]
+    fn a_new_file_begins_as_the_example() {
+        let folder = std::env::temp_dir().join(format!("openguitest-ini-{}", std::process::id()));
+        let file = place(&folder, "one");
+        assert_eq!((begun(&file).as_str(), example(&file)), ("", folder.join("conf").join("one.example.ini")));
+        write(&example(&file), "; about x\r\n;x=1\r\n").unwrap();
+        assert_eq!(begun(&file), "; about x\r\n;x=1\r\n");
+        // From then on it is that of who uses it, also when it is empty.
+        write(&file, "").unwrap();
+        assert_eq!(begun(&file), "");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

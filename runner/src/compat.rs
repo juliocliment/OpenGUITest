@@ -47,6 +47,8 @@ pub fn translate(args: &[String]) -> Result<Order, String> {
             // Items by their path in the plan.
             "/test" | "/t" => add("--exact", value.split('|').map(str::trim).collect::<Vec<_>>().join(" / ")),
             "/exportlog" => add("--export-log", value),
+            "/exportsummary" => add("--export-summary", value),
+            "/nosummary" => order.args.push("--no-summary".into()),
             "/errorlog" => order.error_log = Some(value),
             // Seconds for the whole run. Out of its limits, TestExecute takes the nearest one.
             "/timeout" => {
@@ -100,6 +102,7 @@ mod tests {
         assert_eq!(translate(&args("s.pjs /run --results r /exit")).unwrap().args.join(" "), "s.pjs --quiet --results r");
         assert_eq!(translate(&args("s.pjs /run /Timeout:5")).unwrap().args.join(" "), "s.pjs --quiet --max-run 30");
         assert!(translate(&args("s.pjs /run /Timeout:x")).is_err());
+        assert_eq!(translate(&args("s.pjs /run /ExportSummary:C:\\a\\s.xml /NoSummary")).unwrap().args[2..].join(" "), "--export-summary C:\\a\\s.xml --no-summary");
         assert!(!is_order(&args("run s.pjs --project P")));
     }
 }

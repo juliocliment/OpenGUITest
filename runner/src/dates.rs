@@ -73,6 +73,15 @@ pub fn iso(date: f64) -> String {
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", p.year, p.month, p.day, p.hour, p.minute, p.second)
 }
 
+/// The same with its thousandths and how far this computer is from the universal time: `2026-12-25T10:53:31.250+01:00`
+pub fn iso_here(date: f64) -> String {
+    let ms = (date * 86_400_000.0).round() as i64;
+    let universal = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() / 86_400.0) + 25_569.0;
+    // In quarters of an hour, as all of them are.
+    let away = ((now() - universal) * 96.0).round() as i64 * 15;
+    format!("{}.{:03}{}{:02}:{:02}", iso(ms.div_euclid(1000) as f64 / 86_400.0), ms.rem_euclid(1000), if away < 0 { '-' } else { '+' }, away.abs() / 60, away.abs() % 60)
+}
+
 pub fn format_default(date: f64) -> String {
     let p = decode(date);
     let day = format!("{:02}/{:02}/{:04}", p.day, p.month, p.year);

@@ -2,6 +2,7 @@
 //! same way; and those that the TestComplete/TestExecute plugin of Jenkins reads (versions 14.10 and later):
 //!   .tclogx  a ZIP with `Description.tcLog`, the totals, and `Summary.dat`, the projects and tests
 //!   .htmlx   a ZIP with the page it shows, `index.htm`, and its pictures
+//!   .mht     the same page and its pictures, in a single file that a browser opens
 
 use crate::report::{Entry, Level, Link, Log, Source, TestResult};
 use std::collections::{HashMap, HashSet};
@@ -91,14 +92,18 @@ fn summary(results: &[TestResult]) -> Vec<u8> {
 }
 
 /// `folder` is that of the results, with the pictures.
-pub fn export(log: &Log, title: &str, file: &Path, folder: &Path) -> Result<(), String> {
+pub fn export(log: &Log, title: &str, file: &Path, folder: &Path, summed: bool) -> Result<(), String> {
     let mut results = log.results.borrow().clone();
     let skipped = log.skipped.borrow();
     results.extend(skipped.iter().map(not_run));
     let entries = match file.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
         Some("tclogx") => vec![("Description.tcLog".to_string(), description(&results, title)), ("Summary.dat".into(), summary(&results))],
-        Some("htmlx") => crate::report::page(&log.results.borrow(), &skipped, title, folder),
-        _ => return Err(format!("{}: only .tclogx and .htmlx are exported", file.display())),
+        Some("htmlx") => crate::report::page(&log.results.borrow(), &skipped, title, folder, summed),
+        Some("mht") => {
+            let all = crate::report::page(&log.results.borrow(), &skipped, title, folder, summed);
+            return std::fs::write(file, crate::report::web_archive(&all)).map_err(|e| format!("{}: {e}", file.display()));
+        }
+        _ => return Err(format!("{}: only .tclogx, .htmlx and .mht are exported", file.display())),
     };
     std::fs::write(file, zip(&entries)).map_err(|e| format!("{}: {e}", file.display()))
 }

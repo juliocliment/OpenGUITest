@@ -1,0 +1,114 @@
+//! What `Sys` says of the computer: its name, who uses it, its Windows and how busy it is.
+
+use crate::python::registry;
+use crate::runtime::Runtime;
+use crate::value::{Object, Res, Value, fail};
+use std::time::Duration;
+use windows::Win32::Foundation::{FILETIME, POINT};
+use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::Threading::GetSystemTimes;
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
+
+fn times() -> Option<(u64, u64)> {
+    let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.ok()?;
+    let n = |t: FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
+    // That of the kernel has what is idle inside.
+    Some((n(idle), n(kernel) + n(user)))
+}
+
+/// In hundredths, all its processors together.
+fn busy() -> i64 {
+    let Some(before) = times() else { return 0 };
+    std::thread::sleep(Duration::from_millis(200));
+    let Some(now) = times() else { return 0 };
+    let (idle, all) = (now.0.saturating_sub(before.0), now.1.saturating_sub(before.1));
+    if all == 0 { 0 } else { (100 - idle * 100 / all.max(idle)) as i64 }
+}
+
+fn memory() -> i64 {
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    if unsafe { GlobalMemoryStatusEx(&mut m) }.is_ok() { m.dwMemoryLoad.into() } else { 0 }
+}
+
+/// `Win11`, `10.0 Build 26300` and `Pro`.
+fn windows(build: u32, product: &str) -> (String, String, String) {
+    // The first versions of Windows 11 still say that they are 10.
+    let product = if build >= 22000 { product.replace("Windows 10", "Windows 11") } else { product.into() };
+    let rest = product.trim_start_matches("Windows ");
+    let (number, edition) = rest.split_once(' ').unwrap_or((rest, ""));
+    (if rest.starts_with("Server") { "WinServer".into() } else { format!("Win{number}") }, format!("Microsoft {product}, 64-bit"), edition.into())
+}
+
+struct Os;
+
+impl Object for Os {
+    fn describe(&self) -> String {
+        "Sys.OSInfo".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        let of = |n: &str| registry(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", n).unwrap_or_default();
+        let build = of("CurrentBuildNumber");
+        let (short, full, edition) = windows(build.parse().unwrap_or(0), &of("ProductName"));
+        match name.to_ascii_lowercase().as_str() {
+            "name" => Ok(Value::str(short)),
+            "version" => Ok(Value::str(format!("10.0 Build {build}"))),
+            "fullname" => Ok(Value::str(full)),
+            "edition" => Ok(Value::str(edition)),
+            "windows64bit" => Ok(Value::Bool(true)),
+            _ => fail(format!("Sys.OSInfo.{name} is not implemented")),
+        }
+    }
+}
+
+pub fn sys(name: &str) -> Option<Value> {
+    let env = |n: &str| Value::str(std::env::var(n).unwrap_or_default());
+    Some(match name {
+        "hostname" => env("COMPUTERNAME"),
+        "username" => env("USERNAME"),
+        // Without a domain, Windows puts there the name of the computer; TestComplete says then its group.
+        "domainname" => {
+            let domain = registry(HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters", "Domain").filter(|d| !d.is_empty());
+            Value::str(domain.unwrap_or_else(|| "WORKGROUP".into()))
+        }
+        "osinfo" => Value::obj(Os),
+        "cpuusage" => Value::Int(busy()),
+        "memusage" => Value::Int(memory()),
+        "name" | "fullname" => Value::str("Sys"),
+        _ => return None,
+    })
+}
+
+pub fn desktop(name: &str) -> Option<Value> {
+    let mouse = || {
+        let mut p = POINT::default();
+        let _ = unsafe { GetCursorPos(&mut p) };
+        p
+    };
+    crate::screen::real(|| Some(Value::Int(i64::from(match name {
+        // All the screens together.
+        "width" => unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) },
+        "height" => unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) },
+        "mousex" => mouse().x,
+        "mousey" => mouse().y,
+        _ => return None,
+    }))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_windows_it_is() {
+        let of = |build, product: &str| windows(build, product);
+        assert_eq!(of(26300, "Windows 10 Pro"), ("Win11".into(), "Microsoft Windows 11 Pro, 64-bit".into(), "Pro".into()));
+        assert_eq!(of(19045, "Windows 10 Enterprise").0, "Win10");
+        assert!((0..=100).contains(&busy()) && (1..=100).contains(&memory()));
+        assert!(sys("hostname").is_some_and(|v| !v.text().is_empty()) && sys("lost").is_none() && desktop("width").is_some_and(|w| w.to_int().unwrap_or(0) >= 0));
+    }
+}

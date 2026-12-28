@@ -69,6 +69,15 @@ impl Regions {
         (self.row, self.follow) = (i, true);
     }
 
+    /// One that has been chosen in the tree, before its list is seen.
+    pub fn see(&mut self, list: PathBuf, i: usize) {
+        if self.list != list {
+            *self = Regions { list, part: self.part, columns: std::mem::take(&mut self.columns), ..Default::default() };
+        }
+        self.find.clear();
+        self.choose(i);
+    }
+
     pub fn is_asking(&self) -> bool {
         self.asking.is_some()
     }

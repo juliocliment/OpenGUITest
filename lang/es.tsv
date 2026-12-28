@@ -82,7 +82,10 @@ Terminate the program 	Terminar el programa
 Of the program 	Del programa 
 Stop the test: 	Parar el test: 
 Stop everything: 	Parar todo: 
-Change the text of the indicator	Cambiar el texto del indicador
+Say in the indicator 	Decir en el indicador 
+Give back its previous text to the indicator	Devolver al indicador su texto anterior
+Say something in the status window	Decir algo en la ventana de estado
+Give back its previous text to the status window	Devolver a la ventana de estado su texto anterior
 Step that Studio does not know ({id})	Paso que Studio no conoce ({id})
 Object	Objeto
 Name of the group	Nombre del grupo
@@ -2113,3 +2116,58 @@ Record: open first the test to record in	Grabar: abre antes el test en el que gr
 Libraries	Librerías
 Their licences	Sus licencias
 Those of others that go inside the programs	Las de otros que van dentro de los programas
+What is new	Novedades
+Delete this log…	Eliminar este registro…
+Delete logs…	Eliminar registros…
+Delete logs of {}	Eliminar registros de {}
+Delete the log of {}	Eliminar el registro del {}
+Delete logs of the suite	Eliminar registros de la suite
+They go to the Recycle Bin of Windows, with their pictures	Van a la Papelera de Windows, con sus imágenes
+All of them, {}	Todos, {}
+All but the last one	Todos menos el último
+All but the last {}	Todos menos los {} últimos
+Delete 1 log	Eliminar 1 registro
+Delete {} logs	Eliminar {} registros
+log sent to the Recycle Bin	registro enviado a la Papelera
+logs sent to the Recycle Bin	registros enviados a la Papelera
+Not all the logs could be sent to the Recycle Bin: {e}	No se han podido enviar todos los registros a la Papelera: {e}
+Which ones	Cuáles
+Remove from the project…	Quitar del proyecto…
+These use it, and will fail: {}	Lo usan estos, y fallarán: {}
+there is no free name for the list of programs	no queda un nombre libre para la lista de programas
+Removed from the project. Its file goes to the Recycle Bin when the suite is saved	Quitado del proyecto. Su archivo va a la Papelera al guardar la suite
+Read the text of the PDF 	Leer el texto del PDF 
+Compare the text of 	Comparar el texto de 
+ with that of the PDF 	 con el del PDF 
+Read the text of a PDF	Leer el texto de un PDF
+Compare the text of a PDF	Comparar el texto de un PDF
+the project has no text of a PDF in Files	el proyecto no tiene el texto de ningún PDF en Files
+it has {} pages instead of {}	tiene {} páginas en vez de {}
+page {}, ({}, {})	página {}, ({}, {})
+{}: it says '{}' instead of '{}'	{}: dice '{}' en vez de '{}'
+{}: '{}' is now in {}	{}: '{}' está ahora en {}
+{}: '{}' is missing	{}: falta '{}'
+{}: '{}' was not there	{}: '{}' no estaba
+{} has no text that can be read: it may be a picture	{} no tiene texto que se pueda leer: puede ser una imagen
+PDF whose text is right	PDF con el texto correcto
+Its text is in Files, as {name}. There it can be chosen what is not compared	Su texto está en Files, como {name}. Allí se elige lo que no se compara
+Add the text of a PDF…	Añadir el texto de un PDF…
+For the PDF Checkpoint: only its text is kept	Para el PDF Checkpoint: solo se guarda su texto
+Text of a PDF: {}, {} not compared	Texto de un PDF: {}, {} sin comparar
+part	trozo
+parts	trozos
+If not checked, it may be another one	Sin marcar, puede ser otro
+Compare the picture 	Comparar la imagen 
+Compare two pictures	Comparar dos imágenes
+First picture	Primera imagen
+Second picture	Segunda imagen
+Its first colour is transparent	Su primer color es transparente
+With the mouse pointer	Con el puntero del ratón
+Pixels that may be different	Píxeles que pueden ser distintos
+the longest time is a number of minutes, and 0 is without it	el tiempo máximo es un número de minutos, y 0 es sin límite
+For all that the group has inside, from its first test. 0, without it	Para todo lo que hay en el grupo, desde su primer test. 0, sin límite
+For each time that it runs. 0, without it	Para cada vez que se ejecuta. 0, sin límite
+For the whole project, when it runs with its suite. 0, without it	Para el proyecto entero, al ejecutarse con su suite. 0, sin límite
+Longest time (minutes)	Tiempo máximo (minutos)
+Choose the file	Elegir el archivo
+Excel (*.xlsx, *.xls)\0*.xlsx;*.xlsm;*.xls\0All\0*.*\0	Excel (*.xlsx, *.xls)\0*.xlsx;*.xlsm;*.xls\0Todos\0*.*\0

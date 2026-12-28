@@ -1,0 +1,99 @@
+# Reference: agent-java
+
+`agent.jar`: what is loaded in the programs with JavaFX. All of it is in a class, that offers nothing to the others: here is what it has inside, by its parts.
+
+Made from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand.
+
+## Agent.java
+
+What the runner loads inside of a program with JavaFX, to see its controls and use them. It connects to the pipe that it is given, answers what comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves. It is compiled for Java 8 and only names the classes of JavaFX by reflection: from Java 11 they are not in Java itself.
+
+- `void agentmain(String pipe, Instrumentation i)`
+- `void serve(String pipe)`
+- `String said(Throwable e)`
+- `class Refused extends RuntimeException`: Something that cannot be done, said for whoever reads the log.
+
+**In the thread of JavaFX**
+
+- `List<?> attend(List<?> request) throws Exception`
+- `boolean opened() throws Exception`: Looks for JavaFX among what the program has loaded: asking for it by its name would start what it does not use.
+- `Object answer(List<?> q) throws Exception`
+
+**The objects, by their number**
+
+- `Handle number(Object o)`
+- `Object object(Object given)`
+- `class Handle`
+- `boolean isA(Object o, String type)`
+- `boolean isControl(Object o, String name)`
+
+**The tree, as TestComplete shows it**
+
+- `List<Object> all(Object from) throws Exception`: The windows with their scenes and, inside, only the controls: a container or a drawing is not there, and what it has inside goes up to the control that contains it. Each one: number, position in this list of the one that contains it (-1 when it is a window), class, id, text, how many of its class come before it in the same place, whether it is visible, and whether all that contains it is too.
+- `List<Object> look() throws Exception`: All of it, each one with what `describe` says of it.
+- `Object focused() throws Exception`: The control that has the keyboard, in the window that has it.
+- `void put(Object o, int parent, boolean shown, Map<String, Integer> count, List<Object> out) throws Exception`
+- `void below(Object o, int parent, boolean shown, Map<String, Integer> count, List<Object> out) throws Exception`
+- `void through(Object n, int parent, boolean shown, Map<String, Integer> count, List<Object> out) throws Exception`
+- `String caption(Object o)`
+- `List<Object> windows() throws Exception`: Public from Java 9; in Java 8, with another name.
+- `boolean there(Object o)`: Whether it is in a window that is open, although it may not be seen.
+- `boolean shown(Object o)`: Whether it and all that contains it are visible, in a window that is open.
+- `List<?> describe(Object o) throws Exception`: The window of Windows; where it is in its scene and the size of the scene, in the units of JavaFX; whether it is seen, enabled and with the focus; and whether it is itself a window.
+- `long handle(Object w) throws Exception`
+- `Object hidden(Object o, String name) throws Exception`: A method that is not public.
+
+**The mouse**
+
+- `Object mouse(Object o, List<?> q) throws Exception`: What a button does at a point of the scene, the left one or the right one: so many times, with Shift, Ctrl and Alt (1, 2, 4), and moving it so much before it is released; no times is only to be there. It goes in where JavaFX receives what the real mouse does, that finds which control is there and counts the clicks. Messages of Windows do not do for this: JavaFX asks which buttons are down to Windows itself, that only knows the real ones.
+- `void send(Object scene, String what, double x, double y, int times, int keys, boolean pressed, boolean right)`
+
+**What each kind of control has**
+
+- `String text(Object o)`
+- `Object write(Object o, String text)`
+- `Long state(Object o)`
+- `List<Object> items(Object o)`
+- `Long chosen(Object o)`
+- `Object item(Object o)`: What is chosen, as a test would say it: by its text or, when that is not of the item but of the object of Java, by its position. In a tree, the path.
+- `Object cellChosen(Object o)`
+- `Object select(Object o, int i)`
+- `List<Object> cells(Object o)`: The cells that are drawn now, that are fewer than the items. Those of a list inside another are not of this one.
+- `void gather(Object o, String type, List<Object> out)`
+- `Object cell(Object o, int index, int column)`: The cell of an item or, in a table, the one of that column in its row; once it is drawn: until then, nothing.
+- `Handle row(Object o, int index)`
+- `boolean inside(Object cell, Object list)`: Whether the middle of a cell is in the part of its list that is seen.
+- `Object row(Object tree, List<?> path, Boolean open)`: The row of a tree at the end of a path of texts, unfolding what is before. When it is asked for, it is left folded or not.
+- `List<?> table(Object o)`: The texts of the header and those of the rows.
+
+**The menus**
+
+- `Object menu(Object o, boolean bar) throws Exception`: That of a bar or, when it is not asked for, the one that is open and, if none is, the own one of a control. Nothing when there is none.
+- `boolean within(Object w)`: Whether an open menu has come out of an entry of another one.
+- `List<Object> entries(Object menu)`: Those of a menu that are not hidden.
+- `List<Object> menuItems(Object menu)`: Each one: number, text, whether it is enabled, checked, one of several, a line, and whether it unfolds others.
+- `void tell(Object menu, String what) throws Exception`: Tells a menu that it unfolds, or that it folds: some are filled then.
+- `Object menuClick(Object menu, List<?> path, Object state) throws Exception`: Chooses an entry by its path, each step a text as it is written, with its `_`, or its position as `[2]`. The menu is not unfolded, but those of the path are told so. With a state, it is only chosen when it has another one.
+- `Object menuAt(long handle, double across, double down) throws Exception`: The entry of an open menu at a point of its window, given as a part of its size: the control that has the menu when it is known, whether it is a bar, the path to it, and whether it unfolds others.
+- `String step(Object item, Object parent)`: An entry as it is written in a path: by its text or, without one, by its position.
+- `List<Object> bars(Object scene) throws Exception`
+
+**Any member of an object**
+
+- `String string(Object o)`
+- `boolean truth(Object o)`
+- `double real(Object o)`
+- `Object call(Object o, String name, Object... a)`: A public method that is known to be there.
+- `List<Method> named(Class<?> type, String name, boolean anyCase)`: Those with that name in the classes and interfaces that can be used from outside.
+- `Object invoke(Object o, String name, List<?> a, boolean anyCase) throws NoSuchMethodException, InvocationTargetException`
+- `Object as(Object v, Class<?> type)`: A value as a parameter of that type, or null when it cannot be.
+- `Object member(Object o, String name, List<?> given) throws Exception`: For the scripts: a method by its name or, without parameters, a property as `getName` or `isName`.
+- `Object property(Object o, String name) throws Exception`: A property by its name, without doing anything.
+- `List<Object> members(Object o)`: All that can be asked to an object: name, kind, class that declares it, type, whether it can be changed, its value (only of the properties), and its parameters.
+- `Object change(Object o, String name, Object value) throws Exception`
+- `Object result(Object v)`
+
+**Encoding**
+
+- `Object read(ByteBuffer b)`
+- `class Writer`

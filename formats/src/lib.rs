@@ -23,6 +23,7 @@ pub mod mapping;
 pub mod members;
 pub mod namemap;
 pub mod names;
+pub mod pdf;
 pub mod properties;
 pub mod regions;
 pub mod rename;

@@ -174,13 +174,13 @@ impl Checker<'_> {
                     }
                     args.extend(a);
                 }
-                Kind::GroupTime(a) | Kind::Screenshot(a) => args.extend(a),
+                Kind::GroupTime(a) | Kind::Screenshot(a) | Kind::Indicator(Some(a)) => args.extend(a),
                 Kind::FindObject { object, args: a, .. } => {
                     self.expr(object);
                     args.extend(a);
                 }
                 Kind::Plain(what, a) => {
-                    if let openguitest_formats::keyword::Kind::CheckExcel(t) = what && !self.p.pictures.get(&t.to_lowercase()).is_some_and(|f| f.is_file()) {
+                    if let openguitest_formats::keyword::Kind::CheckExcel(t) | openguitest_formats::keyword::Kind::CheckPdf(t) = what && !self.p.pictures.get(&t.to_lowercase()).is_some_and(|f| f.is_file()) {
                         self.problem(format!("{}: the file {t} is missing (used by {test})", self.p.name));
                     }
                     args.extend(a);

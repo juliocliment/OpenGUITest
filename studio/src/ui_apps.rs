@@ -468,6 +468,13 @@ impl Studio {
         self.extra_names(suite::ExtraKind::Files)
     }
 
+    /// Those of its files that keep the text of a PDF.
+    pub(super) fn pdf_names(&self) -> Vec<String> {
+        let project = self.test.as_ref().and_then(|t| self.projects().get(t.1));
+        let files = project.into_iter().flat_map(|p| &p.extras).filter(|x| x.kind == suite::ExtraKind::Files).flat_map(|x| &x.entries);
+        files.filter(|e| e.file.as_ref().is_some_and(|f| suite::has_extension(f, "json"))).map(|e| e.name.clone()).collect()
+    }
+
     pub(super) fn xml_names(&self) -> Vec<String> {
         self.extra_names(suite::ExtraKind::Xml)
     }

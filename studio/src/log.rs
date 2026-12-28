@@ -134,6 +134,29 @@ pub fn all_runs(results: &Path, suite: &Path, projects: &[&Path]) -> Vec<Past> {
     out
 }
 
+/// Sends some runs to the Recycle Bin, and takes them out of the lists that TestComplete shows. Only folders with the results of a run. How many went.
+pub fn delete(folders: &[PathBuf]) -> Result<usize, String> {
+    let runs: Vec<PathBuf> = folders.iter().filter(|f| Past::read(f).is_some()).cloned().collect();
+    let done = crate::session::recycle(&runs);
+    // Some may have gone though not all of them could.
+    let gone: Vec<&PathBuf> = runs.iter().filter(|f| !f.exists()).collect();
+    let homes: HashSet<&Path> = gone.iter().filter_map(|f| f.parent()).collect();
+    for home in homes {
+        let names: Vec<String> = gone.iter().filter(|f| f.parent() == Some(home)).filter_map(|f| Some(f.file_name()?.to_string_lossy().into_owned())).collect();
+        for list in std::fs::read_dir(home).into_iter().flatten().flatten().map(|e| e.path()).filter(|f| f.extension().is_some_and(|e| e.eq_ignore_ascii_case("tcLogs"))) {
+            let Ok(text) = std::fs::read_to_string(&list) else { continue };
+            if let Some(now) = tclog::without(&text, &names) {
+                // Whole or not at all: TestComplete may have it open.
+                let half = list.with_extension("tcLogs.tmp");
+                if std::fs::write(&half, now).and_then(|()| std::fs::rename(&half, &list)).is_err() {
+                    let _ = std::fs::remove_file(&half);
+                }
+            }
+        }
+    }
+    done.map(|()| gone.len())
+}
+
 /// Runs of a suite whose results are in a folder, the last one first.
 pub fn runs(results: &Path, suite: &str) -> Vec<Past> {
     let folders = std::fs::read_dir(results).into_iter().flatten().flatten().map(|e| e.path());

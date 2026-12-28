@@ -242,6 +242,22 @@ impl Studio {
         self.tabs.list = list;
     }
 
+    /// Without the tabs of the logs that are no longer there, also when one of them is being seen.
+    pub(super) fn close_logs(&mut self) {
+        let gone = |t: &Tab| matches!(&t.place, Identity::Log(f) if !f.exists());
+        self.tabs.back.retain(|t| !gone(t));
+        self.tabs.forward.retain(|t| !gone(t));
+        while let Some(i) = self.tabs.list.iter().position(gone) {
+            let before = self.tabs.list.len();
+            self.close_tab(i);
+            if self.tabs.list.len() == before {
+                break;
+            }
+        }
+        // Closing the one that was seen goes to the others, and leaves it behind.
+        self.tabs.back.retain(|t| !gone(t));
+    }
+
     /// A file has another name now: its tab is still the same.
     pub(super) fn move_tab(&mut self, old: &Path, new: &Path) {
         let (old, new_id) = (file_id(old), file_id(new));

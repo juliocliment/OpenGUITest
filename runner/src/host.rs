@@ -16,7 +16,18 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils",
+];
+
+/// `aqHttpStatusCode`.
+const STATUS_CODES: &[(&str, i64)] = &[
+    ("continue", 100), ("switchingprotocols", 101), ("ok", 200), ("created", 201), ("accepted", 202), ("nonauthoritativeinformation", 203), ("nocontent",
+    204), ("resetcontent", 205), ("partialcontent", 206), ("multiplechoices", 300), ("movedpermanently", 301), ("found", 302), ("seeother", 303),
+    ("notmodified", 304), ("useproxy", 305), ("unused", 306), ("temporaryredirect", 307), ("badrequest", 400), ("unauthorized", 401), ("paymentrequired",
+    402), ("forbidden", 403), ("notfound", 404), ("methodnotallowed", 405), ("notacceptable", 406), ("proxyauthenticationrequired", 407),
+    ("requesttimeout", 408), ("conflict", 409), ("gone", 410), ("lengthrequired", 411), ("preconditionfailed", 412), ("requestentitytoolarge", 413),
+    ("requesturitoolong", 414), ("unsupportedmediatype", 415), ("requestedrangenotsatisfiable", 416), ("expectationfailed", 417), ("internalservererror",
+    500), ("notimplemented", 501), ("badgateway", 502), ("serviceunavailable", 503), ("gatewaytimeout", 504), ("httpversionnotsupported", 505),
 ];
 
 pub struct Global(&'static str);
@@ -353,6 +364,20 @@ impl Object for Global {
             "aqobject" if low == "compareproperty" => Some(compare_property(rt, a)),
             "aqobject" => aq::object(rt, &low, a),
             "namemapping" => rt.project.map.real(name).map(|i| Ok(Value::obj(app::Alias::real(rt, i)))),
+            "aqhttpstatuscode" => STATUS_CODES.iter().find(|c| c.0 == low).map(|c| Ok(Value::Int(c.1))),
+            // The texts are of the whole run, as in TestComplete: what a test leaves is still there in the next one.
+            "indicator" => match (low.as_str(), a.len()) {
+                ("text", 0) => Some(Ok(Value::str(rt.log.indicator.borrow().last().map_or("Playback", String::as_str)))),
+                ("pushtext", 1) => Some(Ok(rt.log.point_out(|all| all.push(text(a, 0))))),
+                ("poptext", 0) => Some(Ok(rt.log.point_out(|all| drop(all.pop())))),
+                ("clear", 0) => Some(Ok(rt.log.point_out(Vec::clear))),
+                ("hide" | "show", 0) => {
+                    crate::status::with(|s| s.hidden = low == "hide");
+                    Some(Ok(Value::Empty))
+                }
+                ("text" | "pushtext" | "poptext" | "clear" | "hide" | "show", _) => Some(fail("Invalid number of parameters.")),
+                _ => None,
+            },
             "aqhttp" => match low.as_str() {
                 "createrequest" => Some(Ok(Value::obj(HttpRequest::new(text(a, 0), text(a, 1))))),
                 "createpostrequest" => Some(Ok(Value::obj(HttpRequest::new("POST".into(), text(a, 0))))),
@@ -398,7 +423,8 @@ impl Object for Global {
                 _ => None,
             },
             "javaclasses" => Some(crate::pdf::java(name)),
-            "pdf" if low == "converttotext" => Some(crate::pdf::convert(rt, &text(a, 0))),
+            "pdf" if low == "converttotext" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.text()))),
+            "pdf" if low == "gettextcontent" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.given()))),
             "ddt" => crate::data::ddt(rt, &low, a),
             "options" => Some(Ok(Value::obj(Options))),
             "hisutils" => match low.as_str() {
@@ -410,6 +436,8 @@ impl Object for Global {
             "tables" => crate::keyword::table_object(rt, name),
             "files" => crate::keyword::files(rt, name, a),
             "xml" => crate::keyword::xmls(rt, name),
+            "regions" if low == "compare" => Some(crate::pictures::compare(rt, a)),
+            "utils" => crate::pictures::utils(&low),
             "regions" if low == "createregioninfo" => Some((|| {
                 let Value::Obj(of) = arg(a, 0) else { return fail("CreateRegionInfo needs a control") };
                 let n = |i: usize| arg(a, i).to_int().map(|n| n as i32);
