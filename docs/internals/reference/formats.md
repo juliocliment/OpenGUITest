@@ -328,6 +328,7 @@ The scripts that are not of DelphiScript: what language they have and their rout
 - `fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)>`: The coloured pieces of a script, in the language that its file says.
 - `fn is_script(path: &Path) -> bool`: Whether a file is a script, of any language.
 - `fn is_name(c: char) -> bool`
+- `fn quoted(language: Option<Language>, text: &str) -> String`: A text as code of a language; without one, of DelphiScript.
 
 ## lib.rs
 
@@ -386,11 +387,14 @@ control by its class and its Delphi name, inside those that contain it, and an a
 
 **`Control`**
 
+- `fn plain_class(&self) -> &str`: What it is without what is only of .NET.
+- `fn in_net(&self) -> Option<String>`: How a control with a name in .NET is reached from the one that contains it: `WinFormsObject('save')`.
 - `fn in_javafx(&self) -> Option<String>`: How a control of JavaFX is reached from the one that contains it: `JavaFXObject('save')`.
 
 **In the file**
 
 - `fn is_javafx(known: &[(String, String)], c: &Control) -> Option<bool>`: Whether these properties of a map are those of a control of JavaFX. Nothing when it is not of JavaFX.
+- `fn is_known(known: &[(String, String)], c: &Control) -> bool`: Whether these properties of a map are those of a control.
 - `struct Tree`: The controls of the program, one inside another.
 - `fn arranged(mut windows: Vec<Tree>, windowed: &dyn Fn(&Control) -> bool) -> Vec<Tree>`: The controls as TestComplete puts them in the maps: those without a window of their own (labels, images, flat buttons) are not in what contains them, but directly in the form.
 - `enum News`
@@ -639,6 +643,9 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 - `fn of_process(name: &str, action: &str) -> Result<String, String>`: A new step on a process, that does something else than closing it.
 - `fn found(id: Option<&str>, object: &str) -> Result<String, String>`: A new step that looks for an object and does with it what the step `id`, of those of `methods`, does; without `id`, it asks whether it exists.
 - `enum Given`: Value for a parameter of a new step.
+- `fn code(code: &str) -> Result<String, String>`: A new step of code.
+- `fn state_of_box(object: &str, checked: bool, language: Option<Language>) -> Result<String, String>`: A box of WinForms with a state: in TestComplete its `ClickButton` takes none, and it is `wState` what is changed.
+- `fn main_menu(object: &str, member: &str, item: &str, language: Option<Language>) -> Result<String, String>`: What is chosen in a menu that is reached by a member of what has it: `Form.StripMainMenu.Click('File|New')`.
 - `fn given(id: &str, object: &str, values: &[(String, Given)]) -> Result<String, String>`: A new step on an object, with some of its parameters by their name.
 - `fn call_test(name: &str, declared: &[Declared]) -> String`: A step that runs another keyword test, with its parameters at their defaults.
 - `struct Routine`: A routine that a test can run.

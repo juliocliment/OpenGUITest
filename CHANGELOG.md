@@ -16,6 +16,11 @@ What is new for who uses OpenGUITest.
 - **The longest times of the plan are changed in Studio**: those of an entry, a group or a project. The runner also follows that of a group.
 - **The log can be exported as `.mht`**, a single file with its pictures.
 - **More of TestComplete in the runner:** `/ExportSummary` and `/NoSummary`, the steps **Push Indicator Text** and **Pop Indicator Text**, that Studio also creates, and the script objects `Indicator`, whose text is seen in the status window, `aqHttpStatusCode`, and what `Sys` says of the computer.
+- Changing a value to code works in the projects of VBScript, JavaScript, JScript and Python: Studio read it as DelphiScript.
+- **The controls of WinForms and WPF go to the name mapping with the names of TestComplete** (`WinFormsControlName`, `WPFControlName`), and it finds them there. Maps made before still work here.
+- **The menus of WinForms and WPF are used as in TestComplete**, `StripMainMenu.Click('File|New')` in the form and `WPFMenu` in the menu, and they are recorded so. The box of WinForms is checked by its `wState`: there `ClickButton` takes no state.
+- What is chosen in a menu is recorded in the language of the project.
+- **The log in the format of TestComplete is closer to its own**: the groups of the plan are in its tree, a called test and a group of steps do not open a folder, closing a program is said, and `CompareProperty` and the errors of a code snippet are said with its sentences.
 - The logs of a suite whose folder has another name are seen.
 - The versions of `develop` are numbered on their way to the next one: `0.2.1-dev.3.1a2b3c4` goes before `0.2.1`. An editor of a version `-dev` from before this change does not see the new ones of `develop`, only the releases.
 

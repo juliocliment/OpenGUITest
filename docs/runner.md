@@ -263,10 +263,11 @@ Nothing has to be prepared, nor changed in how the application is opened: the fi
 Nothing has to be chosen: when a program is opened, the runner looks at its `.exe`. If it is 32-bit and has the mark that Delphi leaves (`DVCLAL`), it uses the agent; otherwise, UI Automation, except for the controls of JavaFX. The same test can use programs of both
 kinds. It has been tested with programs of Windows, WinForms and WPF; others will work depending on what they say of their controls.
 
-- **In the name mapping**, as TestComplete stores them: classic Windows controls, by their window (`WndClass` and `WndCaption`), and the others, by `FrameworkId`, `ClassName`, `LocalizedControlType` and `ObjectIdentifier`, which is
-  their text or, if they have none, the name that the program gives them. `WinFormsControlName`, `WPFControlName` and `WPFControlText` are understood too. `LocalizedControlType` is in the language of Windows, and is only used to choose
+- **In the name mapping**, as TestComplete stores them: classic Windows controls, by their window (`WndClass` and `WndCaption`), those of WinForms and WPF, by the name that the program gives them (`WinFormsControlName`, `WPFControlName`) or, in WPF, by `ClrClassName` and `WPFControlText`;
+  and the others, by `FrameworkId`, `ClassName`, `LocalizedControlType` and `ObjectIdentifier`, which is their text or, if they have none, that name. The maps that Studio made before with these last ones for WinForms and WPF work as they are. `LocalizedControlType` is in the language of Windows, and is only used to choose
   among several.
 - **In scripts:** `Sys.Process('x').UIAObject('Save')`, `WinFormsObject`, `WPFObject` and `FindChild`; with `Wait` before (`WaitWinFormsObject('Save', 5000)`, `WaitWindow`), until it is there. What is used before it is there is waited for as long as the auto-wait says; `Exists` answers at once.
+- **Menus:** `StripMainMenu.Click('File|New')` of a form of WinForms, `WPFMenu.Click` of a `Menu` of WPF, and `MainMenu.Click` of those that Windows draws.
 - **What can be done:** `Click`, `DblClick`, `ClickR`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `wValue` of a counter, `wDate` and `wTime` of a calendar box, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `ClickCell`, `wValue`, `wRowCount`, `wColumnCount`,
   `Enabled`, `Visible` and the properties that the inspector shows. A grid or a list can also be compared with a stored table. In menus and trees, give the path: `File.ClickItem('Open|Recent')`.
 - **Without moving the mouse**, a button is used by asking the control itself. What does not support it is clicked with messages, which some programs do not attend to: those need `--input physical`.

@@ -146,6 +146,23 @@ struct Project {
     tests: Vec<usize>,
 }
 
+/// A project, or a group of its tests, while what it has is being put in the tree.
+struct Open {
+    /// Of a group, with those that it is in: `Group / Inner`. Nothing in the project.
+    path: String,
+    at: usize,
+    id: String,
+    owner: String,
+    tests: Vec<usize>,
+    rows: String,
+    children: Vec<String>,
+}
+
+/// Whether it is the folder of a called test or of a group of steps, that TestComplete does not have.
+fn only_here(e: &Entry) -> bool {
+    e.level == Level::Folder && e.said.as_deref() == Some("")
+}
+
 /// What goes before the sentence of this program, when the message is the one of TestComplete. The editor looks for it.
 const OWN: &str = "OpenGUITest: ";
 
@@ -162,6 +179,8 @@ pub struct Keeper {
     begun: f64,
     /// File of each test. Those that have ended are not written again.
     tests: Vec<String>,
+    /// That of each group, by its first test and its path.
+    groups: HashMap<(usize, String), String>,
     pictures: HashMap<String, String>,
     files: usize,
     done: usize,
@@ -176,7 +195,7 @@ impl Keeper {
         let of = key_of(suite);
         Keeper {
             whole: suite.extension().is_some_and(|e| e.eq_ignore_ascii_case("pjs")), suite: suite.into(), folder: if together { results.into() } else { home.join(stamp(begun)) }, key: new_id(), of: of.unwrap_or_else(|| NOTHING.into()), id: new_id(), begun,
-            tests: vec![], pictures: HashMap::new(), files: 0, done: 0,
+            tests: vec![], groups: HashMap::new(), pictures: HashMap::new(), files: 0, done: 0,
         }
     }
 
@@ -260,7 +279,11 @@ impl Keeper {
             while open.last().is_some_and(|o| r.entries[*o].depth >= e.depth) {
                 open.pop();
             }
-            inside += &self.message(r, i, open.last().copied(), results);
+            // What is inside goes next to the rest.
+            if !only_here(e) {
+                let owner = open.iter().rev().copied().find(|o| !only_here(&r.entries[*o]));
+                inside += &self.message(r, i, owner, results);
+            }
             if e.level == Level::Folder {
                 open.push(i);
             }
@@ -318,19 +341,56 @@ impl Keeper {
         let mut rows = String::new();
         for (n, p) in projects.iter().enumerate() {
             let state = worst(&p.tests);
-            let mut list: String = p.tests.iter().enumerate().map(|(i, t)| row(i, &named(&all[*t]), &self.tests[*t], (all[*t].begun, end(&all[*t])), status(&all[*t]), false, "")).collect();
+            // The place of the project, before those of what it has.
+            let at = tree.len();
+            tree.push(String::new());
+            // What is open: the project and the groups that contain the test, each one with its path, its place in the tree and what it has.
+            let mut open = vec![Open { path: String::new(), at, id: p.id.clone(), owner: if self.whole { self.id.clone() } else { String::new() }, tests: vec![], rows: String::new(), children: vec![] }];
+            let close = |open: &mut Vec<Open>, tree: &mut Vec<String>| -> std::io::Result<()> {
+                let g = open.pop().unwrap();
+                let (first, last) = (&all[g.tests[0]], &all[*g.tests.last().unwrap()]);
+                let name = g.path.rsplit(" / ").next().unwrap_or_default().to_string();
+                std::fs::write(self.folder.join(&g.id), file(&node("log data", &g.rows)))?;
+                tree[g.at] = item(g.at, &name, (&g.id, &g.owner), &p.key, (&p.key, PROJECT_DATA), worst(&g.tests), &g.children.iter().collect::<Vec<_>>());
+                let above = open.last_mut().unwrap();
+                above.rows += &row(above.children.len(), &name, &g.id, (first.begun, end(last)), worst(&g.tests), false, "");
+                above.children.push(g.id);
+                above.tests.extend(g.tests);
+                Ok(())
+            };
+            for t in &p.tests {
+                let r = &all[*t];
+                let groups = r.name.rsplit_once(" / ").map_or("", |n| n.0);
+                while open.len() > 1 && !(groups == open.last().unwrap().path || groups.strip_prefix(&open.last().unwrap().path).is_some_and(|more| more.starts_with(" / "))) {
+                    close(&mut open, &mut tree)?;
+                }
+                while open.last().unwrap().path != groups {
+                    let above = open.last().unwrap();
+                    let done = if above.path.is_empty() { 0 } else { above.path.len() + 3 };
+                    let path = groups[done..].find(" / ").map_or(groups, |n| &groups[..done + n]).to_string();
+                    let id = self.groups.entry((*t, path.clone())).or_insert_with(new_id).clone();
+                    let next = Open { path, at: tree.len(), id, owner: above.id.clone(), tests: vec![], rows: String::new(), children: vec![] };
+                    tree.push(String::new());
+                    open.push(next);
+                }
+                let own = open.last_mut().unwrap();
+                let test = if r.source.test.is_empty() { NOTHING } else { &r.source.test };
+                tree.push(item(tree.len(), &named(r), (&self.tests[*t], &own.id), test, (&p.key, TEST_DATA), status(r), &[]));
+                own.rows += &row(own.children.len(), &named(r), &self.tests[*t], (r.begun, end(r)), status(r), false, "");
+                own.children.push(self.tests[*t].clone());
+                own.tests.push(*t);
+            }
+            while open.len() > 1 {
+                close(&mut open, &mut tree)?;
+            }
+            let Open { rows: mut list, children, owner, .. } = open.pop().unwrap();
+            tree[at] = item(at, &p.name, (&p.id, &owner), &p.key, (&p.key, PROJECT_DATA), state, &children.iter().collect::<Vec<_>>());
             if !self.whole && !skipped.is_empty() {
-                list += &row(p.tests.len(), "The run stopped.", "", (stop, stop), 2, false, &why);
+                list += &row(children.len(), "The run stopped.", "", (stop, stop), 2, false, &why);
             }
             std::fs::write(self.folder.join(&p.id), file(&node("log data", &list)))?;
             let (first, last) = (&all[p.tests[0]], &all[*p.tests.last().unwrap()]);
             rows += &row(n, &p.name, &p.id, (first.begun, end(last)), state, true, "");
-            tree.push(item(tree.len(), &p.name, (&p.id, if self.whole { &self.id } else { "" }), &p.key, (&p.key, PROJECT_DATA), state, &p.tests.iter().map(|t| &self.tests[*t]).collect::<Vec<_>>()));
-            for t in &p.tests {
-                let r = &all[*t];
-                let test = if r.source.test.is_empty() { NOTHING } else { &r.source.test };
-                tree.push(item(tree.len(), &named(r), (&self.tests[*t], &p.id), test, (&p.key, TEST_DATA), status(r), &[]));
-            }
         }
         if !skipped.is_empty() {
             rows += &row(projects.len(), "The run stopped.", "", (stop, stop), 2, false, &why);
@@ -607,6 +667,9 @@ mod tests {
         log.push_folder("Inside");
         log.add(Level::Error, "bad \"one\"", "");
         log.pop_folder();
+        log.push_own("Other");
+        log.add(Level::Message, "said by the other", "");
+        log.pop_folder();
         log.add(Level::Checkpoint, "good", "");
         log.finish();
         {
@@ -628,6 +691,8 @@ mod tests {
         // Its sentence, and the one of this program with the rest.
         let said = std::fs::read_dir(&folder).unwrap().filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok()).find(|t| t.contains("The window was clicked.")).unwrap();
         assert!(said.contains("value=\"OpenGUITest: X.Click") && !said.contains("name=\"message\" type=\"S\" value=\"X.Click"), "{said}");
+        // What a called test says, without a folder of its own.
+        assert!(said.contains("said by the other") && said.contains("value=\"Inside\"") && !said.contains("value=\"Other\""), "{said}");
         let list = read(&home.join("Log/S.pjs.tcLogs"));
         assert!(list.contains("{6511DB44-"));
         assert!(list.matches("log idx=").count() == 1 && list.contains(&format!("{}\\Description.tcLog", folder.file_name().unwrap().to_string_lossy())), "{list}");
@@ -649,10 +714,48 @@ mod tests {
         }
         assert_eq!((std::fs::read(folder.join("visImage0.png")).unwrap(), std::fs::read(folder.join("Picture1.png")).unwrap()), (b"0-0".to_vec(), b"0-2".to_vec()));
         let tree = read(&folder.join("RootLogData.dat"));
-        assert!(tree.matches("name=\"item ").count() == 5 && tree.contains("first [KeywordTests - One]") && tree.contains("value=\"{5}\"") && tree.contains("A &amp; B"), "{tree}");
+        assert!(tree.matches("name=\"item ").count() == 6 && tree.contains("first [KeywordTests - One]") && tree.contains("value=\"{5}\"") && tree.contains("A &amp; B"), "{tree}");
         assert!(read(&folder.join("Summary.dat")).contains("name=\"incompletedtests\" type=\"I\" value=\"1\""));
         // When the results are already there, everything is in the same folder.
         assert_eq!(Keeper::new(&suite, &home.join("Log").join("1")).folder(), home.join("Log").join("1"));
+        std::fs::remove_dir_all(home.parent().unwrap()).unwrap();
+    }
+
+    /// The groups are in the tree and each one has its page, also those inside of others, and one that is there twice.
+    #[test]
+    fn groups_go_to_the_log() {
+        let home = std::env::temp_dir().join(format!("openguitest-groups-{}", std::process::id())).join("S");
+        std::fs::create_dir_all(home.join("out")).unwrap();
+        let suite = home.join("S.pjs");
+        std::fs::write(&suite, "<?xml version=\"1.0\"?><Root key=\"{5}\"/>").unwrap();
+        let log = Log::new(true);
+        log.formats.set("log".parse().unwrap());
+        let keeper = Keeper::new(&suite, &home.join("out"));
+        let folder = keeper.folder().to_path_buf();
+        *log.keeper.borrow_mut() = Some(keeper);
+        for (name, wrong) in [("G / a", false), ("G / In / b", true), ("c", false), ("G / d", false), ("Gone / e", false)] {
+            log.start("P", name);
+            if wrong {
+                log.add(Level::Error, "bad", "");
+            }
+            log.finish();
+            log.save(&home.join("out"), "S").unwrap();
+        }
+        let read = |f: &str| { let t = std::fs::read_to_string(folder.join(f)).unwrap(); t[t.find("]>").unwrap() + 2..].to_string() };
+        let tree = read("RootLogData.dat");
+        let doc = roxmltree::Document::parse(&tree).unwrap();
+        let of = |n: roxmltree::Node, k: &str| n.children().find(|c| c.attribute("name") == Some(k)).and_then(|c| c.attribute("value")).unwrap_or_default().to_string();
+        let items: Vec<_> = doc.descendants().filter(|n| n.attribute("name").is_some_and(|a| a.starts_with("item "))).collect();
+        let named = |id: &str| items.iter().find(|n| of(**n, "moniker") == id).map_or(String::new(), |n| of(*n, "name"));
+        let found: Vec<_> = items.iter().map(|n| {
+            let kids = n.children().find(|c| c.attribute("name") == Some("children")).unwrap();
+            let kids: Vec<_> = kids.children().filter_map(|c| c.attribute("value")).map(named).collect();
+            format!("{}<{} {} {}", of(*n, "name"), named(&of(*n, "ownermoniker")), of(*n, "status"), kids.join(","))
+        }).collect();
+        assert_eq!(found, ["S< 2 P", "P<S 2 G,c,G,Gone", "G<P 2 a,In", "a<G 0 ", "In<G 2 b", "b<In 2 ", "c<P 0 ", "G<P 0 d", "d<G 0 ", "Gone<P 0 e", "e<Gone 0 "]);
+        for n in items.iter().filter(|n| of(**n, "name") == "G") {
+            assert!(read(&of(*n, "filename")).contains("name=\"row0\""));
+        }
         std::fs::remove_dir_all(home.parent().unwrap()).unwrap();
     }
 

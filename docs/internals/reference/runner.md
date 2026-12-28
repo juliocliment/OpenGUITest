@@ -181,6 +181,8 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn own_window(rt: &Runtime, n: u32) -> Res<Option<HWND>>`: The window that a control is, when it is one.
 - `fn items(rt: &Runtime, n: u32) -> Res<Vec<String>>`
 - `fn choose(rt: &Runtime, n: u32, wanted: &Value, shift: i64, double: bool) -> Res<()>`: Chooses an item by its text or its position. In a tree and in a menu, the path to it: `|File|Open`.
+- `struct Strip(u32, &'static str, String)`: The menu of a form of WinForms, `StripMainMenu`, and that of a `Menu` of WPF, `WPFMenu`: as TestComplete reaches them.
+- `fn menu(rt: &Runtime, n: u32, wpf: bool) -> Res<Option<Strip>>`
 - `fn checked(rt: &Runtime, n: u32) -> Res<i64>`
 - `fn texts(s: &Seen, e: &Element) -> (Vec<String>, Vec<Vec<String>>)`: What a grid has, or a list, in one column: its header and its rows.
 - `fn cell_of(s: &Seen, grid: &Element, cell: &Element) -> Option<(i64, i64)>`: Row and column of a cell of a grid.
@@ -930,6 +932,7 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `fn step(&self, i: usize)`
 - `fn leave(&self, by_error: bool)`
 - `fn push_folder(&self, name: &str)`
+- `fn push_own(&self, test: &str)`: A folder that is only of this program, for a called test or a group of steps: TestComplete puts what is said there next to the rest.
 - `fn pop_folder(&self)`
 - `fn save(&self, folder: &Path, title: &str) -> std::io::Result<()>`
 
@@ -981,6 +984,7 @@ for the rest, the log keeps the ones of this program.
 - `fn action(sort: &str, method: &str, a: &[Value], shown: &str) -> Option<String>`: What a method does on a control. `sort` is what it is: `button`, `check`, `radio`, `combo`, `edit`, `list`... `shown` is what is typed, or what is seen instead of a password.
 - `fn already(sort: &str, checked: bool) -> Option<String>`: A box that is already as it is asked for: it is not clicked.
 - `fn closed(title: &str) -> String`
+- `fn process_closed(name: &str) -> String`
 - `fn request(method: &str, url: &str, code: Option<i64>) -> String`: A request to a server, before it goes and when it has been answered.
 - `fn menu(path: &str) -> String`
 - `fn tab_is_there(name: &str) -> String`
@@ -989,6 +993,7 @@ for the rest, the log keeps the ones of this program.
 - `const INCOMPLETE_KEYS: &str`
 - `fn stored(what: &str, name: &str, ok: bool) -> String`: A stored table, picture or file: `what` is `table`, `region` or `file`.
 - `fn property(name: &str, code: i64, expected: &Value, case: bool) -> Option<String>`: A property that is as it had to be. `code` is the one of the comparison. Nothing for those that have not been seen.
+- `fn equal(code: i64, actual: &Value, expected: &Value) -> Option<String>`: Two values that are equal, for `CompareProperty`. Nothing for the other comparisons, nor for true and false, that each language writes in its way.
 
 ## screen.rs
 

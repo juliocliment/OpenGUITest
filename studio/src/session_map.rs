@@ -58,6 +58,17 @@ impl Session {
         Ok((alias, some, left))
     }
 
+    /// The language of a project.
+    pub fn language_of(&self, project: usize) -> Option<crate::languages::Language> {
+        self.suite.as_ref()?.projects.get(project)?.language
+    }
+
+    /// Whether a name of the map is of a control of WinForms.
+    pub fn is_forms(&self, project: usize, alias: &str) -> bool {
+        let Some(p) = self.suite.as_ref().and_then(|s| s.projects.get(project)) else { return false };
+        p.maps.iter().filter_map(|m| self.map_now(m)).any(|m| m.objects.iter().any(|o| o.alias.eq_ignore_ascii_case(alias) && o.criteria.iter().any(|(k, v)| k == "WinFormsControlName" || k == "FrameworkId" && v == "WinForm")))
+    }
+
     /// The map of a file as it is now, saved or not.
     fn map_now(&self, file: &Path) -> Option<Map> {
         match self.files.get(&file_id(file)) {

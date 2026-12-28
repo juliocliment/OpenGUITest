@@ -167,11 +167,15 @@ impl Seen {
         if top {
             // Not the class that the accessibility says: in WPF it is another one.
             let h = windows::Win32::Foundation::HWND(t(UIA_NativeWindowHandlePropertyId).parse::<i32>().unwrap_or(0) as isize as *mut _);
-            return json!({"class": format!("Window:{}", steady(&crate::app::window_class(h))), "name": t(UIA_NamePropertyId)});
+            // The name of the form does not change with its title.
+            let own = match own_name(&t(UIA_FrameworkIdPropertyId), &t(UIA_AutomationIdPropertyId)) { Some(n) if n.starts_with("|WinForms:") => n, _ => String::new() };
+            return json!({"class": format!("Window:{}{own}", steady(&crate::app::window_class(h))), "name": t(UIA_NamePropertyId)});
         }
         // TestComplete knows the controls of Windows by their window. Those whose text changes, or without it, have to be told in the other way.
         let sort = type_name(t(UIA_ControlTypePropertyId).parse().unwrap_or(0));
-        if t(UIA_FrameworkIdPropertyId) == "Win32" && !["Edit", "Document", "Text", "ComboBox", "List", "StatusBar"].contains(&sort.as_str()) {
+        let (framework, id) = (t(UIA_FrameworkIdPropertyId), t(UIA_AutomationIdPropertyId));
+        let own = own_name(&framework, &id);
+        if (framework == "Win32" || framework == "WinForm" && own.is_none()) && !["Edit", "Document", "Text", "ComboBox", "List", "StatusBar"].contains(&sort.as_str()) {
             let h = windows::Win32::Foundation::HWND(t(UIA_NativeWindowHandlePropertyId).parse::<i32>().unwrap_or(0) as isize as *mut _);
             let caption = if h.is_invalid() { String::new() } else { crate::app::window_text(h) };
             if !caption.is_empty() {
@@ -182,7 +186,11 @@ impl Seen {
         let part = |p| t(p).replace('/', " ");
         let window = !["", "0"].contains(&t(UIA_NativeWindowHandlePropertyId).as_str());
         let class = format!("UIA:{}/{}/{}{}", part(UIA_FrameworkIdPropertyId), steady(&part(UIA_ClassNamePropertyId)), part(UIA_LocalizedControlTypePropertyId), if window { "/window" } else { "" });
-        json!({"class": class, "name": crate::app::seen::identifier_of(&t(UIA_NamePropertyId), &t(UIA_AutomationIdPropertyId), &sort)})
+        let said = t(UIA_NamePropertyId);
+        // In WPF, one without a name is known by the text that it shows.
+        let bar = framework == "WPF" && sort == "Menu" && said.is_empty();
+        let own = own.or_else(|| (bar || framework == "WPF" && !said.is_empty() && ["Button", "CheckBox", "RadioButton", "TabItem", "MenuItem", "ListItem", "Text"].contains(&sort.as_str())).then(|| format!("|WPFText:{said}")));
+        json!({"class": class + &own.unwrap_or_default(), "name": crate::app::seen::identifier_of(&said, &id, &sort)})
     }
 
     /// A control as `at` says it: with those that contain it.
@@ -343,7 +351,7 @@ impl Seen {
         let up = |e: &IUIAutomationElement| unsafe { walker.GetParentElement(e) }.ok();
         let touched = self.whole(touched);
         let (mut e, mut kind) = (touched.clone(), "other");
-        let mut menu = None;
+        let (mut menu, mut member) = (None, None);
         match Self::sort(&touched).as_str() {
             "Button" | "RadioButton" | "SplitButton" | "Hyperlink" => kind = "button",
             "CheckBox" => kind = "check",
@@ -374,12 +382,28 @@ impl Seen {
                         e = first;
                     }
                 }
+                // In TestComplete, the menu of WinForms is of its form, and that of WPF, a control: they are not used by their entries.
+                let of = up(&e).and_then(|bar| match (Self::sort(&bar).as_str(), Self::property(&bar, "FrameworkId").as_deref()) {
+                    ("MenuBar", Some("WinForm")) => {
+                        let mut at = bar;
+                        while !is_top(&at) {
+                            at = up(&at)?;
+                        }
+                        Some((at, "StripMainMenu"))
+                    }
+                    ("Menu", Some("WPF")) if Self::property(&bar, "ClassName").as_deref() == Some("Menu") => Some((bar, "WPFMenu")),
+                    _ => None,
+                });
                 let expands = unsafe { touched.GetCurrentPropertyValue(UIA_IsExpandCollapsePatternAvailablePropertyId) }.is_ok_and(|v| text(&v) == "True");
                 let opens = expands && Self::property(&touched, "ExpandCollapseState").is_some_and(|s| s != "3")
                     || unsafe { self.walker.GetFirstChildElement(&touched) }.is_ok_and(|c| Self::sort(&c) == "MenuItem");
                 self.unfolded = opens.then(|| (e.clone(), path.clone(), touched.clone()));
                 if opens {
                     menu = Some(String::new());
+                } else if let Some((owner, name)) = of {
+                    path.insert(0, Self::property(&e, "Name").unwrap_or_default());
+                    menu = Some(path.join("|"));
+                    (e, member) = (owner, Some(name));
                 } else if !path.is_empty() {
                     menu = Some(path.join("|"));
                 }
@@ -411,6 +435,9 @@ impl Seen {
         let mut about = self.about(&e).ok()?;
         if let Some(m) = menu {
             about["menu"] = json!(m);
+        }
+        if let Some(m) = member {
+            about["member"] = json!(m);
         }
         Some(record::Target { object: self.number(&e) as u32, kind, about })
     }
@@ -505,6 +532,13 @@ fn is_top(e: &IUIAutomationElement) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
     let h = unsafe { e.CachedNativeWindowHandle().or_else(|_| e.CurrentNativeWindowHandle()) }.map(|h| windows::Win32::Foundation::HWND(h.0)).unwrap_or_default();
     !h.is_invalid() && unsafe { GetAncestor(h, GA_ROOT) } == h
+}
+
+/// How TestComplete knows a control of WinForms or WPF: by the name that the program gives it, that the accessibility has as its identifier. Those
+/// without a name have there the number of their window, or nothing.
+fn own_name(framework: &str, id: &str) -> Option<String> {
+    let kind = match framework { "WinForm" => "WinForms", "WPF" => "WPF", _ => return None };
+    (!id.is_empty() && !id.bytes().all(|b| b.is_ascii_digit())).then(|| format!("|{kind}:{id}"))
 }
 
 /// A class of window without what changes in each run: `HwndWrapper[...]` of WPF and `WindowsForms10.Window.8.app...`.

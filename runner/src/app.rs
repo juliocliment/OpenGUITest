@@ -1134,6 +1134,12 @@ impl Alias {
             return Ok(at);
         }
         let inside = at.map(|p| describe(rt, p).map(|s| s.window)).transpose()?;
+        // A window inside of a control: all of it is looked for in the same way.
+        let first = nodes.iter().position(|n| n.accessible().is_some());
+        if first.is_some_and(|f| nodes[f..].iter().any(|n| n.accessible().is_none() && n.get("WndClass").is_some())) {
+            let known: Vec<&MapNode> = nodes[cut..].iter().copied().filter(|n| n.accessible().is_some() || n.get("WndClass").is_some()).collect();
+            return seen::find(rt, inside, &known);
+        }
         // What comes after the last window, when it is seen through the accessibility.
         let after = nodes.iter().rposition(|n| n.accessible().is_none()).map_or(0, |i| i + 1);
         if after < nodes.len() {
@@ -1586,7 +1592,10 @@ pub fn note(rt: &Runtime, me: &dyn Object, place: Option<Placed>, name: &str, a:
 
 /// What a control is, for the sentences of TestComplete, that tells the radio buttons apart.
 fn sort_for_log(rt: &Runtime, p: Place) -> &'static str {
-    let Place::Delphi(o) = p else { return if is(rt, p, &[Kind::Combo]) { "combo" } else { "" } };
+    let Place::Delphi(o) = p else {
+        let list = || matches!(p, Place::Seen(n) if seen::element(rt, n).is_ok_and(|e| seen::sort(&e) == "List"));
+        return if is(rt, p, &[Kind::Combo]) { "combo" } else if list() { "list" } else { "" };
+    };
     // It costs some questions to the program: only when that log is written.
     if rt.log.keeper.borrow().is_none() {
         return "";
@@ -1927,6 +1936,11 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
                 Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
                 _ => missing(format!("{}.{}", me.describe(), arg(0).text())),
             });
+        }
+        // The one of a form of WinForms, and a menu of WPF.
+        "stripmainmenu" | "wpfmenu" if matches!(p, Place::Seen(_)) => {
+            let Place::Seen(n) = p else { unreachable!() };
+            return Ok(seen::menu(rt, n, low == "wpfmenu")?.map_or_else(|| missing(format!("{}.{name}", me.describe())), Value::obj));
         }
         // Of a form of Delphi, the one that it has; of others, the one that Windows draws under the title.
         "mainmenu" => {
@@ -2381,10 +2395,16 @@ impl Process {
         finish(rt);
         let Some(pid) = self.open() else { return };
         // Only to one: with two orders, a program that asks whether to close would ask it twice.
-        if let Some(h) = main_window(pid) {
+        let title = main_window(pid).map(|h| {
+            let title = window_text(h);
             post(h, WM_CLOSE, 0, 0);
+            title
+        });
+        if process::ends(pid, rt.config.patient(time)) {
+            rt.action(|| crate::report::Action {
+                text: format!("{}.Close", self.name), detail: title.map_or(String::new(), |t| format!("To its window '{t}'.")), said: Some(crate::said::process_closed(&self.name)), ..Default::default()
+            });
         }
-        process::ends(pid, rt.config.patient(time));
     }
 }
 

@@ -1,6 +1,7 @@
 //! New steps. Each one has the shape that TestComplete gives to the steps of its kind in the real suites
 //! (`templates.xml`, taken from them), and the tests check that it keeps being so.
 
+use crate::languages::Language;
 use crate::keyword::{Declared, Format, Kind};
 use crate::namemap::Map;
 use crate::suite::{Listed, Project};
@@ -337,6 +338,31 @@ pub enum Given {
     Text(String),
 }
 
+/// A new step of code.
+pub fn code(code: &str) -> Result<String, String> {
+    Ok(create("code", &Near::default())?.replacen("CodeExpression=\"\"", &format!("CodeExpression=\"{}\"", escape(code)), 1))
+}
+
+/// A box of WinForms with a state: in TestComplete its `ClickButton` takes none, and it is `wState` what is changed.
+pub fn state_of_box(object: &str, checked: bool, language: Option<Language>) -> Result<String, String> {
+    let state = if checked { "cbChecked" } else { "cbUnchecked" };
+    code(&match language {
+        None => format!("{object}.wState := {state};"),
+        Some(Language::JavaScript | Language::JScript) => format!("{object}.wState = {state};"),
+        // There a snippet is an expression: Python does not take an assignment, and in VBScript it only compares, without saying anything.
+        Some(Language::VBScript | Language::Python) => format!("aqObject.SetPropertyValue({object}, \"wState\", {state})"),
+    })
+}
+
+/// What is chosen in a menu that is reached by a member of what has it: `Form.StripMainMenu.Click('File|New')`.
+pub fn main_menu(object: &str, member: &str, item: &str, language: Option<Language>) -> Result<String, String> {
+    let item = crate::languages::quoted(language, item);
+    code(&match language {
+        Some(Language::VBScript | Language::Python) => format!("{object}.{member}.Click({item})"),
+        _ => format!("{object}.{member}.Click({item});"),
+    })
+}
+
 /// A new step on an object, with some of its parameters by their name.
 pub fn given(id: &str, object: &str, values: &[(String, Given)]) -> Result<String, String> {
     let mut text = create(id, &Near { object: Some(object.into()), ..Default::default() })?;
@@ -528,6 +554,17 @@ pub fn declared(path: &Path) -> Result<Vec<Declared>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As TestComplete reaches them, in the language of the project.
+    #[test]
+    fn a_box_of_winforms_and_a_menu_are_code() {
+        let said = |xml: Result<String, String>| { let xml = xml.unwrap(); let doc = roxmltree::Document::parse(&xml).unwrap(); doc.descendants().find_map(|n| n.attribute("CodeExpression")).unwrap().to_string() };
+        assert_eq!(said(state_of_box("Aliases.a.vip", true, None)), "Aliases.a.vip.wState := cbChecked;");
+        assert_eq!(said(state_of_box("Aliases.a.vip", false, Some(Language::Python))), "aqObject.SetPropertyValue(Aliases.a.vip, \"wState\", cbUnchecked)");
+        assert_eq!(said(main_menu("Aliases.a", "StripMainMenu", "File|It's", None)), "Aliases.a.StripMainMenu.Click('File|It''s');");
+        assert_eq!(said(main_menu("Aliases.a", "WPFMenu", "A|\"b\"", Some(Language::VBScript))), "Aliases.a.WPFMenu.Click(\"A|\"\"b\"\"\")");
+        assert_eq!(said(main_menu("Aliases.a", "MainMenu", "A|b", Some(Language::JavaScript))), "Aliases.a.MainMenu.Click(\"A|b\");");
+    }
 
     #[test]
     fn the_first_ones_are_the_last_used_and_then_the_usual_ones() {

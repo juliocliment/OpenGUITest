@@ -2059,6 +2059,21 @@ fn fake_to_check() -> std::process::Command {
     c
 }
 
+/// In TestComplete `ClickButton` takes no state there: the step is of code. In the others it goes on being the one of the boxes.
+#[test]
+fn a_box_of_winforms_is_checked_by_its_state() {
+    let mut s = Screen::new("forms-box");
+    s.click("First");
+    let c = |class: &str, name: &str| openguitest_studio::mapping::Control { class: class.into(), name: name.into() };
+    let chain = [c("Window:WindowsForms10.Window.8.*|WinForms:MainForm", "Title"), c("UIA:WinForm/WindowsForms10.BUTTON.*/casilla/window|WinForms:vip", "VIP")];
+    let (alias, ..) = s.app.session.map_control(0, Some("app"), &chain, None).unwrap();
+    assert_eq!(alias, "Aliases.APP.MainForm.vip");
+    assert!(s.app.session.is_forms(0, &alias) && !s.app.session.is_forms(0, "Aliases.APP.FormA.Accept"));
+    let step = |s: &Screen, of: &str| s.app.new_step("check-box", &steps::Near { object: Some(of.into()), ..Default::default() }).unwrap();
+    assert!(step(&s, &alias).contains("CodeExpression=\"Aliases.APP.MainForm.vip.wState := cbChecked;\""));
+    assert!(step(&s, "Aliases.APP.FormA.Accept").contains("Action=\"ClickButton\""));
+}
+
 #[test]
 fn a_check_and_a_main_menu_are_recorded() {
     let mut s = Screen::new("check");
@@ -5884,4 +5899,33 @@ fn the_longest_times_are_changed() {
     s.app.save_all(None);
     let read = |f: &PathBuf| std::fs::read_to_string(f).unwrap();
     assert!(read(&plan).contains("timeout=\"5\"") && read(&plan).contains("timeout=\"3\"") && read(&suite).contains("timeout=\"20\""));
+}
+
+/// The code of a value is of the language of its project, also when it was a text before.
+#[test]
+fn the_code_of_a_value_is_of_its_language() {
+    let mut s = Screen::new("codeof");
+    let home = s.dir.join("Other");
+    std::fs::create_dir_all(&home).unwrap();
+    use openguitest_studio::languages::Language;
+    for (name, language, text, code) in [("Basic", Language::VBScript, "\"a \"\"b\"\" c:\\d\"", "Project.Path & \"x\""), ("Snake", Language::Python, "\"a \\\"b\\\" c:\\\\d\"", "[1, 2][0] if True else None")] {
+        s.app.session.create_project_in(Some(&home), name, None, Some(language)).unwrap();
+        let p = s.app.projects().len() - 1;
+        let folder = s.app.session.test_folders(p)[0].clone();
+        let test = s.app.session.create_test(p, "One", &folder, None, None).unwrap();
+        s.app.go_to("One", None);
+        s.app.test = Some((test.clone(), p));
+        s.app.session.open_test(&test).unwrap();
+        s.app.session.insert_steps(&test, &[], 0, &openguitest_studio::steps::create("message", &Default::default()).unwrap()).unwrap();
+        let place = Place::Step(test.clone(), vec![0], 0);
+        s.app.session.set(&place, "a \"b\" c:\\d").unwrap();
+        let f = s.app.session.field(&place).unwrap().clone();
+        let first = s.app.first_value(&place, &f, Source::Code).unwrap();
+        assert_eq!(first, text, "{name}");
+        s.app.session.assign(&place, Source::Code, &first).unwrap();
+        s.app.session.set(&place, code).unwrap();
+        s.app.session.assign(&place, Source::Text, "x").unwrap();
+        s.app.session.assign(&place, Source::Code, code).unwrap();
+        assert_eq!(s.app.session.field(&place).unwrap().value, code);
+    }
 }

@@ -294,16 +294,19 @@ impl Studio {
         }).collect();
         if s["step"] == "main-menu" {
             // Its own kind of step has not been seen in any test of TestComplete; its code is known.
-            let item = args.iter().find_map(|a| if let steps::Given::Text(t) = &a.1 { Some(t.replace('\'', "''")) } else { None }).ok_or(t!("it is not known what was chosen in the menu"))?;
-            let code = openguitest_studio::xml::escape(&format!("{alias}.{}.Click('{item}');", s["at"]["member"].as_str().unwrap_or("MainMenu")));
-            let xml = steps::create("code", &steps::Near::default())?.replacen("CodeExpression=\"\"", &format!("CodeExpression=\"{code}\""), 1);
+            let item = args.iter().find_map(|a| if let steps::Given::Text(t) = &a.1 { Some(t.clone()) } else { None }).ok_or(t!("it is not known what was chosen in the menu"))?;
+            let xml = steps::main_menu(&alias, s["at"]["member"].as_str().unwrap_or("MainMenu"), &item, self.session.language_of(project))?;
             self.put_at(&test, &parent, index, &xml)?;
             if changed {
                 self.session.join_last();
             }
             return Ok(());
         }
-        let xml = steps::given(s["step"].as_str().unwrap_or(""), &alias, &args)?;
+        let state = args.iter().find_map(|a| if let steps::Given::Number(n) = a.1 { Some(n) } else { None });
+        let xml = match state.filter(|_| s["step"] == "check-box" && self.session.is_forms(project, &alias)) {
+            Some(n) => steps::state_of_box(&alias, n != 0, self.session.language_of(project))?,
+            None => steps::given(s["step"].as_str().unwrap_or(""), &alias, &args)?,
+        };
         self.put_at(&test, &parent, index, &xml)?;
         if changed {
             // Undoing one takes away the other too.

@@ -376,7 +376,7 @@ fn what_goes_wrong_is_caught() {
         let all = rt.log.results.borrow();
         (done.is_ok(), all[0].entries.iter().map(|e| e.text.clone()).collect::<Vec<_>>())
     };
-    let caught = "the project variable 'Lost' does not exist";
+    let caught = "An error occurred while executing the code snippet: the project variable 'Lost' does not exist";
     // Nothing goes wrong: the `Catch` does nothing, and the `Finally`, always.
     assert_eq!(run(vec![op(Kind::Try, vec![text("a")]), op(Kind::Catch(1), vec![text("b")]), op(Kind::Finally, vec![text("c")]), text("d")]), (true, vec!["a".into(), "c".into(), "d".into()]));
     // What has gone wrong is the last result, and the test goes on.
@@ -913,7 +913,9 @@ fn programs_that_are_not_of_delphi() {
             .iter().map(|(n, i)| seen(n, i)).collect();
         controls += &format!(r#"<Child Name="Status" Key="{{Status}}"><Properties><Property Name="{own}"><Value Value="status"/></Property></Properties></Child>"#);
         let map = MAP.replace("CLASS", class).replace("CONTROLS", &controls);
-        let mut rt = runtime(&[("U", r"
+        let menu = if kind == "forms" { "w.StripMainMenu" } else { "w.FindChild('ClassName', 'Menu').WPFMenu" };
+        let menu = format!("w.Save.Click; {menu}.Click('File|New'); Check('its menu', w.Status.wText, 'New chosen'); Check('its entries', {menu}.Count, 1);");
+        let mut rt = runtime(&[("U", &r"
             procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
             function f; var w, dlg;
             begin
@@ -938,6 +940,7 @@ fn programs_that_are_not_of_delphi() {
               w.Tabs.ClickTab('Notes');            Check('tab', w.Tabs.wSelectedItem, 1);
               w.Notes.SetText('one');              Check('inside a tab', w.Notes.wText, 'one');
               w.File.ClickItem('New');             Check('menu', w.Status.wText, 'New chosen');
+              MENU
               Check('class', w.Save.ClassName <> '', true); Check('enabled', w.Save.Enabled, true); Check('find', w.FindChild('ControlType', 'ComboBox').wText, 'Málaga');
               w.Ask.Click;
               dlg := Sys.Process('openguitest-sample').Window('#32770', 'Question');
@@ -948,7 +951,7 @@ fn programs_that_are_not_of_delphi() {
               Check('waited', w.WaitUIAObject('nothing', 100).Exists, false); Check('there', w.WaitUIAObject('status', 3000).Exists, true);
               // In the same measures as the windows, whatever the scale of the screen: that is where the mouse goes.
               result := IntToStr(w.Save.Left) + ' ' + IntToStr(w.Save.Top) + ' ' + IntToStr(w.Save.Width);
-            end;")]);
+            end;".replace("MENU", &menu))]);
         let doc = roxmltree::Document::parse(&map).unwrap();
         rt.project.map = openguitest_formats::names::NameMap::load(doc.root_element()).unwrap();
         rt.config.auto_wait = Duration::from_secs(5).into();
@@ -1098,7 +1101,7 @@ fn what_is_done_with_other_programs_is_recorded() {
         }).collect();
         println!("{kind}: {said:?} {}, {} ms", done["missed"], slowest.as_millis());
         assert_eq!(said, ["Customer click", "Customer write Ana", "VIP check-box 1", "City choose Madrid", "Extras choose Chains", "Card button", if kind == "wpf" { "Tabs tab Notes" } else { "tabs tab Notes" },
-            "File choose New", "Save button"], "{kind}");
+            if kind == "wpf" { "main-menu File|New" } else { "Sample (Forms) main-menu File|New" }, "Save button"], "{kind}");
     }
 }
 
@@ -1479,8 +1482,9 @@ fn a_test_answers_an_event_and_folders_can_be_kept_out() {
     rt.project.keyword_keys.insert("{T}".into(), "Answer".into());
     // It is given only what it has.
     rt.project.keywords.insert("answer".into(), Rc::new(KeywordTest { name: "Answer".into(), tags: vec![], params: vec![("Other".into(), Value::str("x"))], variables: vec![], ops: vec![say(Arg::Value(Value::str("begun")))] }));
-    let group = |name: &str| Op { kind: Kind::Group(name.into()), wait: None, children: vec![say(Arg::Value(Value::str(name)))] };
-    rt.project.keywords.insert("t".into(), Rc::new(KeywordTest { name: "t".into(), tags: vec![], params: vec![], variables: vec![], ops: vec![group("open"), group("closed")] }));
+    // With the steps of the log: a group of steps does not have a folder there.
+    let folder = |name: &str| [Op { kind: Kind::PushFolder(vec![Named { name: "MessageText".into(), arg: Arg::Value(Value::str(name)) }]), wait: None, children: vec![] }, say(Arg::Value(Value::str(name))), Op { kind: Kind::PopFolder, wait: None, children: vec![] }];
+    rt.project.keywords.insert("t".into(), Rc::new(KeywordTest { name: "t".into(), tags: vec![], params: vec![], variables: vec![], ops: folder("open").into_iter().chain(folder("closed")).collect() }));
     rt.project.handlers = vec![
         ("G".into(), Handler { event: "OnStartTest".into(), name: "Answer".into(), moniker: "KDT\\{t}".into() }),
         ("G".into(), Handler { event: "OnLogCreateNode".into(), name: "Shut".into(), moniker: "{K}Shut".into() }),
@@ -1661,7 +1665,7 @@ fn a_catch_leaves_what_it_is_asked_for() {
         assert!(wrong.is_none());
         said.last().unwrap().1.clone()
     };
-    let what = "the project variable 'Lost' does not exist";
+    let what = "An error occurred while executing the code snippet: the project variable 'Lost' does not exist";
     assert_eq!((left(""), left(r#" CatchLastResultType="1""#), left(r#" CatchLastResultType="0""#)), (what.into(), what.into(), "-2147418113".into()));
     assert_eq!(left(r#" CatchLastResultType="2""#), format!("Exception(-2147418113) \n{what}"));
     std::fs::remove_dir_all(folder).unwrap();

@@ -20,8 +20,8 @@ pub struct Object {
     /// Delphi names from the program down to the object, those that are known, and their classes.
     components: Vec<String>,
     classes: Vec<String>,
-    /// In JavaFX, the properties of each one from its window down to the object.
-    javafx: Vec<Vec<(String, String)>>,
+    /// In the programs that are not of Delphi, the properties of each one from its window down to the object.
+    path: Vec<Vec<(String, String)>>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -40,7 +40,7 @@ struct Real {
     criteria: Vec<(String, String)>,
     components: Vec<String>,
     classes: Vec<String>,
-    javafx: Vec<Vec<(String, String)>>,
+    path: Vec<Vec<(String, String)>>,
 }
 
 fn child<'a, 'b>(n: Node<'a, 'b>, tag: &str) -> Option<Node<'a, 'b>> {
@@ -107,7 +107,7 @@ impl Map {
     /// The same, with what has not been saved yet.
     pub fn read(doc: &Doc) -> Map {
         doc.read(|root, _| {
-            fn reals(n: Node, at: &[String], above: &[String], fx: &[Vec<(String, String)>], out: &mut HashMap<String, Real>) {
+            fn reals(n: Node, at: &[String], above: &[String], path: &[Vec<(String, String)>], out: &mut HashMap<String, Real>) {
                 for c in child(n, "Children").into_iter().flat_map(|c| c.children()).filter(|c| c.has_tag_name("Child")) {
                     let criteria = criteria(c);
                     let mut components = at.to_vec();
@@ -117,12 +117,12 @@ impl Map {
                         let class = criteria.iter().find(|(k, _)| k == "ClassName" || k == "NativeDelphiObject.ClassName").map(|(_, v)| v.clone());
                         classes.push(class.unwrap_or_default());
                     }
-                    let mut javafx = fx.to_vec();
-                    if criteria.iter().any(|(k, _)| k.starts_with("JavaFX") || k == "JavaFullClassName") {
-                        javafx.push(criteria.clone());
+                    let mut path = path.to_vec();
+                    if criteria.iter().any(|(k, _)| ["JavaFX", "WinFormsControl", "WPFControl"].iter().any(|own| k.starts_with(own)) || ["JavaFullClassName", "WndClass", "FrameworkId"].contains(&k.as_str())) {
+                        path.push(criteria.clone());
                     }
-                    reals(c, &components, &classes, &javafx, out);
-                    out.insert(c.attribute("Key").unwrap_or("").to_uppercase(), Real { criteria, components, classes, javafx });
+                    reals(c, &components, &classes, &path, out);
+                    out.insert(c.attribute("Key").unwrap_or("").to_uppercase(), Real { criteria, components, classes, path });
                 }
             }
             fn aliases(n: Node, at: &str, depth: usize, reals: &HashMap<String, Real>, out: &mut Vec<Object>) {
@@ -132,7 +132,7 @@ impl Map {
                     out.push(Object {
                         alias: alias.clone(), depth, has_children: child(c, "Child").is_some(),
                         criteria: real.map(|r| r.criteria.clone()).unwrap_or_default(), components: real.map(|r| r.components.clone()).unwrap_or_default(), classes: real.map(|r| r.classes.clone()).unwrap_or_default(),
-                        javafx: real.map(|r| r.javafx.clone()).unwrap_or_default(),
+                        path: real.map(|r| r.path.clone()).unwrap_or_default(),
                     });
                     aliases(c, &alias, depth + 1, reals, out);
                 }
@@ -184,16 +184,28 @@ impl Map {
     /// The alias of a control of a program, given with those that contain it.
     pub fn alias_for(&self, program: Option<&str>, chain: &[crate::mapping::Control]) -> Option<&str> {
         if chain.last().is_some_and(|c| crate::mapping::is_javafx(&[], c).is_some()) {
-            let same = |o: &&Object| o.javafx.len() == chain.len() && o.javafx.iter().zip(chain).all(|(known, c)| crate::mapping::is_javafx(known, c) == Some(true));
+            let same = |o: &&Object| o.path.len() == chain.len() && o.path.iter().zip(chain).all(|(known, c)| crate::mapping::is_javafx(known, c) == Some(true));
             return self.objects.iter().find(same).map(|o| o.alias.as_str());
+        }
+        // The map may leave out some of those that contain it. The one that says more of them goes first.
+        let known = |o: &&Object| {
+            let mut above = chain[..chain.len().saturating_sub(1)].iter();
+            o.path.split_last().zip(chain.last()).is_some_and(|((own, rest), c)| *own == o.criteria && crate::mapping::is_known(own, c) && rest.iter().all(|k| above.any(|c| crate::mapping::is_known(k, c))))
+        };
+        if !chain.is_empty() && let Some(o) = self.objects.iter().filter(known).filter(|o| self.is_of(o, program)).max_by_key(|o| o.path.len()) {
+            return Some(&o.alias);
         }
         self.alias_in(program, &chain.iter().map(|c| c.name.as_str()).collect::<Vec<_>>())
     }
 
+    fn is_of(&self, o: &Object, program: Option<&str>) -> bool {
+        let plain = |n: &str| n.to_lowercase().trim_end_matches(".exe").to_string();
+        program.is_none_or(|p| self.process_of(&o.alias).is_none_or(|q| plain(p) == plain(q)))
+    }
+
     /// The same, of a control of that program: two of them may have a window with the same name.
     pub fn alias_in(&self, program: Option<&str>, names: &[&str]) -> Option<&str> {
-        let plain = |n: &str| n.to_lowercase().trim_end_matches(".exe").to_string();
-        let same = |o: &&Object| program.is_none_or(|p| self.process_of(&o.alias).is_none_or(|q| plain(p) == plain(q)));
+        let same = |o: &&Object| self.is_of(o, program);
         let (own, above) = names.split_last()?;
         let fits = |o: &&Object| {
             let mut above = above.iter();

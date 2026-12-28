@@ -14,6 +14,7 @@ type P<T> = Result<T, String>;
 pub struct Control {
     /// In Delphi, its class. In other programs, how it is recognised: `Window:Notepad`, with its title as the name, or
     /// `UIA:WPF/TextBox/edit` (framework, class and kind, and `/window` when it has its own), with its identifier as the name.
+    /// Both may end in how TestComplete knows it in .NET: `|WinForms:save` and `|WPF:save`, the name that the program gives it, or `|WPFText:Save`, its text.
     /// In JavaFX, `JavaFX:javafx.scene.control.Button/2/twin/save`: class, position among those of its class, whether another one by its side has
     /// the same text (or nothing), and its id, with its text as the name.
     pub class: String,
@@ -42,7 +43,33 @@ impl Control {
 
     /// Whether there is no way to say it. In JavaFX there always is.
     fn nameless(&self) -> bool {
-        self.name.is_empty() && !self.class.starts_with(JAVAFX)
+        self.name.is_empty() && !self.class.starts_with(JAVAFX) && self.net().is_none()
+    }
+
+    /// What it is without what is only of .NET.
+    pub fn plain_class(&self) -> &str {
+        NET.iter().find_map(|k| self.class.split_once(k)).map_or(&self.class, |c| c.0)
+    }
+
+    /// How it is known in .NET: `|WinForms:`, `|WPF:` or `|WPFText:`, and the name or the text.
+    fn net(&self) -> Option<(&'static str, &str)> {
+        NET.iter().find_map(|k| Some((*k, self.class.split_once(k)?.1)))
+    }
+
+    /// How a control with a name in .NET is reached from the one that contains it: `WinFormsObject('save')`.
+    pub fn in_net(&self) -> Option<String> {
+        let (kind, name) = self.net()?;
+        let method = match kind { FORMS => "WinFormsObject", WPF => "WPFObject", _ => return None };
+        Some(format!("{method}('{name}')"))
+    }
+
+    fn is_wpf(&self) -> bool {
+        self.class.starts_with("UIA:WPF/")
+    }
+
+    /// A page of a tab of WPF. TestComplete has what is seen in it next to it, and not inside.
+    fn is_page(&self) -> bool {
+        self.class.starts_with("UIA:WPF/TabItem/")
     }
 
     /// Class, position, whether there is another one like it, and id.
@@ -64,7 +91,17 @@ impl Control {
 
     /// The properties by which TestComplete recognises it, in its order.
     fn properties(&self) -> Vec<(&'static str, String)> {
-        if let Some(class) = self.class.strip_prefix(WINDOW) {
+        match self.net() {
+            Some((FORMS, name)) => vec![("WinFormsControlName", name.into())],
+            Some((WPF, name)) => vec![("WPFControlName", name.into())],
+            Some((_, text)) => vec![("ClrClassName", self.plain_class().split('/').nth(1).unwrap_or("").into()), ("WPFControlText", text.into())],
+            None => self.of_windows(),
+        }
+    }
+
+    /// The same, by what any program says to Windows.
+    fn of_windows(&self) -> Vec<(&'static str, String)> {
+        if let Some(class) = self.plain_class().strip_prefix(WINDOW) {
             let mut out = vec![("WndClass", class.to_string())];
             out.extend((!self.name.is_empty()).then(|| ("WndCaption", self.name.clone())));
             return out;
@@ -77,7 +114,7 @@ impl Control {
             out.extend(twin.then(|| ("JavaFXObjectIndex", index.to_string())));
             return out;
         }
-        let Some(how) = self.class.strip_prefix(ACCESSIBLE) else { return vec![("ClassName", self.class.clone()), ("ObjectIdentifier", self.name.clone())] };
+        let Some(how) = self.plain_class().strip_prefix(ACCESSIBLE) else { return vec![("ClassName", self.class.clone()), ("ObjectIdentifier", self.name.clone())] };
         let mut parts = how.split('/').map(str::to_string);
         let mut part = || parts.next().unwrap_or_default();
         let mut out = vec![("FrameworkId", part()), ("ClassName", part()), ("LocalizedControlType", part())];
@@ -102,7 +139,13 @@ impl Control {
             let words = self.name.split(|c: char| !c.is_ascii_alphanumeric()).map(|w| small(w, char::to_ascii_uppercase)).collect::<String>();
             return (small(class, char::to_ascii_lowercase) + &words).chars().take(32).collect();
         }
-        match self.class.strip_prefix(WINDOW) {
+        match self.net() {
+            Some((FORMS | WPF, name)) => return identifier(name),
+            // A menu, that has no text: by its class.
+            Some(_) if self.name.is_empty() => return self.plain_class().split('/').nth(1).unwrap_or("").into(),
+            _ => {}
+        }
+        match self.plain_class().strip_prefix(WINDOW) {
             Some(class) => format!("{}{}", if class == "#32770" { "dlg" } else { "wnd" }, identifier(&self.name).trim_matches('_')),
             None => self.name.clone(),
         }
@@ -112,6 +155,10 @@ impl Control {
 const WINDOW: &str = "Window:";
 const ACCESSIBLE: &str = "UIA:";
 const JAVAFX: &str = "JavaFX:";
+const FORMS: &str = "|WinForms:";
+const WPF: &str = "|WPF:";
+const WPF_TEXT: &str = "|WPFText:";
+const NET: [&str; 3] = [FORMS, WPF, WPF_TEXT];
 
 /// Whether a text is what the map says, where `*` is anything.
 fn fits(pattern: &str, text: &str) -> bool {
@@ -138,18 +185,25 @@ pub(crate) fn is_javafx(known: &[(String, String)], c: &Control) -> Option<bool>
 }
 
 fn is(n: Node, c: &Control) -> bool {
-    let known = criteria(n);
-    if let Some(it) = is_javafx(&known, c) {
+    is_known(&criteria(n), c)
+}
+
+/// Whether these properties of a map are those of a control.
+pub(crate) fn is_known(known: &[(String, String)], c: &Control) -> bool {
+    if let Some(it) = is_javafx(known, c) {
         return it;
     }
     if !c.is_delphi() {
         // The index says little. The kind does: a tab and its page have the same text.
         let has = |k: &str| known.iter().find(|p| p.0 == k).map(|p| p.1.as_str());
+        if ["WinFormsControlName", "WPFControlName", "WPFControlText"].iter().any(|k| has(k).is_some()) {
+            return c.net().is_some() && c.properties().iter().all(|(k, v)| has(k).map_or(*k == "ClrClassName", |w| fits(w, v)));
+        }
         let own = if c.class.starts_with(WINDOW) { "WndClass" } else { "FrameworkId" };
-        return has(own).is_some() && c.properties().iter().filter(|p| p.0 != "ObjectGroupIndex").all(|(k, v)| has(k).is_none_or(|w| fits(w, v)));
+        return has(own).is_some() && c.of_windows().iter().filter(|p| p.0 != "ObjectGroupIndex").all(|(k, v)| has(k).is_none_or(|w| fits(w, v)));
     }
     let class = known.iter().find(|(k, _)| k == "ClassName").is_none_or(|(_, v)| v.eq_ignore_ascii_case(&c.class));
-    class && component(&known).is_some_and(|n| n.eq_ignore_ascii_case(&c.name))
+    class && component(known).is_some_and(|n| n.eq_ignore_ascii_case(&c.name))
 }
 
 /// A name that can be written in the code, and that none of these has.
@@ -232,9 +286,21 @@ fn kids<'t>(list: &'t [Tree], at: &[usize], skipped: bool) -> Vec<Kid<'t>> {
     let mut out = Vec::new();
     for (i, t) in list.iter().enumerate() {
         let path = [at, &[i]].concat();
-        if t.control.nameless() { out.extend(kids(&t.children, &path, true)) } else { out.push((path, t, skipped)) }
+        if t.control.nameless() {
+            out.extend(kids(&t.children, &path, true));
+        } else {
+            out.push((path.clone(), t, skipped));
+            if t.control.is_page() {
+                out.extend(kids(&t.children, &path, true));
+            }
+        }
     }
     out
+}
+
+/// The same, inside one of them.
+fn within<'t>(t: &'t Tree, at: &[usize], skipped: bool) -> Vec<Kid<'t>> {
+    if t.control.is_page() { vec![] } else { kids(&t.children, at, skipped) }
 }
 
 struct Work<'a, 'b, 't> {
@@ -271,7 +337,7 @@ fn written(alias: Node) -> String {
 
 impl<'a, 'b> Work<'a, 'b, '_> {
     fn wants(&self, path: &[usize], t: &Tree) -> bool {
-        self.only.is_none_or(|f| f(path)) || kids(&t.children, path, false).iter().any(|k| self.wants(&k.0, k.1))
+        self.only.is_none_or(|f| f(path)) || within(t, path, false).iter().any(|k| self.wants(&k.0, k.1))
     }
 
     fn alias_of(&self, n: Node) -> Option<Node<'a, 'b>> {
@@ -326,15 +392,15 @@ impl<'a, 'b> Work<'a, 'b, '_> {
                         self.entries.push(Entry { path: path.clone(), alias: written(own.unwrap_or(above)), news: News::Class(v.value().into()) });
                     }
                 }
-                self.compare(x, own.unwrap_or(above), kids(&t.children, &path, false))?;
+                self.compare(x, own.unwrap_or(above), within(t, &path, false))?;
                 continue;
             }
             // The map may have left out this container: what it has inside is there.
             fn has(n: Node, t: &Tree) -> bool {
-                kids(&t.children, &[], false).iter().any(|k| children(n).any(|x| is(x, &k.1.control)) || has(n, k.1))
+                within(t, &[], false).iter().any(|k| children(n).any(|x| is(x, &k.1.control)) || has(n, k.1))
             }
             if has(n, t) {
-                self.compare(n, above, kids(&t.children, &path, true))?;
+                self.compare(n, above, within(t, &path, true))?;
                 continue;
             }
             if self.wants(&path, t) {
@@ -361,7 +427,7 @@ impl<'a, 'b> Work<'a, 'b, '_> {
         let at = self.entries.len();
         self.entries.push(Entry { path: path.into(), alias: name.clone(), news: News::New });
         let mut children: Vec<Fresh> = Vec::new();
-        for (p, k, skipped) in kids(&t.children, path, false) {
+        for (p, k, skipped) in within(t, path, false) {
             if self.wants(&p, k) {
                 let taken: Vec<String> = children.iter().map(|c| c.name.clone()).collect();
                 let from = self.entries.len();
@@ -393,7 +459,8 @@ fn object(f: &Fresh) -> String {
         format!("\t\t<Property Name=\"{n}\">\n\t\t\t<Value Value=\"{v}\"{sort} />\n\t\t</Property>\n")
     };
     // A container without a name is not in the map: this one has to be looked for deeper.
-    let deeper = if f.deeper { " ExtendedFind=\"True\"" } else { "" };
+    // In WPF, TestComplete has panels between them that are not seen here.
+    let deeper = if f.deeper || f.control.is_wpf() { " ExtendedFind=\"True\"" } else { "" };
     let more: String = f.children.iter().map(object).collect();
     let more = if more.is_empty() { more } else { format!("\t<Children>\n{}\t</Children>\n", indented(&more, 2, "\n")) };
     format!("<Child Name=\"{}\" Key=\"{}\"{deeper}>\n\t<Properties>\n{}\t</Properties>\n{more}</Child>\n", f.name, f.key, f.control.properties().iter().map(|(n, v)| property(n, v)).collect::<String>())
@@ -657,6 +724,41 @@ mod tests {
         other.apply(vec![Edit { range: 0..0, text: open }]).unwrap();
         assert!(add(&other, "sample", &chain, &mut id).unwrap().edits.is_empty());
         assert!(fits("a*c", "abc") && fits("*", "") && !fits("a*c", "abd") && !fits("abc", "abcd") && !fits("ab*bc", "abc"));
+    }
+
+    /// By the names that the program gives them, as TestComplete does.
+    #[test]
+    fn controls_of_net() {
+        let c = |class: &str, name: &str| Control { class: class.into(), name: name.into() };
+        let blank = |text: &str| { let mut d = Doc::create(std::path::Path::new("m.tcNM")); d.apply(vec![Edit { range: 0..0, text: text.into() }]).unwrap(); d };
+        let mut n = 0;
+        let mut put = |doc: &mut Doc, chain: &[Control]| {
+            let done = add(doc, "sample", chain, || { n += 1; format!("{{NET{n}}}") }).unwrap();
+            let changed = !done.edits.is_empty();
+            doc.apply(done.edits).unwrap();
+            assert_eq!(Map::read(doc).alias_for(Some("sample.exe"), chain), Some(done.alias.as_str()));
+            (done.alias, changed)
+        };
+        let mut doc = blank(include_str!("../tests/fixture/Map.tcNM"));
+        let form = c("Window:WindowsForms10.Window.8.*|WinForms:MainForm", "Sample (Forms)");
+        let tabs = c("UIA:WinForm/WindowsForms10.SysTabControl32.*/ficha/window|WinForms:tabs", "tabs");
+        let grid = [form.clone(), tabs, c("Window:WindowsForms10.Window.8.*", "Lines"), c("UIA:WinForm/WindowsForms10.Window.8.*/tabla/window|WinForms:lines", "DataGridView")];
+        assert_eq!(put(&mut doc, &grid), ("Aliases.sample.MainForm.tabs.wndLines.lines".into(), true));
+        assert_eq!(put(&mut doc, &grid), ("Aliases.sample.MainForm.tabs.wndLines.lines".into(), false));
+        assert!(doc.text().contains("<Property Name=\"WinFormsControlName\">") && !doc.text().contains("FrameworkId") && !doc.text().contains("Sample (Forms)"), "{}", doc.text());
+        assert_eq!((grid[3].in_net().as_deref(), grid[3].plain_class()), (Some("WinFormsObject('lines')"), "UIA:WinForm/WindowsForms10.Window.8.*/tabla/window"));
+        // A map of before, by the accessibility: it is the same control, and it does not enter again.
+        let mut old = blank(include_str!("../tests/fixture/Map.tcNM"));
+        let button = |class: &str| [c("Window:WindowsForms10.Window.8.*", "Sample (Forms)"), c(&format!("UIA:WinForm/WindowsForms10.BUTTON.*/botón/window{class}"), "Save")];
+        assert!(put(&mut old, &button("")).1);
+        assert_eq!(put(&mut old, &button("|WinForms:save")), ("Aliases.sample.wndSample_Forms.Save".into(), false));
+        // In WPF, what is in the page of a tab goes next to it, and all of them are looked for deeper.
+        let page = [c("Window:HwndWrapper*", "Sample (WPF)"), c("UIA:WPF/TabControl/ficha|WPF:tabs", "tabs"), c("UIA:WPF/TabItem/elemento|WPFText:The lines", "The_lines")];
+        assert_eq!(put(&mut doc, &[&page[..], &[c("UIA:WPF/DataGrid/tabla|WPF:lines", "lines")]].concat()).0, "Aliases.sample.wndSample_WPF.tabs.lines");
+        assert_eq!(put(&mut doc, &page).0, "Aliases.sample.wndSample_WPF.tabs.The_lines");
+        assert_eq!(doc.text().matches("ExtendedFind=\"True\"").count(), 3);
+        assert!(doc.text().contains("<Value Value=\"TabItem\" />") && doc.text().contains("<Value Value=\"The lines\" />"), "{}", doc.text());
+        assert_eq!(page[2].in_net(), None);
     }
 
     #[test]

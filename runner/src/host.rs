@@ -714,6 +714,7 @@ fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     let ok = check_condition(code, &actual, &expected, a.get(3).map_or(Ok(true), |v| v.truthy())?)?;
     let level = [Level::Message, Level::Message, Level::Warning, Level::Error].get(a.get(4).map_or(Ok(2), Value::to_int)? as usize).copied().unwrap_or(Level::Warning);
     if ok {
+        rt.log.as_testcomplete(|| crate::said::equal(code, &actual, &expected));
         report_check(rt, ok, "value", code, &actual, &expected, Level::Message);
     } else {
         rt.note(level, format!("value is {actual:?} and should be {} {expected:?}", condition_name(code)), "");

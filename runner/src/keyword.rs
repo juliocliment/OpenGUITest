@@ -318,11 +318,9 @@ fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
             },
             Kind::While(_) | Kind::For { .. } | Kind::DataLoop { .. } if begins => block(rt, &op.children, part)?,
             Kind::Group(name) => {
-                let opened = rt.open_folder(name);
+                rt.log.push_own(name);
                 let done = block(rt, &op.children, part);
-                if opened {
-                    rt.close_folder();
-                }
+                rt.log.pop_folder();
                 done?;
             }
             Kind::GroupTime(args) => {
@@ -452,11 +450,9 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
                     by_position[i] = Some(value(rt, &a.arg)?);
                 }
             }
-            let opened = rt.open_folder(test);
+            rt.log.push_own(test);
             let v = run(rt, test, by_position);
-            if opened {
-                rt.close_folder();
-            }
+            rt.log.pop_folder();
             let v = v?;
             frame(rt, |f| f.last = v);
         }
@@ -567,7 +563,11 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             frame(rt, |f| f.last = Value::Empty);
         }
         Kind::Code(code) => {
-            let v = rt.run_snippet(code)?;
+            // As TestComplete says it, also to what catches it.
+            let v = rt.run_snippet(code).map_err(|e| match e {
+                Flow::Error(m) => Flow::Error(format!("An error occurred while executing the code snippet: {m}")),
+                e => e,
+            })?;
             frame(rt, |f| f.last = v);
         }
         Kind::RunApp(name) => {

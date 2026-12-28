@@ -76,13 +76,14 @@ impl Studio {
         let program = self.program_at(object).or(self.tested_program())?;
         let program = program.strip_suffix(".exe").unwrap_or(&program);
         let outside = f.control.mapped.is_some();
-        let one = |(n, class): (&&str, &&str)| match class.strip_prefix("Window:") {
-            None if class.starts_with("JavaFX:") => mapping::Control { class: class.to_string(), name: n.to_string() }.in_javafx().map(|j| format!(".{j}")),
+        let own = |n: &str, class: &str| mapping::Control { class: class.into(), name: n.into() };
+        let one = |(n, class): (&&str, &&str)| if let Some(net) = own(n, class).in_net() { Some(format!(".{net}")) } else { match own(n, class).plain_class().strip_prefix("Window:") {
+            None if class.starts_with("JavaFX:") => own(n, class).in_javafx().map(|j| format!(".{j}")),
             Some(class) => Some(format!(".Window('{class}', '{n}')")),
             // Those without a name are left out of what is written, except in Delphi, where there would be no way to get to it.
             None if n.is_empty() => outside.then(String::new),
             None => Some(format!(".{}('{n}')", if outside { "UIAObject" } else { "VCLObject" })),
-        };
+        } };
         let all: Vec<String> = f.names.iter().zip(&f.classes).map(one).collect::<Option<_>>()?;
         Some(format!("Sys.Process('{program}'){}", all.concat()))
     }

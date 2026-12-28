@@ -284,6 +284,15 @@ impl Studio {
         }
     }
 
+    /// A new step. That of a box of WinForms goes as TestComplete wants it.
+    pub(super) fn new_step(&self, id: &str, near: &steps::Near) -> Result<String, String> {
+        let project = self.test.as_ref().map_or(0, |t| t.1);
+        match near.object.as_deref().filter(|o| id == "check-box" && self.session.is_forms(project, o)) {
+            Some(o) => steps::state_of_box(o, true, self.session.language_of(project)),
+            None => steps::create(id, near),
+        }
+    }
+
     fn act(&mut self, ctx: &egui::Context, file: &Path, action: Action) -> Result<(), String> {
         let selected = self.selection();
         let need = || selected.clone().ok_or_else(|| t!("choose a step first").to_string());
@@ -325,7 +334,7 @@ impl Studio {
             },
             Action::Add(id) => {
                 let near = self.near(file);
-                let text = steps::create(id, &near)?;
+                let text = self.new_step(id, &near)?;
                 self.insert(file, &text, ["else", "catch", "finally"].contains(&id))?;
                 if id == "group" {
                     self.name_group(file);
@@ -982,7 +991,7 @@ impl Studio {
                 Setting::Kind(id) => {
                     let mut near = self.near(file);
                     near.object = step.field("Object").map(|f| f.value.clone()).or(near.object);
-                    steps::create(id, &near).and_then(|text| self.session.replace_step(file, path, &text))
+                    self.new_step(id, &near).and_then(|text| self.session.replace_step(file, path, &text))
                 }
             };
             if let Err(e) = result {
@@ -1237,7 +1246,7 @@ impl Studio {
     }
 
     /// What a value starts with when it comes from another place: the same one if it is possible.
-    fn first_value(&mut self, place: &Place, f: &Field, source: Source) -> Result<String, String> {
+    pub(super) fn first_value(&mut self, place: &Place, f: &Field, source: Source) -> Result<String, String> {
         let old = f.value.clone();
         let known = |list: &[openguitest_studio::keyword::Declared]| {
             list.iter().find(|d| d.field.name.eq_ignore_ascii_case(&old)).or(list.first()).map(|d| d.field.name.clone())
@@ -1270,9 +1279,9 @@ impl Studio {
             Source::Object | Source::Property if f.format == Format::Code && old.starts_with("Aliases") => old,
             Source::Object | Source::Property => self.near(file).object.unwrap_or("Aliases".into()),
             Source::Code => match f.format {
-                Format::Text => format!("'{}'", old.replace('\'', "''").replace(|c: char| c.is_control(), " ")),
+                Format::Text => openguitest_studio::languages::quoted(f.language, &old.replace(|c: char| c.is_control(), " ")),
                 Format::Int | Format::Float | Format::Bool | Format::Code => old,
-                _ => "''".into(),
+                _ => openguitest_studio::languages::quoted(f.language, ""),
             },
             Source::Text | Source::File => old,
             Source::Column => {

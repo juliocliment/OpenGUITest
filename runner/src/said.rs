@@ -48,6 +48,10 @@ pub fn closed(title: &str) -> String {
     format!("The '{title}' window was closed.")
 }
 
+pub fn process_closed(name: &str) -> String {
+    format!("The process \"{name}\" was closed.")
+}
+
 /// A request to a server, before it goes and when it has been answered.
 pub fn request(method: &str, url: &str, code: Option<i64>) -> String {
     match code {
@@ -104,9 +108,27 @@ pub fn property(name: &str, code: i64, expected: &Value, case: bool) -> Option<S
     Some(format!("The property checkpoint passed: {name} {how}{case} {}.", value(expected)))
 }
 
+/// Two values that are equal, for `CompareProperty`. Nothing for the other comparisons, nor for true and false, that each language writes in its way.
+pub fn equal(code: i64, actual: &Value, expected: &Value) -> Option<String> {
+    (code == 0 && !matches!(actual, Value::Bool(_))).then(|| format!("The property value \"{}\" equals \"{}\".", actual.text(), expected.text()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_and_a_program() {
+        assert_eq!(action("list", "clickitem", &[Value::str("GPS")], "GPS").unwrap(), "The list box item 'GPS' was clicked with the left mouse button.");
+        assert_eq!(process_closed("sample"), "The process \"sample\" was closed.");
+    }
+
+    #[test]
+    fn two_values_that_are_equal() {
+        assert_eq!(equal(0, &Value::str("ABC"), &Value::str("ABC")).unwrap(), "The property value \"ABC\" equals \"ABC\".");
+        assert_eq!(equal(0, &Value::Int(160), &Value::Int(160)).unwrap(), "The property value \"160\" equals \"160\".");
+        assert_eq!((equal(1, &Value::Int(1), &Value::Int(2)), equal(0, &Value::Bool(true), &Value::Bool(true))), (None, None));
+    }
 
     /// All of them, as they are in logs of TestComplete.
     #[test]

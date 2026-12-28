@@ -381,6 +381,15 @@ fn procedures(bare: &str) -> Vec<Found> {
     }).collect()
 }
 
+/// A text as code of a language; without one, of DelphiScript.
+pub fn quoted(language: Option<Language>, text: &str) -> String {
+    match language {
+        None => format!("'{}'", text.replace('\'', "''")),
+        Some(Language::VBScript) => format!("\"{}\"", text.replace('"', "\"\"")),
+        Some(_) => format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

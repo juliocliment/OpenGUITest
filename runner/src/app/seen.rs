@@ -101,11 +101,14 @@ fn inside(s: &Seen, from: Option<&Element>, scope: TreeScope) -> windows::core::
 
 /// Whether a control is the one of the map. Its kind, that comes in the language of Windows, only chooses among several.
 fn suits(e: &Element, n: &MapNode) -> bool {
-    let Some((property, wanted)) = n.accessible() else { return false };
     let (name, id) = unsafe { (string(e.CachedName()), string(e.CachedAutomationId())) };
+    let Some((property, wanted)) = n.accessible() else {
+        // A window among controls: the page of a tab of WinForms.
+        return n.get("WndClass").is_some_and(|c| matches_pattern(c, &string(unsafe { e.CachedClassName() }))) && n.get("WndCaption").is_none_or(|c| matches_pattern(c, &name));
+    };
     let same = |wanted: Option<&str>, has: String| wanted.is_none_or(|w| w.is_empty() || w == "0" || matches_pattern(w, &has));
     let it = match property {
-        "WPFControlText" => matches_pattern(wanted, &name),
+        "WPFControlText" => matches_pattern(wanted, &name) && same(n.get("ClrClassName"), string(unsafe { e.CachedClassName() })),
         "ObjectIdentifier" => [&name, &id].iter().any(|t| !t.is_empty() && (matches_pattern(wanted, &identifier(t)) || matches_pattern(wanted, t))),
         _ => matches_pattern(wanted, &id),
     };
@@ -553,6 +556,40 @@ pub(super) fn choose(rt: &Runtime, n: u32, wanted: &Value, shift: i64, double: b
     }
     settle(rt);
     Ok(())
+}
+
+/// The menu of a form of WinForms, `StripMainMenu`, and that of a `Menu` of WPF, `WPFMenu`: as TestComplete reaches them.
+pub(super) struct Strip(u32, &'static str, String);
+
+pub(super) fn menu(rt: &Runtime, n: u32, wpf: bool) -> Res<Option<Strip>> {
+    let e = element(rt, n)?;
+    if wpf {
+        return Ok((sort(&e) == "Menu").then(|| Strip(n, "WPFMenu", own_identifier(&e))));
+    }
+    let all = with(rt, |s| inside(s, Some(&e), TreeScope_Descendants).map_err(windows_says))?;
+    let bar = all.into_iter().find(|x| sort(x) == "MenuBar" && string(unsafe { x.CachedFrameworkId() }) == "WinForm");
+    bar.map(|b| match place(rt, &b)? { Place::Seen(m) => Ok(Strip(m, "StripMainMenu", own_identifier(&b))), _ => unreachable!() }).transpose()
+}
+
+impl Object for Strip {
+    fn describe(&self) -> String {
+        self.1.into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        match name.to_ascii_lowercase().as_str() {
+            "exists" => Ok(Value::Bool(true)),
+            "count" => Ok(Value::Int(items(rt, self.0)?.len() as i64)),
+            "click" => {
+                let path = a.first().map(Value::text).unwrap_or_default();
+                rt.action(|| crate::report::Action { text: format!("{}.Click({path})", self.1), detail: format!("Object:\n{}", self.2), said: Some(crate::said::menu(&path)), ..Default::default() });
+                choose(rt, self.0, &Value::str(&path), 0, false).map(|_| Value::Empty)
+            }
+            _ => fail(format!("{} has no '{name}'", self.1)),
+        }
+    }
 }
 
 pub(super) fn checked(rt: &Runtime, n: u32) -> Res<i64> {

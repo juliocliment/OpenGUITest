@@ -165,6 +165,10 @@ impl Field {
             let kind = kind_of_variable(source).ok_or(t!("it has to be a variable"))?;
             return Ok(vec![Edit { range: range.clone(), text: format!("VariableType=\"{kind}\" VariableName=\"{}\"", xml::escape(&check(Format::Variable, value)?)) }]);
         }
+        // Of another language, only its engine knows whether it is right.
+        if source == Source::Code && self.language.is_some() {
+            return Ok(vec![Edit { range: range.clone(), text: format!("ParamType=\"{CODE}\" Expression=\"{}\"", xml::escape(value)) }]);
+        }
         Ok(vec![Edit { range: range.clone(), text: value_attributes(source, value)? }])
     }
 

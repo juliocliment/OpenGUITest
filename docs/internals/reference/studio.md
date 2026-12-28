@@ -520,6 +520,8 @@ The name mappings of the projects: controls that a test needs and they do not ha
 - `fn catalog(&self, project: &Project) -> Catalog`: Names that a project can use, as they are now, saved or not.
 - `fn mapped(&self, p: usize, program: Option<&str>, chain: &[Control]) -> Result<Mapped, String>`: How a control would be called in a project, and what is missing for it.
 - `fn map_control(&mut self, p: usize, program: Option<&str>, chain: &[Control], test: Option<&Path>) -> Result<(String, bool, Vec<String>), String>`: Puts a control in the map of a project, and in those of the other projects that have the same test: with only one of them, the test would fail in the others. Returns its alias, whether something has changed, and where it could not be.
+- `fn language_of(&self, project: usize) -> Option<crate::languages::Language>`: The language of a project.
+- `fn is_forms(&self, project: usize, alias: &str) -> bool`: Whether a name of the map is of a control of WinForms.
 - `fn bring_names(&mut self, p: usize, test: Option<&Path>, text: &str) -> Result<(Vec<String>, Vec<String>), String>`: Brings to the map of a project, and to those of the others that have the same test, the names that a text uses and that only another project has: some steps, or a whole test, come from it. Returns those that have entered and those that could not, with their reason.
 - `fn programs_used(&self) -> std::collections::HashSet<String>`: Programs that the tests, the scripts and the tables of the suite name, in lower case: `Aliases.explorer` is `explorer`.
 - `fn apps(&self) -> Vec<String>`: The programs that the projects of the suite open, by their file, each one once.
@@ -1523,6 +1525,7 @@ Editing steps in the window: selection, menus, dragging, and the lists of object
 - `fn remove(&mut self, file: &Path, steps: &Steps) -> Result<(), String>`
 - `fn ready_to(&mut self, action: &Action) -> bool`: New steps do not have to wait for what is half typed in others: it goes with its step. What moves, takes out or copies them does.
 - `fn run(&mut self, ctx: &egui::Context, action: Action)`
+- `fn new_step(&self, id: &str, near: &steps::Near) -> Result<String, String>`: A new step. That of a box of WinForms goes as TestComplete wants it.
 - `fn names_came(&mut self, come: Result<(Vec<String>, Vec<String>), String>)`: What has entered in the map with a change is undone with it, and is said.
 - `fn unmapped_note(&mut self, ui: &mut Ui, code: &str, locked: bool)`: Below the object of a step: when it is not in the map, and how to put it there.
 - `fn pick_step(&mut self, ctx: &egui::Context)`: Opens the list of steps to add, also for the captures.
@@ -1537,6 +1540,7 @@ Editing steps in the window: selection, menus, dragging, and the lists of object
 - `fn step_form(&mut self, ui: &mut Ui, file: &Path, project: usize, path: &[usize], step: &Step)`: All that a step is: its kind and, depending on it, the object, what it does and with which values.
 - `fn sources(&mut self, ui: &mut Ui, place: &Place, f: &Field)`: List of the places a value can come from.
 - `fn awaiting_box(&mut self, ui: &mut Ui, place: &Place, width: f32) -> bool`: The box to choose a variable, when a value is going to take one. Whether it is there.
+- `fn first_value(&mut self, place: &Place, f: &Field, source: Source) -> Result<String, String>`: What a value starts with when it comes from another place: the same one if it is possible.
 
 **In the file**
 

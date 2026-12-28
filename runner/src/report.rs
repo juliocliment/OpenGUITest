@@ -21,7 +21,7 @@ pub enum Level {
 pub struct Entry {
     pub level: Level,
     pub text: String,
-    /// How TestComplete says it, for its log.
+    /// How TestComplete says it, for its log. Empty in a folder that it does not have: those of a called test and of a group of steps.
     pub said: Option<String>,
     pub detail: String,
     pub depth: usize,
@@ -405,6 +405,12 @@ impl Log {
     pub fn push_folder(&self, name: &str) {
         self.add(Level::Folder, name, "");
         self.depth.set(self.depth.get() + 1);
+    }
+
+    /// A folder that is only of this program, for a called test or a group of steps: TestComplete puts what is said there next to the rest.
+    pub fn push_own(&self, test: &str) {
+        *self.said.borrow_mut() = Some(String::new());
+        self.push_folder(test);
     }
 
     pub fn pop_folder(&self) {

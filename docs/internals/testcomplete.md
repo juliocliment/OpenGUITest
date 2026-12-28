@@ -116,6 +116,7 @@ Measured on 28 December 2026 with a suite that has the same questions in JavaScr
 
 **Python** is 3.13, inside of TestComplete. The objects are in every module without importing them. A property with parameters goes with square brackets, `Sys.OleObject["…"]`, `d.Item["a"]`; *here, with round ones too*. A method without brackets is the method. Dates are `datetime`. What goes wrong in an object is a `COMException`, and a member that does not exist,
 an `AttributeError`; *here, always the first one*. `print` writes nowhere, `sys.exit` is an error of the test, and the folder of the project is the current one. A routine that the plan runs without giving its parameters receives them empty, although they have a default; *here, their default*.
+- **A code snippet of a keyword test is an expression** in Python and VBScript. An assignment is a syntax error in Python; in VBScript it only compares, and nothing changes or is said. The calls of VBScript need their parentheses. To change something, `aqObject.SetPropertyValue`. *Here they can be statements too.*
 
 ## Events
 
@@ -133,9 +134,22 @@ Measured on 28 December 2026 with `runner/sample/FxSample.java`, Java 25 and Jav
 - **`JavaFXObjectName`** is the `id`. **`JavaFXObjectText`** is the text of what is `Labeled` (labels, buttons, check boxes, cells) and the title of a `Stage`; that of a text box is empty, and what is written in it is `wText`. **`JavaFXObjectIndex`** counts, from 0, those of the same class before it in the same place of the tree, whatever their text.
 - **The name** of an object is `JavaFXObject("id")`; without an id, `JavaFXObject("Button", "Add")`, and with its index as a third parameter only when another one has the same class and text. The end of a line is written `\n`. The class of an anonymous one is `ListViewSkin$2`.
 - **`Visible`** is that of the object itself: a button inside of a hidden container is visible.
+- **A map made by Studio is found whole:** the 39 controls of the sample.
 - With the screen at 150 %, it mixes the pixels of the window with the units of JavaFX: the positions are wrong and `VisibleOnScreen` is always false. *Here they are right.*
 - **Menus:** a `MenuBar` has `JavaFXMenu`, and any control `JavaFXPopupMenu`, that is null when it has none, also in a `MenuButton` (*here, its own*). Both have `Count`, `Items`, `Click`, `Check`, `Select` and `Close`; each item, `Caption`, `Id`, `Position`, `Enabled`, `Checked`, `SubMenu`, `IsRadioCheck` and `IsSeparator`. The caption has its `_`, and without it the item is not found. A separator says that it is not one (*here, that it is*). An item that is disabled, or that is not there, is an error.
 - A property as `text` gives the object of the property, not its value. *Here, its value.* `wText` and `wItemCount` are only in the controls that have them; *here a label has `wText` too.*
+
+## WinForms and WPF
+
+Measured on 28 December 2026 with `runner/sample/Sample.cs`, and with a map made by Studio of all its controls.
+
+- **WinForms:** each control is `WinFormsObject("save")`, by its `Name`, that in the map is `WinFormsControlName`; the form too. A page of a tab without a name is `WinFormsObject("TabPage", "Lines")`, and it is also found by `WndClass` and `WndCaption`.
+- **WPF:** the window is an `HwndSource`, with `WndClass` and `WndCaption`, and inside it the `Window` and its panels. A control is `WPFObject("save")`, in the map `WPFControlName`; without a name, `ClrClassName` and `WPFControlText`. What is seen in a page of a tab is next to its `TabItem`, not inside.
+- **By `FrameworkId` and `ObjectIdentifier` it finds none of them.** They are only for what it sees through UI Automation: the windows of its list, by default `DirectUIHWND` and `Windows.UI.Core.CoreWindow`.
+- **The cells, the items and the title bar are not objects** in WinForms. *Here they are, and they can be in the map; there they are not found.*
+- A label has no `wText`: it is `WndCaption`, or `Text`. `ClickButton` of a check box of WinForms takes no state (*here it does*): it is `wState`. That of WPF and of JavaFX does.
+- **Menus:** `Form.StripMainMenu.Click('File|New')` in WinForms, and `WPFMenu.Click` of the `Menu` in WPF. The entries of a menu of WinForms are not objects.
+- The calculator of Windows 11 has its window, but nothing inside, and its process is called `Microsoft.WindowsCalculator`.
 
 ## How a click is made, and how long it takes
 
