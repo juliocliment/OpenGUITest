@@ -1,4 +1,4 @@
-What TestComplete 15.86 gives, one after another, with `private/tests/ask_rest.py`, in a folder of its own, {W}. `.` only does it, and `=` says also what it gives.
+What TestComplete 15.86 gives, one after another, with `private/tests/ask_rest.py`, in a folder of its own, {W}. {DENIED} is what Windows says in its language. `.` only does it, and `=` says also what it gives.
 . a := aqFile.OpenBinaryFile('{W}bin.dat', aqFile.faReadWrite, true)
 = a.Cursor => [n] 0
 = a.WriteBool(true) => [11] true
@@ -41,7 +41,7 @@ What TestComplete 15.86 gives, one after another, with `private/tests/ask_rest.p
 = aqFile.GetSize('{W}bin.dat') => [n] 47
 . a := aqFile.OpenBinaryFile('{W}bin.dat', aqFile.faRead)
 = a.Cursor => [n] 0
-= a.WriteByte(1) => ! Acceso denegado
+= a.WriteByte(1) => ! {DENIED}
 = a.Close => [11] true
 . a := aqFile.OpenBinaryFile('{W}bin.dat', aqFile.faWrite)
 = a.Cursor => [n] 0

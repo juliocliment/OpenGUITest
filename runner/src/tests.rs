@@ -1598,8 +1598,10 @@ fn objects_are_as_in_testcomplete() {
     std::fs::create_dir_all(home.join(r"Stores\Files")).unwrap();
     std::fs::write(home.join(r"Stores\Files\people.xlsx"), "x").unwrap();
     let folder = format!("{}\\", home.display());
+    // Windows says it in its own language, that is not the same in every computer.
+    let denied = windows::core::HRESULT::from_win32(5).message().trim_end_matches(['.', '\r', '\n', ' ']).to_string();
     let asked = include_str!("asked_objects.txt").replace("\r\n", "\n");
-    let asked: Vec<(&str, String)> = asked.lines().skip(1).map(|l| l.split_once(" => ").map_or((l, "done".into()), |(a, b)| (a, b.replace("{W}", &folder)))).collect();
+    let asked: Vec<(&str, String)> = asked.lines().skip(1).map(|l| l.split_once(" => ").map_or((l, "done".into()), |(a, b)| (a, b.replace("{W}", &folder).replace("{DENIED}", &denied)))).collect();
     assert!(asked.len() > 200);
     let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
     let line = |i: usize, l: &str| {
