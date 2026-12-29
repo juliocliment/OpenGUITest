@@ -151,6 +151,8 @@ enum Node {
 #[derive(Clone)]
 enum Next {
     Close,
+    /// The new version takes the place of this one.
+    Update,
     CloseSuite,
     Open(PathBuf),
     /// A project, inside a suite.
@@ -280,6 +282,8 @@ pub struct Studio {
     /// The defaults of the parameters of the tests.
     defaults: find_ui::Behind<openguitest_studio::session::Defaults>,
     which: Option<bar_ui::Which>,
+    /// A test, a script or a table that is being opened with its project.
+    inside: Option<PathBuf>,
     /// The last suite, project or test opened: what is run.
     last_opened: Option<lists_ui::Identity>,
     /// What the program had where a test failed.
@@ -539,7 +543,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, whole_users: vec![], erasing: None, exporting: None, exported: None, test_users: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, whole_users: vec![], erasing: None, exporting: None, exported: None, test_users: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -669,6 +673,7 @@ impl Studio {
     fn go(&mut self, next: Next) {
         match next {
             Next::Close => self.leaving = true,
+            Next::Update => self.change_version(),
             Next::CloseSuite => self.close_suite(),
             Next::Open(path) => self.open_suite(&path),
             Next::Project(suite, project) => {
@@ -1130,6 +1135,7 @@ impl Studio {
         self.follow_disk(&ctx);
         self.follow_updates(&ctx);
         self.follow_export(&ctx);
+        self.follow_offers(&ctx);
         self.follow_zoom(&ctx);
         if look().dark == self.is_light() {
             theme::paint(&ctx, self.is_light());
@@ -2749,7 +2755,7 @@ impl Studio {
             Ask::Unsaved(next) => {
                 let files = self.session.modified();
                 let before = match next {
-                    Next::Close => t!("leaving"),
+                    Next::Close | Next::Update => t!("leaving"),
                     Next::CloseSuite => t!("closing the suite"),
                     Next::Open(_) | Next::Project(..) => t!("opening another suite"),
                 };

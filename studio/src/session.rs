@@ -214,6 +214,15 @@ fn new_id() -> String {
     format!("{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}", g.data1, g.data2, g.data3, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7])
 }
 
+/// Whether a file is an XML that can be read.
+fn right_xml(file: &Path) -> Result<(), String> {
+    let text = crate::xml::read_text(file)?;
+    if !text.contains('\0') {
+        roxmltree::Document::parse_with_options(&text, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|e| tf!("{} is not a right XML: {}", file.display(), e))?;
+    }
+    Ok(())
+}
+
 /// File name and folder of a program for a list. The variables are asked once: Studio has those of when it was opened.
 fn placed_program(list: &Path, home: Option<&Path>, program: &Path, used: apps::Root) -> (String, String) {
     static ALL: std::sync::OnceLock<Vec<(String, PathBuf)>> = std::sync::OnceLock::new();
@@ -353,7 +362,7 @@ impl Session {
             return self.rename_declared(file, *variable, *i, value).map(drop);
         }
         if let Place::App(file, i, regions::NAME) = place {
-            if suite::has_extension(file, "tcRegions") || suite::has_extension(file, "tcFiles") {
+            if suite::has_extension(file, "tcRegions") || suite::has_extension(file, "tcFiles") || suite::has_extension(file, "tcXmls") {
                 return self.rename_region(file, *i, value);
             }
         }
@@ -1385,10 +1394,7 @@ impl Session {
 
     /// An XML document to compare others with, that is copied. It has to be right: with another one nothing could be compared.
     pub fn add_xml(&mut self, p: usize, file: &Path) -> Result<(PathBuf, String), String> {
-        let text = crate::xml::read_text(file)?;
-        if !text.contains('\0') {
-            roxmltree::Document::parse_with_options(&text, roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|e| tf!("{} is not a right XML: {}", file.display(), e))?;
-        }
+        right_xml(file)?;
         self.add_stored(p, Stored::Xml, file)
     }
 
@@ -1506,6 +1512,40 @@ impl Session {
         Ok(())
     }
 
+    /// Another file in the place of one that is kept, or of the document of an XML one: those that use it, and how it is compared, stay. At once, and the old one goes
+    /// to the Recycle Bin.
+    pub fn replace_stored(&mut self, list: &Path, index: usize, source: &Path) -> Result<(), String> {
+        let kept = self.programs(list).and_then(|l| l.get(index)?.file.clone()).ok_or(t!("it is no longer there"))?;
+        let xml = Stored::of_list(list) == Stored::Xml;
+        let file = if xml { openguitest_formats::xmls::document(&kept) } else { kept };
+        let ending = |f: &Path| f.extension().map_or(String::new(), |e| e.to_string_lossy().to_lowercase());
+        if ending(&file) != ending(source) {
+            return Err(tf!("it has to be another .{}: to compare with another kind of file, add it to the list", ending(&file)));
+        }
+        if file_id(&file) == file_id(source) {
+            return Err(t!("it is the same file").into());
+        }
+        if xml {
+            right_xml(source)?;
+        }
+        if self.read_only(&file) {
+            return Err(tf!("{} is read-only", file.display()));
+        }
+        if self.files.get(&file_id(&file)).is_some_and(|f| f.doc.modified()) {
+            return Err(tf!("{} has changes: save them first", file.display()));
+        }
+        // Read before touching the old one.
+        let data = std::fs::read(source).map_err(|e| format!("{}: {e}", source.display()))?;
+        if file.is_file() {
+            recycle(std::slice::from_ref(&file)).map_err(|e| tf!("{} could not be sent to the Recycle Bin: {e}", file.display(); e = e))?;
+        }
+        std::fs::create_dir_all(file.parent().unwrap_or(Path::new(""))).and_then(|()| std::fs::write(&file, data)).map_err(|e| tf!("it could not be copied: {e}"; e = e))?;
+        self.files.remove(&file_id(&file));
+        self.known.borrow_mut().clear();
+        self.version += 1;
+        Ok(())
+    }
+
     /// Takes it out of the list. Its file stays, so that it can be undone.
     pub fn remove_region(&mut self, list: &Path, index: usize) -> Result<(), String> {
         self.edit_programs(list, |d| regions::remove(d, index))
@@ -1514,12 +1554,12 @@ impl Session {
     /// Another name, also in the steps that compare with it. Its file is called as before.
     fn rename_region(&mut self, list: &Path, index: usize, new: &str) -> Result<(), String> {
         let what = Stored::of_list(list);
-        let new = lists::valid_name(if what == Stored::File { t!("file") } else { t!("picture") }, new)?.to_string();
+        let new = lists::valid_name(match what { Stored::File => t!("file"), Stored::Xml => t!("document"), Stored::Picture => t!("picture") }, new)?.to_string();
         let all = self.programs(list).ok_or(t!("that list is no longer there"))?;
         let entry = all.get(index).ok_or(t!("it is no longer there"))?;
         let (old, field) = (entry.name.clone(), entry.fields.first().ok_or(t!("it cannot be changed"))?.clone());
         if all.iter().enumerate().any(|(i, e)| i != index && e.name.eq_ignore_ascii_case(&new)) {
-            return Err(if what == Stored::File { tf!("there is already a file called {new}"; new = new) } else { tf!("there is already a picture called {new}"; new = new) });
+            return Err(if what == Stored::File { tf!("there is already a file called {new}"; new = new) } else if what == Stored::Xml { tf!("there is already a document called {new}"; new = new) } else { tf!("there is already a picture called {new}"; new = new) });
         }
         if !self.files.contains_key(&file_id(list)) {
             self.open_list(list)?;

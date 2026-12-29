@@ -68,6 +68,8 @@ pub(super) struct ScriptView {
     /// What there is in the project to be typed. It is read when the box is entered.
     names: Option<Names>,
     pub(super) offered: Option<Offered>,
+    /// The control whose members were wanted, and whether the list was asked for.
+    pub(super) wants: Option<(String, bool)>,
     /// One that has been clicked: where its word begins, and what goes there.
     picked: Option<(usize, String)>,
     /// The button that clicked it has not been let go: the box would lose the focus then.
@@ -140,6 +142,16 @@ fn coloured(file: &Path, text: &str, hidden: &[std::ops::Range<usize>]) -> Layou
 }
 
 impl ScriptView {
+    /// What the open program has said changes what is being offered.
+    pub(super) fn learned(&mut self, live: HashMap<String, Vec<complete::Offer>>) {
+        let Some(n) = &mut self.names else { return };
+        n.live = live;
+        if let Some(o) = &self.offered {
+            let asked = o.asked;
+            self.offered = complete::at_in(n, &self.file, &name_of(&self.file), &self.text, self.cursor, asked).map(|all| Offered { all, at: 0, asked });
+        }
+    }
+
     /// Goes to a place without taking the focus.
     pub(super) fn show_place(&mut self, at: usize) {
         let line = self.text[..at.min(self.text.len())].matches('\n').count();
@@ -150,7 +162,7 @@ impl ScriptView {
     fn new(file: &Path, project: usize, text: String, units: HashMap<String, Unit>) -> ScriptView {
         let mut v = ScriptView {
             file: file.into(), project, text, changed: false, job: LayoutJob::default(), folds: vec![], folded: vec![], seen: String::new(), routines: vec![], problems: vec![], units, go: None, cursor: 0,
-            find: String::new(), current: None, stay: false, line: String::new(), chosen: None, fresh: false, held: None, uses: None, names: None, offered: None, picked: None, holding: false,
+            find: String::new(), current: None, stay: false, line: String::new(), chosen: None, fresh: false, held: None, uses: None, names: None, offered: None, wants: None, picked: None, holding: false,
         };
         v.look();
         v
@@ -349,7 +361,7 @@ impl Studio {
         // After its second name, that is the first window.
         let at = at + v.text[at..].match_indices('.').nth(1).map_or(8, |m| m.0 + 1);
         let unit = name_of(&v.file);
-        v.offered = complete::at(&names, &unit, &v.text, at, true).map(|all| Offered { all, at: 1, asked: true });
+        v.offered = complete::at_in(&names, &v.file, &unit, &v.text, at, true).map(|all| Offered { all, at: 1, asked: true });
         (v.names, v.go, v.cursor) = (Some(names), Some(at), at);
     }
 
@@ -766,7 +778,8 @@ impl Studio {
                 } else if ask || out.response.changed() && !locked && (v.offered.is_some() || v.text.len() > length) {
                     let asked = ask || v.offered.as_ref().is_some_and(|o| o.asked);
                     let unit = name_of(&v.file);
-                    let all = v.names.as_ref().filter(|_| v.chosen.is_none_or(|c| c.is_empty())).and_then(|n| complete::at(n, &unit, &v.text, v.cursor, asked));
+                    let all = v.names.as_ref().filter(|_| v.chosen.is_none_or(|c| c.is_empty())).and_then(|n| complete::at_in(n, &v.file, &unit, &v.text, v.cursor, asked));
+                    v.wants = v.names.as_ref().and_then(|n| complete::control_at(n, &v.file, &v.text, v.cursor)).map(|a| (a, asked));
                     v.offered = all.map(|all| Offered { all, at: 0, asked });
                 } else if v.cursor != was || lost {
                     v.offered = None;

@@ -1,5 +1,5 @@
 //! Files, folders and the rest of the helpers of TestComplete whose name begins with `aq`, as its documentation says that they work. Those that
-//! change the computer are left out on purpose: its clock, its language, its network drives, starting it again.
+//! change the computer are left out on purpose: its clock, its language, starting it again.
 
 use crate::host::{arg, io, matches_pattern, readable, text, writable};
 use crate::report::Level;
@@ -13,6 +13,7 @@ use std::rc::Rc;
 use std::time::SystemTime;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::Storage::FileSystem::{FILE_FLAGS_AND_ATTRIBUTES, GetDiskFreeSpaceExW, GetDriveTypeW, GetShortPathNameW, GetVolumeInformationW, SetFileAttributesW};
+use windows::Win32::NetworkManagement::WNet::{CONNECT_UPDATE_PROFILE, NET_CONNECT_FLAGS, NETRESOURCEW, RESOURCETYPE_DISK, WNetAddConnection2W, WNetCancelConnection2W};
 use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime, TzSpecificLocalTimeToSystemTime};
 use windows::core::HSTRING;
 
@@ -60,6 +61,15 @@ fn date(t: std::io::Result<SystemTime>) -> Value {
         return Value::Empty;
     }
     Value::Date(dates::encode(dates::Parts { year: here.wYear.into(), month: here.wMonth.into(), day: here.wDay.into(), hour: here.wHour.into(), minute: here.wMinute.into(), second: here.wSecond.into() }))
+}
+
+/// A time of Windows, in that of here, with the difference that there is today, also for one of summer: as TestComplete says it.
+pub fn local_date(t: FILETIME) -> f64 {
+    let (mut here, mut parts) = (FILETIME::default(), SYSTEMTIME::default());
+    if unsafe { windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime(&t, &mut here).is_err() || FileTimeToSystemTime(&here, &mut parts).is_err() } {
+        return 0.0;
+    }
+    dates::encode(dates::Parts { year: parts.wYear.into(), month: parts.wMonth.into(), day: parts.wDay.into(), hour: parts.wHour.into(), minute: parts.wMinute.into(), second: parts.wSecond.into() })
 }
 
 fn moment(d: f64) -> Res<SystemTime> {
@@ -459,7 +469,9 @@ impl Object for Entry {
             "setattributes" if self.folder => code(set_attributes(&writable(rt, &path)?, int(a, 0)?)),
             "copy" | "move" | "rename" => transfer(rt, &with(a), self.folder, low != "copy")?,
             "delete" if self.folder => delete_folder(rt, &path, yes(a, 0, false)?)?,
-            "compare" | "delete" | "opentextfile" | "readwholetextfile" | "writetotextfile" | "setcreationtime" | "setlastaccesstime" | "setlastwritetime" | "setfileattributes" if !self.folder =>
+            "versioninfo" if !self.folder => crate::binary::version(&self.path),
+            "certificateinfo" if !self.folder => crate::binary::certificate(&self.path),
+            "compare" | "delete" | "opentextfile" | "openbinaryfile" | "readwholetextfile" | "writetotextfile" | "setcreationtime" | "setlastaccesstime" | "setlastwritetime" | "setfileattributes" if !self.folder =>
                 file(rt, &low, &with(a)).unwrap_or_else(|| fail(format!("a file has no '{name}'")))?,
             _ => return fail(format!("{} has no '{name}'", if self.folder { "a folder" } else { "a file" })),
         })
@@ -528,6 +540,7 @@ pub fn file(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
                 let own = writable(rt, &path)?;
                 Value::Bool(!own.exists() || std::fs::remove_file(own).is_ok())
             }
+            "openbinaryfile" => crate::binary::open(rt, &path, a.get(1).map_or(Ok(11), Value::to_int)?, yes(a, 2, false)?)?,
             "opentextfile" => open_text(rt, &path, a.get(1).map_or(Ok(11), Value::to_int)?, a.get(2).map_or(Ok(UTF8), Value::to_int)?, yes(a, 3, false)?)?,
             "readwholetextfile" => Value::str(read_as(&readable(rt, &path), a.get(1).map_or(Ok(UTF8), Value::to_int)?)?),
             "writetotextfile" => {
@@ -575,6 +588,26 @@ pub fn file_system(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> 
             "faarchive" => Value::Int(32),
             "fanormal" => Value::Int(128),
             "fatemporary" => Value::Int(256),
+            "fadirectory" => Value::Int(16),
+            "fadevice" => Value::Int(64),
+            "fasparsefile" => Value::Int(512),
+            "fareparsepoint" => Value::Int(1024),
+            "facompressed" => Value::Int(2048),
+            "faencrypted" => Value::Int(16384),
+            "favirtual" => Value::Int(65536),
+            // The number of the error of Windows, or 0. It is not kept for the next time that somebody signs in unless it is said so.
+            "mapnetworkdrive" => {
+                if rt.config.settings.away.network {
+                    return fail("MapNetworkDrive: the tests must not reach other computers");
+                }
+                let wide = |t: String| HSTRING::from(t);
+                let (local, remote, user, password) = (wide(path.clone()), wide(text(a, 1)), a.get(2).filter(|v| !v.is_empty()).map(|v| wide(v.text())), a.get(3).filter(|v| !v.is_empty()).map(|v| wide(v.text())));
+                let of = |t: &HSTRING| windows::core::PWSTR(t.as_ptr().cast_mut());
+                let what = NETRESOURCEW { dwType: RESOURCETYPE_DISK, lpLocalName: of(&local), lpRemoteName: of(&remote), ..Default::default() };
+                let or_null = |t: &Option<HSTRING>| t.as_ref().map_or(windows::core::PCWSTR::null(), |t| windows::core::PCWSTR(t.as_ptr()));
+                Value::Int(unsafe { WNetAddConnection2W(&what, or_null(&password), or_null(&user), if yes(a, 4, false)? { CONNECT_UPDATE_PROFILE } else { NET_CONNECT_FLAGS(0) }) }.0.into())
+            }
+            "disconnectnetworkdrive" => Value::Int(unsafe { WNetCancelConnection2W(&HSTRING::from(&path), if yes(a, 2, false)? { CONNECT_UPDATE_PROFILE } else { NET_CONNECT_FLAGS(0) }, yes(a, 1, false)?) }.0.into()),
             "faoffline" => Value::Int(4096),
             "fanotcontentindexed" => Value::Int(8192),
             "fattrset" => Value::Int(0),
@@ -661,11 +694,30 @@ pub fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<
                 let v: u64 = v.to_string().parse().unwrap_or(0);
                 Value::Int((v >> if name.contains("major") { 48 } else if name.contains("minor") { 32 } else { 16 } & 0xffff) as i64)
             }
+            ("aqenvironment", "getwinadditionalinfo") => Value::str(""),
+            // Those of TestComplete, that are not here.
+            ("aqenvironment", "isplugininstalled" | "isscriptextensioninstalled") => Value::Bool(false),
+            ("aqenvironment", "getlocaleinfo") => match locale(int(a, 0)?, int(a, 1)?) {
+                Some(t) => Value::str(t),
+                None => return fail("The requested information about the locale cannot be obtained."),
+            },
+            // `LOCALE_SLANGUAGE` of the one of the system.
+            ("aqenvironment", "languagefornonunicodeprograms") => Value::str(locale(unsafe { windows::Win32::Globalization::GetSystemDefaultLCID() }.into(), 2).unwrap_or_default()),
             ("aqutils", "isvalidident") => {
                 let t = text(a, 0);
                 Value::Bool(!t.is_empty() && !t.starts_with(|c: char| c.is_ascii_digit()) && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
             }
             ("aqutils", "syserrormessage") => Value::str(windows::core::HRESULT::from_win32(int(a, 0)? as u32).message().trim_end()),
+            ("aqutils", "win32check") => if arg(a, 0).truthy()? { Value::Bool(true) } else { return fail("A call to an OS function failed.") },
+            // By its name or by its number. TestComplete looks among those of 32 bits unless it is said so.
+            ("aqutils", "getcomserverpath") => {
+                let name = text(a, 0);
+                let base = if yes(a, 1, false)? { "CLSID" } else { "WOW6432Node\\CLSID" };
+                let read = |key: String| crate::machine::class_value(&key);
+                let id = if name.starts_with('{') { Some(name) } else { read(format!("{name}\\CLSID")) };
+                let found = id.and_then(|id| read(format!("{base}\\{id}\\InprocServer32")).or_else(|| read(format!("{base}\\{id}\\LocalServer32"))));
+                Value::str(found.unwrap_or_default())
+            }
             // Nobody is listening.
             ("aqutils", "beep") => Value::Empty,
             ("aqperformance", "start") => {
@@ -702,6 +754,13 @@ pub fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<
         })
     };
     known(run())
+}
+
+/// What Windows knows of a language and its country, by the numbers of both.
+fn locale(which: i64, what: i64) -> Option<String> {
+    let mut out = [0u16; 512];
+    let n = unsafe { windows::Win32::Globalization::GetLocaleInfoW(u32::try_from(which).ok()?, u32::try_from(what).ok()?, Some(&mut out)) };
+    (n > 0).then(|| String::from_utf16_lossy(&out[..n as usize]).trim_end_matches('\0').to_string())
 }
 
 struct TestCase(String);
@@ -741,11 +800,23 @@ pub fn object(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
                 Value::Empty => 0, Value::Null => 1, Value::Int(n) if i32::try_from(n).is_ok() => 3, Value::Int(_) => 20, Value::Float(_) => 5, Value::Date(_) => 7, Value::Str(_) => 8, Value::Obj(_) => 9,
                 Value::Bool(_) => 11, Value::List(_) => 0x200c,
             }),
-            _ => return Err(Flow::Continue),
+            // None of the objects of here has any: `Events` answers those of a test.
+            "getevents" => items(vec![]),
+            "raiseevent" => Value::Bool(false),
+            _ => match VARIANTS.iter().find(|v| v.0 == name) {
+                Some(v) => Value::Int(v.1),
+                None => return Err(Flow::Continue),
+            },
         })
     };
     known(run())
 }
+
+/// `aqObject.varInteger` and the like: the kinds of values of Windows.
+const VARIANTS: [(&str, i64); 21] = [
+    ("varempty", 0), ("varnull", 1), ("varsmallint", 2), ("varinteger", 3), ("varsingle", 4), ("vardouble", 5), ("varcurrency", 6), ("vardate", 7), ("varolestr", 8), ("vardispatch", 9), ("varerror", 10), ("varboolean", 11),
+    ("varvariant", 12), ("varunknown", 13), ("varshortint", 16), ("varbyte", 17), ("varword", 18), ("varlongword", 19), ("varint64", 20), ("vararray", 8192), ("varbyref", 16384),
+];
 
 #[cfg(test)]
 mod tests {

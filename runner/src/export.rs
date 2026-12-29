@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 use std::path::{Path, PathBuf};
 
 /// The endings that can be asked for.
-pub const KINDS: [&str; 6] = ["html", "mht", "htmlx", "tclogx", "xml", "txt"];
+pub const KINDS: [&str; 7] = ["html", "pdf", "mht", "htmlx", "tclogx", "xml", "txt"];
 
 /// A page, `index.htm`, and the files that it needs.
 type Files = Vec<(String, Vec<u8>)>;
@@ -110,6 +110,57 @@ fn single(files: &Files) -> String {
     out
 }
 
+/// The page to be printed: nothing can be unfolded nor chosen there, so all the tests go one after another, with all that they have.
+fn for_paper(page: &str) -> String {
+    let open = regex::Regex::new(r##"<details( class="[^"]*")?>"##).unwrap().replace_all(page, "<details open$1>").replace(" loading=\"lazy\"", "");
+    let style = "<style>@page{size:A4;margin:12mm}header{position:static!important}nav,.tree,.tabs,.pick{display:none!important}.summary,.details,.log{display:block!important}.summary,.logs{padding:0!important;max-width:none!important}\
+        .details{break-before:page}.log{margin:0 0 9mm}.log h2,.log>p,.h{break-after:avoid}.list tr,.r,.more img{break-inside:avoid}.more img{max-height:230mm}.rows details>summary .m::before,.leaf .m::before{content:''!important}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head>";
+    open.replacen("</head>", style, 1)
+}
+
+/// The browser that Windows has, or the one that there is.
+fn browser() -> Option<PathBuf> {
+    let homes = ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"].into_iter().filter_map(std::env::var_os).map(PathBuf::from).collect::<Vec<_>>();
+    ["Microsoft\\Edge\\Application\\msedge.exe", "Google\\Chrome\\Application\\chrome.exe"].iter().flat_map(|b| homes.iter().map(move |h| h.join(b))).find(|f| f.is_file())
+}
+
+/// A page in PDF. Edge does it, without a window and with settings of its own: the one that somebody has open is not touched.
+fn printed(page: &str, file: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let browser = browser().ok_or("to export to PDF, Microsoft Edge or Google Chrome is needed")?;
+    let home = std::env::temp_dir().join(format!("openguitest-pdf-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+    let wrong = |e: std::io::Error| format!("{}: {e}", home.display());
+    std::fs::create_dir_all(&home).map_err(wrong)?;
+    let (from, made) = (home.join("page.html"), home.join("page.pdf"));
+    let done = std::fs::write(&from, page).map_err(wrong).and_then(|()| {
+        let address = format!("file:///{}", from.display().to_string().replace('\\', "/").replace('%', "%25").replace(' ', "%20").replace('#', "%23"));
+        let mut child = std::process::Command::new(&browser).args(["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--no-pdf-header-footer"])
+            .arg(format!("--user-data-dir={}", home.join("browser").display())).arg(format!("--print-to-pdf={}", made.display())).arg(address)
+            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).creation_flags(0x0800_0000).spawn().map_err(|e| format!("{}: {e}", browser.display()))?;
+        // A long log takes its time.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while child.try_wait().map_err(wrong)?.is_none() {
+            if std::time::Instant::now() > until {
+                let _ = child.kill();
+                return Err(format!("{} did not end: the PDF has not been made", browser.display()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        match std::fs::read(&made) {
+            Ok(data) if data.starts_with(b"%PDF") => std::fs::write(file, data).map_err(|e| format!("{}: {e}", file.display())),
+            _ => Err(format!("{} did not make the PDF", browser.display())),
+        }
+    });
+    // The browser may still be letting go of its files.
+    for _ in 0..20 {
+        if std::fs::remove_dir_all(&home).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    done
+}
+
 /// What TestComplete has of a run, without what is only of this program.
 fn of_testcomplete(folder: &Path) -> Files {
     const OWN: [&str; 4] = ["report.html", "report.css", "junit.xml", "log.txt"];
@@ -129,6 +180,7 @@ pub fn export(folder: &Path, file: &Path, messages: &str) -> Result<(), String> 
     let kind = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     let data = match kind.as_str() {
         "html" | "htm" => single(&page(folder, &given)?).into_bytes(),
+        "pdf" => return printed(&for_paper(&single(&page(folder, &given)?)), file),
         "mht" => report::web_archive(&page(folder, &given)?).into_bytes(),
         "htmlx" => tclog::zip(&page(folder, &given)?),
         "tclogx" => match of_testcomplete(folder) {
@@ -175,6 +227,28 @@ mod tests {
             at += 30 + name + more + size;
         }
         out
+    }
+
+    /// On paper nothing is folded nor waits to be chosen.
+    #[test]
+    fn a_page_is_made_ready_for_paper() {
+        let page = for_paper("<head></head><details class=\"general\"><details><details open><img src=\"a\" loading=\"lazy\">");
+        assert!(page.contains("<details open class=\"general\"><details open><details open><img src=\"a\">") && page.contains("@page") && page.matches("</head>").count() == 1, "{page}");
+    }
+
+    /// With the browser of this computer.
+    #[test]
+    #[ignore = "opens a browser without a window"]
+    fn a_run_is_exported_to_pdf() {
+        let home = home("pdf");
+        let messages = r#"{"title":"S","tests":[{"project":"P","name":"One","begun":"24/12/2026 10:00:00","seconds":1,"entries":[{"level":"Folder","text":"closed","depth":0,"at":0},{"level":"Message","text":"what is inside","depth":1,"at":0}]},{"project":"P","name":"Two","begun":"24/12/2026 10:00:01","seconds":1,"entries":[{"level":"Error","text":"it went wrong","depth":0,"at":0}]}]}"#;
+        let file = home.join("a b#.pdf");
+        export(&home.join("run"), &file, messages).unwrap();
+        let text = openguitest_formats::pdf::Pdf::open(&file).unwrap().content().entries.iter().map(|e| e.text.clone()).collect::<Vec<_>>().join(" ");
+        for wanted in ["One", "Two", "what is inside", "it went wrong"] {
+            assert!(text.contains(wanted), "{wanted}: {text}");
+        }
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     /// What a run left is taken as it is, and the page has everything inside.

@@ -19,7 +19,13 @@ pub(crate) fn put(doc: &Doc, lines: &Lines, list: Node, index: usize, fragment: 
         let at = elements(list).nth(index).map_or_else(|| lines.closing(list), |n| lines.of(n).start);
         return vec![Edit { range: at..at, text }];
     }
-    let close = list.range().end + lines.offset - " />".len();
+    // `<children />`, as TestComplete leaves an empty one, or with both tags.
+    let own = list.range().start + lines.offset..list.range().end + lines.offset;
+    let written = &doc.text()[own.clone()];
+    let close = match written.strip_suffix("/>") {
+        Some(open) => own.start + open.trim_end().len(),
+        None => own.start + written.find('>').unwrap_or(0),
+    };
     let closing = indented(&format!("</{}>", list.tag_name().name()), depth, end);
     vec![Edit { range: close..lines.of(list).end, text: format!(">{end}{text}{closing}") }]
 }
@@ -352,6 +358,18 @@ pub fn valid_name<'a>(what: &str, name: &'a str) -> P<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An empty list can be written in several ways, and with something in it all of them are the same.
+    #[test]
+    fn the_first_one_of_a_list_is_added() {
+        for empty in ["<children />", "<children/>", "<children></children>", "<children>\r\n\t</children>"] {
+            let mut d = Doc::create(Path::new("L.tcXmls"));
+            d.apply(vec![Edit { range: 0..0, text: format!("<Root>\r\n\t{empty}\r\n</Root>\r\n") }]).unwrap();
+            let edits = crate::regions::add(&d, "A", "A.x", "{1}").unwrap();
+            d.apply(edits).unwrap();
+            assert_eq!(d.text(), "<Root>\r\n\t<children>\r\n\t\t<child name=\"A\" key=\"{1}\" path=\"A.x\" />\r\n\t</children>\r\n</Root>\r\n", "{empty}");
+        }
+    }
 
     #[test]
     fn ways_between_files() {

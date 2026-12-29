@@ -53,7 +53,9 @@ What can be typed at a place of a script: names of the map, routines, things of 
 - `struct Names`: What there is in the project, for all its scripts.
 - `struct Own`: What a test has, for the code of its steps.
 - `struct Offers`: What can go at a place, and where the word that is being typed begins: it is what an offer replaces.
-- `fn at(names: &Names, unit: &str, text: &str, at: usize, asked: bool) -> Option<Offers>`: `asked`: also without having typed anything, and what has the word in the middle. Without it, a word that is already whole offers nothing.
+- `fn control_at(names: &Names, path: &Path, text: &str, at: usize) -> Option<String>`: The control of the map whose members would go at a place of a script: `Aliases.APP.Form` in `Aliases.APP.Form.Cl`, or in `x.` when it was given that.
+- `fn at(names: &Names, unit: &str, text: &str, at: usize, asked: bool) -> Option<Offers>`: A script of DelphiScript, or the code of a step.
+- `fn at_in(names: &Names, path: &Path, unit: &str, text: &str, at: usize, asked: bool) -> Option<Offers>`: `path` says the language. `asked`: also without having typed anything, and what has the word in the middle. Without it, a word that is already whole offers nothing.
 
 ## create.rs
 
@@ -312,6 +314,10 @@ The scripts that are not of DelphiScript: what language they have and their rout
 - `enum Language`
 - `struct Foreign`: The code of a unit of another language.
 
+**`Foreign`**
+
+- `fn absent(&self) -> Vec<(usize, String)>`: What it uses of TestComplete that is not here, and in which line.
+
 **`Language`**
 
 - `fn of(path: &Path) -> Option<Language>`: That of a file, by its extension. Nothing is DelphiScript, or one that is not known.
@@ -332,7 +338,10 @@ The scripts that are not of DelphiScript: what language they have and their rout
 - `fn places(path: &Path, text: &str) -> Vec<Place>`: Where the routines of a script of another language are.
 - `fn bare(language: Language, text: &str) -> String`: The code with spaces where there are texts and comments, and the same lines.
 - `fn texts(language: Language, text: &str) -> Vec<(Range<usize>, Piece)>`: Where the texts and the comments are.
+- `fn functions_of(language: Language) -> &'static str`
+- `fn keywords(language: Language) -> impl Iterator<Item = &'static str>`
 - `fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)>`: The coloured pieces of a script, in the language that its file says.
+- `fn absent(path: &Path, text: &str) -> Vec<(usize, String)>`: What a script uses of TestComplete that is not here: its line, and `OCR` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point, not after another one, and not something that the script calls so.
 - `fn is_script(path: &Path) -> bool`: Whether a file is a script, of any language.
 - `fn is_name(c: char) -> bool`
 - `fn quoted(language: Option<Language>, text: &str) -> String`: A text as code of a language; without one, of DelphiScript.
@@ -420,6 +429,7 @@ editor what can be typed.
 
 - `const HELPERS: &[(&str, &str)]`: The helpers whose members are all known here.
 - `const OBJECTS: &[(&str, &str)]`: The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
+- `const ABSENT: [&str; 14]`: The objects of TestComplete that are not here at all.
 - `const VARIABLES: &str`: Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
 - `const CONTROLS: &[(&str, &str)]`: What TestComplete adds to each class of controls. Values are read with "get".
 - `const CLASSES: &[(&[&str], &[&str], &str)]`: The classes of `CONTROLS` that go with a class of a program, by a part of its name, and what Delphi has in them. The first line that fits. A program may have classes of its own: when none fits, nothing is known.
@@ -749,6 +759,7 @@ Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind ea
 - `fn project_key(suite: &Path, project: &Path) -> Option<String>`: Key that other suites give to a project.
 - `fn siblings(suite: &Path) -> Vec<PathBuf>`: Suites near this one, itself included.
 - `fn suites_with(project: &Path) -> Vec<PathBuf>`: Suites that have a project, among those that are near it.
+- `fn project_with(file: &Path) -> Option<PathBuf>`: The project that has a file: a test, a script or a table. It is looked for in the folders above it, the nearest first: a project has its own ones inside.
 - `fn variables(doc: &Doc) -> Vec<Declared>`: Variables of a project or of a suite.
 - `fn items(doc: &Doc) -> Vec<TestItem>`: Entries of the list of tests of a `.mds`.
 - `fn language(doc: &Doc) -> Option<crate::languages::Language>`: The language of a project.

@@ -123,7 +123,7 @@ There are two outputs, that can be asked for together:
 - `junit.xml` also says when the run and each test began (`timestamp`), and which projects ran (`projects`, separated by `|`).
 - **That of TestExecute:** `--formats testexecute`, the files that its Jenkins plugin reads (format of version 14.10 and later). Tests that did not run appear with a warning, because that format has no such state.
   `--export-log <file>` chooses the name and, with `.mht`, leaves the page and its pictures in a single file, that a browser opens; `--no-summary` leaves the summary out of the `.htmlx` or the `.mht`, as `/NoSummary`.
-- **A run that has already ended:** `runner export <folder of the run> <file>`, in the format of the ending of the file: `.html` (a single file, with its pictures), `.mht`, `.htmlx`, `.tclogx`, `.xml` (JUnit) or `.txt`. It uses what the run left; what is missing is made by Studio, that gives it the messages (`--messages`).
+- **A run that has already ended:** `runner export <folder of the run> <file>`, in the format of the ending of the file: `.html` (a single file, with its pictures), `.pdf` (Microsoft Edge makes it, or Google Chrome), `.mht`, `.htmlx`, `.tclogx`, `.xml` (JUnit) or `.txt`. It uses what the run left; what is missing is made by Studio, that gives it the messages (`--messages`).
 - **A short summary:** `--export-summary <file>`, as `/ExportSummary`: the JUnit of TestComplete, with each project apart, its tests and their errors, and without those that did not run.
 
 The runner also accepts the command line of TestExecute, with its exit codes (0 right, 1 with warnings, 2 with errors, 3 could not run, 4 cut by `/Timeout`), and its own options can be added:

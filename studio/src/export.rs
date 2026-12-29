@@ -9,8 +9,9 @@ use std::path::Path;
 use std::process::Stdio;
 
 /// Its ending, how it is called and what it is for.
-pub const KINDS: [(&str, &str, &str); 6] = [
+pub const KINDS: [(&str, &str, &str); 7] = [
     ("html", n!("Web page"), n!("Only one file, with its pictures inside, that any browser opens")),
+    ("pdf", n!("PDF document"), n!("To print it or to send it, with all the tests one after another. Microsoft Edge makes it")),
     ("mht", n!("Web archive"), n!("Only one file, as TestComplete exports it. Edge and Word open it")),
     ("htmlx", n!("Compressed web page"), n!("A ZIP with the page and its pictures, as TestExecute exports it")),
     ("tclogx", n!("Log of TestComplete"), n!("All that TestComplete has of the run, in a file")),

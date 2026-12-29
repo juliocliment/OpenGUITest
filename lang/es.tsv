@@ -271,7 +271,8 @@ table without rows	tabla sin filas
 {}: it is empty	{}: está vacío
 {}: it has two byte order marks (BOM), and TestComplete does not read it	{}: tiene dos marcas de inicio de archivo (BOM), y TestComplete no lo lee
 Open a suite or a project	Abrir una suite o un proyecto
-TestComplete suites and projects (*.pjs, *.mds)\0*.pjs;*.mds\0	Suites y proyectos de TestComplete (*.pjs, *.mds)\0*.pjs;*.mds\0
+TestComplete suites, projects and tests (*.pjs, *.mds, *.tcKDTest)\0*.pjs;*.mds;*.tcKDTest\0	Suites, proyectos y tests de TestComplete (*.pjs, *.mds, *.tcKDTest)\0*.pjs;*.mds;*.tcKDTest\0
+No project of the folders above has {}: add it to one	Ningún proyecto de las carpetas de encima tiene {}: añádelo a uno
 Choose a program	Elegir un programa
 Programs (*.exe, *.bat, *.cmd)\0*.exe;*.bat;*.cmd\0All\0*.*\0	Programas (*.exe, *.bat, *.cmd)\0*.exe;*.bat;*.cmd\0Todos\0*.*\0
 Pictures (*.png)\0*.png\0	Imágenes (*.png)\0*.png\0
@@ -2284,3 +2285,28 @@ Of the test	Del test
    before: {}	   antes: {}
 What the last step left in the log	Lo que dejó el último paso en el registro
 What there is in the log	Lo que hay en el registro
+what has been downloaded is not right: {}	lo que se ha descargado no está bien: {}
+it was not possible to write in {}: {}	no se ha podido escribir en {}: {}
+its page does not have the program, or does not say how to check it	su página no tiene el programa, o no dice cómo comprobarlo
+what has been downloaded is not what was published: it is not used	lo que se ha descargado no es lo que se publicó: no se usa
+{} could not be changed: {}	no se ha podido cambiar {}: {}
+there is a run in progress: wait until it ends	hay una ejecución en marcha: espera a que termine
+it has been changed, but it could not be opened again: {}	se ha cambiado, pero no se ha podido volver a abrir: {}
+Downloading: {} of {} MB	Descargando: {} de {} MB
+Downloading…	Descargando…
+It is ready, and what was downloaded is what was published. Your settings stay as they are, and the suite is opened again.	Está lista, y lo descargado es lo que se publicó. Tus ajustes se quedan como están y la suite se vuelve a abrir.
+It has not been updated: {}	No se ha actualizado: {}
+Open it again now	Volver a abrir ahora
+Studio is closed and opened with the new version	Studio se cierra y se abre con la versión nueva
+Downloads it from GitHub and checks it. Nothing changes until Studio is opened again	La descarga de GitHub y la comprueba. Nada cambia hasta que Studio se vuelve a abrir
+{} of TestComplete is not here: when it is used, the test fails	{} de TestComplete no existe aquí: al usarlo, el test falla
+document	documento
+there is already a document called {new}	ya hay un documento que se llama {new}
+it has to be another .{}: to compare with another kind of file, add it to the list	tiene que ser otro .{}: para comparar con otra clase de archivo, añádelo a la lista
+it is the same file	es el mismo archivo
+{} has changes: save them first	{} tiene cambios: guárdalos antes
+Put another file in its place…	Cambiarlo por otro archivo…
+The file that takes its place	El archivo que lo sustituye
+{} has the new file. The old one is in the Recycle Bin	{} tiene el archivo nuevo. El anterior está en la papelera
+PDF document	Documento PDF
+To print it or to send it, with all the tests one after another. Microsoft Edge makes it	Para imprimirlo o enviarlo, con todos los tests seguidos. Lo hace Microsoft Edge

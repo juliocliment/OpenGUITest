@@ -129,7 +129,7 @@ pub fn given(rt: &Runtime, v: &Value) -> Res<Option<Rc<Picture>>> {
         return app::seen(rt, o).map(|p| Some(Rc::new(p)));
     }
     let name = v.text();
-    let file = rt.project.pictures.get(&name.to_lowercase()).cloned().unwrap_or_else(|| readable(rt, &name));
+    let file = rt.kept(&name).unwrap_or_else(|| readable(rt, &name));
     if !file.is_file() {
         return Ok(None);
     }

@@ -255,7 +255,13 @@ pub fn ddt(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
             let path = readable(rt, &arg(a, 0).text());
             add(openguitest_formats::xml::read_text(&path).map(|t| table_of_csv(&t)))
         }
-        "adodriver" => fail("DDT.ADODriver is not implemented"),
+        "adodriver" => crate::com::rows(rt, &arg(a, 0).text(), &arg(a, 1).text(), true).and_then(|(columns, rows)| add(Ok(Rows { columns, rows }))),
+        // One that is not there is an object without anything.
+        "driverbyname" => {
+            let name = arg(a, 0).text();
+            let found = rt.drivers.borrow().iter().find(|d| d.name.eq_ignore_ascii_case(&name)).cloned();
+            Ok(found.map_or_else(|| Value::obj(crate::absent::Absent(format!("DDT.DriverByName(\"{name}\")"))), |d| Value::obj(Handle(d))))
+        }
         "currentdriver" => match rt.drivers.borrow().last() {
             Some(d) => Ok(Value::obj(Handle(d.clone()))),
             None => fail("DDT has no open data source"),

@@ -78,7 +78,14 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
                 keywords += 1;
                 c.keyword(k);
             }
-            for u in p.units.values() {
+            for (key, u) in &p.units {
+                // Of the other languages only their engine knows the code, but not what is of TestComplete.
+                if let Some(f) = &u.foreign {
+                    let name = u.routines.first().map_or(key.clone(), |r| r.unit.to_string());
+                    for (line, what) in f.absent() {
+                        *c.out.later.entry(format!("{what}  [{name}, line {line}]")).or_default() += 1;
+                    }
+                }
                 for r in &u.routines {
                     routines += 1;
                     c.routine(r);

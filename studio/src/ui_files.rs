@@ -50,6 +50,7 @@ impl Studio {
         // One of them, with what it has; or all of them, to see who uses each one.
         let only = self.stored_at.filter(|s| (s.0, s.1) == (p, e) && s.2 < all.len()).map(|s| s.2);
         let (mut add, mut remove, mut go, mut change, mut ignore) = (false, None, None, None, None);
+        let mut replace: Option<usize> = None;
         if only.is_some() {
             if ui.add(theme::button(icon::LEFT, t!("All of them"))).clicked() {
                 self.stored_at = None;
@@ -79,11 +80,7 @@ impl Studio {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         ui.label(theme::symbol(if there { icon::PAGE } else { icon::WARNING }, 14.0, if there { look().accent } else { look().warn }));
-                        if xml {
-                            ui.label(RichText::new(name).font(FontId::new(14.0, theme::bold())).color(look().strong));
-                        } else {
-                            self.input(ui, &Place::App(list.clone(), i, regions::NAME), 320.0);
-                        }
+                        self.input(ui, &Place::App(list.clone(), i, regions::NAME), 320.0);
                         if only.is_none() && theme::tool(ui, icon::LOOK, t!("See what it has"), "", there) {
                             see = Some(i);
                         }
@@ -92,6 +89,9 @@ impl Studio {
                         }
                         if theme::tool(ui, icon::FOLDER, t!("See the folder"), "", there) {
                             run_ui::show_in_folder(file);
+                        }
+                        if theme::tool(ui, icon::REPEAT, t!("Put another file in its place…"), "", true) {
+                            replace = Some(i);
                         }
                         if !locked && theme::tool(ui, icon::DELETE, t!("Remove it from the list"), "", true) {
                             remove = Some(i);
@@ -160,7 +160,7 @@ impl Studio {
         if let Some(i) = see {
             self.see_stored(p, e, i);
         }
-        if !(add || add_pdf || ignore.is_some() || remove.is_some() || go.is_some() || change.is_some()) || !self.set_aside() {
+        if !(add || add_pdf || replace.is_some() || ignore.is_some() || remove.is_some() || go.is_some() || change.is_some()) || !self.set_aside() {
             return;
         }
         self.message = None;
@@ -168,6 +168,12 @@ impl Studio {
             self.session.set_xml_option(&checkpoint, option, on)
         } else if let Some((file, n, on)) = ignore {
             self.session.ignore_text(&file, n, on)
+        } else if let Some(i) = replace {
+            let ending = if xml { "xml".into() } else { all[i].1.extension().map_or("*".into(), |e| e.to_string_lossy().into_owned()) };
+            match files::choose_existing(t!("The file that takes its place"), &[(&ending.to_uppercase(), &ending)], self.session.home().as_deref()).into_iter().next() {
+                Some(f) => self.session.replace_stored(&list, i, &f).map(|()| self.message = Some((true, tf!("{} has the new file. The old one is in the Recycle Bin", all[i].0)))),
+                None => Ok(()),
+            }
         } else if add_pdf {
             match files::choose_pdf(t!("PDF whose text is right"), self.session.home().as_deref()) {
                 Some(f) => self.session.add_pdf(p, &f).map(|(_, name)| self.message = Some((true, tf!("{name} added. The list has to be saved"; name = name)))),

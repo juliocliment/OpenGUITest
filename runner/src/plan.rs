@@ -49,6 +49,25 @@ impl Object for Items {
     }
 }
 
+/// `Project.Logs`: in a run that nobody watches it has none, also in TestComplete.
+pub struct Logs;
+
+impl Object for Logs {
+    fn describe(&self) -> String {
+        "Project.Logs".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        match name.to_ascii_lowercase().as_str() {
+            "logitemscount" => Ok(Value::Int(0)),
+            "logitem" => fail("there are no logs"),
+            _ => fail(format!("{} has no '{name}'", self.describe())),
+        }
+    }
+}
+
 struct Item(Vec<usize>);
 
 impl Object for Item {

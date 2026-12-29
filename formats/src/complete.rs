@@ -1,10 +1,12 @@
 //! What can be typed at a place of a script: names of the map, routines, things of the project and what TestComplete has.
 
+use crate::languages::{self, Language};
 use crate::members;
 use crate::namemap::Map;
 use crate::script::{self, Piece};
 use crate::syntax::{Routine, Unit};
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -49,6 +51,8 @@ pub struct Names {
     pub suite_variables: Vec<String>,
     /// The test whose code is being written.
     pub own: Option<Own>,
+    /// What the open program has said that its controls have, by their alias in lower case. It goes before what their class seems to have.
+    pub live: HashMap<String, Vec<Offer>>,
 }
 
 /// What a test has, for the code of its steps.
@@ -77,13 +81,33 @@ fn signed(r: &Routine) -> String {
     r.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-/// `asked`: also without having typed anything, and what has the word in the middle. Without it, a word that is already whole offers nothing.
+/// The control of the map whose members would go at a place of a script: `Aliases.APP.Form` in `Aliases.APP.Form.Cl`, or in `x.` when it was given that.
+pub fn control_at(names: &Names, path: &Path, text: &str, at: usize) -> Option<String> {
+    let all = languages::pieces(path, text);
+    let before: Vec<_> = all.iter().filter(|(r, p)| r.start < at && *p != Piece::Comment).collect();
+    let mut end = before.len();
+    if before.last().is_some_and(|(r, p)| r.end >= at && matches!(p, Piece::Name | Piece::Keyword)) {
+        end -= 1;
+    }
+    let point = end.checked_sub(1).filter(|p| &text[before[*p].0.clone()] == ".")?;
+    let chain = followed(names, Language::of(path), chain(text, &before, point)?, path, text, before[point].0.start);
+    let alias = chain.join(".");
+    (chain.len() > 1 && chain[0] == "aliases").then(|| names.map.objects.iter().find(|o| o.alias.eq_ignore_ascii_case(&alias)).map(|o| o.alias.clone()))?
+}
+
+/// A script of DelphiScript, or the code of a step.
 pub fn at(names: &Names, unit: &str, text: &str, at: usize, asked: bool) -> Option<Offers> {
-    let all = script::pieces(text);
+    at_in(names, Path::new(""), unit, text, at, asked)
+}
+
+/// `path` says the language. `asked`: also without having typed anything, and what has the word in the middle. Without it, a word that is already whole offers nothing.
+pub fn at_in(names: &Names, path: &Path, unit: &str, text: &str, at: usize, asked: bool) -> Option<Offers> {
+    let language = Language::of(path);
+    let all = languages::pieces(path, text);
     let before: Vec<_> = all.iter().filter(|(r, p)| r.start < at && *p != Piece::Comment).collect();
     // Inside a comment or a text. An open one goes to the end of its line.
-    if all.iter().any(|(r, p)| matches!(p, Piece::Comment | Piece::Text) && r.start < at && (at < r.end || at == r.end && open(&text[r.clone()], *p))) {
-        return None;
+    if all.iter().any(|(r, p)| matches!(p, Piece::Comment | Piece::Text) && r.start < at && (at < r.end || at == r.end && open(language, &text[r.clone()], *p))) {
+        return units_named(names, language, unit, text, at);
     }
     let word = |i: usize| before.get(i).map_or("", |(r, _)| &text[r.start..r.end.min(at)]);
     let mut end = before.len();
@@ -98,14 +122,18 @@ pub fn at(names: &Names, unit: &str, text: &str, at: usize, asked: bool) -> Opti
     let start = text[typed..at].to_lowercase();
     let last = if end > 0 { word(end - 1) } else { "" };
     let mut list: Vec<Offer> = if last == "." {
-        members_of(names, &followed(names, chain(text, &before, end - 1)?, text, before[end - 1].0.start), asked)
+        members_of(names, &followed(names, language, chain(text, &before, end - 1)?, path, text, before[end - 1].0.start), asked)
     } else {
-        if start.chars().count() < 2 && !asked || ["procedure", "function"].iter().any(|k| last.eq_ignore_ascii_case(k)) {
+        if start.chars().count() < 2 && !asked || ["procedure", "function", "def", "sub", "class", "dim", "let"].iter().any(|k| last.eq_ignore_ascii_case(k)) {
             return None;
         }
         // The last word that says where it is: `uses A, B`.
-        let uses = (0..end).rev().map(word).take_while(|w| *w != ";").any(|w| w.eq_ignore_ascii_case("uses"));
-        if uses { names.scripts.iter().filter(|s| !s.eq_ignore_ascii_case(unit)).map(|s| offer(s, Kind::Unit)).collect() } else { alone(names, unit, text, at) }
+        let uses = match language {
+            None => (0..end).rev().map(word).take_while(|w| *w != ";").any(|w| w.eq_ignore_ascii_case("uses")),
+            Some(Language::Python) => ["import", "from"].contains(&text[..typed].rsplit('\n').next().unwrap_or("").split_whitespace().next().unwrap_or("")) && ["import", "from", ","].contains(&last),
+            _ => false,
+        };
+        if uses { names.scripts.iter().filter(|s| !s.eq_ignore_ascii_case(unit)).map(|s| offer(s, Kind::Unit)).collect() } else { match language { None => alone(names, unit, text, at), Some(l) => alone_in(names, l, path, unit, text, at) } }
     };
     if !asked && list.iter().any(|o| o.name.eq_ignore_ascii_case(&start)) {
         return None;
@@ -123,11 +151,28 @@ pub fn at(names: &Names, unit: &str, text: &str, at: usize, asked: bool) -> Opti
 }
 
 /// Whether what is typed after a comment or a text would still be in it.
-fn open(piece: &str, kind: Piece) -> bool {
+fn open(language: Option<Language>, piece: &str, kind: Piece) -> bool {
+    let whole = |mark: &str| piece.len() >= 2 * mark.len() && piece.ends_with(mark);
     match kind {
+        Piece::Comment if language.is_some() => !(piece.starts_with("/*") && piece.len() > 3 && piece.ends_with("*/")),
+        _ if language.is_some() => {
+            let three = piece.get(..3).filter(|m| ["\"\"\"", "'''"].contains(m));
+            !whole(three.unwrap_or(piece.get(..1).unwrap_or("")))
+        }
         Piece::Comment => piece.starts_with("//") || piece.starts_with('{') && !piece.ends_with('}') || piece.starts_with("(*") && !piece.ends_with("*)"),
         _ => piece.starts_with(['\'', '"']) && (piece.len() == 1 || !piece.ends_with(&piece[..1])),
     }
+}
+
+/// After `//USEUNIT` or `'USEUNIT`, that are comments, the scripts.
+fn units_named(names: &Names, language: Option<Language>, unit: &str, text: &str, at: usize) -> Option<Offers> {
+    let mark = match language? { Language::VBScript => "'", Language::Python => return None, _ => "//" };
+    let line = text[..at].rsplit('\n').next()?;
+    let rest = line.strip_prefix(mark)?.trim_start();
+    let typed = rest.get(..7).filter(|w| w.eq_ignore_ascii_case("USEUNIT")).map(|_| &rest[7..]).filter(|r| r.starts_with(' '))?.trim_start();
+    let low = typed.to_lowercase();
+    let list: Vec<Offer> = names.scripts.iter().filter(|s| !s.eq_ignore_ascii_case(unit) && s.to_lowercase().starts_with(&low) && !s.eq_ignore_ascii_case(typed)).map(|s| offer(s, Kind::Unit)).collect();
+    (!list.is_empty()).then_some(Offers { from: at - typed.len(), list })
 }
 
 /// The names before a point, in lower case: of `Project.Variables.`, both. What is in brackets does not count. Nothing when it does not begin with a name.
@@ -162,11 +207,19 @@ fn chain(text: &str, before: &[&(std::ops::Range<usize>, Piece)], mut point: usi
 }
 
 /// What a variable stands for, when it was given an object by its name: with `x := Aliases.APP.Form;`, that form for `x`.
-fn followed(names: &Names, mut chain: Vec<String>, text: &str, at: usize) -> Vec<String> {
-    let start = script::routines(text).iter().rev().find(|r| r.range.start < at).map_or(0, |r| r.range.start);
+fn followed(names: &Names, language: Option<Language>, mut chain: Vec<String>, path: &Path, text: &str, at: usize) -> Vec<String> {
+    let start = routines(path, text).iter().rev().find(|r| r.range.start < at).map_or(0, |r| r.range.start);
     let code = &text[start..at];
-    let all: Vec<_> = script::pieces(code).into_iter().filter(|p| p.1 != Piece::Comment).collect();
+    let all: Vec<_> = languages::pieces(path, code).into_iter().filter(|p| p.1 != Piece::Comment).collect();
     let word = |i: usize| all.get(i).map_or("", |p| &code[p.0.clone()]);
+    // `:=` are two pieces; in the others there is only one, that is not the first one of `==`.
+    let sign = if language.is_none() { 2 } else { 1 };
+    let given_at = |i: usize| if language.is_none() { word(i + 1) == ":" && word(i + 2) == "=" } else { word(i + 1) == "=" && word(i + 2) != "=" };
+    // In the others, a statement ends with its line too.
+    let ends = |i: usize| match language {
+        None => word(i) == ";" || word(i).eq_ignore_ascii_case("end") || word(i).eq_ignore_ascii_case("else"),
+        Some(_) => i >= all.len() || word(i) == ";" || code[all[i - 1].0.end..all[i].0.start].contains('\n'),
+    };
     let mut until = all.len();
     // One may be given another one.
     for _ in 0..5 {
@@ -175,18 +228,18 @@ fn followed(names: &Names, mut chain: Vec<String>, text: &str, at: usize) -> Vec
             break;
         }
         // The last time that it was given something, whole.
-        let Some(i) = (0..until).rev().find(|&i| word(i).eq_ignore_ascii_case(first) && word(i + 1) == ":" && word(i + 2) == "=" && (i == 0 || word(i - 1) != ".")) else { break };
+        let Some(i) = (0..until).rev().find(|&i| word(i).eq_ignore_ascii_case(first) && given_at(i) && (i == 0 || word(i - 1) != ".")) else { break };
         let mut given = Vec::new();
-        let mut j = i + 3;
+        let mut j = i + 1 + sign;
         while all.get(j).is_some_and(|p| p.1 == Piece::Name) {
             given.push(word(j).to_lowercase());
-            if word(j + 1) != "." {
+            if word(j + 1) != "." || ends(j + 1) {
                 break;
             }
             j += 2;
         }
         // Something else follows: it is what a call gives, or a sum.
-        if given.is_empty() || !(word(j + 1) == ";" || word(j + 1).eq_ignore_ascii_case("end") || word(j + 1).eq_ignore_ascii_case("else")) {
+        if given.is_empty() || !ends(j + 1) {
             break;
         }
         given.extend(chain.drain(1..));
@@ -207,6 +260,11 @@ fn members_of(names: &Names, chain: &[String], asked: bool) -> Vec<Offer> {
         let head = format!("{alias}.");
         let mut out: Vec<Offer> = names.map.objects.iter().filter(|o| o.depth + 2 == chain.len() + 1 && o.alias.to_lowercase().starts_with(&head))
             .map(|o| offer(o.alias.rsplit('.').next().unwrap_or(""), Kind::Control)).collect();
+        if let Some(live) = names.live.get(&alias) {
+            out.extend(live.iter().cloned());
+            out.extend(words(members::OF_CONTROLS, Kind::Member));
+            return out;
+        }
         if chain.len() > 1 {
             let class = names.map.objects.iter().find(|o| o.alias.eq_ignore_ascii_case(&alias)).and_then(|o| o.criteria.iter().find(|c| c.0 == "ClassName" || c.0 == "NativeDelphiObject.ClassName").map(|c| c.1.as_str()));
             // Asked for, all that a control may have: its class may be more than it seems.
@@ -260,7 +318,8 @@ fn exported(u: &Unit, about: &str) -> Vec<Offer> {
         _ => format!("{p} · {about}"),
     };
     let routines = u.routines.iter().map(|r| Offer { name: r.name.clone(), kind: Kind::Routine, about: told(signed(r)) });
-    routines.chain(u.globals.iter().map(|g| Offer { name: g.name.clone(), kind: Kind::Local, about: about.into() })).collect()
+    let others = u.foreign.iter().flat_map(|f| &f.names).map(|n| Offer { name: n.clone(), kind: Kind::Local, about: about.into() });
+    routines.chain(u.globals.iter().map(|g| Offer { name: g.name.clone(), kind: Kind::Local, about: about.into() })).chain(others).collect()
 }
 
 /// What is declared in a stretch of a script, that may not be right: `(a, b: string)` and `var c; d: Integer;`.
@@ -271,6 +330,36 @@ fn declared(text: &str) -> Vec<Offer> {
         let after = ["(", ",", ";", "var", "const"].iter().any(|w| word(i - 1).eq_ignore_ascii_case(w));
         all[i].1 == Piece::Name && after && [":", ",", ")", ";", "="].contains(&word(i + 1))
     }).map(|i| offer(word(i), Kind::Local)).collect()
+}
+
+fn routines(path: &Path, text: &str) -> Vec<script::Place> {
+    if Language::of(path).is_some() { languages::places(path, text) } else { script::routines(text) }
+}
+
+/// The same as `alone` in the other languages.
+fn alone_in(names: &Names, language: Language, path: &Path, unit: &str, text: &str, at: usize) -> Vec<Offer> {
+    let mut out = Vec::new();
+    let Ok(own) = languages::unit(path, unit, text) else { return out };
+    // What is given a value in its routine, or declared in it, wherever it is; and its parameters.
+    if let Some((r, place)) = own.routines.iter().zip(routines(path, text)).rev().find(|(_, p)| p.range.start < at) {
+        out.extend(r.params.iter().map(|p| offer(&p.name, Kind::Local)));
+        let code = &text[place.at.end..place.range.end];
+        let all: Vec<_> = languages::pieces(path, code).into_iter().filter(|p| p.1 != Piece::Comment).collect();
+        let word = |i: usize| all.get(i).map_or("", |p| &code[p.0.clone()]);
+        // The one that is being typed is not known yet.
+        let typing = |i: usize| all.get(i).is_some_and(|p| place.at.end + p.0.end == at);
+        out.extend((0..all.len()).filter(|&i| all[i].1 == Piece::Name && !typing(i)).filter(|&i| {
+            let before = if i == 0 { "" } else { word(i - 1) };
+            let declares = ["var", "let", "const", "dim", "redim", "for", "each", "as"].iter().any(|k| before.eq_ignore_ascii_case(k));
+            declares || before != "." && word(i + 1) == "=" && word(i + 2) != "="
+        }).map(|i| offer(word(i), Kind::Local)));
+    }
+    out.extend(exported(&own, ""));
+    out.extend(names.scripts.iter().filter(|s| !s.eq_ignore_ascii_case(unit)).map(|s| offer(s, Kind::Unit)));
+    out.extend(members::HELPERS.iter().chain(members::OBJECTS).map(|o| offer(o.0, Kind::Object)));
+    out.extend(words(languages::functions_of(language), Kind::Member));
+    out.extend(languages::keywords(language).map(|k| offer(k, Kind::Keyword)));
+    out
 }
 
 /// What can begin an expression or a statement.
@@ -360,6 +449,57 @@ mod tests {
         // Whole, there is nothing to offer unless it is asked.
         assert!(one("aqFile.Exists|").is_empty() && one("Log.Message('Aliases.|')").is_empty() && one("// Aliases.|").is_empty() && one("x := 'Aliases.|").is_empty());
         assert!(offered("procedure A; begin aqFile.size|", true) == ["GetSize"] && one("aqFile.size|").is_empty());
+    }
+
+    /// The same names, in the other languages.
+    #[test]
+    fn the_other_languages_are_completed() {
+        let names = || {
+            let map = Map::read(&Doc::open(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/Map.tcNM"))).unwrap());
+            let other = |e: &str, t: &str| languages::unit(Path::new(e), "Other", t).unwrap();
+            Names { map, scripts: vec!["Me".into(), "Other".into()], units: HashMap::from([("other".into(), other("Other.js", "var shared = 1;\nfunction Sum(a, b) {}"))]), variables: vec!["user".into()], ..Default::default() }
+        };
+        let of = |file: &str, code: &str, asked: bool| {
+            let (place, text) = (code.find('|').unwrap(), code.replace('|', ""));
+            at_in(&names(), Path::new(file), "Me", &text, place, asked).map_or(vec![], |o| o.list.into_iter().map(|o| o.name).collect::<Vec<_>>())
+        };
+        // By what follows a point, and what a variable was given. The end of a line is that of a statement.
+        for (file, code) in [("a.js", "function f() {\n  var x = Aliases.APP\n  x.Form|\n}"), ("a.sj", "function f() { x = Aliases.APP; x.Form| }"), ("a.svb", "Sub f\n  Set x = Aliases.APP\n  x.Form|\nEnd Sub"), ("a.py", "def f():\n  x = Aliases.APP\n  x.Form|")] {
+            assert_eq!(of(file, code, false), ["FormA", "FormB"], "{file}");
+            assert_eq!(of(file, &code.replace("Aliases.APP", "Aliases.APP.Find('a')"), false), [""; 0], "{file}");
+            assert_eq!(of(file, &code.replace("x.Form|", "Project.Variables.us|"), false), ["user"], "{file}");
+            // A comparison gives nothing.
+            assert!(of(file, &code.replace("x = Aliases.APP", "x == Aliases.APP"), false).is_empty(), "{file}");
+        }
+        assert_eq!(of("a.js", "function f() { Other.s| }", false), ["shared", "Sum"]);
+        // What is seen from there: its variables and its parameters, and not those of another routine.
+        let js = "var mine = 1;\nfunction f(first) { let second = 2; for (const third of []) {} | }\nfunction g(hidden) {}";
+        let one = |c: &str| of("a.js", &js.replace('|', c), false);
+        assert_eq!((one("fir|"), one("sec|"), one("thir|"), one("mi|")), (vec!["first".into()], vec!["second".into()], vec!["third".into()], vec!["mine".into()]));
+        assert!(one("hid|").is_empty() && one("'fir|'").is_empty() && one("/* fir|").is_empty() && one("newname| = 1;").is_empty());
+        assert_eq!((one("aqStr|"), one("typeo|"), one("parseF|")), (vec!["aqString".into()], vec!["typeof".into()], vec!["parseFloat".into()]));
+        assert_eq!(of("a.svb", "Function f(ByVal first)\n  Dim second\n  sec|\nEnd Function", false), ["second"]);
+        assert_eq!(of("a.py", "def f(first, second=2):\n  with open('a') as third:\n    thi|", false), ["third"]);
+        assert!(of("a.svb", "x = 1 ' Aliases.|", false).is_empty() && of("a.py", "# Aliases.|", false).is_empty() && of("a.py", "'''Aliases.|", false).is_empty());
+        // The scripts, where they are said.
+        assert_eq!((of("a.js", "//USEUNIT Ot|", false), of("a.svb", "'USEUNIT |", false), of("a.py", "import |", true), of("a.py", "from Ot|", false)), (vec!["Other".into()], vec!["Other".into()], vec!["Other".into()], vec!["Other".into()]));
+        assert!(of("a.js", "// USE Ot|", false).is_empty() && of("a.js", "function Oth|", false).is_empty());
+    }
+
+    /// What the open program has said goes before what the class seems to have.
+    #[test]
+    fn what_a_control_really_has() {
+        let map = Map::read(&Doc::open(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/Map.tcNM"))).unwrap());
+        let mut names = Names { map, ..Default::default() };
+        let code = "procedure A; begin x := aliases.app.forma; x.";
+        assert_eq!(control_at(&names, Path::new("a.sd"), code, code.len()).as_deref(), Some("Aliases.APP.FormA"));
+        assert_eq!(control_at(&names, Path::new("a.py"), "Aliases.APP.FormA.Ac", 20).as_deref(), Some("Aliases.APP.FormA"));
+        for no in ["Aliases.", "Aliases.APP.Lost.", "aqFile.", "Aliases.APP", ""] {
+            assert_eq!(control_at(&names, Path::new("a.sd"), no, no.len()), None, "{no}");
+        }
+        names.live.insert("aliases.app.forma".into(), vec![Offer { name: "FTotal".into(), kind: Kind::Member, about: "Double".into() }]);
+        let list = at(&names, "", code, code.len(), false).unwrap().list;
+        assert!(list[0].name == "Accept" && list.iter().any(|o| o.name == "FTotal" && o.about == "Double") && !list.iter().any(|o| o.name == "Caption"), "{list:?}");
     }
 
     #[test]

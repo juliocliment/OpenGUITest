@@ -316,6 +316,7 @@ impl Runtime {
         if let Some(all) = self.events.stop.take() {
             return Err(Flow::Stop { all });
         }
+        crate::timers::answer(self)?;
         let Some(due) = self.log.due() else { return if self.log.stopping() { Err(Flow::Stop { all: false }) } else { Ok(()) } };
         let (said, source) = match due {
             Due::Run => ("the run went over its longest time: it is cut here, and nothing else is run", None),
@@ -504,6 +505,7 @@ impl Runtime {
         self.events.stop.set(None);
         self.events.cut.set(false);
         crate::host::forget_stacks(self);
+        self.timers.forget();
         *self.events.item.borrow_mut() = name.into();
         self.events.cases.borrow_mut().clear();
         self.events.session.said.set(false);

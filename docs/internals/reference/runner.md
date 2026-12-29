@@ -308,9 +308,10 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 ## aq.rs
 
 Files, folders and the rest of the helpers of TestComplete whose name begins with `aq`, as its documentation says that they work. Those that
-change the computer are left out on purpose: its clock, its language, its network drives, starting it again.
+change the computer are left out on purpose: its clock, its language, starting it again.
 
 - `fn has(object: &str, member: &str) -> Option<bool>`: Whether one of those objects has a member. Nothing for the other objects.
+- `fn local_date(t: FILETIME) -> f64`: A time of Windows, in that of here, with the difference that there is today, also for one of summer: as TestComplete says it.
 - `const ANSI: i64`
 - `const UNICODE: i64`
 - `const UTF8: i64`
@@ -321,6 +322,15 @@ change the computer are left out on purpose: its clock, its language, its networ
 - `fn file_system(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqFileSystem`
 - `fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqEnvironment`, `aqUtils`, `aqPerformance` and `aqTestCase`.
 - `fn object(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqObject`, except for its checks.
+
+## binary.rs
+
+`aqFile.OpenBinaryFile`, and what a file says of its version and of who has signed it, as TestComplete gives them.
+
+- `fn open(rt: &Runtime, path: &str, access: i64, over: bool) -> Res<Value>`: `access`: 10 to write, 11 to read and 12 for both. One that is open to be written can be read too.
+- `struct Version`: `FileInfo.VersionInfo`: what the resources of a file say. One without them has nothing.
+- `fn version(path: &Path) -> Value`
+- `fn certificate(path: &Path) -> Value`
 
 ## chakra.rs
 
@@ -372,6 +382,7 @@ COM automation objects (ADO), called by name like scripts do.
 
 **In the file**
 
+- `fn each(o: &Rc<dyn Object>) -> Option<Res<Vec<Value>>>`: What a collection of Windows has, one after another. Nothing when it is not an object of Windows.
 - `struct AdoDataset`: `ADO.CreateADOQuery` and `CreateADOCommand`: the Delphi-like wrappers of TestComplete over ADODB.
 
 **`AdoDataset`**
@@ -567,7 +578,7 @@ they can change it or keep it out.
 `runner export <folder of a run> <file>`: takes a run that has ended to another format, by the ending of the file. What the run left is used as it is; what it did not
 leave is made with its messages, that whoever asks for it gives in JSON through the standard input: the editor does, that also reads the logs of TestComplete.
 
-- `const KINDS: [&str; 6]`: The endings that can be asked for.
+- `const KINDS: [&str; 7]`: The endings that can be asked for.
 - `fn links(page: &str) -> Vec<String>`: What the page of a run points to in its own folder.
 - `fn plain(link: &str) -> String`: The name of a file as a page writes it.
 - `fn enlarging(page: &str) -> String`: The pictures of a page that goes in a single file. No browser lets a link open what is inside of the file: they get bigger where they are, while they have the focus: in a `.mht` there are no scripts nor boxes to check. A second click goes through, and takes it away.
@@ -724,7 +735,7 @@ Runs keyword tests (.tcKDTest) operation by operation.
 - `fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) -> Res<Value>`
 - `fn compare_files(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Files.Compare`, and its step: two files, or the names that they have in the project, the difference that is allowed, whether it is said and how: a warning, unless another thing is said.
 - `fn files(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>>`: `Files` in the scripts: `Files.Report.Check(path)` and `Files.Compare(one, other)`. What `Check` finds different is an error of the test.
-- `fn xmls(rt: &Runtime, name: &str) -> Option<Res<Value>>`: `XML.Name`.
+- `fn xmls(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>>`: `XML.Name`.
 - `fn table_object(rt: &Runtime, name: &str) -> Option<Res<Value>>`: `Tables.X` for scripts.
 
 ## limit.rs
@@ -764,6 +775,7 @@ It is the only thing that can be asked of them from another thread.
 What `Sys` says of the computer: its name, who uses it, its Windows and how busy it is.
 
 - `fn locked() -> bool`: Whether somebody has to sign in before this session of Windows can be used: it is locked. When Windows does not say it, it is not.
+- `fn class_value(key: &str) -> Option<String>`: The value without a name of a key of the classes of Windows.
 - `fn sys(name: &str) -> Option<Value>`
 - `fn desktop(name: &str) -> Option<Value>`
 
@@ -823,6 +835,7 @@ What a script can ask of the plan that is running: `Project.TestItems` and `Proj
 - `struct Now`: Where the test in progress is: its place in the plan, and which of its times it is, from 1.
 - `fn place(items: &[TestItem], of: &TestItem) -> Option<Vec<usize>>`: The place of a test in the plan.
 - `struct Items`
+- `struct Logs`: `Project.Logs`: in a run that nobody watches it has none, also in TestComplete.
 - `struct Projects`
 
 ## process.rs
@@ -955,6 +968,17 @@ A click is held for a moment, until it is known on what it is: the click itself 
 
 - `fn new(rt: &'a Runtime) -> Delphi<'a>`
 - `fn runtime(&self) -> &'a Runtime`
+
+## regexpr.rs
+
+`HISUtils.RegExpr`: the regular expressions of TestComplete, that are those of a library of Delphi, over the ones of here. Those that point back to a part of what
+they have found, `\1`, are the only ones that are not understood.
+
+- `struct RegExpr`
+
+**`RegExpr`**
+
+- `fn new() -> RegExpr`
 
 ## report.rs
 
@@ -1203,6 +1227,22 @@ Steps that only need their values: files, HTTP requests, counters of time and Ex
 - `fn run(rt: &Runtime, what: &Kind, args: Vec<(&str, Value)>) -> Res<Value>`: What the step leaves for the next one.
 - `fn base64(bytes: &[u8]) -> String`
 
+## stores.rs
+
+What a script adds to `Files` and to `XML`, and takes away. As TestComplete, it is there at once, and also in the project, in its list; when it has none, only until the run ends.
+
+- `struct Stores`: What has changed since the project was read.
+
+**`Runtime`**
+
+- `fn kept(&self, name: &str) -> Option<PathBuf>`: A picture or a file that is kept, by its name.
+- `fn kept_xml(&self, name: &str) -> Option<PathBuf>`
+
+**In the file**
+
+- `fn files(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: The methods of `Files` that change its list or go through it.
+- `fn xml(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`
+
 ## tclog.rs
 
 ```text
@@ -1215,6 +1255,7 @@ same way; and those that the TestComplete/TestExecute plugin of Jenkins reads (v
 
 - `fn description(results: &[TestResult], title: &str) -> Vec<u8>`
 - `fn export(log: &Log, title: &str, file: &Path, folder: &Path, summed: bool) -> Result<(), String>`: `folder` is that of the results, with the pictures.
+- `fn new_id() -> String`
 - `fn stamp(date: f64) -> String`: Folder of a run, as TestComplete calls it: `25_12_2026_15_38_36_751`.
 - `struct Keeper`: Writes a run in the `Log` folder of a suite while it goes on, and in the list that TestComplete shows.
 
@@ -1230,6 +1271,24 @@ same way; and those that the TestComplete/TestExecute plugin of Jenkins reads (v
 - `fn relist(suite: &Path) -> Result<usize, String>`: Puts again in the list of a suite, or a project, the runs of this program that are in its `Log` folder and that the list has lost: TestComplete writes it as it had it in memory when it runs something, or when it closes a suite that was open meanwhile. Those of TestComplete are not touched: whoever took them out did it there. Returns how many.
 - `fn open_in_testcomplete(suite: &Path) -> bool`: Whether TestComplete has a suite open, by the title of its window: it will lose from its list what is put there meanwhile.
 - `fn zip(entries: &[(String, Vec<u8>)]) -> Vec<u8>`: ZIP without compression.
+
+## timers.rs
+
+`Utils.Timers`, `Utils.Enumerator` and `Utils.CreateStubObject`. A timer calls a routine every so often: here there is only one thing at a time, so it is done between two lines or
+two steps, and while something is waited for, as in TestComplete.
+
+- `struct Timer`
+- `struct Timers`: Those of a test.
+
+**`Timers`**
+
+- `fn forget(&self)`
+- `fn next(&self) -> Option<Duration>`: Until the next one, when there is some.
+
+**In the file**
+
+- `fn answer(rt: &Runtime) -> Res<()>`: Calls those whose time has come.
+- `fn utils(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `Utils.…`, but for what has to do with pictures.
 
 ## turn.rs
 

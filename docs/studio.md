@@ -91,7 +91,8 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
   one), search with previous and next, and go to a line (`Ctrl+G`).
 - **Code completion:** a list of names appears after a point, and from the second letter of a word: controls of the name mapping, routines of the script and of those in its `uses`, variables, tests, tables, programs and variables of the
   project, and what the runner has of the objects of TestComplete. The arrows choose, `Enter`, `Tab` or a click put the name, and `Esc` closes it. `Ctrl+Space` opens it anywhere, also with the names that have the word in the middle.
-  Of a control it offers what its class usually has; with `Ctrl+Space`, what any control may have. A variable is known by the object that it was given: `x := Aliases.App.Form;`. The code of the steps has it too, with the variables and
+  Of a control it offers what the open program says that it has, when the inspector has looked at it. With `Ctrl+Space` it is asked then, connecting to the program for a moment if it is open. Without the program, what its class
+  usually has or, with `Ctrl+Space`, what any control may have. It works in all the languages; after `//USEUNIT`, `'USEUNIT` or `import`, the scripts are offered. A variable is known by the object that it was given: `x := Aliases.App.Form;`. The code of the steps has it too, with the variables and
   the parameters of its test.
 - **Folding a script:** when the mouse is near the line numbers, the arrows of the routines, of the `begin`, `try`, `case` and `repeat` blocks and of the long comments appear. In the bar, fold all the routines and unfold everything. Only
   what is seen changes, not the file: searching, going to a line or undoing opens what hides it, and the arrow keys skip it. An error in a folded line is marked on the visible one.
@@ -139,7 +140,7 @@ expected comes from a variable or from code, or if the step has already changed.
 **Logs of the suite**, below it in the tree, has the runs made with Studio, with `runner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
 kept in its `Log` folder; below are those of the suite, which are in its own. When a run made from Studio ends, its log opens by itself, and what was being seen keeps its tab; **See the log**, in the panel of the run, goes back to it. Those from elsewhere are opened with **Run** → **Open a log…**, choosing
 their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with `Del`, and that of the list or of a project, all of them but the last ones. They go to the Recycle Bin, and out of the list that TestComplete shows. The bin of **Logs of the suite** also deletes them, asking which ones. There are two views, changed at the bottom.
-In the menu of one, **Export** writes it in another format, in the file that is chosen: a web page (`.html`) or a web archive (`.mht`), both a single file with its pictures; `.htmlx`, as TestExecute; `.tclogx`, only if the run left the log of TestComplete; JUnit (`.xml`); or text (`.txt`). Those of TestComplete are exported too. The two views:
+In the menu of one, **Export** writes it in another format, in the file that is chosen: a web page (`.html`) or a web archive (`.mht`), both a single file with its pictures; `.htmlx`, as TestExecute; `.tclogx`, only if the run left the log of TestComplete; JUnit (`.xml`); or text (`.txt`); and a PDF, with all the tests one after another, that Microsoft Edge makes. Those of TestComplete are exported too. The two views:
 
 - **Summary**: how many tests went well, with warnings, with errors or did not run, and the table of those that ran, with their errors below. The percentages refer to those. The check boxes above leave only some of them, or show
   the ones that did not run, and the names of the columns sort the table; by duration, the slowest first. Clicking a test, or an error, goes to its details. **General** has the dates and the folder.
@@ -316,7 +317,8 @@ a card). Without a card it is the processor that draws, so with a very big windo
 
 ## New versions
 
-When Studio is opened, once a day at most, it asks GitHub whether there is a later version, and says it at the bottom, on the right, and in a window with what is new in it, that has **Do not show it again** (`update_window=no`). The link opens its page, with what is new and its zip: nothing is downloaded or installed, and nothing is said of the computer or of the suites.
+When Studio is opened, once a day at most, it asks GitHub whether there is a later version, and says it at the bottom, on the right, and in a window with what is new in it, that has **Do not show it again** (`update_window=no`). Nothing is said of the computer or of the suites.
+**Update** downloads its zip from GitHub, compares it with the hash that GitHub gives of it and leaves it next to the program. Nothing changes until **Open it again now**: then the new files take the place of the old ones, the settings of `conf` stay, and Studio opens with the same suite. If a file cannot be changed, all go back to how they were. It does not do it during a run, nor in a folder where it cannot write. Without it, the link opens the page of the version, with its zip.
 A release only looks for later releases, and a version of `develop` (its number has `-dev`) only for later ones of `develop`, that are published as pre-releases. **Settings** → **Editor** → **Say when there is a later version** turns it off (`updates=no`), and **Help** → **Check for updates** asks at any time: when there is one, a window shows this version, the new one, what is new in it and its page. It is also in **About OpenGUITest Studio**.
 The runner never asks.
 

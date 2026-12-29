@@ -9,6 +9,7 @@ pub mod guide;
 pub mod health;
 pub mod icons;
 pub mod inspect;
+pub mod install;
 pub mod log;
 pub mod processes;
 pub mod runner;

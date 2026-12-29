@@ -5,7 +5,7 @@ use crate::runtime::Runtime;
 use crate::value::{Object, Res, Value, fail};
 use std::time::Duration;
 use windows::Win32::Foundation::{FILETIME, POINT};
-use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+use windows::Win32::System::Registry::{HKEY_CLASSES_ROOT, HKEY_LOCAL_MACHINE};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
@@ -56,6 +56,11 @@ fn windows(build: u32, product: &str) -> (String, String, String) {
 }
 
 struct Os;
+
+/// The value without a name of a key of the classes of Windows.
+pub fn class_value(key: &str) -> Option<String> {
+    registry(HKEY_CLASSES_ROOT, key, "").filter(|v| !v.is_empty()).map(|v| crate::settings::expanded(&v).to_string_lossy().trim_matches('"').to_string())
+}
 
 impl Object for Os {
     fn describe(&self) -> String {

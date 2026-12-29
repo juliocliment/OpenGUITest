@@ -204,7 +204,10 @@ pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
             }
             // They are read below.
             ExtraKind::Events => None,
-            ExtraKind::Xml => Some(Entry { name: n.attribute("name")?.into(), fields: vec![], whole: None, file: Some(resolve(path, n.attribute("path")?)) }),
+            ExtraKind::Xml => {
+                let fields = crate::keyword::Field::attribute(n, offset, "name", "name", crate::keyword::Format::Text).into_iter().collect();
+                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)) })
+            }
             ExtraKind::Regions | ExtraKind::Files => {
                 let file = child(n, "data").and_then(|d| d.attribute("FileName")).map(|f| resolve(path, f));
                 let fields = crate::regions::fields(n, offset).unwrap_or_default();
@@ -367,6 +370,19 @@ pub fn siblings(suite: &Path) -> Vec<PathBuf> {
 pub fn suites_with(project: &Path) -> Vec<PathBuf> {
     let id = file_id(project);
     siblings(project).into_iter().filter(|s| listed(s).is_ok_and(|l| l.iter().any(|l| file_id(&l.path) == id))).collect()
+}
+
+/// The project that has a file: a test, a script or a table. It is looked for in the folders above it, the nearest first: a project has its own ones inside.
+pub fn project_with(file: &Path) -> Option<PathBuf> {
+    let id = file_id(file);
+    let has = |project: &PathBuf| parts(project).is_ok_and(|all| all.iter().any(|p| listed(p).is_ok_and(|l| l.iter().any(|l| file_id(&l.path) == id))));
+    let above = file.ancestors().skip(1).take(6).find_map(|folder| {
+        let mut all: Vec<PathBuf> = std::fs::read_dir(folder).ok()?.flatten().map(|f| f.path()).filter(|p| has_extension(p, "mds")).collect();
+        all.sort();
+        all.into_iter().find(has)
+    });
+    // One of another folder, that this project shares.
+    above.or_else(|| around(file).projects.into_iter().find(has))
 }
 
 /// Projects of each test, and the one of each list of tests.

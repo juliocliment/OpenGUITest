@@ -1,10 +1,29 @@
-//! Later versions: once a day, unless the settings say no, and when it is asked for in the window of the program. It only says it.
+//! Later versions: once a day, unless the settings say no, and when it is asked for in the window of the program. It only says it, until somebody asks for it.
 
 use super::*;
+use openguitest_studio::install::{self, Progress};
 use openguitest_studio::updates::{self, Answer};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+/// How the change for a later version is.
+enum Change {
+    Coming(Receiver<Result<(), String>>, Arc<Progress>),
+    /// It is next to the program: it only has to be opened again.
+    Ready,
+    Failed(String),
+}
+
+/// What takes a version to a folder.
+pub(super) type Prepare = fn(&Path, &str, &Progress) -> Result<(), String>;
+
 pub(super) struct Updates {
+    change: Option<Change>,
+    /// Others in the tests: what takes a version, where the program is, and what opens it again.
+    pub prepare: Prepare,
+    pub folder: Option<PathBuf>,
+    pub open: fn(&Path, Option<&Path>) -> std::io::Result<()>,
     work: Option<Receiver<Answer>>,
     /// What was said since the program is open.
     answer: Option<Answer>,
@@ -20,7 +39,8 @@ pub(super) struct Updates {
 
 impl Default for Updates {
     fn default() -> Updates {
-        Updates { work: None, answer: None, shows: false, begun: false, ask: if cfg!(test) { |_| Answer::Nothing } else { updates::ask }, own: env!("OPENGUITEST_VERSION") }
+        let folder = std::env::current_exe().ok().and_then(|e| e.parent().map(Into::into)).filter(|_| !cfg!(test));
+        Updates { change: None, prepare: if cfg!(test) { |_, _, _| Err(String::new()) } else { install::prepare }, folder, open: if cfg!(test) { |_, _| Ok(()) } else { open_again }, work: None, answer: None, shows: false, begun: false, ask: if cfg!(test) { |_| Answer::Nothing } else { updates::ask }, own: env!("OPENGUITEST_VERSION") }
     }
 }
 
@@ -118,7 +138,69 @@ impl Studio {
     }
 }
 
+fn open_again(program: &Path, suite: Option<&Path>) -> std::io::Result<()> {
+    std::process::Command::new(program).args(suite).spawn().map(|_| ())
+}
+
 impl Studio {
+    /// Takes a version to the folder of the program, meanwhile everything goes on.
+    fn take_version(&mut self, ctx: &egui::Context, version: &str) {
+        let Some(folder) = self.updates.folder.clone() else { return };
+        let ((send, receive), progress) = (channel(), Arc::new(Progress::default()));
+        let (ctx, version, prepare, own) = (ctx.clone(), version.to_string(), self.updates.prepare, progress.clone());
+        std::thread::spawn(move || {
+            let _ = send.send(prepare(&folder, &version, &own));
+            ctx.request_repaint();
+        });
+        self.updates.change = Some(Change::Coming(receive, progress));
+    }
+
+    /// Puts the new version in its place and opens it with the same suite. This one is closed; what was not saved has already been asked for.
+    pub(super) fn change_version(&mut self) {
+        let Some(folder) = self.updates.folder.clone() else { return };
+        // The runner that is working would go on with half of each version.
+        if self.busy() || openguitest_studio::runner::status(self.run_setup().0).is_some_and(|s| !s.ended) {
+            self.updates.change = Some(Change::Failed(t!("there is a run in progress: wait until it ends").into()));
+            return;
+        }
+        let done = install::install(&folder).and_then(|()| {
+            self.recent.save();
+            let suite = self.session.suite.as_ref().map(|s| s.path.clone());
+            (self.updates.open)(&folder.join(install::PROGRAM), suite.as_deref()).map_err(|e| tf!("it has been changed, but it could not be opened again: {}", e))
+        });
+        match done {
+            Ok(()) => self.leaving = true,
+            Err(e) => self.updates.change = Some(Change::Failed(e)),
+        }
+    }
+
+    /// How it is going, above the buttons.
+    fn change_row(&mut self, ui: &mut Ui) {
+        if let Some(Change::Coming(end, _)) = &self.updates.change {
+            match end.try_recv() {
+                Ok(Ok(())) => self.updates.change = Some(Change::Ready),
+                Ok(Err(e)) => self.updates.change = Some(Change::Failed(e)),
+                Err(TryRecvError::Disconnected) => self.updates.change = Some(Change::Failed(String::new())),
+                Err(TryRecvError::Empty) => ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)),
+            }
+        }
+        let Some(change) = &self.updates.change else { return };
+        ui.add_space(10.0);
+        match change {
+            Change::Coming(_, p) => {
+                let (done, all) = (p.done.load(Ordering::Relaxed) as f32, p.all.load(Ordering::Relaxed) as f32);
+                ui.label(RichText::new(if all > 0.0 { tf!("Downloading: {} of {} MB", format!("{:.0}", done / 1048576.0), format!("{:.0}", all / 1048576.0)) } else { t!("Downloading…").into() }).color(look().dim));
+                ui.add(egui::ProgressBar::new(done / all.max(1.0)).desired_height(4.0).fill(look().accent));
+            }
+            Change::Ready => {
+                ui.label(RichText::new(t!("It is ready, and what was downloaded is what was published. Your settings stay as they are, and the suite is opened again.")).color(look().good));
+            }
+            Change::Failed(e) => {
+                ui.add(egui::Label::new(RichText::new(tf!("It has not been updated: {}", e)).color(look().bad)).wrap());
+            }
+        }
+    }
+
     /// What `look_for_updates` has found.
     pub(super) fn updates_window(&mut self, ctx: &egui::Context) {
         let own = self.updates.own;
@@ -127,7 +209,7 @@ impl Studio {
             _ => None,
         };
         let head = dialog_ui::Head { icon: icon::DOWNLOAD, shade: look().accent, title: if found.is_some() { t!("There is a later version") } else { t!("Updates") }, about: "" };
-        let (mut close, mut to) = (false, None);
+        let (mut close, mut to, mut take, mut again) = (false, None, false, false);
         let (_, leave) = dialog_ui::dialog(ctx, "updates", if found.is_some() { 720.0 } else { 460.0 }, head, |ui| {
             egui::Grid::new("versions").num_columns(2).min_col_width(110.0).spacing([14.0, 9.0]).show(ui, |ui| {
                 let mut row = |name: &str, what: &str, shade: Color32| {
@@ -166,13 +248,28 @@ impl Studio {
                     ui.horizontal(|ui| self.update_row(ui));
                 }
             }
+            if found.is_some() {
+                self.change_row(ui);
+            }
+            // One that has been made by hand is not changed for a published one.
+            let can = self.updates.folder.is_some() && !own.ends_with("-dev");
             dialog_ui::foot(ui, |ui| {
                 if found.is_some() && ui.checkbox(&mut self.recent.no_update_window, t!("Do not show it again")).on_hover_text(t!("It will only be said at the bottom of the window. It can be changed in the settings")).changed() {
                     self.recent.save();
                 }
             }, |ui| {
-                close = ui.add(dialog_ui::main(t!("Close¦button"))).clicked();
-                if let Some((v, _)) = &found && ui.add(theme::button(icon::DOWNLOAD, t!("Go to the download"))).clicked() {
+                let Some((v, _)) = &found else {
+                    close = ui.add(dialog_ui::main(t!("Close¦button"))).clicked();
+                    return;
+                };
+                match &self.updates.change {
+                    Some(Change::Ready) => again = ui.add(dialog_ui::main(t!("Open it again now"))).on_hover_text(t!("Studio is closed and opened with the new version")).clicked(),
+                    Some(Change::Coming(..)) => {}
+                    _ if can => take = ui.add(dialog_ui::main(t!("Update"))).on_hover_text(t!("Downloads it from GitHub and checks it. Nothing changes until Studio is opened again")).clicked(),
+                    _ => {}
+                }
+                close = ui.add(dialog_ui::other(t!("Close¦button"))).clicked();
+                if ui.add(theme::button(icon::DOWNLOAD, t!("Go to the download"))).clicked() {
                     run_ui::open_outside(Path::new(&updates::page(v)));
                 }
             });
@@ -180,6 +277,12 @@ impl Studio {
         // The text comes from outside: only a page of the web is opened.
         if let Some(openguitest_studio::guide::To::Web(address)) = to.filter(|t| matches!(t, openguitest_studio::guide::To::Web(a) if a.starts_with("https://"))) {
             run_ui::open_outside(Path::new(&address));
+        }
+        if let Some((v, _)) = found.filter(|_| take) {
+            self.take_version(ctx, &v);
+        }
+        if again {
+            self.request(Next::Update);
         }
         if close || leave {
             self.menus.help = None;

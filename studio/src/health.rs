@@ -519,6 +519,7 @@ impl Session {
                         }
                     }
                     all.extend(self.lost_variables(project, &text, made).into_iter().map(|(at, t)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: t, more: vec![] }));
+                    all.extend(languages::absent(&s.path, &text).into_iter().map(|(n, what)| Trouble { spot: Spot::Line(n), level: Level::Warning, text: tf!("{} of TestComplete is not here: when it is used, the test fails", what), more: vec![] }));
                     all.sort_by_key(|t| if let Spot::Line(n) = t.spot { n } else { 0 });
                     all
                 }

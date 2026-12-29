@@ -10,7 +10,7 @@ use windows::Win32::Foundation::VARIANT_TRUE;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::Variant::*;
-use windows::core::{BSTR, GUID, HSTRING, PCWSTR};
+use windows::core::{BSTR, GUID, HSTRING, IUnknown, Interface, PCWSTR};
 
 /// The name of what a script gives, that has none.
 pub const OF_SCRIPT: &str = "object of the script";
@@ -216,6 +216,30 @@ impl ComObject {
         let object = matches!(v, Value::Obj(o) if o.as_any().is::<ComObject>());
         self.call(name, if object { DISPATCH_PROPERTYPUTREF } else { DISPATCH_PROPERTYPUT }, args, Some(v)).map(|_| ())
     }
+}
+
+/// What a collection of Windows has, one after another. Nothing when it is not an object of Windows.
+pub fn each(o: &Rc<dyn Object>) -> Option<Res<Vec<Value>>> {
+    let own = o.as_any().downcast_ref::<ComObject>()?;
+    let nothing = || Flow::Error("Object not a collection".into());
+    let read = || -> Res<Vec<Value>> {
+        let (params, mut out) = (DISPPARAMS::default(), VARIANT::default());
+        // SAFETY: what is asked for has no arguments, and what comes is let go of by its own types.
+        unsafe {
+            own.disp.Invoke(DISPID_NEWENUM, &GUID::zeroed(), 0, DISPATCH_METHOD | DISPATCH_PROPERTYGET, &params, Some(&mut out), None, None).map_err(|_| nothing())?;
+            let unknown = IUnknown::try_from(&out).or_else(|_| IDispatch::try_from(&out).and_then(|d| d.cast())).map_err(|_| nothing())?;
+            let all: IEnumVARIANT = unknown.cast().map_err(|_| nothing())?;
+            let mut found = vec![];
+            loop {
+                let (mut one, mut n) = ([VARIANT::default()], 0);
+                if all.Next(&mut one, &mut n).is_err() || n == 0 {
+                    return Ok(found);
+                }
+                found.push(crate::engine::read_as(&one[0], &own.name));
+            }
+        }
+    };
+    Some(read())
 }
 
 /// When only this computer is to be reached, every connection string is checked before ADO sees it.

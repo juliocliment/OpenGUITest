@@ -12,7 +12,7 @@ What is new for who uses OpenGUITest.
 - **The panels below are given another height by dragging their edge:** the run, the search, the problems and the detail of a log.
 - **In the tree, each project has an arrow that runs it**, and the logs of the suite, a bin to delete them.
 - The links of an exported `.mht` go to its own parts: Edge and Chrome opened `localhost`. In a single file, clicking a picture enlarges it there.
-- **A log can be exported from Studio**, with its menu in the tree, in **Export**: a web page in a single file, `.mht`, `.htmlx`, `.tclogx`, JUnit or text. Also those of TestComplete, and without Studio, with `runner export`.
+- **A log can be exported from Studio**, with its menu in the tree, in **Export**: a web page in a single file, PDF, `.mht`, `.htmlx`, `.tclogx`, JUnit or text. Also those of TestComplete, and without Studio, with `runner export`.
 - Adding a program to `TestedApps` from the inspector goes there, and the new one stands out for a moment.
 - **The path of a program that is added is written with a variable of Windows**, such as `%LocalAppData%`, when there is one that fits. Below a fixed path that could have it, a link changes it.
 - **The name mapping and `TestedApps` can be taken out of a project**, with their menu in the tree or `Del`. Studio says before who uses them. Their file stays on the disk, or goes to the Recycle Bin if no other project has it.
@@ -54,6 +54,15 @@ What is new for who uses OpenGUITest.
 - **The menus of WinForms and WPF are used as in TestComplete**, `StripMainMenu.Click('File|New')` in the form and `WPFMenu` in the menu, and they are recorded so. The box of WinForms is checked by its `wState`: there `ClickButton` takes no state.
 - What is chosen in a menu is recorded in the language of the project.
 - **The log in the format of TestComplete is closer to its own**: the groups of the plan are in its tree, a called test and a group of steps do not open a folder, closing a program is said, and `CompareProperty` and the errors of a code snippet are said with its sentences.
+- **Many more things for the scripts**, compared one by one with TestComplete: binary files, the version and the certificate of a file, network drives, `Utils.Timers`, `Utils.Enumerator`, `Utils.CreateStubObject`, `DDT.ADODriver`, all of `HISUtils.RegExpr`, adding and removing in `Files`, and `XML.CreateXML`.
+- `HISUtils.StopWatch.ToString` gives `00:00:00.156`, as in TestComplete, and stopping it keeps its time.
+- Something can be added to a list of a project that was left empty with its two tags.
+- **Code completion knows the open program**: of a control it offers its real properties and methods, once the inspector has seen it or when the list is asked for with `Ctrl+Space`. And it works in JavaScript, JScript, VBScript and Python too.
+- Studio and `runner check` warn of what a script uses of TestComplete that is not here, also in the other languages.
+- A test, a script or a table can be opened by itself: Studio opens its suite and shows it there.
+- The XML documents of a project can be renamed, with the steps that use them, and a file of `Files` or a document can be changed for another one.
+- A JScript or VBScript whose time was over while it was beginning gave an error of Windows, or never ended. Now it says that its time is over.
+- **Studio updates itself**, when it is asked for: it downloads the new version, checks that it is the published one, changes its files and opens again with the same suite. The settings stay.
 - **Studio says when there is a later version**, in a window with what is new in it, that can be told not to come again, and at the bottom on the right, with a link to its page. It asks GitHub when it is opened, once a day at most, and `updates=no` turns it off. **Help** → **Check for updates** asks at any time, and shows what is new. One of `develop` only looks for those of `develop`. The runner never asks.
 - **The inspector shows all the programs that are open**, as the Object Browser of TestComplete, with **All the programs**. One is looked into when it is unfolded, and from there it goes to `TestedApps`, comes to the front or is ended. **Map what it has inside…** takes several controls to the name mapping at once, and the other button of the mouse has it all in each row.
 - **What a stored file has is seen in Studio**: an XML by its nodes, that can be changed, added and removed, or as a text; Excel and CSV as tables; pictures and texts.

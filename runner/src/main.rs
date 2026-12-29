@@ -5,6 +5,7 @@ mod agent;
 mod api;
 mod app;
 mod aq;
+mod binary;
 mod chakra;
 mod clipboard;
 mod check;
@@ -17,6 +18,8 @@ mod engine;
 mod events;
 mod export;
 mod steps;
+mod stores;
+mod timers;
 mod workbook;
 mod xmlcheck;
 mod filling;
@@ -37,6 +40,7 @@ mod pdf;
 mod plan;
 mod process;
 mod python;
+mod regexpr;
 mod project;
 mod record;
 mod report;
@@ -74,8 +78,8 @@ Usage:
   runner run   <suite.pjs | project.mds>         Runs the tests, and nothing else
   runner open  <project.mds> <program>           Opens a program of TestedApps
   runner logs  <suite.pjs | project.mds>...      Puts again its runs in the list of TestComplete, that may have lost them
-  runner export <folder of a run> <file>         Takes a run to another format, by the ending of the file: html (all in one file), mht,
-                                                 htmlx, tclogx or xml (JUnit)
+  runner export <folder of a run> <file>         Takes a run to another format, by the ending of the file: html (all in one file), pdf,
+                                                 mht, htmlx, tclogx or xml (JUnit)
   runner tree  <process> [--all]                 Controls of an open program (with --all, the hidden ones too)
   runner try   <project.mds> <process> <code>...  Runs loose DelphiScript in an open program
   runner inspect <process>                       For other programs: controls and properties, in JSON lines

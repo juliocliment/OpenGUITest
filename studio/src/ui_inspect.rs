@@ -32,6 +32,8 @@ enum Wanted {
     /// What is directly inside a control, or the windows, with what is hidden.
     Level(Option<u64>),
     Members(u64),
+    /// The same, to be offered where the code names that alias.
+    Offers(u64),
     /// Value of a member that TestComplete adds: object, and place of the member in the list.
     Value(u64, usize),
     /// Control under the mouse.
@@ -136,6 +138,10 @@ pub(super) struct Inspecting {
     /// To keep pictures: that of the main window.
     ctx: Option<egui::Context>,
     connect: bool,
+    /// What the controls that have been asked for have, by alias, and whether there is something new.
+    learned: (HashMap<String, Vec<openguitest_studio::complete::Offer>>, bool),
+    /// An alias for which the program has been connected only to know what it has, and since when.
+    learning: Option<(String, Instant)>,
     /// Control under the mouse that was not in the tree, already looked for once.
     missed: Option<u64>,
     /// The tests give their own.
@@ -417,6 +423,58 @@ impl Studio {
         self.inspecting.message = None;
         self.inspecting.follow = true;
         self.see(object, String::new());
+    }
+
+    /// What is known of the controls of the open program, to be offered in the code. It stays when the program is closed.
+    pub(super) fn learned(&self) -> &HashMap<String, Vec<openguitest_studio::complete::Offer>> {
+        &self.inspecting.learned.0
+    }
+
+    pub(super) fn just_learned(&mut self) -> bool {
+        std::mem::take(&mut self.inspecting.learned.1)
+    }
+
+    fn learn(&mut self, alias: &str, members: &[Member]) {
+        use openguitest_studio::complete::{Kind, Offer};
+        let all: Vec<Offer> = members.iter().map(|m| {
+            let signed = m.signature();
+            let params = signed.strip_prefix(&m.name).unwrap_or("").to_string();
+            let gives = if m.kind == MemberKind::Method { &m.result } else { &m.type_name };
+            Offer { name: m.name.clone(), kind: Kind::Member, about: [params.as_str(), gives.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(": ") }
+        }).collect();
+        if !all.is_empty() && self.inspecting.learned.0.insert(alias.to_lowercase(), all.clone()).as_ref() != Some(&all) {
+            self.inspecting.learned.1 = true;
+        }
+    }
+
+    /// Asks what the control of an alias has. Whether there is one now.
+    fn ask_offers(&mut self, alias: &str) -> bool {
+        self.load_map();
+        let Some(object) = self.catalog.as_ref().and_then(|c| self.called(&c.1.map, alias).first().copied()) else { return false };
+        let Some(l) = &mut self.inspecting.link else { return false };
+        let id = l.members(object);
+        self.inspecting.waiting.insert(id, Wanted::Offers(object));
+        true
+    }
+
+    /// The members of a control that is being named in some code, once each. When its list has been asked for, the program is connected for it if it is open.
+    pub(super) fn learn_members(&mut self, ctx: &egui::Context, alias: &str, asked: bool) {
+        let known = self.inspecting.learned.0.contains_key(&alias.to_lowercase()) || self.inspecting.learning.is_some();
+        if known || self.inspecting.waiting.values().any(|w| matches!(w, Wanted::Offers(_))) {
+            return;
+        }
+        if self.inspecting.link.is_some() {
+            self.ask_offers(alias);
+        } else if asked && !self.busy() {
+            self.inspecting.learning = Some((alias.into(), Instant::now()));
+            // Nobody has asked for the inspector: what it says is not for now.
+            let said = self.inspecting.message.take();
+            self.connect(ctx);
+            self.inspecting.message = said;
+            if self.inspecting.link.is_none() {
+                self.inspecting.learning = None;
+            }
+        }
     }
 
     /// Asks for the members of an object.
@@ -750,6 +808,14 @@ impl Studio {
                 }
                 // A value that needs arguments, or that this control does not have.
                 (Some(Wanted::Point | Wanted::Aim | Wanted::Under | Wanted::Picture(_) | Wanted::Value(..)), Err(_)) => {}
+                (Some(Wanted::Offers(_)), Err(e)) if !e.starts_with(BUSY) || self.inspecting.tries >= TRIES => self.inspecting.learning = None,
+                (Some(Wanted::Offers(o)), Ok(v)) => {
+                    self.attended();
+                    if let Some(alias) = self.alias_of_control(o) {
+                        self.learn(&alias, &inspect::members(&v));
+                    }
+                    self.inspecting.learning = None;
+                }
                 // Without that property, it is not one of those with a window.
                 (Some(Wanted::Kind(o)), answer) if !answer.as_ref().is_err_and(|e| e.starts_with(BUSY)) => self.kind_known(o, answer.is_ok()),
                 (Some(w), Err(e)) if e.starts_with(BUSY) && self.inspecting.tries < TRIES => {
@@ -806,6 +872,12 @@ impl Studio {
                 (Some(Wanted::Members(o)), Ok(v)) if self.inspecting.seen.as_ref().is_some_and(|s| s.0 == o) => {
                     self.attended();
                     self.inspecting.members = inspect::members(&v);
+                    // Seen in the inspector, it is offered too.
+                    let own = self.inspecting.seen.as_ref().is_some_and(|s| s.1.is_empty());
+                    if let Some(alias) = self.alias_of_control(o).filter(|_| own) {
+                        let members = self.inspecting.members.clone();
+                        self.learn(&alias, &members);
+                    }
                     if let Some(l) = &mut self.inspecting.link {
                         for (i, m) in self.inspecting.members.iter().enumerate().filter(|(_, m)| m.value.is_none()) {
                             if let Some(id) = l.value(o, m) {
@@ -858,6 +930,12 @@ impl Studio {
             return;
         }
         self.ask_windows();
+        if let Some((alias, _)) = self.inspecting.learning.clone() {
+            // One that is not on the screen now has nothing to say.
+            if !self.ask_offers(&alias) {
+                self.inspecting.learning = None;
+            }
+        }
         self.find_table_control();
         self.find_light();
         self.inspecting.levels.clear();
@@ -912,6 +990,12 @@ impl Studio {
                 Wanted::AimEnd(x, y) => self.ask_at((x, y), Wanted::AimEnd(x, y)),
                 Wanted::Where(o) => self.ask_where(o),
                 Wanted::Level(_) | Wanted::Point | Wanted::Aim | Wanted::Picture(_) | Wanted::Value(..) => {}
+                Wanted::Offers(o) => {
+                    if let Some(l) = &mut self.inspecting.link {
+                        let id = l.members(o);
+                        self.inspecting.waiting.insert(id, Wanted::Offers(o));
+                    }
+                }
             }
         }
     }
@@ -958,7 +1042,10 @@ impl Studio {
             self.inspecting.pointing = None;
         }
         if !self.inspector_open() {
-            if self.taking.is_some() || self.aiming() {
+            if self.inspecting.learning.as_ref().is_some_and(|l| l.1.elapsed() > Duration::from_secs(15)) {
+                self.inspecting.learning = None;
+            }
+            if self.taking.is_some() || self.aiming() || self.inspecting.learning.is_some() {
                 self.follow_aim(ctx);
                 self.listen();
                 self.insist(ctx);

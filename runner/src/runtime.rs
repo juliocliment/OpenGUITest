@@ -60,6 +60,10 @@ pub struct Runtime {
     pub submenu: Cell<Option<u32>>,
     /// `Files.LastError`.
     pub files_error: RefCell<String>,
+    /// What the scripts have added to the project, or taken away.
+    pub stores: crate::stores::Stores,
+    /// `Utils.Timers`.
+    pub timers: crate::timers::Timers,
     /// The test of the plan that is running.
     pub now: RefCell<Option<crate::plan::Now>>,
     /// Where the real mouse was left, and its last click: place, button and when.
@@ -183,7 +187,7 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), keyword_frames: Default::default(),
-            options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
+            options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
         }
     }
 

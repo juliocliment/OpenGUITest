@@ -1,5 +1,5 @@
-//! Whether there is a later version, asked to the page of the project in GitHub. Nothing is said of the computer or of the suites, and nothing is
-//! downloaded. It uses what Windows has for it, with its proxy.
+//! Whether there is a later version, asked to the page of the project in GitHub. Nothing is said of the computer or of the suites. Only
+//! `install` downloads something, when it is asked for. It uses what Windows has for it, with its proxy.
 
 use std::ffi::c_void;
 use windows_sys::Win32::Foundation::GetLastError;
@@ -64,7 +64,7 @@ pub fn ask(develop: bool) -> Answer {
 }
 
 fn last_of(repository: &str, develop: bool) -> Answer {
-    match get("api.github.com", &format!("/repos/{repository}/releases{}", if develop { "?per_page=30" } else { "/latest" })) {
+    match get("api.github.com", &format!("/repos/{repository}/releases{}", if develop { "?per_page=30" } else { "/latest" }), MOST, None) {
         Ok((200, body)) => if develop { read_all(&body) } else { read(&body) },
         Ok((404, _)) => Answer::Nothing,
         Ok((status, _)) => Answer::Failed(tf!("GitHub answered {}", status)),
@@ -116,8 +116,8 @@ fn failure() -> u32 {
     unsafe { GetLastError() }
 }
 
-/// Status and body of a page, with https.
-fn get(host: &str, path: &str) -> Result<(u32, Vec<u8>), u32> {
+/// Status and body of a page, with https, up to a size. `done`: how much has come. Another page to which it leads is followed, also with https only.
+pub(crate) fn get(host: &str, path: &str, most: usize, done: Option<&std::sync::atomic::AtomicU64>) -> Result<(u32, Vec<u8>), u32> {
     let wide = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let good = |r: i32| if r == 0 { Err(failure()) } else { Ok(()) };
     let (agent, host, verb, path) = (wide("OpenGUITest"), wide(host), wide("GET"), wide(path));
@@ -133,14 +133,17 @@ fn get(host: &str, path: &str) -> Result<(u32, Vec<u8>), u32> {
         good(WinHttpReceiveResponse(request.0, std::ptr::null_mut()))?;
         let (mut status, mut size) = (0u32, 4u32);
         good(WinHttpQueryHeaders(request.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, none, (&raw mut status).cast(), &mut size, std::ptr::null_mut()))?;
-        let (mut body, mut part) = (vec![], [0u8; 8192]);
+        let (mut body, mut part) = (vec![], [0u8; 1 << 16]);
         loop {
             let mut n = 0;
             good(WinHttpReadData(request.0, part.as_mut_ptr().cast(), part.len() as u32, &mut n))?;
-            if n == 0 || body.len() > MOST {
+            if n == 0 || body.len() > most {
                 return Ok((status, body));
             }
             body.extend_from_slice(&part[..n as usize]);
+            if let Some(d) = done {
+                d.store(body.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            }
         }
     }
 }
@@ -194,6 +197,6 @@ mod tests {
         assert!(matches!(last_of(REPOSITORY, true), Answer::Version(v, _) if is_of_develop(&v) && is_later(&v, "0.2.0")));
         assert!(matches!(last_of(REPOSITORY, false), Answer::Version(v, _) if !is_of_develop(&v) && !is_later("0.2.0", &v)));
         assert_eq!(last_of("rust-lang/there-is-no-such-project", false), Answer::Nothing);
-        assert!(matches!(get("no-such-host.invalid", "/"), Err(12007)));
+        assert!(matches!(get("no-such-host.invalid", "/", MOST, None), Err(12007)));
     }
 }

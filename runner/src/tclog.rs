@@ -123,7 +123,7 @@ fn file(inside: &str) -> String {
     format!("{FORM}<Nodes version=\"1\">{}</Nodes>\n", node("root", inside))
 }
 
-fn new_id() -> String {
+pub fn new_id() -> String {
     let half = || std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), std::time::Instant::now());
     let (a, b) = (half(), half());
     format!("{{{:08X}-{:04X}-4{:03X}-{:04X}-{:012X}}}", a >> 32, a >> 16 & 0xFFFF, a & 0xFFF, 0x8000 | b >> 48 & 0x3FFF, b & 0xFFFF_FFFF_FFFF)

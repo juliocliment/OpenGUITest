@@ -82,7 +82,10 @@ pub fn delay(rt: &Runtime, ms: i64) {
         if rt.log.late() {
             break;
         }
-        std::thread::sleep(left.min(Duration::from_millis(200)));
+        std::thread::sleep(left.min(Duration::from_millis(200)).min(rt.timers.next().unwrap_or(left)));
+        if crate::timers::answer(rt).is_err() {
+            break;
+        }
     }
 }
 
@@ -514,6 +517,7 @@ impl Object for Global {
                 "variables" => Some(Ok(Value::obj(Variables { suite: false }))),
                 "name" => Some(Ok(Value::str(&rt.project.name))),
                 "testitems" => Some(Ok(Value::obj(crate::plan::Items))),
+                "logs" => Some(Ok(Value::obj(crate::plan::Logs))),
                 _ => None,
             },
             "projectsuite" => match (low.as_str(), &rt.suite.file) {
@@ -544,6 +548,9 @@ impl Object for Global {
                     Some(Err(Flow::Stop { all: true }))
                 }
                 "callmethod" => Some(call_method(rt, a).map(|r| r.0)),
+                "start" => Some(fail("TestComplete is already in the playing state")),
+                // Somebody would have to be looking at it: with a run that nobody watches, as when it is launched from the command line, it does nothing there either.
+                "pause" => Some(Ok(Value::Empty)),
                 "callobjectmethodasync" => Some(match (arg(a, 0), a.get(1)) {
                     (Value::Obj(o), Some(name)) => o.invoke(rt, &name.text(), &a[2..]).map(|v| Value::obj(Done(if matches!(v, Value::Obj(_)) { Value::Empty } else { v }))),
                     _ => fail("CallObjectMethodAsync needs an object and the name of a method"),
@@ -560,8 +567,8 @@ impl Object for Global {
             "ddt" => crate::data::ddt(rt, &low, a),
             "options" => (low == "run").then(|| Ok(Value::obj(Options))),
             "hisutils" => match low.as_str() {
-                "stopwatch" => Some(Ok(Value::obj(StopWatch(Cell::new(None))))),
-                "regexpr" => Some(Ok(Value::obj(RegExpr(Default::default())))),
+                "stopwatch" => Some(Ok(Value::obj(StopWatch::default()))),
+                "regexpr" => Some(Ok(Value::obj(crate::regexpr::RegExpr::new()))),
                 _ => None,
             },
             "wshshell" if low == "specialfolders" && !a.is_empty() => Some(special_folder(rt, &text(a, 0))),
@@ -572,10 +579,10 @@ impl Object for Global {
             }
             "tables" => crate::keyword::table_object(rt, name),
             "files" => crate::keyword::files(rt, name, a),
-            "xml" => crate::keyword::xmls(rt, name),
+            "xml" => crate::keyword::xmls(rt, name, a),
             "regions" if low == "compare" => Some(crate::pictures::compare(rt, a)),
             "wmi" => crate::wmi::call(rt, &low, a),
-            "utils" => crate::pictures::utils(&low),
+            "utils" => crate::timers::utils(rt, &low, a).or_else(|| crate::pictures::utils(&low)),
             "regions" if low == "createregioninfo" => Some((|| {
                 let Value::Obj(of) = arg(a, 0) else { return fail("CreateRegionInfo needs a control") };
                 let n = |i: usize| arg(a, i).to_int().map(|n| n as i32);
@@ -1177,7 +1184,9 @@ impl Object for Ini {
     }
 }
 
-struct StopWatch(Cell<Option<Instant>>);
+/// When it began, and what it had until it was stopped.
+#[derive(Default)]
+struct StopWatch(Cell<Option<Instant>>, Cell<Duration>);
 
 impl Object for StopWatch {
     fn describe(&self) -> String {
@@ -1187,41 +1196,30 @@ impl Object for StopWatch {
         self
     }
     fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
-        let elapsed = self.0.get().map_or(0, |s| s.elapsed().as_millis() as i64);
+        let elapsed = self.1.get() + self.0.get().map_or(Duration::ZERO, |s| s.elapsed());
         match name.to_ascii_lowercase().as_str() {
-            "start" => self.0.set(Some(Instant::now())),
-            "stop" | "reset" => self.0.set(None),
-            "split" => {}
-            "tostring" => return Ok(Value::str(format!("{} ms", elapsed))),
-            _ => return fail(format!("StopWatch has no '{name}'")),
+            "start" => {
+                self.1.set(Duration::ZERO);
+                self.0.set(Some(Instant::now()));
+                Ok(Value::Empty)
+            }
+            "stop" => {
+                self.0.set(None);
+                self.1.set(elapsed);
+                Ok(Value::Int(elapsed.as_millis() as i64))
+            }
+            "split" => Ok(Value::Int(elapsed.as_millis() as i64)),
+            "reset" => {
+                self.0.set(None);
+                self.1.set(Duration::ZERO);
+                Ok(Value::Empty)
+            }
+            "tostring" => {
+                let s = elapsed.as_secs();
+                Ok(Value::str(format!("{:02}:{:02}:{:02}.{:03}", s / 3600, s / 60 % 60, s % 60, elapsed.subsec_millis())))
+            }
+            _ => fail(format!("StopWatch has no '{name}'")),
         }
-        Ok(Value::Int(elapsed))
-    }
-}
-
-struct RegExpr(RefCell<String>);
-
-impl Object for RegExpr {
-    fn describe(&self) -> String {
-        "RegExpr".into()
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn invoke(&self, _rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
-        let r = regex::Regex::new(&self.0.borrow()).map_err(|e| Flow::Error(e.to_string()))?;
-        match name.to_ascii_lowercase().as_str() {
-            "replace" => Ok(Value::str(r.replace_all(&text(a, 0), regex::NoExpand(&text(a, 1))))),
-            "exec" => Ok(Value::Bool(r.is_match(&text(a, 0)))),
-            _ => fail(format!("RegExpr has no '{name}'")),
-        }
-    }
-    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
-        if !name.eq_ignore_ascii_case("expression") {
-            return fail(format!("RegExpr.{name} cannot be assigned"));
-        }
-        *self.0.borrow_mut() = value.text();
-        Ok(())
     }
 }
 
@@ -1333,11 +1331,13 @@ pub struct HttpRequest {
     method: String,
     url: String,
     headers: RefCell<Vec<(String, String)>>,
+    /// To know the address, to connect, to send and to receive, in milliseconds.
+    timeouts: RefCell<Option<Vec<Value>>>,
 }
 
 impl HttpRequest {
     pub fn new(method: String, url: String) -> HttpRequest {
-        HttpRequest { method, url, headers: Default::default() }
+        HttpRequest { method, url, headers: Default::default(), timeouts: Default::default() }
     }
 
     pub fn header(&self, name: &str, value: &str) {
@@ -1351,6 +1351,9 @@ impl HttpRequest {
         }
         let request = ComObject::create("WinHttp.WinHttpRequest.5.1")?;
         request.get("Open", &[Value::str(&self.method), Value::str(&self.url), Value::Bool(false)])?;
+        if let Some(t) = &*self.timeouts.borrow() {
+            request.get("SetTimeouts", t)?;
+        }
         for (k, v) in self.headers.borrow().iter() {
             request.get("SetRequestHeader", &[Value::str(k), Value::str(v)])?;
         }
@@ -1386,6 +1389,11 @@ impl Object for HttpRequest {
         match name.to_ascii_lowercase().as_str() {
             "setheader" => {
                 self.headers.borrow_mut().push((text(a, 0), text(a, 1)));
+                Ok(Value::Empty)
+            }
+            "settimeouts" => {
+                let of = |i: usize| arg(a, i).to_int().map(|n| Value::Int(n.max(0)));
+                *self.timeouts.borrow_mut() = Some(vec![of(0)?, of(1)?, of(2)?, of(3)?]);
                 Ok(Value::Empty)
             }
             "send" => self.send(rt, &text(a, 0)).map(Value::obj),

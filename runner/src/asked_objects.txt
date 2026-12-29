@@ -1,0 +1,224 @@
+What TestComplete 15.86 gives, one after another, with `private/tests/ask_rest.py`, in a folder of its own, {W}. `.` only does it, and `=` says also what it gives.
+. a := aqFile.OpenBinaryFile('{W}bin.dat', aqFile.faReadWrite, true)
+= a.Cursor => [n] 0
+= a.WriteBool(true) => [11] true
+= a.WriteByte(200) => [11] true
+= a.WriteShort(-2) => [11] true
+= a.WriteInt(70000) => [11] true
+= a.WriteInt64(aqConvert.StrToInt64('5000000000')) => [11] true
+= a.WriteFloat(1.5) => [11] true
+= a.WriteCurrency(2.25) => [11] true
+= a.WriteDate(aqDateTime.SetDateElements(2020, 1, 2)) => [11] true
+= a.WriteString('añ€') => [11] true
+= a.Cursor => [n] 47
+. a.Cursor := 0
+= a.IsEndOfFile => [11] false
+= a.ReadBool => [11] true
+= a.ReadByte => [n] 200
+= a.ReadShort => [n] -2
+= a.ReadInt => [n] 70000
+= a.ReadInt64 => [n] 5000000000
+= a.ReadFloat => [n] 1,5
+= a.ReadCurrency => [n] 2,25
+= a.ReadDate => [7] 02/01/2020
+= a.ReadString(3) => [8] añ€
+= a.IsEndOfFile => [11] true
+= a.Cursor => [n] 47
+= a.ReadByte => ! Failed to read data from the file.
+= a.ReadInt => ! Failed to read data from the file.
+= a.ReadString(4) => [8] 
+. a.Cursor := 1
+. b := a.ReadBytes(3)
+= b[0] => [n] 255
+= a.WriteBytes(b) => [11] true
+= a.Cursor => [n] 7
+. a.Cursor := 1000 => ! One or more arguments are out of range.
+= a.Cursor => [n] 7
+. a.Cursor := -1 => ! Invalid negative parameters.
+= a.ReadBytes(1000) => ! Failed to read data from the file.
+= a.Close => [11] true
+= a.ReadByte => ! No file is assigned to the object.
+= aqFile.GetSize('{W}bin.dat') => [n] 47
+. a := aqFile.OpenBinaryFile('{W}bin.dat', aqFile.faRead)
+= a.Cursor => [n] 0
+= a.WriteByte(1) => ! Acceso denegado
+= a.Close => [11] true
+. a := aqFile.OpenBinaryFile('{W}bin.dat', aqFile.faWrite)
+= a.Cursor => [n] 0
+= a.ReadByte => [n] 255
+= a.WriteByte(7) => [11] true
+= a.Close => [11] true
+= aqFile.GetSize('{W}bin.dat') => [n] 47
+. a := aqFile.OpenBinaryFile('{W}none.dat', aqFile.faRead) => ! Unable to open the file.
+. a := aqFile.OpenBinaryFile('{W}none.dat', aqFile.faWrite) => ! Unable to open the file.
+. a := aqFile.OpenBinaryFile('{W}two.dat', aqFile.faWrite, true)
+= a.WriteString('') => [11] true
+= a.Close => [11] true
+= aqFileSystem.faDirectory => [n] 16
+= aqFileSystem.faDevice => [n] 64
+= aqFileSystem.faSparseFile => [n] 512
+= aqFileSystem.faReparsePoint => [n] 1024
+= aqFileSystem.faCompressed => [n] 2048
+= aqFileSystem.faEncrypted => [n] 16384
+= aqFileSystem.faVirtual => [n] 65536
+. a := aqFileSystem.GetFileInfo('C:\Windows\win.ini')
+= aqUtils.Win32Check(true) => [11] true
+= aqUtils.Win32Check(false) => ! A call to an OS function failed.
+= aqUtils.Win32Check(0) => ! A call to an OS function failed.
+= aqEnvironment.GetWinAdditionalInfo => [8] 
+= aqEnvironment.IsPluginInstalled('Nothing') => [11] false
+= aqEnvironment.IsScriptExtensionInstalled('Nothing') => [11] false
+= aqEnvironment.GetLocaleInfo(1034, 14) => [8] ,
+= aqEnvironment.GetLocaleInfo(1033, 31) => [8] M/d/yyyy
+. b := Sys.OleObject('Scripting.Dictionary')
+. b.Add('x', 1)
+. b.Add('y', 2)
+. a := Utils.Enumerator(b)
+= a.Item => [8] x
+. a := Utils.CreateStubObject
+= a => [9] object
+. a := Utils.Enumerator(5) => ! Object not a collection
+. aqFile.WriteToTextFile('{W}one.txt', 'one', aqFile.ctUTF8, true)
+= Files.Count => [n] 1
+= Files.Add('{W}one.txt', 'One', true) => [11] true
+= Files.Count => [n] 2
+= Files.Contains('One') => [11] true
+= Files.Contains('one') => [11] true
+= Files.NameByIndex(0) => [8] people1
+= Files.FileNameByIndex(0) => [8] {W}Stores\Files\people.xlsx
+= Files.FileNameByName('One') => [8] {W}Stores\Files\one.txt
+= Files.NameByFileName('{W}one.txt') => [8] 
+= Files.NameByFileName(Files.FileNameByName('One')) => [8] One
+= Files.ContainsFile(Files.FileNameByName('One')) => [11] true
+= Files.ContainsFile('{W}one.txt') => [11] false
+= Files.Add('{W}one.txt', 'One', true) => [11] false
+= Files.LastError => [8] An item with the name "One" already exists.
+= Files.Add('{W}one.txt', 'Two', false) => [11] true
+= Files.FileNameByName('Two') => [8] {W}one.txt
+= Files.NamesList => [8] people1<LF>One<LF>Two
+= Files.NamesList(';') => [8] people1;One;Two
+= Files.FileNamesList(';') => [8] {W}Stores\Files\people.xlsx;{W}Stores\Files\one.txt;{W}one.txt
+= Files.Items('One') => [9] object
+= Files.Items('{W}one.txt') => ! There is no item named "{W}one.txt".
+= Files.NameByIndex(9) => ! List index out of bounds (9)
+= Files.LastError => [8] An item with the name "One" already exists.
+= Files.FileNameByName('No') => [8] 
+= Files.NameByFileName('No') => [8] 
+= Files.CreateEmpty('empty.txt', 'Three') => [11] true
+= Files.FileNameByName('Three') => [8] {W}Stores\Files\empty.txt
+= Files.Remove('One', true) => [11] true
+= Files.Remove('One', true) => [11] false
+= Files.LastError => [8] There is no item named "One".
+= Files.Remove('Two') => [11] true
+= Files.Remove('Three', true) => [11] true
+= Files.Count => [n] 1
+= XML.Contains('XmlCheckpoint1') => [11] true
+= XML.Contains('No') => [11] false
+. a := XML.CreateCheckpointOptions
+= a.IgnoreNodeOrder => [11] false
+= a.ExtendedLogging => [11] false
+. a.IgnoreNodeOrder := true
+= a.IgnoreNodeOrder => [11] true
+. b := Sys.OleObject('MSXML2.DOMDocument.6.0')
+. b.loadXML('<a><b/></a>')
+. c := XML.CreateXML('Fresh', b, a)
+= XML.Contains('Fresh') => [11] true
+. c := XML.CreateXML('Fresh', b, a) => ! The XML Checkpoint 'Fresh' cannot be added to the current XML, because an item with the same name already exists.
+. c := XML.CreateXML('Text', '<a/>', a) => ! Parameter type mismatch
+= aqObject.varInteger => [n] 3
+= aqObject.varOleStr => [n] 8
+= aqObject.varLongWord => [n] 19
+= aqObject.varArray => [n] 8192
+= aqObject.varByRef => [n] 16384
+= aqObject.varUnknown => [n] 13
+. a := aqObject.GetEvents(Sys)
+= a.Count => [n] 0
+= aqObject.RaiseEvent(Sys, 'No') => [11] false
+. b := Utils.CreateStubObject
+. aqObject.SetPropertyValue(b, 'X', 1)
+= aqObject.GetPropertyValue(b, 'X') => [9] object
+= b.Whatever => [9] object
+= b.Whatever(1, 2) => [9] object
+. a := HISUtils.RegExpr
+= a.Expression => [8] 
+= a.ModifierStr => [8] gsr-imx
+= a.WordChars => [8] 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_
+= a.LastError => [n] 0
+= a.CompilerErrorPos => [n] 0
+= a.SubExprMatchCount => [n] -1
+= a.Exec('x') => ! TRegExpr(exec): Not Assigned Expression Property
+. a.Expression := '(\w+)@(\w+)'
+= a.Compile => [0] 
+= a.Exec('to me@here and you@there') => [11] true
+= a.InputString => [8] to me@here and you@there
+= a.Match(0) => [8] me@here
+= a.Match(1) => [8] me
+= a.Match(2) => [8] here
+= a.Match(3) => [8] 
+= a.MatchPos(0) => [n] 4
+= a.MatchLen(0) => [n] 7
+= a.MatchPos(2) => [n] 7
+= a.SubExprMatchCount => [n] 2
+= a.Substitute('$2-$1-$0-$&-\$') => [8] here-me-me@here-me@here-$
+= a.Substitute('${1}x') => [8] mex
+= a.ExecNext => [11] true
+= a.Match(0) => [8] you@there
+= a.MatchPos(0) => [n] 16
+= a.ExecNext => [11] false
+= a.Match(0) => [8] 
+= a.MatchPos(0) => [n] -1
+= a.ExecNext => ! TRegExpr(exec): ExecNext Without Exec[Pos]
+= a.ExecPos(5) => [11] true
+= a.Match(0) => [8] e@here
+= a.ExecPos => [11] true
+= a.Match(0) => [8] me@here
+= a.ExecPos(100) => [11] false
+= a.Replace('a@b c@d', '$2') => [8] $2 $2
+= a.Replace('a@b c@d', 'x') => [8] x x
+= a.Replace('none', 'x') => [8] none
+. a.InputString := 'q@w'
+= a.ExecPos(1) => [11] true
+= a.Match(0) => [8] q@w
+. a.Expression := '(a'
+= a.Exec('a') => ! TRegExpr(comp): ParseReg Unmatched () (pos 2)
+= a.LastError => [n] 103
+= a.ErrorMsg(a.LastError) => [8] No errors
+= a.CompilerErrorPos => [n] 0
+. a.Expression := 'ABC'
+= a.Exec('abc') => [11] false
+. a.ModifierStr := 'i'
+= a.ModifierStr => [8] gsri-mx
+= a.Exec('abc') => [11] true
+. a.ModifierStr := '-i'
+= a.ModifierStr => [8] gsr-imx
+= a.Exec('abc') => [11] false
+. a.Expression := 'a.c'
+= a.Exec('a'#13'c') => [11] true
+. a.ModifierStr := '-s'
+= a.Exec('a'#13'c') => [11] false
+. a.Expression := '^b'
+= a.Exec('a'#13#10'b') => [11] false
+. a.ModifierStr := 'm'
+= a.Exec('a'#13#10'b') => [11] true
+. a.Expression := 'a+?'
+= a.Exec('aaa') => [11] true
+= a.MatchLen(0) => [n] 1
+. a.Expression := '[а-я'
+= a.Exec('a') => ! TRegExpr(comp): Unmatched [] (pos 4)
+= a.ErrorMsg(0) => [8] No errors
+= a.ErrorMsg(104) => [8] TRegExpr(comp): ParseReg Unmatched ()
+. a.ModifierStr := 'z' => ! Unknown error
+. b := HISUtils.StopWatch
+. c := Files.Items('people1')
+= Files.Compare('people1', 'people1') => [11] true
+. a := Utils.Enumerator(aqString) => ! Object not a collection
+. a := Utils.Enumerator(Sys.OleObject('Scripting.Dictionary'))
+= a.AtEnd => [11] true
+= a.Item => ! 'Item' is null or not an object
+. a.MoveNext
+. a := Utils.CreateStubObject
+. a.X := 5
+= a.X => [9] object
+= a.Exists => [11] false
+= VarToStr(a.Text) => [8] 
+= a.ToString => [9] object

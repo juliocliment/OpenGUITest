@@ -291,6 +291,10 @@ pub struct Project {
     pub tables: HashMap<String, PathBuf>,
     /// Stored pictures and files, by name.
     pub pictures: HashMap<String, PathBuf>,
+    /// Those of `Files`, in their order, and the lists of the files and of the XML documents.
+    pub files: Vec<(String, PathBuf)>,
+    pub files_list: Option<PathBuf>,
+    pub xmls_list: Option<PathBuf>,
     pub map: NameMap,
     /// The one where what is missing would go.
     pub map_file: Option<PathBuf>,
@@ -552,7 +556,7 @@ impl Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
             items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -617,6 +621,14 @@ impl Project {
                     Ok(d) => p.handlers.extend(events::of(&d).into_iter().flat_map(|c| c.handlers.into_iter().map(move |h| (c.name.clone(), h)))),
                     Err(e) => p.problems.push(e),
                 }
+            }
+            match extra.kind {
+                ExtraKind::Files => {
+                    p.files_list = Some(extra.path.clone());
+                    p.files.extend(extra.entries.iter().filter_map(|e| Some((e.name.clone(), e.file.clone()?))));
+                }
+                ExtraKind::Xml => p.xmls_list = Some(extra.path.clone()),
+                _ => {}
             }
             for e in extra.entries {
                 let value = |i: usize| e.fields.get(i).map(|f| f.value.clone()).unwrap_or_default();

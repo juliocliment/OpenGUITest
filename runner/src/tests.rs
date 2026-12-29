@@ -13,7 +13,7 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     let settings = crate::settings::Settings { pace: Duration::ZERO, ..Default::default() };
     Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings }, Log::new(true))
@@ -1588,6 +1588,81 @@ fn files_and_dates_are_as_in_testcomplete() {
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The objects of the scripts, one thing after another: `private/tests/ask_rest.py` asks for them.
+#[test]
+fn objects_are_as_in_testcomplete() {
+    let home = std::env::temp_dir().join(format!("openguitest-objects-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join(r"Stores\Files")).unwrap();
+    std::fs::write(home.join(r"Stores\Files\people.xlsx"), "x").unwrap();
+    let folder = format!("{}\\", home.display());
+    let asked = include_str!("asked_objects.txt").replace("\r\n", "\n");
+    let asked: Vec<(&str, String)> = asked.lines().skip(1).map(|l| l.split_once(" => ").map_or((l, "done".into()), |(a, b)| (a, b.replace("{W}", &folder)))).collect();
+    assert!(asked.len() > 200);
+    let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
+    let line = |i: usize, l: &str| {
+        let code = l[2..].replace("{W}", &folder);
+        let done = if l.starts_with('=') { format!("Say({}, Told({code}))", quoted(&i.to_string())) } else { format!("{code}; Say({}, 'done')", quoted(&i.to_string())) };
+        format!("  try {done}; except Say({}, '! ' + ExceptionMessage); end;\n", quoted(&i.to_string()))
+    };
+    let body: String = asked.iter().enumerate().map(|(i, (l, _))| line(i, l)).collect();
+    let code = format!("var a, b, c, d, e, all;\nprocedure Say(n, t); begin all := all + n + ' ' + t + #1; end;\n\
+        function Told(v); var k; begin k := aqObject.GetVarType(v); if (k = 2) or (k = 3) or (k = 5) or (k = 20) then result := '[n] ' else result := '[' + VarToStr(k) + '] '; if k = 9 then result := result + 'object' else if k < 8192 then result := result + VarToStr(v); end;\n\
+        function f;\nbegin\n  all := '';\n{body}  result := all;\nend;");
+    let mut rt = runtime(&[("U", &code)]);
+    rt.project.dir = home.clone();
+    rt.project.files = vec![("people1".into(), home.join(r"Stores\Files\people.xlsx"))];
+    rt.project.pictures.insert("people1".into(), home.join(r"Stores\Files\people.xlsx"));
+    rt.project.xmls.insert("xmlcheckpoint1".into(), home.join("none"));
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap().text();
+    let said: Vec<&str> = said.split('\u{1}').collect();
+    let mut wrong = Vec::new();
+    for (i, (l, expected)) in asked.iter().enumerate() {
+        let got = said[i].split_once(' ').map_or("", |s| s.1).replace('\r', "").replace('\n', "<LF>");
+        let got = got.rsplit_once(" [U.f:").map_or(got.as_str(), |g| g.0);
+        if got.trim_end() != expected.trim_end() {
+            wrong.push(format!("{l}: {got}, and it is {expected}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&home);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A timer calls its routine while something is waited for, until it is told not to; and not inside of itself.
+#[test]
+fn timers_call_their_routine() {
+    let code = "var n; procedure Tick; begin n := n + 1; aqUtils.Delay(20); end;\nfunction f; var t, a; begin n := 0; t := Utils.Timers.Add(30, 'U.Tick', true); aqUtils.Delay(400); a := n; t.Enabled := false; aqUtils.Delay(120); result := (a > 2) and (a < 14) and (n = a); Utils.Timers.Clear; end;\n\
+        function g; var t, i; begin n := 0; t := Utils.Timers.Add(20, 'U.Tick', true); for i := 1 to 100000000 do if n > 1 then break; result := n; end;";
+    let rt = runtime(&[("U", code)]);
+    rt.log.start("P", "T");
+    let run = |name: &str| rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]).unwrap().text();
+    assert_eq!(run("f"), "True");
+    // Also between two lines.
+    assert_eq!(run("g"), "2");
+}
+
+/// What is added to `Files` and to `XML` goes to their lists, as TestComplete leaves them.
+#[test]
+fn what_is_added_goes_to_the_project() {
+    let home = std::env::temp_dir().join(format!("openguitest-stores-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join(r"Stores\XML")).unwrap();
+    let list = |signature: &str| format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Root signature=\"{signature}\" version=\"15.0\">\r\n\t<children>\r\n\t</children>\r\n</Root>\r\n");
+    let (files, xmls) = (home.join(r"Stores\Files.tcFiles"), home.join(r"Stores\XML\XML.tcXmls"));
+    std::fs::write(&files, list("{AA2F3067-5C9B-4CCF-89D4-1F93CE1C510F}")).unwrap();
+    std::fs::write(&xmls, list("{CCCFA5F5-AB3B-408F-95C9-61DE90C5FAD5}")).unwrap();
+    std::fs::write(home.join("one.txt"), "one").unwrap();
+    let code = format!("procedure f; var d; begin Files.Add('{0}\\one.txt', 'One'); Files.Add('{0}\\one.txt', 'Two', false); Files.Remove('Two'); d := Sys.OleObject('MSXML2.DOMDocument.6.0'); d.loadXML('<a/>'); XML.CreateXML('Doc', d, XML.CreateCheckpointOptions); end;", home.display());
+    let mut rt = runtime(&[("U", &code)]);
+    rt.project.dir = home.clone();
+    (rt.project.files_list, rt.project.xmls_list) = (Some(files.clone()), Some(xmls.clone()));
+    rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap();
+    let text = |f: &std::path::Path| std::fs::read_to_string(f).unwrap();
+    assert!(text(&files).contains(r#"FileName="Files\one.txt""#) && !text(&files).contains("Two") && home.join(r"Stores\Files\one.txt").is_file(), "{}", text(&files));
+    assert!(text(&xmls).contains(r#"path="Doc\Doc.tcXmlCheckpoint""#) && text(&home.join(r"Stores\XML\Doc\Doc.xml")).starts_with("<a/>"), "{}", text(&xmls));
+    std::fs::remove_dir_all(&home).unwrap();
 }
 
 /// What is run by its tags goes in the order of the project: first its scripts or first its tests.

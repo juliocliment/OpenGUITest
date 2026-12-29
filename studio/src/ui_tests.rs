@@ -1928,6 +1928,39 @@ while ($null -ne ($l = [Console]::In.ReadLine())) {
     c
 }
 
+/// What the open program says of a control is offered where the code names it; when the list is asked for, also without the inspector.
+#[test]
+fn the_open_program_says_what_can_be_typed() {
+    let mut s = Screen::new("live-offers");
+    s.app.inspect_for_tests(fake_inspector);
+    s.app.go_to("Tools.Broken", None);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let place = s.app.script.as_ref().unwrap().text.find("lost").unwrap();
+    s.app.script.as_mut().unwrap().go_for_tests(place);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    "Aliases.APP.FormA.Accept.".chars().for_each(|c| s.frame(vec![Event::Text(c.into())]));
+    s.key(Key::Escape, Modifiers::NONE);
+    let list = |s: &Screen| s.app.script.as_ref().unwrap().offered.as_ref().map_or(vec![], |o| o.all.list.iter().map(|o| (o.name.clone(), o.about.clone())).collect::<Vec<_>>());
+    s.key(Key::Space, Modifiers::CTRL);
+    let told = |s: &Screen| list(s).iter().any(|o| o.0 == "Caption" && o.1 == "TCaption");
+    // Meanwhile, what its class seems to have.
+    assert!(!told(&s) && list(&s).iter().any(|o| o.0 == "ClickButton"), "{:?}", list(&s));
+    for _ in 0..200 {
+        s.frame(vec![]);
+        if told(&s) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(told(&s), "{:?} {:?}", list(&s), s.app.inspector_message());
+    // It is let go at once, and what is known stays.
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.app.inspected().0 == 0 || !s.app.inspector_open());
+}
+
 #[test]
 fn all_the_programs_are_browsed_and_several_controls_mapped() {
     use openguitest_studio::processes::Listed;
@@ -1982,8 +2015,14 @@ fn a_program_added_from_the_inspector_is_shown() {
     let Some(Chosen::Extra(p, e)) = s.app.chosen.clone() else { panic!("{:?}", s.app.message) };
     let programs = &s.app.projects()[p].extras[e].entries;
     assert_eq!(programs[s.app.app_row].name, own);
-    assert!(s.app.app_row + 1 == programs.len() && s.sees(&own) && s.fresh == 1, "{:?}", s.texts);
+    assert!(s.app.app_row + 1 == programs.len() && s.sees(&own), "{:?}", s.texts);
     assert!(s.app.message.as_ref().is_some_and(|m| m.0 && m.1.contains("TestedApps")), "{:?}", s.app.message);
+    // A click takes a second here, and it fades from then on: from the beginning.
+    let list = s.app.projects()[p].extras[e].path.clone();
+    s.app.show_added_program(p, &list);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert_eq!(s.fresh, 1);
     s.time += 7.0;
     s.frame(vec![]);
     assert_eq!(s.fresh, 0);
@@ -4503,6 +4542,26 @@ fn a_project_is_opened_inside_its_suite() {
     assert!(s.app.message.as_ref().unwrap().1.contains("Ninguna suite de su carpeta tiene el proyecto Alone"));
 }
 
+/// A test or a script by itself opens its suite, and is shown there.
+#[test]
+fn a_loose_file_is_opened_inside_its_project() {
+    let mut s = Screen::new("loose");
+    let (test, script) = (s.dir.join(FILES[3].0), s.dir.join("P/Script/Tools.sd"));
+    s.app.close_suite();
+    s.app.open_file(test);
+    s.frame(vec![]);
+    assert!(s.app.chosen == Some(Chosen::Keyword(0, 0)) && s.app.session.suite.as_ref().unwrap().path.ends_with("S/S.pjs"), "{:?}", s.app.message);
+    // With the suite open, only the file is shown.
+    s.app.open_file(script);
+    s.frame(vec![]);
+    assert!(matches!(s.app.chosen, Some(Chosen::Part(0, ListKind::Scripts, _))) && s.app.script.is_some(), "{:?}", s.app.message);
+    // One that nobody has opens nothing.
+    let lost = s.dir.join(FILES[3].0).with_file_name("Lost.tcKDTest");
+    std::fs::copy(s.dir.join(FILES[3].0), &lost).unwrap();
+    s.app.open_file(lost);
+    assert!(s.app.message.as_ref().is_some_and(|m| !m.0 && m.1.contains("Lost.tcKDTest")) && s.app.session.suite.is_some(), "{:?}", s.app.message);
+}
+
 #[test]
 fn anything_is_found_by_its_name() {
     let mut s = Screen::new("finder");
@@ -4680,8 +4739,22 @@ fn xml_documents_are_added_and_compared_as_they_say() {
     assert!(std::fs::read_to_string(&one).unwrap().contains("ignoreNodeOrder=\"True\""));
     let project = openguitest_studio::suite::Project::load(&s.dir.join("P/P.mds"), true);
     assert!(project.problems.is_empty() && project.extras.iter().any(|x| x.kind == suite::ExtraKind::Xml && x.entries[0].file.as_deref().is_some_and(|f| f.is_file())), "{:?}", project.problems);
+    // Another name, also in the step, with its folder as it was.
+    s.app.session.set(&Place::App(list.clone(), 0, 0), "invoice").unwrap();
+    assert!(matches!(&s.app.session.test(&test).unwrap().steps[1].kind, Kind::CheckXml(n) if n == "invoice"));
+    assert!(s.app.session.text_for_tests(&list).unwrap().contains(r#"name="invoice""#) && s.app.session.text_for_tests(&list).unwrap().contains(r#"path="order\order.tcXmlCheckpoint""#));
+    assert!(s.app.session.set(&Place::App(list.clone(), 0, 0), "a b").is_err());
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    // Another document in its place, that has to be a right one: how it is compared stays.
+    let other = s.dir.join("other.xml");
+    std::fs::write(&other, "<c/>").unwrap();
+    std::fs::write(s.dir.join("other.txt"), "x").unwrap();
+    assert!(s.app.session.replace_stored(&list, 0, &s.dir.join("bad.xml")).is_err() && s.app.session.replace_stored(&list, 0, &s.dir.join("other.txt")).unwrap_err().contains(".xml"));
+    assert_eq!(std::fs::read_to_string(one.with_extension("xml")).unwrap(), "<a><b>1</b></a>");
+    s.app.session.replace_stored(&list, 0, &other).unwrap();
+    assert!(std::fs::read_to_string(one.with_extension("xml")).unwrap() == "<c/>" && std::fs::read_to_string(&one).unwrap().contains("ignoreNodeOrder=\"True\""));
     std::fs::remove_file(one.with_extension("xml")).unwrap();
-    assert!(s.app.session.troubles().iter().any(|x| x.file == list && x.troubles[0].text.contains("order")));
+    assert!(s.app.session.troubles().iter().any(|x| x.file == list && x.troubles[0].text.contains("invoice")));
 }
 
 /// All the kinds of step can be made in a project that has what they need, and are known when they are read.
@@ -5579,6 +5652,53 @@ fn a_later_version_is_said() {
     (s.app.updates.own, s.app.recent.newest) = ("0.1.3-dev.1a2b3c4", Some("0.9.0".into()));
     s.frame(vec![]);
     assert!(!s.sees("Hay una versión nueva"));
+}
+
+/// A later version is taken, left ready and, when it is asked for, put in its place and opened with the same suite.
+#[test]
+fn a_later_version_takes_the_place_of_this_one() {
+    use openguitest_studio::{install, updates::Answer};
+    static OPENED: std::sync::Mutex<Option<(std::path::PathBuf, Option<std::path::PathBuf>)>> = std::sync::Mutex::new(None);
+    let mut s = Screen::new("change-version");
+    let home = s.dir.join("program");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(install::PROGRAM), "old").unwrap();
+    s.app.updates.folder = Some(home.clone());
+    (s.app.updates.own, s.app.updates.ask) = ("0.1.0", |_| Answer::Version("0.2.0".into(), String::new()));
+    s.app.updates.prepare = |_, _, _| Err("no hay red".into());
+    s.app.updates.open = |program, suite| {
+        *OPENED.lock().unwrap() = Some((program.into(), suite.map(Into::into)));
+        Ok(())
+    };
+    s.app.look_for_updates(&s.ctx.clone());
+    // A window takes its size in its first frames.
+    let still = |s: &mut Screen| (0..4).for_each(|_| s.frame(vec![]));
+    wait_for(&mut s, "Actualizar");
+    still(&mut s);
+    s.click("Actualizar");
+    wait_for(&mut s, "No se ha actualizado: no hay red");
+    s.app.updates.prepare = |folder, version, progress| {
+        assert_eq!(version, "0.2.0");
+        progress.all.store(1, std::sync::atomic::Ordering::Relaxed);
+        std::fs::create_dir(folder.join(".update")).unwrap();
+        std::fs::write(folder.join(".update").join(install::PROGRAM), "new").unwrap();
+        Ok(())
+    };
+    still(&mut s);
+    s.click("Actualizar");
+    wait_for(&mut s, "Volver a abrir ahora");
+    still(&mut s);
+    // Nothing has changed yet, and what is not saved is asked for.
+    assert_eq!(std::fs::read_to_string(home.join(install::PROGRAM)).unwrap(), "old");
+    s.app.session.add_program_to(0, std::path::Path::new(r"C:\Bin\My.exe")).unwrap();
+    s.click("Volver a abrir ahora");
+    still(&mut s);
+    assert!(s.sees("Hay cambios sin guardar") && OPENED.lock().unwrap().is_none(), "{:?}", s.texts);
+    s.click("Descartar los cambios");
+    still(&mut s);
+    assert_eq!(std::fs::read_to_string(home.join(install::PROGRAM)).unwrap(), "new");
+    assert_eq!(*OPENED.lock().unwrap(), Some((home.join(install::PROGRAM), Some(s.dir.join("S/S.pjs")))));
+    assert!(s.app.leaving && s.orders.contains(&egui::ViewportCommand::Close));
 }
 
 /// By hand it is asked although it has been today, and what there is new is seen in a window.

@@ -149,7 +149,7 @@ fn add_row(rt: &Runtime, path: &str, sheet: &str, args: &[(&str, Value)]) -> Res
 
 /// A stored workbook with another one: all their cells.
 fn check(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
-    let stored = rt.project.pictures.get(&name.to_lowercase()).ok_or_else(|| Flow::Error(format!("Excel {name}: it is not in the project")))?;
+    let stored = &rt.kept(name).ok_or_else(|| Flow::Error(format!("Excel {name}: it is not in the project")))?;
     let read = |f: &std::path::Path| crate::spreadsheet::read(f).map_err(|e| Flow::Error(format!("Excel {name}: {e}")));
     let found = workbook::differences(&read(stored)?, &read(&host::readable(rt, path))?);
     if found.is_empty() {
@@ -166,7 +166,7 @@ fn check(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
 
 /// The text of a PDF with the one that is kept: each part of it, and where it is. A file that is not a PDF ends the test, as in TestComplete.
 fn check_pdf(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
-    let stored = rt.project.pictures.get(&name.to_lowercase()).ok_or_else(|| Flow::Error(format!("PDF {name}: it is not in the project")))?;
+    let stored = &rt.kept(name).ok_or_else(|| Flow::Error(format!("PDF {name}: it is not in the project")))?;
     let kept = openguitest_formats::xml::read_text(stored).ok().and_then(|t| openguitest_formats::pdf::Content::read(&t)).ok_or_else(|| Flow::Error(format!("PDF {name}: {} does not keep the text of a PDF", stored.display())))?;
     let found = kept.differences(&crate::pdf::content(rt, path)?);
     rt.log.as_testcomplete(|| Some(crate::said::stored("PDF", name, found.is_empty())));

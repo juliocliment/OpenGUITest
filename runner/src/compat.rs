@@ -58,6 +58,9 @@ pub fn translate(args: &[String]) -> Result<Order, String> {
             // About its window, its licence or its format: nothing to do here.
             "/run" | "/r" | "/exit" | "/e" | "/silentmode" | "/forceconversion" | "/ns" | "/nologo" | "/donotshowlog" | "/accesskey"
             | "/onpremiseurl" | "/jenkinstcpluginversion" => {}
+            // The files that TestComplete calls XML are always left with the run, there are no pictures of its Visualizer, and nothing is said to anybody. The detailed
+            // summary is not written by TestComplete 15.86 either.
+            "/exportlogtoxmlalso" | "/skipvisualizerdata" | "/exportdetailedsummary" | "/usagestatistics" | "/disableexternalreporting" => {}
             _ => return Err(format!("{a}: unknown option")),
         }
     }
@@ -103,6 +106,7 @@ mod tests {
         assert_eq!(translate(&args("s.pjs /run /Timeout:5")).unwrap().args.join(" "), "s.pjs --quiet --max-run 30");
         assert!(translate(&args("s.pjs /run /Timeout:x")).is_err());
         assert_eq!(translate(&args("s.pjs /run /ExportSummary:C:\\a\\s.xml /NoSummary")).unwrap().args[2..].join(" "), "--export-summary C:\\a\\s.xml --no-summary");
+        assert_eq!(translate(&args("s.pjs /run /ExportLogToXMLAlso /SkipVisualizerData /ExportDetailedSummary:a.xml /UsageStatistics:Off /DisableExternalReporting")).unwrap().args.len(), 2);
         assert!(!is_order(&args("run s.pjs --project P")));
     }
 }

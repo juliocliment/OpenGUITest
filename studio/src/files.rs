@@ -8,7 +8,7 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 pub fn choose_suite(folder: Option<&Path>) -> Option<PathBuf> {
-    choose(t!("Open a suite or a project"), t!("TestComplete suites and projects (*.pjs, *.mds)\0*.pjs;*.mds\0"), folder)
+    choose(t!("Open a suite or a project"), t!("TestComplete suites, projects and tests (*.pjs, *.mds, *.tcKDTest)\0*.pjs;*.mds;*.tcKDTest\0"), folder)
 }
 
 pub fn choose_program(folder: Option<&Path>) -> Option<PathBuf> {

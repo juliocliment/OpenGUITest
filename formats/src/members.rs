@@ -10,14 +10,15 @@ pub const HELPERS: &[(&str, &str)] = &[
     ("aqDateTime", "AddDays AddHours AddMinutes AddMonths AddSeconds AddTime Compare GetDay GetDayOfWeek GetDayOfYear GetHours GetMinutes GetMonth GetSeconds GetYear IsLeapYear Now \
         SetDateElements SetDateTimeElements SetTimeElements Time TimeInterval Today"),
     ("aqFile", "Compare Copy Create ctANSI ctUnicode ctUTF8 Delete Exists faRead faReadWrite faWrite GetCreationTime GetFileAttributes GetLastAccessTime GetLastWriteTime GetSize Move \
-        OpenTextFile ReadWholeTextFile Rename SetCreationTime SetFileAttributes SetLastAccessTime SetLastWriteTime WriteToTextFile"),
+        OpenBinaryFile OpenTextFile ReadWholeTextFile Rename SetCreationTime SetFileAttributes SetLastAccessTime SetLastWriteTime WriteToTextFile"),
     ("aqFileSystem", "ChangeAttributes CheckAttributes CopyFile CopyFolder CreateFolder CreateTempFileName DeleteFile DeleteFolder Drives ExcludeTrailingBackSlash Exists ExpandFileName \
-        ExpandUNCFileName faArchive faHidden faNormal faNotContentIndexed faOffline faReadOnly faSystem faTemporary fattrFree fattrInvert fattrSet FindFiles FindFolders GetCurrentFolder \
+        ExpandUNCFileName faArchive faHidden faNormal faCompressed faDevice faDirectory faEncrypted faNotContentIndexed faOffline faReadOnly faReparsePoint faSparseFile faSystem faTemporary faVirtual fattrFree fattrInvert fattrSet FindFiles FindFolders GetCurrentFolder \
         GetDriveInfo GetFileDrive GetFileExtension GetFileFolder GetFileInfo GetFileName GetFileNameWithoutExtension GetFolderInfo GetRelativePath GetShortPathName \
-        IncludeTrailingBackSlash MoveFile MoveFolder RenameFile RenameFolder SetCurrentFolder"),
-    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetFields GetMethods GetProperties GetPropertyValue GetVarType IsSupported SetPropertyValue"),
-    ("aqEnvironment", "GetEnvironmentVariable GetWinMajorVersion GetWinMinorVersion GetWinPlatform GetWinVersionBuild"),
-    ("aqUtils", "Beep Delay IsValidIdent SysErrorMessage"),
+        IncludeTrailingBackSlash MapNetworkDrive DisconnectNetworkDrive MoveFile MoveFolder RenameFile RenameFolder SetCurrentFolder"),
+    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetFields GetMethods GetProperties GetPropertyValue GetVarType IsSupported GetEvents RaiseEvent SetPropertyValue varArray varBoolean varByRef varByte varCurrency varDate varDispatch varDouble varEmpty varError varInt64 varInteger varLongWord varNull varOleStr \
+        varShortInt varSingle varSmallInt varUnknown varVariant varWord"),
+    ("aqEnvironment", "GetEnvironmentVariable GetLocaleInfo GetWinAdditionalInfo IsPluginInstalled IsScriptExtensionInstalled LanguageForNonUnicodePrograms GetWinMajorVersion GetWinMinorVersion GetWinPlatform GetWinVersionBuild"),
+    ("aqUtils", "Beep Delay GetCOMServerPath IsValidIdent SysErrorMessage Win32Check"),
     ("aqPerformance", "Check Start Value"),
     ("aqTestCase", "Begin CurrentTestCase End"),
     ("aqHttpStatusCode", "Accepted BadGateway BadRequest Conflict Continue Created ExpectationFailed Forbidden Found GatewayTimeout Gone HttpVersionNotSupported \
@@ -30,15 +31,19 @@ pub const HELPERS: &[(&str, &str)] = &[
 
 /// The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
 pub const OBJECTS: &[(&str, &str)] = &[
-    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", ""), ("Tables", ""), ("Files", "CalculateHashValue Compare LastError"), ("Regions", "Compare CreateRegionInfo"), ("Utils", "Picture Point Rect Size"),
+    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", ""), ("Tables", ""), ("Files", "Add CalculateHashValue Compare Contains ContainsFile Count CreateEmpty FileNameByIndex FileNameByName FileNamesList Items LastError NameByFileName NameByIndex NamesList Remove"), ("Regions", "Compare CreateRegionInfo"), ("Utils", "CreateStubObject Enumerator Picture Point Rect Size Timers"),
+    ("XML", "Contains CreateCheckpointOptions CreateXML"),
     ("Log", "AppendFolder CallStackSettings Checkpoint CheckpointCount CreateFolder CreateNewAttributes Enabled ErrCount Error Event EvnCount File FileCount FolderCheckpointCount FolderCount FolderErrCount FolderEvnCount \
         FolderFileAndLinkCount FolderImgCount FolderMsgCount FolderWrnCount ImgCount Link LinkCount LockEvents Message MsgCount Path Picture PopLogFolder PushLogFolder SaveResultsAs UnlockEvents Warning WrnCount"),
-    ("Project", "ConfigPath FileName Name Path TestItems Variables"), ("ProjectSuite", "ConfigPath FileName Path TestItems Variables"),
+    ("Project", "ConfigPath FileName Logs Name Path TestItems Variables"), ("ProjectSuite", "ConfigPath FileName Path TestItems Variables"),
     ("Sys", "Clipboard CPU CPUCount CPUUsage Desktop DomainName Exists Find FindChild FullName HighlightObject HostName Id Keys MemUsage Name OleObject OSInfo Process Refresh UserName WaitProcess"),
     ("aqHttp", "CreateGetRequest CreatePostRequest CreateRequest"), ("ADO", "CreateADOCommand CreateADOQuery CreateCommand CreateConnection CreateRecordset"),
-    ("DDT", "CloseDriver CSVDriver CurrentDriver ExcelDriver"), ("PDF", "ConvertToText GetTextContent"), ("Runner", "CallMethod CallObjectMethodAsync Halt SetObjectPropertyAsync Stop"), ("Options", "Run"), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
+    ("DDT", "ADODriver CloseDriver CSVDriver CurrentDriver DriverByName ExcelDriver"), ("PDF", "ConvertToText GetTextContent"), ("Runner", "CallMethod CallObjectMethodAsync Halt Pause SetObjectPropertyAsync Start Stop"), ("Options", "Run"), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
     ("WMI", "ComputerName GetEnvironmentVariable GetServiceState MaxEventCount ProcessExists Service WaitForProcessExit WaitForServiceState"), ("HISUtils", "RegExpr StopWatch"), ("WshShell", "AppActivate CreateShortcut CurrentDirectory Environment Exec ExpandEnvironmentStrings LogEvent Popup RegDelete RegRead RegWrite Run SendKeys SpecialFolders"), ("JavaClasses", ""),
 ];
+
+/// The objects of TestComplete that are not here at all.
+pub const ABSENT: [&str; 14] = ["AQtimeIntegration", "BDE", "DbgServices", "DebugAgent", "DLL", "dotNET", "Jira", "ManualTestBuilder", "Mobile", "OCR", "slPacker", "UserForms", "Web", "Win32API"];
 
 /// Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
 pub const VARIABLES: &str = "AddVariable GetVariableCategory GetVariableDefaultValue GetVariableDescription GetVariableName GetVariableType RemoveVariable VariableByName VariableCount VariableExists";

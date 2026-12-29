@@ -16,10 +16,10 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Steps: running them | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Steps: creating them in the editor | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Languages | 5 | 0 | 2 | 7 | **71 %** | 71 % | ███████░░░ |
-| Script objects | 9 | 23 | 13 | 45 | **20 %** | 71 % | ██▒▒▒▒▒░░░ |
+| Script objects | 20 | 12 | 13 | 45 | **44 %** | 71 % | ████▒▒▒░░░ |
 | Everyday work ◦ | 12 | 5 | 5 | 22 | **55 %** | 77 % | ██████▒▒░░ |
-| Exporting results | 4 | 0 | 2 | 6 | **67 %** | 67 % | ███████░░░ |
-| Command line | 17 | 3 | 18 | 38 | **45 %** | 53 % | █████░░░░░ |
+| Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
+| Command line | 22 | 3 | 13 | 38 | **58 %** | 66 % | ██████▒░░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
 | Intelligent Quality | 1 | 0 | 6 | 7 | **14 %** | 14 % | █░░░░░░░░░ |
 
@@ -217,37 +217,37 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqConvert | ✅ | |
 | aqDateTime | ✅ | |
 | aqString | ✅ | |
-| aqFile | 🟡 | Without binary files |
-| aqFileSystem | 🟡 | Without network drives |
-| aqObject | 🟡 | With the lists of properties, methods and fields of the controls and of these objects. Without events or `SaveObjectToFile` |
-| aqEnvironment | 🟡 | Environment variables and version of Windows. Without what changes the computer: time, language, restarting |
-| aqUtils | 🟡 | `Beep`, `Delay`, `IsValidIdent` and `SysErrorMessage` |
-| aqHttp | 🟡 | `CreateRequest`, `CreateGetRequest` and `CreatePostRequest` |
+| aqFile | ✅ | Text and binary files |
+| aqFileSystem | ✅ | With the version and the certificate of a file, and network drives |
+| aqObject | 🟡 | With the lists of properties, methods and fields of the controls and of these objects. No object has events. Without `SaveObjectSnapshotToFile` |
+| aqEnvironment | 🟡 | Environment variables, version of Windows and what it knows of each language. Without what changes the computer: time, language, restarting. Without the keyboard layouts |
+| aqUtils | ✅ | |
+| aqHttp | ✅ | |
 | aqHttpStatusCode | ✅ | |
-| aqPerformance ◦ | 🟡 | `Start`, `Value` and `Check` |
+| aqPerformance ◦ | ✅ | |
 | aqTestCase ◦ | ✅ | |
 | Sys | 🟡 | Processes, highlighting an object, searching for a process, keys, OLE objects, the clipboard, and the name, the user, the Windows and the load of the computer |
 | Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, and `SaveResultsAs`. `CallStackSettings` is only remembered. Without `CreatePictureConfiguration` or sending it to a bug tracker |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
-| Project | 🟡 | Path, file, name, variables, that can be added and removed, and `TestItems` |
-| ProjectSuite | 🟡 | Path, file, variables and `TestItems` |
-| Runner | 🟡 | `Stop`, `Halt` and `CallMethod`. `CallObjectMethodAsync` and `SetObjectPropertyAsync` wait for what they call, except for what a click opens |
+| Project | ✅ | `Logs` is always empty, as in TestComplete when it is launched from the command line |
+| ProjectSuite | ✅ | |
+| Runner | 🟡 | `Stop`, `Halt`, `CallMethod`, `Start` and `Pause`, that does nothing. `CallObjectMethodAsync` and `SetObjectPropertyAsync` wait for what they call, except for what a click opens |
 | Options | 🟡 | `Run`: `Timeout` and `Delay` can be changed during the test; the others are read |
 | ADO | 🟡 | Connection, command, query and recordset |
-| DDT | 🟡 | Excel and CSV. Without `ADODriver` |
-| Files | 🟡 | Comparing with a stored one, and any two of them |
+| DDT | ✅ | Excel, CSV and ADO |
+| Files | ✅ | What a script adds goes to the list of the project, if it has one |
 | Regions | 🟡 | `Compare` and `CreateRegionInfo` |
 | BuiltIn | 🟡 | What is used most. TestComplete calls it obsolete |
-| HISUtils | 🟡 | `StopWatch` and `RegExpr` |
+| HISUtils | 🟡 | `StopWatch` and `RegExpr`, with all their members. Without expressions that point back to a part of what they have found, such as `\1` |
 | JavaClasses | 🟡 | Only reading the text of a PDF with PDFBox |
 | WshShell | ✅ | The one of Windows |
-| XML | 🟡 | `Check` of a stored document |
+| XML | ✅ | The same |
 | OCR | ❌ | |
 | Objects | ❌ | |
 | Indicator | ✅ | Its text is seen in the status window |
 | UserForms | ❌ | |
-| Utils | 🟡 | `Picture`, `Point`, `Rect` and `Size`. Without `Timers`, `Enumerator` or `CreateStubObject` |
+| Utils | ✅ | Timers call their routine between two lines and while something is waited for |
 | Win32API | ❌ | |
 | DLL | ❌ | |
 | dotNET | ❌ | |
@@ -274,7 +274,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Object Browser and Object Spy | ✅ | The inspector: all the programs that are open, their tree, properties, fields, methods and picture, pointing, highlighting, and mapping a control or what it has inside |
 | Debugging | ✅ | Breakpoints, step by step, call stack, changing values, evaluating and watching, in tests and in scripts |
 | Running from a step | ✅ | To the end, or only some steps. Not inside a loop |
-| Script editor | 🟡 | Colours, errors, routines, who uses them, folding and code completion. Of a control it offers what is usual in its class, and not what a program adds. In the other languages, colours, errors and routines, without completion |
+| Script editor | 🟡 | Colours, errors, routines, who uses them, folding and code completion, in every language. Of a control it offers what the open program says of it, and otherwise what is usual in its class. What a call gives is not known |
 | Find and replace in the whole suite | ✅ | Shows each change before making it |
 | Variables and parameters of a test | ✅ | Each entry of the plan gives its values to the parameters, or a variable of the project or of the suite |
 | Project variables | ✅ | Also `Password` |
@@ -299,8 +299,8 @@ These features are grouped by subject, as the documentation of TestComplete does
 | HTML | ✅ | A report of its own, and the `.htmlx` that the Jenkins plugin reads |
 | tcLogX | ✅ | |
 | MHT | ✅ | A single file, with its pictures. All of them, also from the menu of a log in Studio |
-| XML | ❌ | |
-| PDF | ❌ | |
+| XML | ✅ | The folder of files that TestComplete calls so. Every run leaves it, unless `--formats` says otherwise |
+| PDF | ✅ | From the menu of a log in Studio, or with `runner export`. Microsoft Edge makes it |
 
 ## Command line
 
@@ -321,10 +321,10 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | /PSVar | ✅ | |
 | /PrjVar | ✅ | |
 | /ExportLog | ✅ | `.tclogx`, `.htmlx` and `.mht` |
-| /ExportLogToXMLAlso | ❌ | |
-| /SkipVisualizerData | ❌ | `--pictures` says which pictures are taken |
+| /ExportLogToXMLAlso | ✅ | Those files are always left with the run |
+| /SkipVisualizerData | ✅ | Accepted: there are no pictures of the Visualizer. `--pictures` says which ones are taken |
 | /ExportSummary | ✅ | The same JUnit as TestComplete. Also with `--export-summary` |
-| /ExportDetailedSummary | ❌ | TestComplete 15.86 writes nothing with it |
+| /ExportDetailedSummary | ✅ | Accepted. TestComplete 15.86 writes nothing with it, and here neither |
 | /ErrorLog | ✅ | |
 | /NoSummary | ✅ | In the exported `.htmlx`. Also with `--no-summary` |
 | /ShareResults | ❌ | |
@@ -336,7 +336,7 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | /Timeout | ✅ | Seconds for the whole run. Also with `--max-run` |
 | /ns | ✅ | It never shows a splash screen |
 | /agpatcheroff | ❌ | |
-| /UsageStatistics | ❌ | |
+| /UsageStatistics | ✅ | Accepted: nothing is collected |
 | /install | ❌ | |
 | /uninstall | ❌ | |
 | /EnableModule | ❌ | |
@@ -345,7 +345,7 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | /ForkLimitBrowser | ❌ | |
 | /ZephyrVersion | ❌ | |
 | /ZephyrCycle | ❌ | |
-| /DisableExternalReporting | ❌ | |
+| /DisableExternalReporting | ✅ | Accepted: nothing is sent anywhere |
 | /AccessKey | ✅ | Accepted; no licence is needed |
 
 An argument with a ❌ is not ignored: the run does not begin, and says which one it is.

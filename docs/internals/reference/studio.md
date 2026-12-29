@@ -16,7 +16,7 @@ What is not right in the scripts that are not of DelphiScript. Only the engines 
 
 A run that has ended, in another format: `runner export` writes it, with what the run left or with its messages, that are given to it.
 
-- `const KINDS: [(&str, &str, &str); 6]`: Its ending, how it is called and what it is for.
+- `const KINDS: [(&str, &str, &str); 7]`: Its ending, how it is called and what it is for.
 - `fn can(run: &Path, kind: &str) -> bool`: Whether a run can be taken to that format. Only the one of TestComplete needs what the run left.
 - `fn name(past: &Past, kind: &str) -> String`: `Suite 2026-12-29 13.05.10.html`
 - `fn export(folder: &Path, past: &Past, file: &Path) -> Result<(), String>`: Blocks until it is written.
@@ -182,6 +182,17 @@ each direction. Questions are numbered and nobody waits for the answers here.
 **In the file**
 
 - `fn of_program(tree: &mut Vec<Control>, place: usize, change: impl FnOnce(Vec<Control>) -> Vec<Control>)`: Puts what has been read of a program in place of what there was of it, and leaves the others.
+
+## install.rs
+
+Changes this program for a later version: its zip is taken from the page of the project, compared with the hash that GitHub gives of it, left next to the
+program and, when it is going to be opened again, put in its place. If something cannot be changed, everything goes back to how it was.
+
+- `const PROGRAM: &str`: The program that has to be in a version, and is opened again.
+- `struct Progress`: How much has come, and how much there is.
+- `fn prepare(folder: &Path, version: &str, progress: &Progress) -> Result<(), String>`: Takes a version and leaves it ready. It waits for the network: never in the thread of the window.
+- `fn install(folder: &Path) -> Result<(), String>`: Puts in its place what `prepare` has left. What is open cannot be written, but it can be moved: it goes on until it is closed.
+- `fn clean(folder: &Path)`: Takes away what another version left: what was open could not be deleted then. Only what has the mark of `install`.
 
 ## lib.rs
 
@@ -435,6 +446,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn set_xml_option(&mut self, checkpoint: &Path, option: usize, on: bool) -> Result<(), String>`
 - `fn uses_of_xmls(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`
 - `fn replace_region(&mut self, list: &Path, index: usize, picture: &Path) -> Result<(), String>`: Another picture in the file of one of the list, that may have been missing. At once: it cannot be undone.
+- `fn replace_stored(&mut self, list: &Path, index: usize, source: &Path) -> Result<(), String>`: Another file in the place of one that is kept, or of the document of an XML one: those that use it, and how it is compared, stay. At once, and the old one goes to the Recycle Bin.
 - `fn remove_region(&mut self, list: &Path, index: usize) -> Result<(), String>`: Takes it out of the list. Its file stays, so that it can be undone.
 - `fn uses_of_files(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`
 - `fn uses_of_regions(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`
@@ -917,7 +929,7 @@ The bar below the menus: what is open, saving, what is going to run or how it go
 **`Studio`**
 
 - `fn top(&mut self, ui: &mut Ui)`: In groups: the files, running and recording, and what is looked at. What is said is on the right.
-- `fn open_file(&mut self, file: PathBuf)`: Opens a suite, or a project inside its suite.
+- `fn open_file(&mut self, file: PathBuf)`: Opens a suite, a project inside its suite, or a test, a script or a table inside its project.
 - `fn show_project(&mut self, file: &Path)`
 - `fn which_suite(&mut self, ctx: &egui::Context)`: Asks from which suite a project is opened.
 - `fn target(&mut self) -> Option<Chosen>`: What the button runs: the last suite, project or test that was opened. A script, a table or an auxiliary test do not run by themselves: what was there before stays, and it is usually what uses them.
@@ -1196,6 +1208,9 @@ controls with their properties and methods.
 - `fn inspect_alias(&mut self, code: &str)`: Opens the map on an object: the one named by an expression, or the closest above.
 - `fn inspect_control(&mut self, name: &str)`: Opens the inspector on a control of the open program.
 - `fn choose_by_name(&mut self, name: &str) -> bool`: Chooses the first control with a name.
+- `fn learned(&self) -> &HashMap<String, Vec<openguitest_studio::complete::Offer>>`: What is known of the controls of the open program, to be offered in the code. It stays when the program is closed.
+- `fn just_learned(&mut self) -> bool`
+- `fn learn_members(&mut self, ctx: &egui::Context, alias: &str, asked: bool)`: The members of a control that is being named in some code, once each. When its list has been asked for, the program is connected for it if it is open.
 - `fn tested_program(&self) -> Option<String>`: The program of the project that is being seen or, if there is none, of the first one that says it.
 - `fn windows_left(&self) -> usize`: Windows that have not said yet what they have.
 - `fn has_window(&self, class: &str) -> bool`
@@ -1389,6 +1404,7 @@ The list of names that can be typed, in the scripts and in the code of the steps
 **`Studio`**
 
 - `fn names_for(&self, p: usize) -> Names`: All that can be named in a script of a project.
+- `fn follow_offers(&mut self, ctx: &egui::Context)`: Every frame: asks the open program what the control that is being written has, and offers it when it comes.
 - `fn code_keys(&mut self, ui: &Ui, place: &Place, id: Id) -> (Option<(usize, String)>, bool)`: Before the box of a code: what has been chosen in its list with the keys, and whether the list has been asked for.
 - `fn code_offers(&mut self, ui: &Ui, place: &Place, out: &egui::text_edit::TextEditOutput, text: &mut String, (mut put, ask): (Option<(usize, String)>, bool)) -> (bool, bool)`: After it: puts what has been chosen in the text, and shows what can go on. Whether the text is another one, and whether the box is still being used.
 
@@ -1546,6 +1562,7 @@ Script editor.
 
 **`ScriptView`**
 
+- `fn learned(&mut self, live: HashMap<String, Vec<complete::Offer>>)`: What the open program has said changes what is being offered.
 - `fn show_place(&mut self, at: usize)`: Goes to a place without taking the focus.
 - `fn look(&mut self)`: Colours, routines and problems of the text as it is now.
 - `fn go_for_tests(&mut self, at: usize)`
@@ -1689,8 +1706,9 @@ Tables brought from a control of the program that is open: new ones, and those t
 
 ## ui_updates.rs
 
-Later versions: once a day, unless the settings say no, and when it is asked for in the window of the program. It only says it.
+Later versions: once a day, unless the settings say no, and when it is asked for in the window of the program. It only says it, until somebody asks for it.
 
+- `type Prepare = fn(&Path, &str, &Progress) -> Result<(), String>`: What takes a version to a folder.
 - `struct Updates`
 
 **`Studio`**
@@ -1699,12 +1717,13 @@ Later versions: once a day, unless the settings say no, and when it is asked for
 - `fn follow_updates(&mut self, ctx: &egui::Context)`: Every frame.
 - `fn update_notice(&self, ui: &mut Ui)`: At the right of the bar at the bottom, when there is one, unless it is chosen not to be told.
 - `fn update_row(&mut self, ui: &mut Ui)`: In the window of the program.
+- `fn change_version(&mut self)`: Puts the new version in its place and opens it with the same suite. This one is closed; what was not saved has already been asked for.
 - `fn updates_window(&mut self, ctx: &egui::Context)`: What `look_for_updates` has found.
 
 ## updates.rs
 
-Whether there is a later version, asked to the page of the project in GitHub. Nothing is said of the computer or of the suites, and nothing is
-downloaded. It uses what Windows has for it, with its proxy.
+Whether there is a later version, asked to the page of the project in GitHub. Nothing is said of the computer or of the suites. Only
+`install` downloads something, when it is asked for. It uses what Windows has for it, with its proxy.
 
 - `const REPOSITORY: &str`
 - `enum Answer`
@@ -1713,3 +1732,4 @@ downloaded. It uses what Windows has for it, with its proxy.
 - `fn today() -> String`: Today, as it is written down when it has been asked.
 - `fn page(version: &str) -> String`: Page of a version.
 - `fn ask(develop: bool) -> Answer`: The last release or, for who has one of develop, the last of develop. It waits for the network: never in the thread of the window.
+- `fn get(host: &str, path: &str, most: usize, done: Option<&std::sync::atomic::AtomicU64>) -> Result<(u32, Vec<u8>), u32>`: Status and body of a page, with https, up to a size. `done`: how much has come. Another page to which it leads is followed, also with https only.

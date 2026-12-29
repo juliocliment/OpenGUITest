@@ -1,5 +1,6 @@
 //! The scripts that are not of DelphiScript: what language they have and their routines. Their code is for the engine of Windows, not for ours.
 
+use crate::members;
 use crate::script::{self, Piece, Place, start_of_line};
 use crate::syntax::{self, Expr, Param, Routine, Stmt, Unit};
 use std::ops::Range;
@@ -23,6 +24,13 @@ pub struct Foreign {
     pub lines: Vec<u32>,
     /// The variables that are not of any routine: the other units can use them.
     pub names: Vec<String>,
+}
+
+impl Foreign {
+    /// What it uses of TestComplete that is not here, and in which line.
+    pub fn absent(&self) -> Vec<(usize, String)> {
+        absent(Path::new(&format!("a.{}", Language::ending(Some(self.language)))), &self.text)
+    }
 }
 
 impl Language {
@@ -234,6 +242,32 @@ const VBSCRIPT: &str = "and byref byval call case class const default dim do eac
 
 const PYTHON: &str = "False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield";
 
+/// What each one has by itself, without any object before.
+const OF_JAVASCRIPT: &str = "Array Boolean Date Error Infinity JSON Math NaN Number Object RegExp String decodeURIComponent encodeURIComponent isFinite isNaN parseFloat parseInt";
+const OF_VBSCRIPT: &str = "Abs Array Asc CBool CByte CDate CDbl CInt CLng CStr Chr CreateObject Date DateAdd DateDiff DatePart DateSerial DateValue Day Err Filter Fix FormatCurrency FormatDateTime FormatNumber \
+    FormatPercent Hex Hour InStr InStrRev Int IsArray IsDate IsEmpty IsNull IsNumeric IsObject Join LBound LCase LTrim Left Len Mid Minute Month MonthName Now RGB RTrim Replace Right Rnd Round Second Sgn Space \
+    Split Sqr StrComp StrReverse String Time TimeSerial TimeValue Timer Trim TypeName UBound UCase VarType Weekday WeekdayName Year vbCr vbCrLf vbLf vbNullString vbTab";
+const OF_PYTHON: &str = "abs all any bool bytes chr dict divmod enumerate filter float format getattr hasattr hex int isinstance iter len list map max min next object oct open ord pow print range repr reversed \
+    round set setattr slice sorted str sum super tuple type zip Exception KeyError TypeError ValueError";
+
+pub(crate) fn functions_of(language: Language) -> &'static str {
+    match language {
+        Language::JavaScript | Language::JScript => OF_JAVASCRIPT,
+        Language::VBScript => OF_VBSCRIPT,
+        Language::Python => OF_PYTHON,
+    }
+}
+
+pub(crate) fn keywords(language: Language) -> impl Iterator<Item = &'static str> {
+    let (own, more) = match language {
+        Language::JavaScript => (JSCRIPT, JAVASCRIPT),
+        Language::JScript => (JSCRIPT, ""),
+        Language::VBScript => (VBSCRIPT, ""),
+        Language::Python => (PYTHON, ""),
+    };
+    own.split_whitespace().chain(more.split_whitespace())
+}
+
 /// The coloured pieces of a script, in the language that its file says.
 pub fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)> {
     let Some(language) = Language::of(path) else { return script::pieces(text) };
@@ -267,6 +301,37 @@ pub fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)> {
         out.push((r, kind));
     }
     code(at, text.len(), &mut out);
+    out
+}
+
+/// What a script uses of TestComplete that is not here: its line, and `OCR` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point,
+/// not after another one, and not something that the script calls so.
+pub fn absent(path: &Path, text: &str) -> Vec<(usize, String)> {
+    let language = Language::of(path);
+    // In JavaScript and Python another case is another name.
+    let same = |a: &str, b: &str| if matches!(language, None | Some(Language::VBScript)) { a.eq_ignore_ascii_case(b) } else { a == b };
+    let all: Vec<_> = pieces(path, text).into_iter().filter(|p| p.1 != Piece::Comment).collect();
+    let word = |i: usize| all.get(i).map_or("", |p| &text[p.0.clone()]);
+    let name = |i: usize| all.get(i).is_some_and(|p| p.1 == Piece::Name);
+    // Given a value, or declared: as a parameter or as a variable.
+    let own = |w: &str| (0..all.len()).any(|i| name(i) && same(word(i), w) && (i == 0 || word(i - 1) != ".") && match word(i + 1) {
+        "=" => word(i + 2) != "=",
+        ":" | "," | ")" => true,
+        _ => i > 0 && ["var", "let", "const", "dim", "import", "as", "class"].iter().any(|k| word(i - 1).eq_ignore_ascii_case(k)),
+    });
+    let mut out = Vec::new();
+    for i in (0..all.len()).filter(|&i| name(i) && word(i + 1) == "." && name(i + 2) && (i == 0 || word(i - 1) != ".")) {
+        let said = if let Some(o) = members::ABSENT.iter().find(|o| same(o, word(i))) {
+            o.to_string()
+        } else if let Some(h) = members::HELPERS.iter().find(|h| same(h.0, word(i)) && !h.1.split_whitespace().any(|m| m.eq_ignore_ascii_case(word(i + 2)))) {
+            format!("{}.{}", h.0, word(i + 2))
+        } else {
+            continue;
+        };
+        if !own(word(i)) {
+            out.push((script::line_of(text, all[i].0.start), said));
+        }
+    }
     out
 }
 
@@ -485,6 +550,18 @@ mod tests {
         let code = "'USEUNIT Tools\r\nSub One\r\n  x = \"Sub no()\" ' Sub no\r\nEnd Sub\r\nPublic Function Two(ByRef a, ByVal b, c())\r\nEnd Function\r\nClass K\r\n  Sub Inside\r\n  End Sub\r\nEnd Class\r\n\
             private sub three (x)\r\nend sub\r\nExit Sub";
         assert_eq!(read("a.svb", code), (vec!["Tools".into()], ["2 One()", "5 Two(a,b,c)", "11 three(x)"].map(String::from).to_vec()));
+    }
+
+    #[test]
+    fn what_is_not_here_is_said() {
+        let of = |file: &str, text: &str| absent(Path::new(file), text).into_iter().map(|(n, w)| format!("{n} {w}")).collect::<Vec<_>>();
+        assert_eq!(of("a.js", "function f() {\n  OCR.Recognize(x);\n  aqEnvironment.RebootAndContinue('a');\n  aqFile.Exists('OCR.x'); // DLL.x\n  my.OCR.x();\n}"), ["2 OCR", "3 aqEnvironment.RebootAndContinue"]);
+        assert_eq!(of("a.sd", "procedure a;\nbegin\n  win32api.MessageBox(0);\n  aqfile.exists('x');\nend;"), ["3 Win32API"]);
+        assert_eq!(of("a.svb", "x = dotnet.System"), ["1 dotNET"]);
+        // Another case is another name there, and something of its own is not that of TestComplete.
+        assert!(of("a.py", "ocr.x()\nWeb = 1\nWeb.y()").is_empty() && of("a.js", "function f(OCR) { OCR.x(); }").is_empty() && of("a.py", "import DLL\nDLL.x()").is_empty());
+        let u = unit(Path::new("a.py"), "U", "OCR.x()").unwrap();
+        assert_eq!(u.foreign.unwrap().absent(), [(1, "OCR".into())]);
     }
 
     #[test]

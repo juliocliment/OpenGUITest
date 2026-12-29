@@ -21,6 +21,13 @@ fn main() {
     if let Some(folder) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("lang"))) {
         lang::load(&folder);
     }
+    // What the version of before left. The first times it may be still open.
+    if let Some(folder) = std::env::current_exe().ok().and_then(|e| e.parent().map(Into::<std::path::PathBuf>::into)) {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            openguitest_studio::install::clean(&folder);
+        });
+    }
     // That of Windows, for what goes wrong before knowing which one is chosen.
     Recent::default().speak();
     let (order, args, wrong) = match order(args) {

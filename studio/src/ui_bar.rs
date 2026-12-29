@@ -258,11 +258,22 @@ impl Studio {
 
     // ---- opening ----
 
-    /// Opens a suite, or a project inside its suite.
+    /// Opens a suite, a project inside its suite, or a test, a script or a table inside its project.
     pub(super) fn open_file(&mut self, file: PathBuf) {
-        if !suite::has_extension(&file, "mds") {
-            return self.request(Next::Open(file));
+        self.inside = None;
+        let inner = suite::has_extension(&file, "tcKDTest") || suite::has_extension(&file, "tcTbl") || openguitest_studio::languages::is_script(&file);
+        if inner && file.is_file() {
+            let Some(project) = suite::project_with(&file) else {
+                self.message = Some((false, tf!("No project of the folders above has {}: add it to one", file.file_name().unwrap_or_default().to_string_lossy())));
+                return;
+            };
+            self.inside = Some(file);
+            return self.open_project(project);
         }
+        if suite::has_extension(&file, "mds") { self.open_project(file) } else { self.request(Next::Open(file)) }
+    }
+
+    fn open_project(&mut self, file: PathBuf) {
         if self.project_at(&file).is_some() {
             return self.show_project(&file);
         }
@@ -282,7 +293,13 @@ impl Studio {
     pub(super) fn show_project(&mut self, file: &Path) {
         if let Some(p) = self.project_at(file) {
             self.open_nodes.insert(Node::Project(p));
-            self.choose(Chosen::Project(p));
+            // One of its files, that is what was opened.
+            let part = self.inside.take().and_then(|f| {
+                let (id, project) = (file_id(&f), &self.projects()[p]);
+                let at = |l: &[suite::Listed]| l.iter().position(|l| file_id(&l.path) == id);
+                at(&project.keywords).map(|i| Chosen::Keyword(p, i)).or_else(|| [ListKind::Scripts, ListKind::Tables].into_iter().find_map(|k| Some(Chosen::Part(p, k, at(project.files(k))?))))
+            });
+            self.choose(part.unwrap_or(Chosen::Project(p)));
         }
     }
 

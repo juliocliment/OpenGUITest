@@ -21,6 +21,10 @@ pub(super) struct Completing {
     pub(super) offered: Option<Offered>,
     /// The button that chose one has not been let go: the box would lose the focus then.
     holding: bool,
+    /// The control whose members were wanted, and whether the list was asked for.
+    pub(super) wants: Option<(String, bool)>,
+    /// What has been learned of the open program changes what is offered.
+    learned: bool,
 }
 
 /// The keys that a list takes from its box: what has been chosen with them, with the place where its word begins, and whether the list has been asked for.
@@ -116,7 +120,26 @@ impl Studio {
         let variables = |l: &[openguitest_studio::keyword::Declared]| l.iter().map(|d| d.field.name.clone()).collect();
         Names {
             map: catalog.unwrap_or_else(|| self.session.catalog(project).map), units, scripts: listed(&project.scripts), tests: listed(&project.keywords), tables: listed(&project.tables),
-            files: extra(suite::ExtraKind::Files), xmls: extra(suite::ExtraKind::Xml), regions: extra(suite::ExtraKind::Regions), apps: extra(suite::ExtraKind::Apps), variables: variables(&project.variables), suite_variables: variables(&suite.variables), own: None,
+            files: extra(suite::ExtraKind::Files), xmls: extra(suite::ExtraKind::Xml), regions: extra(suite::ExtraKind::Regions), apps: extra(suite::ExtraKind::Apps), variables: variables(&project.variables), suite_variables: variables(&suite.variables), own: None, live: self.learned().clone(),
+        }
+    }
+
+    /// Every frame: asks the open program what the control that is being written has, and offers it when it comes.
+    pub(super) fn follow_offers(&mut self, ctx: &egui::Context) {
+        let wants = self.completing.wants.take().or_else(|| self.script.as_mut()?.wants.take());
+        if let Some((alias, asked)) = wants {
+            self.learn_members(ctx, &alias, asked);
+        }
+        if self.just_learned() {
+            let live = self.learned().clone();
+            if let Some(n) = self.completing.names.as_mut() {
+                n.3.live.clone_from(&live);
+                self.completing.learned = true;
+            }
+            if let Some(v) = self.script.as_mut() {
+                v.learned(live);
+            }
+            ctx.request_repaint();
         }
     }
 
@@ -158,9 +181,10 @@ impl Studio {
         let range = out.state.cursor.char_range();
         let cursor = range.map_or(text.len(), |c| byte(text, c.primary.index.0));
         if put.is_none() {
-            if ask || r.changed() {
+            if ask || r.changed() || std::mem::take(&mut c.learned) && c.offered.is_some() {
                 let asked = ask || c.offered.as_ref().is_some_and(|o| o.asked);
                 let all = c.names.as_ref().filter(|_| range.is_none_or(|c| c.is_empty())).and_then(|n| complete::at(&n.3, "", text, cursor, asked));
+                c.wants = c.names.as_ref().and_then(|n| complete::control_at(&n.3, Path::new(""), text, cursor)).map(|a| (a, asked));
                 c.offered = all.map(|all| Offered { all, at: 0, asked });
             } else if !r.has_focus() && !c.holding {
                 c.offered = None;

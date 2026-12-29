@@ -687,7 +687,7 @@ fn hash_of(one: &std::path::Path, other: &std::path::Path) -> Res<i64> {
 
 /// The path of a file, or that of one of the project by its name.
 fn file_called(rt: &Runtime, name: &str) -> std::path::PathBuf {
-    rt.project.pictures.get(&name.to_lowercase()).cloned().unwrap_or_else(|| host::readable(rt, name))
+    rt.kept(name).unwrap_or_else(|| host::readable(rt, name))
 }
 
 /// `Files.Compare`, and its step: two files, or the names that they have in the project, the difference that is allowed, whether it is said and how: a
@@ -748,7 +748,10 @@ pub fn files(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>> {
         rt.note(Level::Error, format!("There is no item or file named \"{}\".", lost.display()), "");
         return Some(Ok(Value::Int(0)));
     }
-    rt.project.pictures.contains_key(&name.to_lowercase()).then(|| Ok(Value::obj(StoredFile(name.into()))))
+    if let Some(done) = crate::stores::files(rt, &name.to_lowercase(), args) {
+        return Some(done);
+    }
+    rt.kept(name).map(|_| Ok(Value::obj(StoredFile(name.into()))))
 }
 
 fn told(rt: &Runtime, what: &str, r: Res<()>) -> Value {
@@ -770,7 +773,7 @@ impl Object for StoredFile {
         self
     }
     fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
-        let stored = &rt.project.pictures[&self.0.to_lowercase()];
+        let stored = &rt.kept(&self.0).ok_or_else(|| Flow::Error(format!("There is no item named \"{}\".", self.0)))?;
         match name.to_ascii_lowercase().as_str() {
             "name" => Ok(Value::str(&self.0)),
             "check" => {
@@ -792,8 +795,11 @@ impl Object for StoredFile {
 }
 
 /// `XML.Name`.
-pub fn xmls(rt: &Runtime, name: &str) -> Option<Res<Value>> {
-    rt.project.xmls.contains_key(&name.to_lowercase()).then(|| Ok(Value::obj(StoredXml(name.into()))))
+pub fn xmls(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>> {
+    if let Some(done) = crate::stores::xml(rt, &name.to_lowercase(), args) {
+        return Some(done);
+    }
+    rt.kept_xml(name).map(|_| Ok(Value::obj(StoredXml(name.into()))))
 }
 
 struct StoredXml(String);
@@ -818,7 +824,7 @@ impl Object for StoredXml {
 
 fn stored_xml(rt: &Runtime, name: &str) -> Res<(String, openguitest_formats::xmls::Options)> {
     use openguitest_formats::{xml, xmls};
-    let file = rt.project.xmls.get(&name.to_lowercase()).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
+    let file = &rt.kept_xml(name).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
     let options = xmls::options(&xml::Doc::open(file).map_err(Flow::Error)?);
     Ok((xml_of(&xmls::document(file))?, options))
 }
@@ -884,7 +890,7 @@ fn check_xml(rt: &Runtime, name: &str, given: &Value) -> Res<bool> {
 
 /// Compares a file with a stored one.
 fn check_file(rt: &Runtime, name: &str, args: &[Named]) -> Res<bool> {
-    let path = rt.project.pictures.get(&name.to_lowercase()).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
+    let path = &rt.kept(name).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
     same_file(path, &host::readable(rt, &named(rt, args, "FileName")?.text()), named(rt, args, "AllowedDifference").and_then(|v| v.to_int()).unwrap_or(0))?;
     rt.log.as_testcomplete(|| Some(crate::said::stored("file", name, true)));
     rt.note(Level::Checkpoint, format!("file {name}: right"), "");
@@ -893,7 +899,7 @@ fn check_file(rt: &Runtime, name: &str, args: &[Named]) -> Res<bool> {
 
 /// Compares a control, or a part of it, with a stored picture.
 fn check_picture(rt: &Runtime, name: &str, args: &[Named]) -> Res<bool> {
-    let path = rt.project.pictures.get(&name.to_lowercase()).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
+    let path = &rt.kept(name).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
     let stored = crate::screen::load(path).map_err(Flow::Error)?;
     let Value::Obj(what) = named(rt, args, "Picture")? else { return fail("it is not compared with any control") };
     let shown = app::picture_of(rt, &what)?;
