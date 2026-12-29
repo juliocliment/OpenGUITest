@@ -125,11 +125,7 @@ impl Engine {
         }
         if limit::was_cut() {
             rt.engines.borrow_mut().retain(|_, e| !Rc::ptr_eq(e, self));
-            // Windows also cuts the next one that begins, whatever it is.
-            let nothing = Foreign { language: Language::JScript, text: "0".into(), lines: vec![], names: vec![] };
-            let stop = STOPPED.take();
-            let _ = (0..4).any(|_| start("", &nothing, false).is_ok());
-            STOPPED.set(stop);
+            waste();
         }
         done
     }
@@ -295,7 +291,29 @@ pub fn syntax(language: Language, text: &str) -> Option<(u32, String)> {
     said.take()
 }
 
+/// Windows also cuts the next script that begins after one that has been cut, whatever it is: one that does nothing, and that nobody watches.
+fn waste() {
+    let nothing = Foreign { language: Language::JScript, text: "0".into(), lines: vec![], names: vec![] };
+    let stop = STOPPED.take();
+    let _nobody = Inside(RUNNING.replace(std::ptr::null()), IN_JS.get());
+    let _ = (0..4).any(|_| begin("", &nothing, false).is_ok());
+    STOPPED.set(stop);
+}
+
+/// A new engine with some code. The time of the test may be over meanwhile, more so in a slow computer: it is not an error of the script.
 fn start(unit: &str, code: &Foreign, marked: bool) -> Res<Engine> {
+    let made = begin(unit, code, marked);
+    let over = if made.is_err() { running(|rt| rt.over().err()) } else { None };
+    if limit::was_cut() {
+        waste();
+    }
+    match over {
+        Some(stop) => Err(stop),
+        None => made,
+    }
+}
+
+fn begin(unit: &str, code: &Foreign, marked: bool) -> Res<Engine> {
     let name = code.language.name();
     let said = Rc::new(RefCell::new(None));
     let marked = marked.then(|| stops::marked(code.language, unit, &code.text)).filter(|t| syntax(code.language, t).is_none());
@@ -1172,6 +1190,25 @@ mod tests {
             rt.log.start("P", "Other");
             let again = eval(&rt, rt.project.units["u"].foreign.as_ref().unwrap().language, "1 + 1", false);
             assert!(again.is_ok(), "{file} {again:?}");
+        }
+    }
+
+    /// The time may be over while the engine is being made, as in a slow computer: it is the end too, and not an error of the script. The next one runs.
+    #[test]
+    fn a_script_is_cut_while_it_begins() {
+        for (file, code) in [("U.sj", "while (true) {}\nfunction f() { return 1; }"), ("U.svb", "Do While True\r\nLoop\r\nFunction f\r\nEnd Function")] {
+            for wait in [0, 30, 200] {
+                let rt = runtime_of(&[(file, code)]);
+                rt.log.start("P", "T");
+                rt.log.until.set(Some(std::time::Instant::now() + std::time::Duration::from_millis(wait)));
+                let r = rt.find_routine(Some("u"), "f").unwrap();
+                let done = rt.call(&r, vec![]);
+                assert!(matches!(done, Err(Flow::Stop { .. })), "{file} {wait} {done:?}");
+                rt.log.until.set(None);
+                rt.log.start("P", "Other");
+                let again = eval(&rt, rt.project.units["u"].foreign.as_ref().unwrap().language, "1 + 1", false);
+                assert!(again.is_ok(), "{file} {wait} {again:?}");
+            }
         }
     }
 

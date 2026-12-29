@@ -15,6 +15,9 @@ use windows::core::Interface;
 /// `SCRIPTTHREADID_BASE`, of `activscp.h`: the one where the engine was made.
 const BASE: u32 = -2i32 as u32;
 
+/// How long something that has been cut is waited for, before cutting it again.
+const AGAIN: Duration = Duration::from_millis(50);
+
 /// Something that runs, by its place in memory: whoever puts it here takes it away before it is gone.
 #[derive(Clone, Copy)]
 pub enum Target {
@@ -68,7 +71,8 @@ fn watch(all: Shared) {
             None => all.1.wait(s).unwrap_or_else(|e| e.into_inner()),
             Some(t) if t.is_zero() => {
                 s.running.iter().for_each(|t| t.cut());
-                (s.end, s.cut) = (None, true);
+                // It may have been about to begin, and then Windows forgets it: again until it ends, that is when nobody is running.
+                (s.end, s.cut) = ((!s.running.is_empty()).then(|| Instant::now() + AGAIN), true);
                 s
             }
             Some(t) => all.1.wait_timeout(s, t).unwrap_or_else(|e| e.into_inner()).0,
