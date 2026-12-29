@@ -194,12 +194,18 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - What goes wrong in a `Try` is done with its `Catch`, and there the last result says what it was; the test goes on. `Finally` is always done, and without a `Catch` the error goes on after it.
 - `ProjectSuite.Variables` are shared by the projects of a run: what one leaves in them, the next one finds. They are not written to the file. A project that is run without its suite has none.
 - `aqString`, `aqConvert`, `aqDateTime`, `aqFile`, `aqFileSystem`, `aqObject`, `aqUtils`, `aqEnvironment`, `aqPerformance` and `aqTestCase` work as the documentation of TestComplete says. Those that change the computer (time,
-  language, network drives, restarting) are left out on purpose; binary files and the lists of members of an object are missing too. `check` lists what a script uses and is not there, under **Not implemented**.
+  language, network drives, restarting) are left out on purpose; `check` lists what a script uses and is not there, under **Not implemented**.
 - Copying and moving files does not overwrite, as in TestComplete: if there is one already, the new one is called `Copy of …`, unless the third value is `False`.
 - `MainMenu.Click('File|Open')` chooses in the menu of a window, without opening it. It understands those of Windows and those of Delphi; those of Delphi have not been tested.
 - **Compare Pictures** and `Regions.Compare(one, other, transparent, mouse, report, pixels, message)` accept `.png` files, names of `Regions`, controls and pictures of a script. `pixels` is how many may be different. When they are not the same, the log has both and where they differ.
 - `Utils.Picture` is an empty picture, with `LoadFromFile`, `SaveToFile`, `Size`, `Pixels`, `Compare` and `Difference`. `Utils.Point`, `Utils.Rect` and `Utils.Size` only have their numbers.
-- `Sys` also says `HostName`, `UserName`, `DomainName`, `CPUUsage`, `MemUsage` and `OSInfo`, with `Name`, `Version`, `FullName`, `Edition` and `Windows64bit`; and `Sys.Desktop`, its `Width`, its `Height` and where the mouse is.
+- `Sys` also says `HostName`, `UserName`, `DomainName`, `CPUUsage`, `MemUsage` and `OSInfo`, with its name, version, folders and versions of .NET; and `Sys.Desktop`, its `Width`, its `Height` and where the mouse is.
+- **`Storages`** keeps values in an INI file, in one of XML, in a binary one or in the registry, in sections one inside of another. The files are the same, byte by byte, as those of TestComplete. With `--away`, the registry is only read.
+- **`TestedApps`** can be changed by a script: `Add`, `Delete`, `Clear`, `Find`, `Items(i)` and, in each program, its path, its parameters, its folder, `Launch` and `Count`, that `RunAll` uses. It lasts until the end of the run: the file of the project stays as it is, while TestComplete saves it. `RunAs` is not implemented.
+- **`ADO.CreateADODataSet`, `CreateADOTable`, `CreateADOQuery` and `CreateADOStoredProc`** go through their rows and change them: `Locate`, `Sort`, `Filter`, `Edit`, `Append`, `Post`, `Delete`, `LoadFromFile`, `SaveToFile`… A connection never opens the window of the user and the password: they go in its text or in `Open`. `Lookup`, `FindFirst` and `FindNext` are missing.
+- **`WMI`** starts a process and writes in the log the variables, the disks, the processors, the programs or the last events of this computer.
+- **`aqObject.SaveObjectSnapshotToFile`** saves a program, a window or a control in the XML of TestComplete, with what it has inside if it is asked for. Their methods and the level of the last value are not used.
+- `ChildCount` and `Child(i)` give what is directly inside of any process, window or control.
 - `aqHttpStatusCode` has the codes of HTTP by their name, as `aqHttpStatusCode.NotFound`.
 - **Push Indicator Text**, **Pop Indicator Text** and `Indicator` write in the status window, instead of the action in progress. The text lasts until it is taken out, also in the next tests.
 - `Files.X.Check(file)` compares with a file stored in the project, and `Files.Compare(one, other)`, any two files, byte by byte. A difference is an error of the test.

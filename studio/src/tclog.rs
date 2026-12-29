@@ -243,7 +243,7 @@ fn messages(folder: &Path, file: &str, start: Option<f64>) -> Vec<Line> {
         Line {
             seconds: days(value(*n, "date")).map_or(0.0, |d| ((d - start) * 86400.0).max(0.0)), depth, level: if folders.contains(id) { "Folder" } else { level }.into(),
             // What the runner says is there too, and tells which control it is.
-            text: if let Some(own) = more.strip_prefix(OWN) { own.into() } else if more.trim().is_empty() { said } else { format!("{said}\n\n{more}") }, picture: picture.map(|p| folder.join(p)), mark, step: None, table: None,
+            text: if let Some(own) = more.strip_prefix(OWN) { own.into() } else if more.trim().is_empty() { said } else { format!("{said}\n\n{more}") }, picture: picture.map(|p| folder.join(p)), mark, step: None, table: None, new: None,
             link: Some(value(*n, "link")).filter(|l| !l.is_empty()).map(|l| { let own = folder.join(l); if own.is_file() { own.display().to_string() } else { l.into() } }),
         }
     }).collect()

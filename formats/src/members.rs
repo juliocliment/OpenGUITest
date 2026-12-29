@@ -15,7 +15,7 @@ pub const HELPERS: &[(&str, &str)] = &[
         ExpandUNCFileName faArchive faHidden faNormal faCompressed faDevice faDirectory faEncrypted faNotContentIndexed faOffline faReadOnly faReparsePoint faSparseFile faSystem faTemporary faVirtual fattrFree fattrInvert fattrSet FindFiles FindFolders GetCurrentFolder \
         GetDriveInfo GetFileDrive GetFileExtension GetFileFolder GetFileInfo GetFileName GetFileNameWithoutExtension GetFolderInfo GetRelativePath GetShortPathName \
         IncludeTrailingBackSlash MapNetworkDrive DisconnectNetworkDrive MoveFile MoveFolder RenameFile RenameFolder SetCurrentFolder"),
-    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetFields GetMethods GetProperties GetPropertyValue GetVarType IsSupported GetEvents RaiseEvent SetPropertyValue varArray varBoolean varByRef varByte varCurrency varDate varDispatch varDouble varEmpty varError varInt64 varInteger varLongWord varNull varOleStr \
+    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetFields GetMethods GetProperties GetPropertyValue GetVarType IsSupported GetEvents RaiseEvent SaveObjectSnapshotToFile SetPropertyValue varArray varBoolean varByRef varByte varCurrency varDate varDispatch varDouble varEmpty varError varInt64 varInteger varLongWord varNull varOleStr \
         varShortInt varSingle varSmallInt varUnknown varVariant varWord"),
     ("aqEnvironment", "GetEnvironmentVariable GetLocaleInfo GetWinAdditionalInfo IsPluginInstalled IsScriptExtensionInstalled LanguageForNonUnicodePrograms GetWinMajorVersion GetWinMinorVersion GetWinPlatform GetWinVersionBuild"),
     ("aqUtils", "Beep Delay GetCOMServerPath IsValidIdent SysErrorMessage Win32Check"),
@@ -31,15 +31,15 @@ pub const HELPERS: &[(&str, &str)] = &[
 
 /// The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
 pub const OBJECTS: &[(&str, &str)] = &[
-    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", ""), ("Tables", ""), ("Files", "Add CalculateHashValue Compare Contains ContainsFile Count CreateEmpty FileNameByIndex FileNameByName FileNamesList Items LastError NameByFileName NameByIndex NamesList Remove"), ("Regions", "Compare CreateRegionInfo"), ("Utils", "CreateStubObject Enumerator Picture Point Rect Size Timers"),
+    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", "Add Clear CloseAll Count Delete Find Items RunAll TerminateAll"), ("Tables", ""), ("Files", "Add CalculateHashValue Compare Contains ContainsFile Count CreateEmpty FileNameByIndex FileNameByName FileNamesList Items LastError NameByFileName NameByIndex NamesList Remove"), ("Regions", "Compare CreateRegionInfo"), ("Utils", "CreateStubObject Enumerator Picture Point Rect Size Timers"),
     ("XML", "Contains CreateCheckpointOptions CreateXML"),
-    ("Log", "AppendFolder CallStackSettings Checkpoint CheckpointCount CreateFolder CreateNewAttributes Enabled ErrCount Error Event EvnCount File FileCount FolderCheckpointCount FolderCount FolderErrCount FolderEvnCount \
-        FolderFileAndLinkCount FolderImgCount FolderMsgCount FolderWrnCount ImgCount Link LinkCount LockEvents Message MsgCount Path Picture PopLogFolder PushLogFolder SaveResultsAs UnlockEvents Warning WrnCount"),
+    ("Log", "AppendFolder CallStackSettings Checkpoint CheckpointCount CreateFolder CreateIssueFromCurrentLog CreateNewAttributes CustomMessage CustomMessageCount Enabled ErrCount Error Event EvnCount File FileCount FolderCheckpointCount FolderCount FolderErrCount FolderEvnCount \
+        FolderFileAndLinkCount FolderImgCount FolderMsgCount FolderWrnCount ImgCount Link LinkCount LockEvents Message MsgCount Path Picture PopLogFolder PushLogFolder SaveResultsAs SaveToDisk UnlockEvents Warning WrnCount"),
     ("Project", "ConfigPath FileName Logs Name Path TestItems Variables"), ("ProjectSuite", "ConfigPath FileName Path TestItems Variables"),
-    ("Sys", "Clipboard CPU CPUCount CPUUsage Desktop DomainName Exists Find FindChild FullName HighlightObject HostName Id Keys MemUsage Name OleObject OSInfo Process Refresh UserName WaitProcess"),
-    ("aqHttp", "CreateGetRequest CreatePostRequest CreateRequest"), ("ADO", "CreateADOCommand CreateADOQuery CreateCommand CreateConnection CreateRecordset"),
-    ("DDT", "ADODriver CloseDriver CSVDriver CurrentDriver DriverByName ExcelDriver"), ("PDF", "ConvertToText GetTextContent"), ("Runner", "CallMethod CallObjectMethodAsync Halt Pause SetObjectPropertyAsync Start Stop"), ("Options", "Run"), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
-    ("WMI", "ComputerName GetEnvironmentVariable GetServiceState MaxEventCount ProcessExists Service WaitForProcessExit WaitForServiceState"), ("HISUtils", "RegExpr StopWatch"), ("WshShell", "AppActivate CreateShortcut CurrentDirectory Environment Exec ExpandEnvironmentStrings LogEvent Popup RegDelete RegRead RegWrite Run SendKeys SpecialFolders"), ("JavaClasses", ""),
+    ("Sys", "Child ChildCount Clipboard CPU CPUCount CPUUsage Desktop DomainName Exists Find FindChild FullName HighlightObject HostName Id Keys MemUsage Name OleObject OSInfo Process Refresh UserName WaitProcess"),
+    ("aqHttp", "CreateGetRequest CreatePostRequest CreateRequest"), ("ADO", "CreateADOCommand CreateADOConnection CreateADODataSet CreateADOQuery CreateADOStoredProc CreateADOTable CreateCommand CreateConnection CreateRecordset"),
+    ("DDT", "ADODriver CloseDriver CSVDriver CurrentDriver DriverByName ExcelDriver"), ("PDF", "ConvertToText GetTextContent"), ("Runner", "CallMethod CallObjectMethodAsync Halt Pause SetObjectPropertyAsync Start Stop"), ("Options", "Run"), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "Binary INI Registry XML"),
+    ("WMI", "ComputerName ConnectToComputer CreateProcess GetEnvironmentVariable GetServiceState MaxEventCount PostDrivesInfo PostEnvironmentVariableInfo PostEventsInfo PostInstalledAppsInfo PostProcessorInfo ProcessExists Service WaitForComputer WaitForProcessExit WaitForServiceState"), ("HISUtils", "RegExpr StopWatch"), ("WshShell", "AppActivate CreateShortcut CurrentDirectory Environment Exec ExpandEnvironmentStrings LogEvent Popup RegDelete RegRead RegWrite Run SendKeys SpecialFolders"), ("JavaClasses", ""),
 ];
 
 /// The objects of TestComplete that are not here at all.

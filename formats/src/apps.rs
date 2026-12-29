@@ -16,6 +16,12 @@ pub const PROGRAM: usize = 1;
 pub const FOLDER: usize = 2;
 pub const PARAMETERS: usize = 3;
 pub const WORK_FOLDER: usize = 4;
+pub const COUNT: usize = 5;
+
+/// Whether `TestedApps.RunAll` opens it.
+pub(crate) fn launched(app: Node) -> bool {
+    child(app, "config").and_then(|c| c.attribute("enabled")) != Some("False")
+}
 
 /// Values of a program that can be changed: name, file, folder, parameters, working folder and times.
 /// Users and passwords are not read.

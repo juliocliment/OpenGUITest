@@ -86,6 +86,8 @@ pub struct Entry {
     pub whole: Option<Field>,
     /// File that it keeps.
     pub file: Option<PathBuf>,
+    /// Of a program: whether it is opened with all the others.
+    pub launch: bool,
 }
 
 /// A file listed in a `.tcKDT`, a `.tcScript` or a `.tcTbls`.
@@ -194,24 +196,24 @@ fn extra(kind: ExtraKind, path: &Path) -> Result<Extra, String> {
 pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
     let path = &doc.path;
     if kind == ExtraKind::Events {
-        return crate::events::names(&crate::events::of(doc)).into_iter().map(|name| Entry { name, fields: vec![], whole: None, file: None }).collect();
+        return crate::events::names(&crate::events::of(doc)).into_iter().map(|name| Entry { name, fields: vec![], whole: None, file: None, launch: false }).collect();
     }
     doc.read(|root, offset| {
         child(root, "children").into_iter().flat_map(|c| c.children()).filter(|n| n.has_tag_name("child")).filter_map(|n| match kind {
             ExtraKind::Apps => {
                 let fields = crate::apps::fields(n, offset)?;
-                Some(Entry { name: fields[crate::apps::NAME].value.clone(), whole: Some(crate::apps::whole(&fields)), fields, file: None })
+                Some(Entry { name: fields[crate::apps::NAME].value.clone(), whole: Some(crate::apps::whole(&fields)), fields, file: None, launch: crate::apps::launched(n) })
             }
             // They are read below.
             ExtraKind::Events => None,
             ExtraKind::Xml => {
                 let fields = crate::keyword::Field::attribute(n, offset, "name", "name", crate::keyword::Format::Text).into_iter().collect();
-                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)) })
+                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)), launch: false })
             }
             ExtraKind::Regions | ExtraKind::Files => {
                 let file = child(n, "data").and_then(|d| d.attribute("FileName")).map(|f| resolve(path, f));
                 let fields = crate::regions::fields(n, offset).unwrap_or_default();
-                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file })
+                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file, launch: false })
             }
         }).collect()
     })

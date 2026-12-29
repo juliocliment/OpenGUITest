@@ -860,7 +860,7 @@ fn file_in_dialog(rt: &Runtime, p: Place, text: &str) -> Res<Option<String>> {
 /// Folders of the programs that the project tests.
 pub fn own_folders(rt: &Runtime) -> Vec<PathBuf> {
     let tested = |a: &&crate::project::TestedApp| rt.project.map.process(process::name_of(&a.file)).is_some();
-    rt.project.apps.iter().filter(tested).filter_map(|a| expanded(&a.folder).join(expanded(&a.file)).parent().map(Into::into)).collect()
+    rt.project.apps.borrow().iter().filter(tested).filter_map(|a| expanded(&a.folder).join(expanded(&a.file)).parent().map(Into::into)).collect()
 }
 
 /// Texts of a combo or list box.
@@ -1306,6 +1306,39 @@ impl Missing {
 pub fn of_program(o: &dyn Object) -> bool {
     let a = o.as_any();
     a.is::<Alias>() || a.is::<Native>() || a.is::<Unmapped>() || a.is::<Window>() || a.is::<seen::Control>() || a.is::<fx::Control>() || a.is::<Process>()
+}
+
+pub fn is_process(o: &dyn Object) -> bool {
+    o.as_any().is::<Process>()
+}
+
+fn made(p: Place) -> Value {
+    match p { Place::Delphi(n) => Value::obj(Native(n)), Place::Java(n) => Value::obj(fx::Control(n)), Place::Seen(n) => Value::obj(seen::Control(n)), Place::Window(h) => Value::obj(Window(h)) }
+}
+
+/// What is directly inside of something, or the windows of the program.
+fn below(rt: &Runtime, at: Option<Place>) -> Res<Vec<Place>> {
+    let of_delphi = |v: Val| crate::inspect::children(rt, v).map(|all| all.into_iter().map(Place::Delphi).collect());
+    match at {
+        None if foreign(rt) => Ok(windows_of(rt, None).into_iter().map(|h| plain(rt, h)).collect()),
+        None => of_delphi(Val::Nil),
+        Some(Place::Delphi(n)) => of_delphi(Val::Obj(n)),
+        Some(Place::Seen(n)) => seen::children(rt, n),
+        Some(Place::Java(n)) => fx::below(rt, n),
+        Some(Place::Window(h)) => Ok(windows_of(rt, Some(hwnd(h))).into_iter().filter(|w| unsafe { GetParent(*w) }.is_ok_and(|p| p == hwnd(h))).map(|w| plain(rt, w)).collect()),
+    }
+}
+
+/// The same, of any object: the programs that are open, for `Sys`.
+pub fn inside(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>> {
+    if let Some(p) = o.as_any().downcast_ref::<Process>() {
+        return p.children(rt);
+    }
+    if !of_program(&**o) {
+        return Ok(process::all().into_iter().map(|(pid, name)| Rc::new(Process { name, pid: Some(pid), index: 1 }) as Rc<dyn Object>).collect());
+    }
+    let at = locate(rt, o)?;
+    Ok(below(rt, Some(at))?.into_iter().filter_map(|p| if let Value::Obj(o) = made(p) { Some(o) } else { None }).collect())
 }
 
 /// Whether an object has a property or a method, without doing it. One that does not exist has them all, as in TestComplete.
@@ -1831,6 +1864,12 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         "exists" => return Ok(Value::Bool(true)),
         "waitproperty" => return wait_property(rt, me, a),
         "picture" => return part_of(picture_at(rt, p, None)?, a),
+        "childcount" => return below(rt, Some(p)).map(|all| Value::Int(all.len() as i64)),
+        "child" => {
+            let i = a.first().map_or(Ok(0), Value::to_int)?;
+            let all = below(rt, Some(p))?;
+            return Ok(usize::try_from(i).ok().and_then(|i| all.get(i).copied()).map_or_else(|| missing(format!("{}.Child({i})", me.describe())), made));
+        }
         "mappedname" => return Ok(Value::str(me.describe())),
         "fullname" => return Ok(Value::str(name_of(rt, me, true).unwrap_or_else(|| me.describe()))),
         // What is not a control has the name that Delphi gives it.
@@ -2445,6 +2484,18 @@ impl Process {
         if self.open().is_some() && reach(rt, &self.name, self.own())? { Ok(()) } else { lost(rt, &self.said(), format!("the process {} is not running", self.name)) }
     }
 
+    /// Its windows; with Java, the last one first.
+    fn children(&self, rt: &Runtime) -> Res<Vec<Rc<dyn Object>>> {
+        let all = if process::with_java(&self.name).is_some() && reach_java(rt, &self.name, self.own())? {
+            fx::windows(rt)?.into_iter().map(Place::Java).collect()
+        } else if reach(rt, &self.name, self.own())? {
+            below(rt, None)?
+        } else {
+            self.open().map(windows_of_process).unwrap_or_default().into_iter().map(|h| Place::Window(h.0 as isize)).collect()
+        };
+        Ok(all.into_iter().filter_map(|p| if let Value::Obj(o) = made(p) { Some(o) } else { None }).collect())
+    }
+
     /// Asks it to close, as the button of its window does, and waits for it.
     fn close(&self, rt: &Runtime, time: Duration) {
         finish(rt);
@@ -2510,14 +2561,11 @@ impl Object for Process {
                     _ => not_yet(Asked::Process(self.name.clone(), self.own()), &low, a),
                 });
             }
-            // Its windows, the last one first.
-            "childcount" | "child" if process::with_java(&self.name).is_some() && reach_java(rt, &self.name, self.own())? => {
-                let all = fx::windows(rt)?;
-                if low == "childcount" {
-                    return Ok(Value::Int(all.len() as i64));
-                }
-                let i = arg(0).to_int()?.max(0) as usize;
-                return Ok(all.get(i).map_or_else(|| missing(format!("{}.Child({i})", self.name)), |n| Value::obj(fx::Control(*n))));
+            "childcount" => return self.children(rt).map(|all| Value::Int(all.len() as i64)),
+            "child" => {
+                let i = arg(0).to_int()?;
+                let one = usize::try_from(i).ok().and_then(|i| self.children(rt).map(|mut all| (i < all.len()).then(|| all.swap_remove(i))).transpose()).transpose()?;
+                return Ok(one.map_or_else(|| missing(format!("{}.Child({i})", self.name)), Value::Obj));
             }
             "vclobject" => {
                 self.reach(rt)?;
@@ -2639,6 +2687,11 @@ pub fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             found.map_or_else(|| missing(told(&wanted)), Value::obj)
         }),
         "desktop" => Ok(Value::obj(Desktop)),
+        "childcount" => Ok(Value::Int(process::all().len() as i64)),
+        "child" => a.first().map_or(Ok(0), Value::to_int).map(|i| {
+            let one = usize::try_from(i).ok().and_then(|i| process::all().into_iter().nth(i));
+            one.map_or_else(|| missing(format!("Sys.Child({i})")), |(pid, name)| Value::obj(Process { name, pid: Some(pid), index: 1 }))
+        }),
         "keys" => {
             // To the window in use.
             let top = windows_of(rt, None).into_iter().next();
@@ -2689,41 +2742,15 @@ impl Object for Desktop {
     }
 }
 
-/// `TestedApps.X`.
-struct Tested(String);
-
-pub fn tested_app(rt: &Runtime, name: String) -> Option<Res<Value>> {
-    let found = rt.project.apps.iter().any(|a| a.name.eq_ignore_ascii_case(&name));
-    found.then(|| Ok(Value::obj(Tested(name))))
-}
-
-impl Object for Tested {
-    fn describe(&self) -> String {
-        format!("TestedApps.{}", self.0)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
-        match name.to_ascii_lowercase().as_str() {
-            "run" => run_tested_app(rt, &self.0),
-            "params" | "activeparams" | "simple" => Ok(Value::obj(Tested(self.0.clone()))),
-            "close" | "terminate" => {
-                let app = rt.project.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&self.0));
-                Process::named(app.map_or("", |a| process::name_of(&a.file))).invoke(rt, name, a)
-            }
-            "commandlineparameters" => {
-                let app = rt.project.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&self.0));
-                Ok(Value::str(app.map(|a| a.parameters.as_str()).unwrap_or("")))
-            }
-            _ => fail(format!("{} has no '{name}'", self.describe())),
-        }
-    }
+/// Closes a program of the project, by its file, or ends it.
+pub fn end_tested_app(rt: &Runtime, file: &str, how: &str, a: &[Value]) -> Res<Value> {
+    let process = Process::named(process::name_of(file));
+    if process.open().is_none() { Ok(Value::Empty) } else { process.invoke(rt, how, a) }
 }
 
 /// Opens a program of the project, whatever it is, and gives its process.
 pub fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value> {
-    let app = rt.project.apps.iter().find(|a| a.name.eq_ignore_ascii_case(name)).ok_or_else(|| Flow::Error(format!("the application '{name}' does not exist")))?;
+    let app = rt.project.apps.borrow().iter().find(|a| a.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| Flow::Error(format!("the application '{name}' does not exist")))?;
     let folder = expanded(&app.folder);
     let exe = folder.join(expanded(&app.file));
     let parameters = expanded(&app.parameters).to_string_lossy().into_owned();

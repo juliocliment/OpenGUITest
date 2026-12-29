@@ -843,6 +843,7 @@ fn xml_of(file: &std::path::Path) -> Res<String> {
 /// Compares a document with a stored one: by its file, its address or its object. All that is not the same is said in one error.
 fn check_xml(rt: &Runtime, name: &str, given: &Value) -> Res<bool> {
     let begun = std::time::Instant::now();
+    let last = std::cell::RefCell::new(String::new());
     let once = || {
         let (stored, options) = stored_xml(rt, name)?;
         let actual = match given {
@@ -860,7 +861,9 @@ fn check_xml(rt: &Runtime, name: &str, given: &Value) -> Res<bool> {
                 }
             }
         };
-        crate::xmlcheck::differences(&stored, &actual, options).map_err(Flow::Error)
+        let found = crate::xmlcheck::differences(&stored, &actual, options).map_err(Flow::Error);
+        *last.borrow_mut() = actual;
+        found
     };
     let mut found = once();
     // It may be about to be written: as TestComplete, it is looked at again until it is the same or the longest wait is over.
@@ -876,6 +879,7 @@ fn check_xml(rt: &Runtime, name: &str, given: &Value) -> Res<bool> {
             Ok(true)
         }
         Ok(d) => {
+            rt.log.found("xml", openguitest_formats::xmls::unmarked(&last.borrow()).into_bytes());
             let more = if d.len() > 10 { format!("; and {} more", d.len() - 10) } else { String::new() };
             rt.note(Level::Error, format!("XML {name}: it is not the same: {}{more}", d.iter().take(10).cloned().collect::<Vec<_>>().join("; ")), d.join("\n"));
             Ok(false)
@@ -891,7 +895,12 @@ fn check_xml(rt: &Runtime, name: &str, given: &Value) -> Res<bool> {
 /// Compares a file with a stored one.
 fn check_file(rt: &Runtime, name: &str, args: &[Named]) -> Res<bool> {
     let path = &rt.kept(name).ok_or_else(|| Flow::Error("it is not in the project".into()))?;
-    same_file(path, &host::readable(rt, &named(rt, args, "FileName")?.text()), named(rt, args, "AllowedDifference").and_then(|v| v.to_int()).unwrap_or(0))?;
+    let other = host::readable(rt, &named(rt, args, "FileName")?.text());
+    let done = same_file(path, &other, named(rt, args, "AllowedDifference").and_then(|v| v.to_int()).unwrap_or(0));
+    if done.is_err() && let Ok(data) = std::fs::read(&other) {
+        rt.log.found(&path.extension().unwrap_or_default().to_string_lossy(), data);
+    }
+    done?;
     rt.log.as_testcomplete(|| Some(crate::said::stored("file", name, true)));
     rt.note(Level::Checkpoint, format!("file {name}: right"), "");
     Ok(true)
@@ -905,7 +914,11 @@ fn check_picture(rt: &Runtime, name: &str, args: &[Named]) -> Res<bool> {
     let shown = app::picture_of(rt, &what)?;
     let limit = |n: &str| named(rt, args, n).and_then(|v| v.to_int()).unwrap_or(0);
     let colour = limit("ColorTolerance").clamp(0, 255) as u8;
-    match stored.different(&shown, colour) {
+    let difference = stored.different(&shown, colour);
+    if difference.is_none_or(|n| n as i64 > limit("PixelTolerance")) && let Some(png) = shown.png() {
+        rt.log.found("png", png);
+    }
+    match difference {
         Some(n) if n as i64 <= limit("PixelTolerance") => {
             rt.log.as_testcomplete(|| Some(crate::said::stored("region", name, true)));
             rt.note(Level::Checkpoint, format!("picture {name}: right"), "");
@@ -980,6 +993,37 @@ mod tests {
     fn t(key: bool, rows: &[&[&str]]) -> Table {
         let columns = ["a", "b"].iter().enumerate().map(|(i, n)| Column { name: n.to_string(), key: key && i == 0, at: i }).collect();
         Table { name: "t".into(), object: String::new(), columns, partial: false, rows: rows.iter().map(|r| r.iter().map(|c| Cell { text: c.to_string(), number: None, ignored: false }).collect()).collect() }
+    }
+
+    /// What was compared and is not like the stored one is left with the run, to be able to keep it; one that is right leaves nothing.
+    #[test]
+    fn what_differs_from_the_stored_one_is_kept() {
+        let folder = std::env::temp_dir().join(format!("openguitest-new-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let put = |n: &str, t: &[u8]| std::fs::write(folder.join(n), t).unwrap();
+        for (n, d) in [("stored.txt", &b"abc"[..]), ("same.txt", b"abc"), ("other.log", b"abX"), ("order.tcXmlCheckpoint", b"<Root/>"), ("order.xml", b"<a/>"), ("other.xml", b"\xff\xfe<\0b\0/\0>\0")] {
+            put(n, d);
+        }
+        let mut rt = crate::tests::runtime_of(&[]);
+        rt.config.auto_wait = std::time::Duration::ZERO.into();
+        rt.project.pictures.insert("report".into(), folder.join("stored.txt"));
+        rt.project.xmls.insert("order".into(), folder.join("order.tcXmlCheckpoint"));
+        rt.log.start("P", "T");
+        let given = |name: &str, v: Value| vec![Named { name: name.into(), arg: Arg::Value(v) }];
+        let path = |n: &str| Value::str(folder.join(n).to_string_lossy());
+        let fails = |done: Res<bool>| if let Err(Flow::Error(m)) = done { rt.note(Level::Error, m, "") };
+        fails(check_file(&rt, "report", &given("FileName", path("other.log"))));
+        assert!(check_file(&rt, "report", &given("FileName", path("same.txt"))).unwrap());
+        rt.note(Level::Error, "another thing", "");
+        assert!(!check_xml(&rt, "order", &path("other.xml")).unwrap());
+        let all: Vec<_> = rt.log.results.borrow()[0].entries.iter().filter(|e| e.level == Level::Error).map(|e| e.new.clone().map(|n| (n.0, n.1.len()))).collect();
+        rt.log.save(&folder.join("run"), "S").unwrap();
+        let said = std::fs::read_to_string(folder.join("run/junit.xml")).unwrap();
+        let kept: Vec<String> = said.split("name=\"").filter_map(|p| p.strip_prefix("error.")?.split_once(".new\" value=\"")?.1.split('"').next().map(String::from)).collect();
+        let read = |i: usize| std::fs::read(folder.join("run").join(&kept[i])).unwrap();
+        assert_eq!((all.len(), all[0].clone(), all[1].clone(), kept.len()), (3, Some(("txt".into(), 3)), None, 2), "{said}");
+        assert!(read(0) == b"abX" && read(1) == b"<b/>", "{kept:?}");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

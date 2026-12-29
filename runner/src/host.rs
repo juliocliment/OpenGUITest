@@ -3,7 +3,8 @@
 use crate::format;
 use crate::spreadsheet::Sheet;
 use crate::app::{self, AliasRoot};
-use crate::com::{AdoDataset, ComObject};
+use crate::com::ComObject;
+use crate::dataset::{Connection, Dataset, Kind as Data};
 use crate::report::Level;
 use crate::runtime::Runtime;
 use crate::value::{Flow, Object, Res, Value, fail};
@@ -56,6 +57,7 @@ pub fn constant(key: &str) -> Option<Value> {
         "sknoshift" => 0, "skshift" => 0x2000, "skctrl" => 0x4000, "skalt" => 0x8000,
         "cbunchecked" => 0, "cbchecked" => 1, "cbgrayed" => 2,
         "lmnone" => 0, "lmmessage" => 1, "lmwarning" => 2, "lmerror" => 3,
+        "hkey_classes_root" => 0x8000_0000, "hkey_current_user" => 0x8000_0001, "hkey_local_machine" => 0x8000_0002, "hkey_users" => 0x8000_0003, "hkey_current_config" => 0x8000_0005, "aqrt_32_bit" => 0, "aqrt_64_bit" => 1,
         "adcmdtext" => 1, "rfreplaceall" => 0, "rfignorecase" => 1, "ffgeneral" => 0, "ffexponent" => 1, "fffixed" => 2, "ffnumber" => 3, "ffcurrency" => 4, "lsxml" => 0, "lshtml" => 1, "lsmht" => 2, "lszip" => 3, "lspackedhtml" => 4, "lsjunit" => 5, "lesfull" => 0, "lescurrentproject" => 1, "lescurrenttestitem" => 2,
         // The usual colours, with red in the lowest byte.
         "clblack" => 0, "clmaroon" => 0x80, "clgreen" => 0x8000, "clolive" => 0x8080, "clnavy" => 0x80_0000, "clpurple" => 0x80_0080, "clteal" => 0x80_8000, "clgray" | "cldkgray" => 0x80_8080,
@@ -528,15 +530,20 @@ impl Object for Global {
                 ("filename", Some(f)) => Some(Ok(Value::str(f.to_string_lossy()))),
                 _ => None,
             },
-            "testedapps" => app::tested_app(rt, if low == "items" { text(a, 0) } else { name.into() }),
+            "testedapps" => crate::tested::call(rt, name, a),
             "keywordtests" => rt.project.keywords.get(&low).map(|k| Ok(Value::obj(KeywordObject(k.name.clone()))))
                 .map(|k| if a.is_empty() { k } else { crate::keyword::run(rt, name, a.iter().cloned().map(Some).collect()) }),
-            "storages" => (low == "ini").then(|| Ok(Value::obj(Ini { path: text(a, 0), section: None }))),
+            "storages" => crate::storage::storages(rt, &low, a),
             "ado" => match low.as_str() {
                 "createconnection" => Some(ComObject::create("ADODB.Connection").map(Value::obj)),
                 "createcommand" => Some(ComObject::create("ADODB.Command").map(Value::obj)),
                 "createrecordset" => Some(ComObject::create("ADODB.Recordset").map(Value::obj)),
-                "createadoquery" | "createadocommand" => Some(Ok(Value::obj(AdoDataset::new()))),
+                "createadoquery" => Some(Ok(Value::obj(Dataset::new(Data::Query)))),
+                "createadocommand" => Some(Ok(Value::obj(Dataset::new(Data::Command)))),
+                "createadodataset" => Some(Ok(Value::obj(Dataset::new(Data::Data)))),
+                "createadotable" => Some(Ok(Value::obj(Dataset::new(Data::Table)))),
+                "createadostoredproc" => Some(Ok(Value::obj(Dataset::new(Data::Procedure)))),
+                "createadoconnection" => Some(Connection::new().map(Value::obj)),
                 _ => None,
             },
             "runner" => match low.as_str() {
@@ -640,6 +647,23 @@ fn written(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
                 Value::Empty
             }));
         }
+        // Of the kinds that somebody else adds to TestComplete there is none: it is a message.
+        "custommessage" => {
+            return Some(arg(a, 0).to_int().map_err(|_| Flow::Error("Parameter type mismatch".into())).and_then(|_| dress(rt, a, 3, 6)).map(|()| {
+                rt.note(Level::Message, text(a, 1), text(a, 2));
+                Value::Empty
+            }));
+        }
+        "custommessagecount" => {
+            return Some(match a {
+                [kind, folder] => kind.to_int().and_then(|_| folder.to_int()).map(|_| Value::Int(0)).map_err(|_| Flow::Error("Parameter type mismatch".into())),
+                _ => fail("Wrong number of parameters or invalid property assignment"),
+            });
+        }
+        // It is always written as it goes.
+        "savetodisk" => return Some(Ok(Value::Empty)),
+        // There is no bug tracker to send it to.
+        "createissuefromcurrentlog" => return Some(Ok(Value::Bool(false))),
         "appendfolder" => return Some(dress(rt, a, 2, 4).map(|_| Value::Int(rt.open_folder(&text(a, 0), &text(a, 1))))),
         // What is written goes in it only when it is chosen.
         "createfolder" => return Some(dress(rt, a, 2, 4).map(|_| Value::Int(rt.new_folder(&text(a, 0), &text(a, 1))))),
@@ -1147,40 +1171,6 @@ impl Object for FrameValues {
         };
         crate::secret::put(if self.params { &mut f.params } else { &mut f.variables }, name.to_lowercase(), value);
         Ok(())
-    }
-}
-
-struct Ini {
-    path: String,
-    section: Option<String>,
-}
-
-impl Object for Ini {
-    fn describe(&self) -> String {
-        format!("ini {}", self.path)
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn invoke(&self, _rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
-        match name.to_ascii_lowercase().as_str() {
-            "getsubsection" => Ok(Value::obj(Ini { path: self.path.clone(), section: Some(text(a, 0)) })),
-            "getoption" => {
-                let all = crate::project::read_text(Path::new(&self.path)).map_err(Flow::Error)?;
-                let mut inside = self.section.is_none();
-                for line in all.lines().map(str::trim) {
-                    if let Some(s) = line.strip_prefix('[').and_then(|l| l.split(']').next()) {
-                        inside = self.section.as_ref().is_some_and(|w| w.eq_ignore_ascii_case(s));
-                    } else if let (true, Some((k, v))) = (inside, line.split_once('=')) {
-                        if k.trim().eq_ignore_ascii_case(&text(a, 0)) {
-                            return Ok(Value::str(v.trim()));
-                        }
-                    }
-                }
-                Ok(arg(a, 1))
-            }
-            _ => fail(format!("an ini file has no '{name}'")),
-        }
     }
 }
 

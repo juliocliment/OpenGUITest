@@ -269,7 +269,7 @@ mod tests {
     use super::*;
 
     fn entry(level: Level, text: &str, depth: usize, at: f64) -> Entry {
-        Entry { level, text: text.into(), said: None, detail: String::new(), depth, at, steps: vec![], picture: None, mark: None, table: None, link: None, id: 0, look: Default::default(), drawn: false }
+        Entry { level, text: text.into(), said: None, detail: String::new(), depth, at, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false }
     }
 
     #[test]

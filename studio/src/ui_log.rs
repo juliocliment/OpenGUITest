@@ -754,7 +754,7 @@ fn log_detail(ui: &mut Ui, v: &mut LogView, go: &mut Option<(usize, usize)>, acc
             if l.level == "Error" && ui.add(theme::main_button(icon::TEST, t!("Go to the step"))).on_hover_text(t!("Also with a double click on the error")).clicked() {
                 *go = Some((t, i));
             }
-            let new = l.level == "Error" && (l.table.is_some() || trace::refused(&l.text).is_some_and(|r| ["equal to", "text that contains"].contains(&r.condition.as_str())));
+            let new = l.level == "Error" && (l.table.is_some() || l.new.is_some() || trace::refused(&l.text).is_some_and(|r| ["equal to", "text that contains"].contains(&r.condition.as_str())));
             if new && ui.add(theme::button(icon::TICK, t!("Accept the new value"))).on_hover_text(t!("The test will expect what there was in the application. It can be undone")).clicked() {
                 (*go, *accept) = (Some((t, i)), true);
             }

@@ -222,3 +222,273 @@ What TestComplete 15.86 gives, one after another, with `private/tests/ask_rest.p
 = a.Exists => [11] false
 = VarToStr(a.Text) => [8] 
 = a.ToString => [9] object
+. a := Storages.INI('{W}s.ini')
+= a.Name => [8] Root
+= a.OptionCount => [n] 0
+= a.SectionCount => [n] 0
+= a.SetOption('top', 'x') => [0] 
+= a.GetOption('top', 'none') => [8] x
+= a.GetOption('no', 'none') => [8] none
+= a.GetOption('no', 5) => [n] 5
+. b := a.GetSubSection('First')
+= b.Name => [8] First
+= b.SetOption('n', 7) => [0] 
+= b.SetOption('t', true) => [0] 
+= b.SetOption('f', 1.5) => [0] 
+= b.SetOption('d', aqDateTime.SetDateElements(2020, 1, 2)) => [0] 
+= b.GetOption('n', 0) => [n] 7
+= b.GetOption('t', false) => [11] true
+= b.GetOption('f', 0) => [n] 2
+= b.OptionCount => [n] 4
+= b.OptionExists('n') => [11] true
+= b.OptionExists('zz') => [11] false
+= b.GetOptionName(0) => [8] n
+= b.GetOptionByIndex(0, 'd') => [n] 7
+= b.SetOptionByIndex(0, 8) => [0] 
+= b.GetOption('n', 0) => [n] 8
+= b.GetOptionNames => [8] n<LF>t<LF>f<LF>d<LF>
+= b.GetOptionName(9) => ! The index is out of bounds (9).
+= b.GetOptionByIndex(9, 'd') => ! The index is out of bounds (9).
+= a.SectionCount => [n] 1
+= a.SubSectionExists('First') => [11] true
+= a.SubSectionExists('No') => [11] false
+= a.GetSectionName(0) => [8] First
+= a.GetSectionNames => [8] First<LF>
+= a.GetSubSectionByIndex(0).Name => [8] First
+= a.GetSubSection('Second').SetOption('x', 'y') => [0] 
+= a.GetSubSection('First').GetSubSection('Deep').SetOption('x', 'y') => [0] 
+= a.SectionCount => [n] 2
+= b.RemoveOption('t') => [0] 
+= b.RemoveOption('zz') => [0] 
+= b.RemoveOptionByIndex(0) => [0] 
+= b.OptionCount => [n] 2
+= a.DeleteSubSection('Second') => [0] 
+= a.DeleteSubSection('No') => [0] 
+= a.SectionCount => [n] 1
+= a.Save => [0] 
+= aqFile.ReadWholeTextFile('{W}s.ini', aqFile.ctANSI) => [8] [First]<LF>f=1,5<LF>d=02/01/2020<LF><LF>[First.Deep]<LF>x=y<LF><LF>[Root]<LF>top=x<LF>
+= a.SaveAs('{W}s2.ini') => [0] 
+= aqFile.Exists('{W}s2.ini') => [11] true
+. a := Storages.INI('{W}s.ini')
+= a.GetSubSection('First').GetOption('f', 0) => [n] 2
+= a.GetSubSection('First').GetOption('F', 0) => [n] 2
+= a.Clear => [0] 
+= a.SectionCount => [n] 0
+. a := Storages.XML('{W}s.xml')
+= a.Name => [8] XMLStorage
+= a.SetOption('top', 'x') => [0] 
+= a.SetOption('n', 7) => [0] 
+= a.SetOption('t', true) => [0] 
+= a.SetOption('f', 1.5) => [0] 
+= a.SetOption('d', aqDateTime.SetDateElements(2020, 1, 2)) => [0] 
+= a.GetSubSection('First').SetOption('in', 'y') => [0] 
+= a.GetSubSection('First').GetSubSection('Deep').SetOption('deeper', 'z') => [0] 
+= a.GetSubSection('First\Deep').GetOption('deeper', 'no') => ! Incorrect tag name. A tag name can include only letters, digits, hyphens, underscores and periods.
+= a.GetOption('n', 0) => [n] 7
+= a.GetOption('t', false) => [11] true
+= a.GetOption('d', 0) => [7] 02/01/2020
+= a.Save => [0] 
+= aqFile.ReadWholeTextFile('{W}s.xml', aqFile.ctUTF8) => [8] <?xml version = "1.0" encoding="ISO-8859-1"?><LF>  <XMLStorage><LF>    <top VarType="varOleStr"><![CDATA[x]]></top><LF>    <n VarType="varInteger"><![CDATA[7]]></n><LF>    <t VarType="varBoolean"><![CDATA[-1]]></t><LF>    <f VarType="varDouble"><![CDATA[1,5]]></f><LF>    <d VarType="varDate"><![CDATA[02/01/2020]]></d><LF>    <First><LF>      <in VarType="varOleStr"><![CDATA[y]]></in><LF>      <Deep><LF>        <deeper VarType="varOleStr"><![CDATA[z]]></deeper><LF>      </Deep><LF>    </First><LF>  </XMLStorage><LF>
+. a := Storages.XML('')
+= a.Save => ! An error occurred while creating the "" file
+= a.SetOption('q', 1) => [0] 
+= a.SaveAs('{W}s3.xml') => [0] 
+. a := Storages.XML('{W}none\s.xml')
+= a.Save => ! An error occurred while creating the "{W}none\s.xml" file
+. a := Storages.Binary('{W}s.bin')
+= a.SetOption('top', 'x') => [0] 
+= a.GetSubSection('First').SetOption('n', 7) => [0] 
+= a.Save => [0] 
+. a := Storages.Binary('{W}s.bin')
+= a.GetOption('top', '') => [8] x
+= a.GetSubSection('First').GetOption('n', 0) => [n] 7
+. a := Storages.INI('{W}n.inii')
+. a.SetOption('t', true)
+. a.SetOption('e', '')
+. a.SetOption('sp', ' x ')
+. a.SaveAs('{W}t.ini')
+= aqFile.ReadWholeTextFile('{W}t.ini', aqFile.ctANSI) => [8] [Root]<LF>t=Y<LF>e=<LF>sp= x <LF>
+. aqFile.WriteToTextFile('{W}u.ini', 'free=1'#13#10'[A]'#13#10'; note'#13#10'k = v w'#13#10'K2="q"'#13#10'bad'#13#10'[Root]'#13#10'r=2'#13#10, aqFile.ctANSI, true)
+. a := Storages.INI('{W}u.ini')
+= a.OptionCount => [n] 1
+= a.GetOptionNames => [8] r<LF>
+= a.GetSectionNames => [8] A<LF>
+= a.GetSubSection('A').GetOptionNames => [8] k <LF>K2<LF>
+= a.GetSubSection('A').GetOption('k', '') => [8] 
+= a.GetSubSection('A').GetOption('K2', '') => [8] "q"
+= a.GetSubSection('A').GetOption('k', 5) => [n] 5
+= a.GetSubSection('A').GetOption('k', true) => [11] true
+. a := Storages.Binary('{W}v.bin')
+. a.SetOption('d', aqDateTime.SetDateElements(2020, 1, 2))
+. a.SetOption('b', true)
+. a.SetOption('f', 1.5)
+. a.SetOption('s', 'ñ€')
+. a.Save
+. a := Sys.OleObject('ADODB.Recordset')
+. a.CursorLocation := 3
+. a.Fields.Append('Id', 3)
+. a.Fields.Append('Name', 202, 20, 32)
+. a.Fields.Append('Price', 5, 0, 32)
+. a.Open
+. a.AddNew
+. a.Fields.Item('Id').Value := 1
+. a.Fields.Item('Name').Value := 'one'
+. a.Fields.Item('Price').Value := 1.5
+. a.Update
+. a.AddNew
+. a.Fields.Item('Id').Value := 2
+. a.Fields.Item('Name').Value := 'two'
+. a.Update
+. a.AddNew
+. a.Fields.Item('Id').Value := 3
+. a.Fields.Item('Name').Value := 'three'
+. a.Fields.Item('Price').Value := 3
+. a.Update
+. a.Save('{W}t.xml', 1)
+. a.Close
+. b := ADO.CreateADODataSet
+= b.Active => [11] false
+= b.State => [n] 0
+= b.CommandText => [8] 
+= b.CommandType => [n] 1
+= b.CursorLocation => [n] 2
+= b.CursorType => [n] 1
+= b.LockType => [n] 3
+= b.RecordCount => ! Cannot perform this operation on a closed dataset
+= b.EOF => [11] true
+= b.FieldCount => [n] 0
+= b.First => ! Cannot perform this operation on a closed dataset
+= b.Open => ! Missing Connection or ConnectionString
+= b.FieldByName('Id') => ! Field 'Id' not found
+. b.LoadFromFile('{W}t.xml')
+= b.Active => [11] true
+= b.State => [n] 1
+= b.RecordCount => [n] 3
+= b.FieldCount => [n] 3
+= b.RecNo => [n] 1
+= b.BOF => [11] true
+= b.EOF => [11] false
+= b.IsEmpty => [11] false
+= b.CanModify => [11] true
+= b.Field(1).FieldName => [8] Name
+= b.Field(1).Value => [8] one
+= b.Field(9) => ! List index out of bounds (9)
+= b.FieldValues('Name') => [8] one
+= b.FieldValues('Id') => [n] 1
+= b.FieldByName('Id').AsInteger => [n] 1
+= b.FieldByName('Id').DataType => [n] 3
+= b.FieldByName('Name').DataType => [n] 24
+= b.FieldByName('Price').DataType => [n] 6
+= b.FieldByName('Name').DataSize => [n] 42
+= b.FieldByName('Name').Size => [n] 20
+= b.FieldByName('no') => ! Field 'no' not found
+= b.FindField('name').Value => [8] one
+= b.Prior => [0] 
+= b.BOF => [11] true
+= b.Next => [0] 
+= b.RecNo => [n] 2
+= b.FieldByName('Price').Value => [1] 
+= b.FieldByName('Price').IsNull => [11] true
+= b.FieldByName('Price').AsString => [8] 
+= b.FieldByName('Price').AsFloat => [n] 0
+= b.Next => [0] 
+= b.EOF => [11] false
+= b.Next => [0] 
+= b.EOF => [11] true
+= b.RecNo => [n] 3
+= b.FieldValues('Name') => [8] three
+= b.Last => [0] 
+= b.MoveBy(-2) => [n] -2
+= b.RecNo => [n] 1
+= b.MoveBy(9) => [n] 2
+= b.EOF => [11] true
+= b.Locate('Name', 'two', 0) => [11] true
+= b.RecNo => [n] 2
+= b.Locate('Name', 'TWO', 0) => [11] true
+= b.Locate('Name', 'TWO', 1) => [11] true
+= b.Locate('Name', 'th', 2) => [11] true
+= b.RecNo => [n] 3
+= b.Locate('Name', 'zz', 0) => [11] false
+= b.RecNo => [n] 3
+. b.Sort := 'Name DESC'
+= b.RecNo => [n] 1
+. b.First
+= b.FieldValues('Name') => [8] two
+= b.Sort => [8] Name DESC
+. b.Filter := 'Id > 1'
+= b.Filtered => [11] false
+= b.RecordCount => [n] 3
+. b.Filtered := true
+= b.RecordCount => [n] 2
+. b.Filtered := false
+= b.RecordCount => [n] 3
+. b.First
+= b.Edit => [0] 
+= b.State => [n] 2
+. b.FieldByName('Name').Value := 'new'
+= b.Modified => [11] true
+= b.Post => [0] 
+= b.State => [n] 1
+= b.FieldValues('Name') => [8] new
+= b.Append => [0] 
+= b.State => [n] 3
+. b.FieldByName('Id').Value := 4
+. b.FieldValues('Name') := 'four'
+= b.Post => [0] 
+= b.RecordCount => [n] 4
+= b.RecNo => [n] 4
+= b.Edit => [0] 
+. b.FieldByName('Name').AsString := 'x'
+= b.Cancel => [0] 
+= b.FieldValues('Name') => [8] four
+. b.FieldByName('Name').Value := 'y' => ! Dataset not in edit or insert mode
+= b.Insert => [0] 
+= b.State => [n] 3
+= b.Cancel => [0] 
+= b.Delete => [0] 
+= b.RecordCount => [n] 3
+= b.Post => ! Dataset not in edit or insert mode
+= b.SaveToFile('{W}u.xml', 1) => [0] 
+= b.Close => [0] 
+= b.Active => [11] false
+= b.RecordCount => ! Cannot perform this operation on a closed dataset
+. c := ADO.CreateADOConnection
+. c.LoginPrompt := false
+= c.Connected => [11] false
+= c.State => [n] 0
+= c.ConnectionString => [8] 
+= c.ConnectionTimeout => [n] 15
+= c.CommandTimeout => [n] 30
+= c.InTransaction => [11] false
+= c.CursorLocation => [n] 2
+= c.IsolationLevel => [n] 4096
+= c.Mode => [n] 0
+= c.KeepConnection => [11] true
+= c.Provider => [8] MSDASQL
+= c.DefaultDatabase => [8] 
+. c.LoginPrompt := false
+. d := ADO.CreateADOTable
+= d.TableName => [8] 
+= d.TableDirect => [11] false
+= d.ReadOnly => [11] false
+= d.Open => ! Missing Connection or ConnectionString
+. d.TableName := 'd.csv'
+= d.Open => ! Missing Connection or ConnectionString
+= d.RecordCount => ! Cannot perform this operation on a closed dataset
+= d.FieldValues('Name') => ! Field 'Name' not found
+= d.Next => ! Cannot perform this operation on a closed dataset
+= d.FieldByName('Name').Value => ! Field 'Name' not found
+= d.Close => [0] 
+. d := ADO.CreateADODataSet
+. d.CommandText := 'SELECT * FROM d.csv WHERE Id > 1'
+= d.Open => ! Missing Connection or ConnectionString
+= d.RecordCount => ! Cannot perform this operation on a closed dataset
+= d.FieldValues('Name') => ! Field 'Name' not found
+= d.Close => [0] 
+. d := ADO.CreateADOStoredProc
+= d.ProcedureName => [8] 
+. d.ProcedureName := 'nothing'
+= d.ExecProc => ! Missing Connection or ConnectionString
+= d.Open => ! Missing Connection or ConnectionString
+= c.Close => [0] 
+= c.Connected => [11] false

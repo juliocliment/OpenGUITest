@@ -15,7 +15,7 @@ fn status(r: &TestResult) -> usize {
 
 /// These files have no state for it, and leaving it out or right would hide it: with a warning.
 fn not_run((project, name): &(String, String)) -> TestResult {
-    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, link: None, id: 0, look: Default::default(), drawn: false };
+    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false };
     TestResult { project: project.clone(), name: name.clone(), source: Source::default(), begun: crate::dates::now(), seconds: 0.0, entries: vec![warning] }
 }
 

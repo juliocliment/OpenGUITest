@@ -4753,6 +4753,30 @@ fn xml_documents_are_added_and_compared_as_they_say() {
     assert_eq!(std::fs::read_to_string(one.with_extension("xml")).unwrap(), "<a><b>1</b></a>");
     s.app.session.replace_stored(&list, 0, &other).unwrap();
     assert!(std::fs::read_to_string(one.with_extension("xml")).unwrap() == "<c/>" && std::fs::read_to_string(&one).unwrap().contains("ignoreNodeOrder=\"True\""));
+    // And that of a run where it was not the same, from its log or from its step.
+    let folder = s.dir.join("results/one");
+    std::fs::create_dir_all(folder.join("new")).unwrap();
+    std::fs::write(folder.join("new/0-0.xml"), "<d/>").unwrap();
+    std::fs::write(folder.join("junit.xml"), r#"<testsuite name="S" tests="1" failures="1"><testcase classname="S.P" name="Group / First" time="6">
+<properties><property name="error.0.steps" value="First 1"/><property name="error.0.new" value="new/0-0.xml"/></properties>
+<system-out>    0.10  Error: XML invoice: it is not the same: the name is d and should be c</system-out></testcase></testsuite>"#).unwrap();
+    s.app.open_log(&folder);
+    s.app.next_error(true);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Aceptar el valor nuevo");
+    s.frame(vec![]);
+    assert!(s.sees("invoice es ahora lo que había en la ejecución"), "{:?}", s.app.message);
+    assert!(std::fs::read_to_string(one.with_extension("xml")).unwrap() == "<d/>" && std::fs::read_to_string(&one).unwrap().contains("ignoreNodeOrder=\"True\""));
+    let result = openguitest_studio::trace::read(&folder.join("junit.xml")).unwrap().remove(0);
+    s.app.go_to_line(&result, 0).unwrap();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("En la ejecución, invoice no era así") && s.sees("Quedarse con lo de la ejecución"), "{:?}", s.texts);
+    // One of a run that is no longer there has nothing to accept.
+    std::fs::remove_file(folder.join("new/0-0.xml")).unwrap();
+    s.app.go_to_line(&result, 0).unwrap();
+    assert!(s.app.offer.is_none());
     std::fs::remove_file(one.with_extension("xml")).unwrap();
     assert!(s.app.session.troubles().iter().any(|x| x.file == list && x.troubles[0].text.contains("invoice")));
 }

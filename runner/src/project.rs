@@ -211,7 +211,7 @@ fn playback(doc: &Doc) -> (Option<Duration>, Playback) {
     (wait, out)
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TestedApp {
     pub name: String,
     pub file: String,
@@ -219,6 +219,9 @@ pub struct TestedApp {
     pub parameters: String,
     /// Where it works, when it is not in its own folder.
     pub work: String,
+    /// Whether `TestedApps.RunAll` opens it, and how many times.
+    pub launch: bool,
+    pub count: i64,
 }
 
 pub struct Table {
@@ -283,7 +286,8 @@ pub struct Project {
     pub unit_keys: HashMap<String, String>,
     pub keywords: HashMap<String, Rc<KeywordTest>>,
     pub keyword_keys: HashMap<String, String>,
-    pub apps: Vec<TestedApp>,
+    /// A script may change them, for as long as the run lasts.
+    pub apps: std::cell::RefCell<Vec<TestedApp>>,
     /// What answers its events, with the name of their control.
     pub handlers: Vec<(String, events::Handler)>,
     /// Checkpoints of XML documents, by their name.
@@ -556,7 +560,7 @@ impl Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
             items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -633,7 +637,7 @@ impl Project {
             for e in extra.entries {
                 let value = |i: usize| e.fields.get(i).map(|f| f.value.clone()).unwrap_or_default();
                 match extra.kind {
-                    ExtraKind::Apps => p.apps.push(TestedApp { name: e.name.clone(), file: value(apps::PROGRAM), folder: folder_of(&extra.path, path, &value(apps::FOLDER), &value(apps::PROGRAM)), parameters: value(apps::PARAMETERS), work: apps::placed(&extra.path, &value(apps::WORK_FOLDER), None) }),
+                    ExtraKind::Apps => p.apps.get_mut().push(TestedApp { launch: e.launch, count: value(apps::COUNT).trim().parse().unwrap_or(1), name: e.name.clone(), file: value(apps::PROGRAM), folder: folder_of(&extra.path, path, &value(apps::FOLDER), &value(apps::PROGRAM)), parameters: value(apps::PARAMETERS), work: apps::placed(&extra.path, &value(apps::WORK_FOLDER), None) }),
                     ExtraKind::Regions | ExtraKind::Files => p.pictures.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Events => {}

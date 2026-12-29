@@ -56,6 +56,55 @@ fn runs(rt: &Runtime, file: &str) -> Res<bool> {
     first(rt, &format!("SELECT Name FROM Win32_Process WHERE Name = {}", quoted(file)), "Name").map(|n| n.is_some())
 }
 
+/// Goes through what a question gives, one after another.
+fn each(rt: &Runtime, query: &str, mut what: impl FnMut(usize, &Rc<dyn Object>) -> Res<bool>) -> Res<()> {
+    let Value::Obj(found) = service()?.invoke(rt, "ExecQuery", &[Value::str(query)])? else { return Ok(()) };
+    for (i, one) in crate::com::each(&found).unwrap_or_else(|| Ok(vec![]))?.into_iter().enumerate() {
+        rt.over()?;
+        if let Value::Obj(o) = one && !what(i, &o)? {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Writes in the log all that a question gives: a folder with one for each thing, by its name, and what is known of it. What is a number of bytes is said in megabytes.
+fn post(rt: &Runtime, title: &str, query: &str, name: &str, known: &[(&str, &str)]) -> Res<Value> {
+    rt.open_folder(title, "");
+    let done = each(rt, query, |i, o| {
+        let own = if name.is_empty() { format!("Processor #{}", i + 1) } else { o.invoke(rt, name, &[])?.text() };
+        rt.open_folder(&own, "");
+        for (said, property) in known {
+            let v = o.invoke(rt, property, &[])?;
+            let v = if said.ends_with("(MB)") && !v.is_empty() { Value::Float(v.number().unwrap_or(0.0) / 1_048_576.0) } else { v };
+            rt.note(Level::Message, format!("{said}: {}", v.text()), "");
+        }
+        rt.close_folder();
+        Ok(true)
+    });
+    rt.close_folder();
+    done.map(|()| Value::Empty)
+}
+
+/// The last ones of the system, with its errors and its warnings as such.
+fn events(rt: &Runtime) -> Res<Value> {
+    rt.open_folder("System Events", "");
+    let mut left = 50;
+    let done = each(rt, "SELECT * FROM Win32_NTLogEvent WHERE Logfile = 'System'", |_, o| {
+        rt.open_folder(&o.invoke(rt, "SourceName", &[])?.text(), "");
+        for (said, property) in [("User", "User"), ("Category", "CategoryString")] {
+            rt.note(Level::Message, format!("{said}: {}", o.invoke(rt, property, &[])?.text()), "");
+        }
+        let level = match o.invoke(rt, "EventType", &[])?.to_int()? { 1 => Level::Error, 2 => Level::Warning, _ => Level::Message };
+        rt.note(level, "Message", o.invoke(rt, "Message", &[])?.text());
+        rt.close_folder();
+        left -= 1;
+        Ok(left > 0)
+    });
+    rt.close_folder();
+    done.map(|()| Value::Empty)
+}
+
 pub fn call(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
     let text = |i: usize| arg(a, i).text();
     let missed = |done: Res<bool>, what: String| done.map(|d| {
@@ -65,6 +114,41 @@ pub fn call(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
         Value::Empty
     });
     Some(match low {
+        "createprocess" => (|| {
+            let command = text(0);
+            let Value::Obj(service) = service().map(Value::Obj)? else { return Ok(Value::Null) };
+            let Value::Obj(class) = service.invoke(rt, "Get", &[Value::str("Win32_Process")])? else { return Ok(Value::Null) };
+            let of = |o: Value| if let Value::Obj(o) = o { Ok(o) } else { fail("WMI does not answer") };
+            // With its parameters by their names: what it gives says the number of the process.
+            let given = of(of(of(class.invoke(rt, "Methods_", &[])?)?.invoke(rt, "Item", &[Value::str("Create")])?)?.invoke(rt, "InParameters", &[])?)?;
+            let given = of(given.invoke(rt, "SpawnInstance_", &[])?)?;
+            given.assign(rt, "CommandLine", &[], Value::str(&command))?;
+            let done = of(class.invoke(rt, "ExecMethod_", &[Value::str("Create"), Value::Obj(given)])?)?;
+            let code = done.invoke(rt, "ReturnValue", &[])?.to_int()?;
+            if code == 0 {
+                rt.note(Level::Message, format!("The \"{command}\" process has been created successfully."), "");
+                return done.invoke(rt, "ProcessId", &[]);
+            }
+            rt.note(Level::Error, format!("An error occurred while creating the \"{command}\" process. The error code is {code}."), "");
+            Ok(Value::Null)
+        })(),
+        // Only this one, that is always there.
+        "connecttocomputer" | "waitforcomputer" => (|| {
+            let name = text(0);
+            let own = std::env::var("COMPUTERNAME").unwrap_or_default();
+            if !NAMES.iter().any(|n| n.eq_ignore_ascii_case(name.trim())) && !name.trim().eq_ignore_ascii_case(&own) {
+                return fail("WMI only answers for this computer");
+            }
+            rt.note(Level::Message, format!("A connection to the \"{own}\" computer has been established successfully."), "");
+            Ok(Value::Empty)
+        })(),
+        "postenvironmentvariableinfo" => post(rt, "Environment Variables", "SELECT * FROM Win32_Environment", "Name", &[("Value", "VariableValue"), ("User name", "UserName"), ("Description", "Description"), ("System variable", "SystemVariable")]),
+        "postprocessorinfo" => post(rt, "Processors", "SELECT * FROM Win32_Processor", "", &[("Manufacturer", "Manufacturer"), ("Description", "Description"), ("Frequency", "MaxClockSpeed")]),
+        "postdrivesinfo" => post(rt, "Logical Disks", "SELECT * FROM Win32_LogicalDisk", "Name", &[("Label", "VolumeName"), ("Size (MB)", "Size"), ("Free space (MB)", "FreeSpace")]),
+        // As TestComplete, those that Windows Installer has put. Asking for them takes a while.
+        "postinstalledappsinfo" => post(rt, "Installed Applications", "SELECT * FROM Win32_Product", "Name", &[("Vendor", "Vendor"), ("Version", "Version"), ("Description", "Description"), ("Location", "InstallLocation")]),
+        "posteventsinfo" => events(rt),
+        "restartcomputer" => fail("WMI.RestartComputer is not implemented: a test does not restart the computer"),
         "computername" => Ok(Value::str(".")),
         "service" => service().map(Value::Obj),
         "processexists" => runs(rt, &text(0)).map(Value::Bool),

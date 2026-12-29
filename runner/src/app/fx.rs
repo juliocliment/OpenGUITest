@@ -387,6 +387,11 @@ fn placed(rt: &Runtime, n: u32) -> Res<(Vec<Node>, usize)> {
 }
 
 /// Members of TestComplete. `None`: the usual way of doing it is enough.
+/// What is directly inside of one.
+pub(super) fn below(rt: &Runtime, n: u32) -> Res<Vec<Place>> {
+    all(rt, Some(n)).map(|l| children(&l, Some(0)).map(|i| Place::Java(l[i].number)).collect())
+}
+
 pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>> {
     let arg = |i: usize| a.get(i).cloned().unwrap_or(Value::Empty);
     let int = |i: usize| a.get(i).map_or(0, |v| v.to_int().unwrap_or(0));

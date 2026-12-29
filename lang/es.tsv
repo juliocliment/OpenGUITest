@@ -511,6 +511,10 @@ In the run it was '{v}'	En la ejecución era «{v}»
 In the run, the control had {}	En la ejecución, el control tenía {}
 Accept the new value	Aceptar el valor nuevo
 The test will expect what there was in the run	El test esperará lo que había en la ejecución
+In the run, {name} was not like that	En la ejecución, {name} no era así
+Keep what there was in the run	Quedarse con lo de la ejecución
+It takes the place of the stored one, that goes to the Recycle Bin. It is done at once, without saving	Ocupa el sitio de lo guardado, que va a la papelera. Se hace al momento, sin tener que guardar
+{} is now what there was in the run. The old one is in the Recycle Bin	{} es ahora lo que había en la ejecución. Lo anterior está en la papelera
 Update the table with that	Actualizar la tabla con eso
 Puts in the table what the control had when it failed	Pone en la tabla lo que tenía el control al fallar
 The test is read-only	El test es de solo lectura

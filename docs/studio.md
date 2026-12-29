@@ -133,7 +133,7 @@ The log stays in the `Log` folder of the suite or, when only a project or one of
 
 **Accepting the new value.** If a test fails because the application has changed and is now like that, going to its step shows what there was in the run and the button **Accept the new value**. It is also in the log,
 next to **Go to the step**. It works for "equal to" and "contains" checks, and for tables. It should be reviewed first: if the failure is of the application, the test would no longer find it. It is not offered if what is
-expected comes from a variable or from code, or if the step has already changed. Pictures and files are not supported.
+expected comes from a variable or from code, or if the step has already changed. **Pictures, files and XML documents** too: what there was in the run takes the place of the stored one, that goes to the Recycle Bin. That is done at once and is not undone with `Ctrl+Z`. PDF and workbooks are not supported.
 
 ### Log
 

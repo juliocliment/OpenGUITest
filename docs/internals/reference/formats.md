@@ -14,6 +14,8 @@ value changes only its text.
 - `const FOLDER: usize`
 - `const PARAMETERS: usize`
 - `const WORK_FOLDER: usize`
+- `const COUNT: usize`
+- `fn launched(app: Node) -> bool`: Whether `TestedApps.RunAll` opens it.
 - `fn fields(app: Node, offset: usize) -> Option<Vec<Field>>`: Values of a program that can be changed: name, file, folder, parameters, working folder and times. Users and passwords are not read.
 - `fn whole(fields: &[Field]) -> Field`: Folder and file of a program together, as people write a path. TestComplete keeps them apart.
 - `fn set_whole(fields: &[Field], path: &str) -> P<Vec<Edit>>`: Another path for a program, written by hand.
@@ -889,6 +891,7 @@ XML documents to compare others with (`.tcXmls`, `XML.X`). Each one has its fold
 - `const OPTIONS: [&str; 6]`: What can be left out when comparing, as attributes of the file, in the order of the window of TestComplete.
 - `struct Options`: How a document is compared.
 - `fn document(checkpoint: &Path) -> PathBuf`: The document of a checkpoint, next to its file.
+- `fn unmarked(text: &str) -> String`: A document as text in UTF-8: without the encoding that it had in its file, that would no longer be true.
 - `fn fields(doc: &Doc) -> Vec<Field>`: The options of a checkpoint, to change them.
 - `fn options(doc: &Doc) -> Options`
 - `fn new_checkpoint(source: &Path) -> String`: A new checkpoint, as TestComplete writes it, for a document that comes from a file.

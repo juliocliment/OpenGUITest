@@ -35,6 +35,8 @@ pub struct Entry {
     pub mark: Option<Mark>,
     /// What a control had when it was not as its stored table, in JSON.
     pub table: Option<String>,
+    /// What was compared with a stored picture, file or document, and is not the same: its kind of file and what it has.
+    pub new: Option<(String, Vec<u8>)>,
     pub link: Option<Link>,
     /// Its number in the test, that a script uses to put others inside of a folder.
     pub id: usize,
@@ -156,6 +158,7 @@ pub struct Log {
     failed: RefCell<Option<Vec<(String, Vec<usize>)>>>,
     /// How TestComplete says what is going to be written next.
     said: RefCell<Option<String>>,
+    new: RefCell<Option<(String, Vec<u8>)>>,
     /// A test ends at its first error.
     pub stops: Cell<bool>,
     stopping: Cell<bool>,
@@ -189,7 +192,7 @@ pub struct Log {
 
 impl Log {
     pub fn new(quiet: bool) -> Log {
-        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
+        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), new: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
     }
 
     /// Changes the texts of the indicator, that the status window shows.
@@ -303,6 +306,7 @@ impl Log {
     /// Gives its position in the test, or nothing when it is not written.
     fn write(&self, level: Level, text: String, detail: String, mark: Option<Mark>, seen: bool) -> Option<usize> {
         let said = self.said.take();
+        let new = self.new.take().filter(|_| level == Level::Error);
         let (look, folder) = self.dress.take().unwrap_or_default();
         if !self.enabled.get() {
             return None;
@@ -318,7 +322,7 @@ impl Log {
             }
         }
         let (at, depth) = self.results.borrow().last().map_or((0, 0), |r| self.place(r, folder));
-        let entry = Entry { level, text, said, detail, look, depth, id: 0, drawn: false, at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, link: None,
+        let entry = Entry { level, text, said, detail, look, depth, id: 0, drawn: false, at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, new, link: None,
             steps: if level == Level::Error { self.failed.take().unwrap_or_else(|| self.steps.borrow().clone()) } else { vec![] } };
         if level == Level::Event && let Some((most, kept)) = &mut *self.locked.borrow_mut() {
             if *most > 0 {
@@ -355,6 +359,11 @@ impl Log {
         if let Some(e) = at.and_then(|i| self.results.borrow_mut().last_mut()?.entries.get_mut(i).map(|e| change(e))) {
             let () = e;
         }
+    }
+
+    /// What the next error has found in the place of something stored, to be able to keep it. One that is too big is not.
+    pub fn found(&self, ending: &str, data: Vec<u8>) {
+        *self.new.borrow_mut() = Some((ending.to_lowercase(), data)).filter(|n| n.1.len() <= 20 << 20);
     }
 
     /// An error of a table, with what the control had when it is known.
@@ -531,6 +540,10 @@ impl Log {
                 std::fs::create_dir_all(folder.join("tables"))?;
                 std::fs::write(folder.join(table_path(t, i)), table)?;
             }
+            for (i, (ending, data)) in r.entries.iter().enumerate().filter_map(|(i, e)| Some((i, e.new.as_ref()?))) {
+                std::fs::create_dir_all(folder.join("new"))?;
+                std::fs::write(folder.join(new_path(t, i, ending)), data)?;
+            }
         }
         let skipped = self.skipped.borrow();
         if formats.log {
@@ -670,6 +683,11 @@ pub fn steps(list: &[(String, Vec<usize>)], first: usize, level: &str, then: &st
     list.iter().map(one).collect::<Vec<_>>().join(then)
 }
 
+fn new_path(test: usize, entry: usize, ending: &str) -> String {
+    let dot = if ending.is_empty() { "" } else { "." };
+    format!("new/{test}-{entry}{dot}{ending}")
+}
+
 fn table_path(test: usize, entry: usize) -> String {
     format!("tables/{test}-{entry}.json")
 }
@@ -733,6 +751,9 @@ pub fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, 
                 }
                 if e.table.is_some() {
                     out += &format!("      <property name=\"error.{i}.table\" value=\"{}\"/>\n", table_path(t, *at));
+                }
+                if let Some((ending, _)) = &e.new {
+                    out += &format!("      <property name=\"error.{i}.new\" value=\"{}\"/>\n", esc(&new_path(t, *at, ending)));
                 }
             }
             out += "    </properties>\n";

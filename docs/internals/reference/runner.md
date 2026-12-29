@@ -103,7 +103,8 @@ they are looked for and how they are named is decided here, as TestComplete does
 - `fn checked(rt: &Runtime, n: u32) -> Res<i64>`
 - `fn choose(rt: &Runtime, n: u32, wanted: &Value, button: [u32; 3], double: bool, shift: i64) -> Res<()>`: Chooses an item by its text or its position. In a list, with a click in its cell, that is what the program may be waiting for; a list that has to be unfolded does not need it.
 - `fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)>`: The header of a table and its rows; a list has only one column.
-- `fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`: Members of TestComplete. `None`: the usual way of doing it is enough.
+- `fn below(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: Members of TestComplete. `None`: the usual way of doing it is enough. What is directly inside of one.
+- `fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn menu(rt: &Runtime, n: u32, bar: bool) -> Res<Option<Menu>>`: The menu of a bar, or the one that a control unfolds with the other button of the mouse. When one is open, it is that one.
 - `fn is_bar(rt: &Runtime, n: u32) -> bool`: Whether the menu of a control is that of a bar.
 - `struct Menu`: A menu of JavaFX or one of its entries, with what TestComplete has in them: `Click`, `Check`, `Count`, `Items`, `Caption`, `SubMenu`…
@@ -172,7 +173,8 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn pattern<T: Interface>(e: &Element, id: UIA_PATTERN_ID) -> Option<T>`
 - `fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Res<Option<Place>>`: Follows a chain of controls, each one inside the one before at any depth, from a window or from all those of the program.
 - `fn of_window(rt: &Runtime, h: HWND) -> Option<Place>`
-- `fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option<Place>>`: A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`.
+- `fn children(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`. What is directly inside of one.
+- `fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option<Place>>`
 - `fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>>`: First control with that value in a property, for `FindChild`.
 - `fn describe(rt: &Runtime, n: u32) -> Res<Spot>`
 - `fn exists(rt: &Runtime, n: u32) -> bool`
@@ -285,6 +287,8 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `struct Native(u32)`: Object of the program reached through another one, outside the map.
 - `fn missing(what: impl Into<String>) -> Value`
 - `fn of_program(o: &dyn Object) -> bool`: Whether an object is a program or something of one.
+- `fn is_process(o: &dyn Object) -> bool`
+- `fn inside(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>>`: The same, of any object: the programs that are open, for `Sys`.
 - `fn supports(rt: &Runtime, o: &Rc<dyn Object>, name: &str) -> Res<bool>`: Whether an object has a property or a method, without doing it. One that does not exist has them all, as in TestComplete.
 - `fn members(rt: &Runtime, o: &Rc<dyn Object>) -> Res<serde_json::Value>`: What a control has, as the inspector shows it.
 - `fn arrived(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Rc<dyn Object>>`: Something that may still come, once it is there; any other object, as it is.
@@ -301,7 +305,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `const OF_PROCESS: [&str; 32]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
 - `fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
-- `fn tested_app(rt: &Runtime, name: String) -> Option<Res<Value>>`
+- `fn end_tested_app(rt: &Runtime, file: &str, how: &str, a: &[Value]) -> Res<Value>`: Closes a program of the project, by its file, or ends it.
 - `fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value>`: Opens a program of the project, whatever it is, and gives its process.
 - `fn tree(agent: &mut Agent, hidden: bool) -> Result<(), String>`: Forms and controls of a program already open, as the agent sees them.
 
@@ -383,14 +387,7 @@ COM automation objects (ADO), called by name like scripts do.
 **In the file**
 
 - `fn each(o: &Rc<dyn Object>) -> Option<Res<Vec<Value>>>`: What a collection of Windows has, one after another. Nothing when it is not an object of Windows.
-- `struct AdoDataset`: `ADO.CreateADOQuery` and `CreateADOCommand`: the Delphi-like wrappers of TestComplete over ADODB.
-
-**`AdoDataset`**
-
-- `fn new() -> AdoDataset`
-
-**In the file**
-
+- `fn check(rt: &Runtime, name: &str, v: &Value) -> Res<()>`: When only this computer is to be reached, every connection string is checked before ADO sees it.
 - `fn rows(rt: &Runtime, connection: &str, source: &str, table: bool) -> Res<(Vec<String>, Vec<Vec<Value>>)>`: All the rows of a table or of a query, with the names of their columns: what a variable with data goes through.
 
 ## compat.rs
@@ -422,6 +419,27 @@ Data for the tests: `DDT`, that goes through the rows of a sheet or of a CSV fil
 - `struct Driver`: What `DDT` gives: it goes from one row to the next.
 - `fn ddt(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `DDT`.
 - `struct TableVariable`: A variable of the type `Table`: it begins empty, and is filled by the script.
+
+## dataset.rs
+
+`ADO.CreateADOQuery`, `CreateADODataSet`, `CreateADOTable`, `CreateADOStoredProc`, `CreateADOCommand` and `CreateADOConnection`: those of TestComplete, that are the ones of
+Delphi, over the ADO of Windows. A set of data is always in one of its rows: past the last one it stays there, and says that it is the end.
+
+- `enum Kind`
+- `struct Dataset(Rc<Data>)`
+- `fn connect(rt: &Runtime, connection: &str) -> Res<ComObject>`: Opens a connection, when it can be reached.
+
+**`Dataset`**
+
+- `fn new(kind: Kind) -> Dataset`
+
+**In the file**
+
+- `struct Connection`: `ADO.CreateADOConnection`. Its window of the user and the password is never opened: nobody would answer it.
+
+**`Connection`**
+
+- `fn new() -> Res<Connection>`
 
 ## dates.rs
 
@@ -678,6 +696,7 @@ line on standard input and one per line as the answer, until the input is closed
 - `fn serve(rt: &Runtime) -> Result<bool, String>`
 - `trait Program: record::Eyes`: A program that can be looked at, whatever it is made with.
 - `fn attend(program: &mut dyn Program, pid: u32) -> Result<bool, String>`: Answers what is asked about a program, and takes note of what is done with it when it is told to.
+- `fn children(rt: &Runtime, of: Val) -> Res<Vec<u32>>`
 - `fn members(rt: &Runtime, o: u32) -> Res<Json>`
 - `fn real<T>(what: impl FnOnce() -> T) -> T`: Does something seeing the screen with its real pixels, whatever the scale of each monitor.
 - `fn named(rt: &Runtime, o: u32) -> Res<Json>`: Name and class of a control, as in the chain that `at` gives.
@@ -1018,6 +1037,7 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `fn start_from(&self, project: &str, name: &str, source: Source)`
 - `fn finish(&self) -> usize`: Closes the test in progress and returns its number of errors.
 - `fn add(&self, level: Level, text: impl Into<String>, detail: impl Into<String>)`
+- `fn found(&self, ending: &str, data: Vec<u8>)`: What the next error has found in the place of something stored, to be able to keep it. One that is too big is not.
 - `fn add_table(&self, text: String, table: Option<String>)`: An error of a table, with what the control had when it is known.
 - `fn add_picture(&self, text: String, detail: String, picture: &crate::screen::Picture) -> String`: A message with a picture that the test gives. It is kept whatever pictures there are of the run. Says where its file is, or nothing when this run keeps none.
 - `fn add_picture_as(&self, level: Level, text: String, detail: String, picture: &crate::screen::Picture) -> String`
@@ -1189,6 +1209,12 @@ and compressing one takes longer than taking it.
 - `fn stale(&mut self)`: The program is going to change.
 - `fn wait(&self)`
 
+## snapshot.rs
+
+`aqObject.SaveObjectSnapshotToFile`: a program, a window or a control as it is now, in the file of XML that TestComplete writes, with what is inside of it if it is asked for.
+
+- `fn save(rt: &Runtime, a: &[Value]) -> Res<bool>`: `(AObject, FileName, SaveRecursive, SaveAllProperties, AdditionalProperties, SaveFields, SaveMethods, Depth)`
+
 ## spreadsheet.rs
 
 The cells of the Excel files, that `openguitest_formats` reads, with the values of the tests.
@@ -1226,6 +1252,14 @@ Steps that only need their values: files, HTTP requests, counters of time and Ex
 
 - `fn run(rt: &Runtime, what: &Kind, args: Vec<(&str, Value)>) -> Res<Value>`: What the step leaves for the next one.
 - `fn base64(bytes: &[u8]) -> String`
+
+## storage.rs
+
+`Storages`: values that are kept in an INI file, in one of XML, in a binary one or in the registry of Windows, in sections one inside of another. The files are those of
+TestComplete, byte by byte: what one writes the other reads.
+
+- `const ROOTS: [(&str, i64); 5]`: The roots, with the numbers that Windows gives them.
+- `fn storages(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `Storages.…`
 
 ## stores.rs
 
@@ -1271,6 +1305,13 @@ same way; and those that the TestComplete/TestExecute plugin of Jenkins reads (v
 - `fn relist(suite: &Path) -> Result<usize, String>`: Puts again in the list of a suite, or a project, the runs of this program that are in its `Log` folder and that the list has lost: TestComplete writes it as it had it in memory when it runs something, or when it closes a suite that was open meanwhile. Those of TestComplete are not touched: whoever took them out did it there. Returns how many.
 - `fn open_in_testcomplete(suite: &Path) -> bool`: Whether TestComplete has a suite open, by the title of its window: it will lose from its list what is put there meanwhile.
 - `fn zip(entries: &[(String, Vec<u8>)]) -> Vec<u8>`: ZIP without compression.
+
+## tested.rs
+
+`TestedApps`: the programs of the project, that a script opens and closes, and also adds, changes and takes away. That lasts until the end of the run: the files of the
+project stay as they are.
+
+- `fn call(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 
 ## timers.rs
 

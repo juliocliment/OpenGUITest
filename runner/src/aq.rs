@@ -784,6 +784,7 @@ pub fn object(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
         Ok(match name {
             "emptyvariant" => Value::Empty,
             "emptyobject" => Value::Null,
+            "saveobjectsnapshottofile" => Value::Bool(crate::snapshot::save(rt, a)?),
             "getproperties" | "getmethods" | "getfields" => {
                 use crate::listed::{Kind, list};
                 list(rt, &of()?, match name { "getproperties" => Kind::Property, "getmethods" => Kind::Method, _ => Kind::Field })?

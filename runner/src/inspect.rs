@@ -184,7 +184,7 @@ fn shown(v: &Value) -> Json {
     }
 }
 
-fn children(rt: &Runtime, of: Val) -> Res<Vec<u32>> {
+pub fn children(rt: &Runtime, of: Val) -> Res<Vec<u32>> {
     Ok(app::ask(rt, vec![Val::Str("children".into()), of])?.list().iter().filter_map(|v| if let Val::Obj(o) = v { Some(*o) } else { None }).collect())
 }
 

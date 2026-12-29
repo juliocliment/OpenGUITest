@@ -13,7 +13,7 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     let settings = crate::settings::Settings { pace: Duration::ZERO, ..Default::default() };
     Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings }, Log::new(true))
@@ -189,8 +189,8 @@ fn programs_of_the_project_are_opened() {
     std::fs::write(folder.join("a b\\make.bat"), "@echo %1 > \"%~dp0made.txt\"\r\n@cd >> \"%~dp0made.txt\"").unwrap();
     let mut rt = runtime(&[]);
     rt.config.auto_wait = Duration::from_secs(20).into();
-    let app = |name: &str, folder: String, file: &str| crate::project::TestedApp { name: name.into(), file: file.into(), folder, parameters: "\"x y\"".into(), work: String::new() };
-    rt.project.apps = vec![app("make", format!("{}\\a b\\", folder.display()), "make.bat"), app("none", "%NoSuchVariable%\\".into(), "x.exe"), app("gone", folder.display().to_string(), "x.bat")];
+    let app = |name: &str, folder: String, file: &str| crate::project::TestedApp { name: name.into(), file: file.into(), folder, parameters: "\"x y\"".into(), work: String::new(), launch: true, count: 1 };
+    *rt.project.apps.get_mut() = vec![app("make", format!("{}\\a b\\", folder.display()), "make.bat"), app("none", "%NoSuchVariable%\\".into(), "x.exe"), app("gone", folder.display().to_string(), "x.bat")];
     crate::app::run_tested_app(&rt, "Make").unwrap();
     let made = std::fs::read_to_string(folder.join("a b\\made.txt")).unwrap();
     assert!(made.contains("\"x y\"") && made.trim_end().ends_with("a b"), "{made}");
@@ -202,7 +202,7 @@ fn programs_of_the_project_are_opened() {
     assert!(none.starts_with("The environment variable %NoSuchVariable% is not defined on this computer: none cannot be opened, its path is %NoSuchVariable%\\x.exe."), "{none}");
     // Also that of the working folder; one in the parameters is only a warning.
     let with = |parameters: &str, work: &str| crate::project::TestedApp { parameters: parameters.into(), work: work.into(), ..app("other", format!("{}\\a b\\", folder.display()), "make.bat") };
-    rt.project.apps.extend([with("", "%NoSuchFolder%\\w"), crate::project::TestedApp { name: "warned".into(), ..with("%NoSuchParameter%", "") }]);
+    rt.project.apps.get_mut().extend([with("", "%NoSuchFolder%\\w"), crate::project::TestedApp { name: "warned".into(), ..with("%NoSuchParameter%", "") }]);
     let failed = |name: &str| match crate::app::run_tested_app(&rt, name) {
         Err(Flow::Error(m)) => m,
         _ => String::new(),
@@ -261,7 +261,7 @@ fn what_is_written_can_go_to_another_folder() {
     let mut rt = runtime(&[]);
     let map = roxmltree::Document::parse(r#"<Root><Nodes><Child Name="Sys" Key="{0}"><Children><Child Name="Program" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="Program"/></Property></Properties></Child></Children></Child></Nodes><LogicalNodes Name="Aliases"/></Root>"#).unwrap();
     rt.project.map = openguitest_formats::names::NameMap::load(map.root_element()).unwrap();
-    rt.project.apps = vec![crate::project::TestedApp { name: "Program".into(), file: "Program.exe".into(), folder: "C:\\repo\\Program\\".into(), parameters: String::new(), work: String::new() }];
+    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { launch: true, count: 1, name: "Program".into(), file: "Program.exe".into(), folder: "C:\\repo\\Program\\".into(), parameters: String::new(), work: String::new() }];
     // Without asking for it, everything stays where it is.
     assert_eq!(crate::host::writable(&rt, "C:\\x\\a.pdf").unwrap(), std::path::Path::new("C:\\x\\a.pdf"));
     rt.config.settings.away.files = Some(work.clone());
@@ -2580,4 +2580,65 @@ fn a_page_goes_in_a_single_file() {
     let wanted = r##"<a href="#t0">x</a><span class="zoom" tabindex="0"><img src="cid:part1@openguitest"></span><a href="cid:part2@openguitest">b</a>"##;
     assert!(all.replace("\r\n", "").contains(&crate::steps::base64(wanted.as_bytes())), "{all}");
     assert!(all.trim_end().ends_with("--") && all.lines().all(|l| l.len() <= 100));
+}
+
+/// What a script keeps in the registry stays there with its type, and what is opened to be read is not changed.
+#[test]
+fn values_are_kept_in_the_registry() {
+    let key = format!(r"Software\OpenGUITestTest{}", std::process::id());
+    let rt = runtime(&[("U", "function f(k); var a, b; begin a := Storages.Registry(k); a.SetOption('text', 'año'); a.SetOption('n', -3); a.SetOption('half', 1.5); b := a.GetSubSection('One'); b.SetOption('x', 'y');
+        result := a.GetOption('text', '') + ' ' + VarToStr(a.GetOption('n', 0)) + ' ' + VarToStr(a.GetOption('half', 0.5)) + ' ' + VarToStr(a.GetOption('no', 9)) + ' ' + VarToStr(a.OptionCount) + ' ' + a.GetSectionName(0) + ' ' + b.GetOption('x', '');
+        b := Storages.Registry(k, HKEY_CURRENT_USER, 0, True); try b.SetOption('z', 1); except result := result + ' ' + ExceptionMessage; end;
+        b.DeleteSubSection('One'); result := result + ' ' + VarToStr(b.SectionCount); a.DeleteSubSection('One'); a.RemoveOption('n'); result := result + ' ' + VarToStr(a.SectionCount) + ' ' + VarToStr(a.OptionCount); a.Clear; result := result + ' ' + VarToStr(a.OptionCount); end;
+        function g(k); begin Storages.Registry(k + 'No', HKEY_CURRENT_USER, 0, True); end;")]);
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![Value::str(&key)]).map(|v| v.text());
+    let said = call("f");
+    let _ = unsafe { windows::Win32::System::Registry::RegDeleteTreeW(windows::Win32::System::Registry::HKEY_CURRENT_USER, &windows::core::HSTRING::from(&key)) };
+    let said = said.unwrap();
+    assert!(said.starts_with("año -3 1") && said.contains(" 9 3 One y Failed to set data for 'z'") && said.ends_with(" 1 0 2 0"), "{said}");
+    assert!(matches!(call("g"), Err(Flow::Error(m)) if m.contains("Unable to open the  registry key")));
+}
+
+/// `TestedApps` from a script: it is looked at, added to and changed, and what is changed is what is opened.
+#[test]
+fn the_programs_of_the_project_change_from_a_script() {
+    let mut rt = runtime(&[("U", "function f(p); var a; begin result := VarToStr(TestedApps.Count) + VarToStr(TestedApps.Find('C:\\Any\\One.exe')) + VarToStr(TestedApps.Find('One.exe')) + ' ' + TestedApps.One.Path + ' ' + TestedApps.Items(0).FullFileName;
+        result := result + ' ' + VarToStr(TestedApps.Add(p, '1', 1, True)) + VarToStr(TestedApps.Add(p, '2', 2, False)); a := TestedApps.Items(1); result := result + ' ' + a.ItemName + ' ' + TestedApps.Items(2).ItemName + ' ' + VarToStr(TestedApps.Items(2).Count);
+        TestedApps.One.Launch := False; a.Params.ActiveParams.CommandLineParameters := '\"changed\"'; TestedApps.RunAll; TestedApps.CloseAll;
+        result := result + ' ' + VarToStr(TestedApps.Delete(9)) + VarToStr(TestedApps.Delete(0)) + VarToStr(TestedApps.Count); TestedApps.Clear; result := result + VarToStr(TestedApps.Count); end;
+        function g; begin TestedApps.Items(7); end;")]);
+    rt.config.auto_wait = Duration::from_secs(20).into();
+    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { name: "One".into(), file: "One.exe".into(), folder: "C:\\Any".into(), parameters: String::new(), work: String::new(), launch: true, count: 1 }];
+    let folder = std::env::temp_dir().join(format!("openguitest-tested-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("make.bat"), "@echo %~1 >> \"%~dp0made.txt\"").unwrap();
+    let call = |n: &str, a: Vec<Value>| rt.call(&rt.find_routine(Some("u"), n).unwrap(), a).map(|v| v.text());
+    let said = call("f", vec![Value::str(folder.join("make.bat").to_string_lossy())]);
+    let made = std::fs::read_to_string(folder.join("made.txt"));
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(said.unwrap(), r"10-1 C:\Any\ C:\Any\One.exe 12 make make1 2 falsetrue20");
+    // Only the one that is opened with all of them, and as it has been changed.
+    assert_eq!(made.unwrap().trim(), "changed");
+    assert!(matches!(call("g", vec![]), Err(Flow::Error(m)) if m.starts_with("Invalid index of the tested application: '7'")));
+}
+
+/// An object in a file, as TestComplete writes it; what is not of a program is not.
+#[test]
+fn an_object_is_saved_in_a_file() {
+    let rt = runtime(&[("U", "function f(p); begin result := aqObject.SaveObjectSnapshotToFile(Sys, p + '\\new\\a.xml', False, False, 'CPUCount;NoSuch;OSInfo'); end; function g(p); begin result := aqObject.SaveObjectSnapshotToFile(Log, p + '\\b.xml'); end; function h(p); begin aqObject.SaveObjectSnapshotToFile(5, p + '\\c.xml'); end;")]);
+    rt.log.start("p", "t");
+    let folder = std::env::temp_dir().join(format!("openguitest-snapshot-{}", std::process::id()));
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![Value::str(folder.to_string_lossy())]).map(|v| v.text());
+    let (f, g, h) = (call("f"), call("g"), call("h"));
+    let made = std::fs::read_to_string(folder.join(r"new\a.xml"));
+    let none = folder.join("b.xml").exists();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!((f.unwrap().as_str(), g.unwrap().as_str(), none), ("True", "False", false));
+    assert!(matches!(h, Err(Flow::Error(m)) if m.starts_with("Parameter type mismatch")));
+    let made = made.unwrap();
+    let doc = roxmltree::Document::parse(&made).unwrap();
+    let value = |n: &str| doc.descendants().find(|p| p.has_tag_name("property") && p.attribute("name") == Some(n)).map(|p| (p.attribute("type").unwrap().to_string(), p.attribute("value").unwrap().to_string()));
+    assert_eq!((value("Name"), value("NoSuch"), value("OSInfo").map(|v| v.0)), (Some(("2".into(), "Sys".into())), None, Some("7".into())));
+    assert_eq!((value("CPUCount").unwrap().0.as_str(), made.matches("\"CPUCount\"").count(), value("Exists").unwrap().1.as_str()), ("1", 1, "True"));
+    assert!(rt.log.results.borrow().iter().flat_map(|r| &r.entries).any(|e| e.level == Level::Error && e.text.contains("Unable to save a snapshot")));
 }

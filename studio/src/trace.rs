@@ -31,6 +31,8 @@ pub struct Line {
     pub step: Option<(String, Vec<usize>)>,
     /// File with what a control had, when it was not like its table.
     pub table: Option<PathBuf>,
+    /// File with what was compared with a stored one, when it was not the same.
+    pub new: Option<PathBuf>,
     /// A file or an address that it points to.
     pub link: Option<String>,
 }
@@ -126,6 +128,7 @@ pub fn read(path: &Path) -> Result<Vec<TestResult>, String> {
             l.step = said.get(format!("error.{i}.steps").as_str()).and_then(|v| v.rsplit(" > ").next()).and_then(|v| v.rsplit_once(' '))
                 .and_then(|(test, at)| Some((test.to_string(), at.split('/').map(|n| n.parse().ok()).collect::<Option<_>>()?)));
             l.table = said.get(format!("error.{i}.table").as_str()).map(|f| path.with_file_name("").join(f));
+            l.new = said.get(format!("error.{i}.new").as_str()).map(|f| path.with_file_name("").join(f));
         }
         let class = n.attribute("classname").unwrap_or("");
         TestResult {
@@ -236,8 +239,9 @@ fn score(s: &Step, error: &str) -> usize {
             return 1000;
         }
     }
-    if let Kind::CheckTable(name) = &s.kind {
-        let names = [format!("table {name} "), format!("table {name}:")];
+    let stored = match &s.kind { Kind::CheckTable(n) => Some(("table", n)), Kind::CheckPicture(n) => Some(("picture", n)), Kind::CheckFile(n) => Some(("file", n)), Kind::CheckXml(n) => Some(("XML", n)), _ => None };
+    if let Some((what, name)) = stored {
+        let names = [format!("{what} {name} "), format!("{what} {name}:")];
         return if names.iter().any(|n| first.starts_with(n.as_str())) { 1000 } else { 0 };
     }
     if matches!(s.kind, Kind::Message(1) | Kind::Stop) {

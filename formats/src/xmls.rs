@@ -23,6 +23,17 @@ pub fn document(checkpoint: &Path) -> PathBuf {
     checkpoint.with_extension("xml")
 }
 
+/// A document as text in UTF-8: without the encoding that it had in its file, that would no longer be true.
+pub fn unmarked(text: &str) -> String {
+    let text = text.trim_start_matches('\u{feff}');
+    let Some(end) = text.find("?>").filter(|_| text.starts_with("<?xml")) else { return text.into() };
+    let (head, rest) = text.split_at(end);
+    let Some(from) = head.find("encoding") else { return text.into() };
+    let after = &head[from..];
+    let close = after.find(['"', '\'']).and_then(|a| after[a + 1..].find(&after[a..=a]).map(|b| a + b + 2));
+    close.map_or_else(|| text.into(), |n| format!("{}{}{rest}", head[..from].trim_end(), &after[n..]))
+}
+
 /// The options of a checkpoint, to change them.
 pub fn fields(doc: &Doc) -> Vec<Field> {
     doc.read(|root, offset| {
@@ -62,5 +73,11 @@ mod tests {
         d.apply(edits).unwrap();
         assert!(options(&d).part && !options(&d).any_order);
         assert_eq!(document(Path::new(r"C:\x\X\X.tcXmlCheckpoint")), Path::new(r"C:\x\X\X.xml"));
+    }
+
+    #[test]
+    fn the_encoding_that_is_no_longer_true_is_taken_out() {
+        assert_eq!(unmarked("\u{feff}<?xml version=\"1.0\" encoding=\"UTF-16\" standalone='yes'?><a/>"), "<?xml version=\"1.0\" standalone='yes'?><a/>");
+        assert_eq!((unmarked("<?xml version='1.0'?><a/>"), unmarked("<a encoding='x'/>")), ("<?xml version='1.0'?><a/>".into(), "<a encoding='x'/>".into()));
     }
 }

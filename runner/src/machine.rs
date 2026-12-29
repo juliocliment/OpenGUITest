@@ -8,7 +8,7 @@ use windows::Win32::Foundation::{FILETIME, POINT};
 use windows::Win32::System::Registry::{HKEY_CLASSES_ROOT, HKEY_LOCAL_MACHINE};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_MEDIACENTER, SM_REMOTESESSION, SM_TABLETPC};
 
 /// Whether somebody has to sign in before this session of Windows can be used: it is locked. When Windows does not say it, it is not.
 pub fn locked() -> bool {
@@ -55,6 +55,15 @@ fn windows(build: u32, product: &str) -> (String, String, String) {
     (if rest.starts_with("Server") { "WinServer".into() } else { format!("Win{number}") }, format!("Microsoft {product}, 64-bit"), edition.into())
 }
 
+/// The engines of .NET Framework that there are: 3.0 and 3.5 use that of 2.0.
+fn net() -> Vec<String> {
+    let home = std::env::var_os("SystemRoot").map(std::path::PathBuf::from).unwrap_or_default().join(r"Microsoft.NET\Framework");
+    let all = std::fs::read_dir(home).into_iter().flatten().flatten().filter(|d| ["clr.dll", "mscorwks.dll"].iter().any(|f| d.path().join(f).is_file()));
+    let mut out: Vec<String> = all.map(|d| d.file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with('v')).collect();
+    out.sort();
+    out
+}
+
 struct Os;
 
 /// The value without a name of a key of the classes of Windows.
@@ -69,7 +78,7 @@ impl Object for Os {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+    fn invoke(&self, _rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         let of = |n: &str| registry(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", n).unwrap_or_default();
         let build = of("CurrentBuildNumber");
         let (short, full, edition) = windows(build.parse().unwrap_or(0), &of("ProductName"));
@@ -79,6 +88,29 @@ impl Object for Os {
             "fullname" => Ok(Value::str(full)),
             "edition" => Ok(Value::str(edition)),
             "windows64bit" => Ok(Value::Bool(true)),
+            "windowsdirectory" | "systemdirectory" => {
+                let mut out = [0u16; 512];
+                let n = unsafe { if name.len() == 16 { windows::Win32::System::SystemInformation::GetWindowsDirectoryW(Some(&mut out)) } else { windows::Win32::System::SystemInformation::GetSystemDirectoryW(Some(&mut out)) } };
+                Ok(Value::str(String::from_utf16_lossy(&out[..(n as usize).min(out.len())])))
+            }
+            "tempdirectory" => Ok(Value::str(format!("{}\\", std::env::temp_dir().display().to_string().trim_end_matches('\\')))),
+            // The ones of today have none.
+            "servicepackversion" => Ok(Value::str("")),
+            "netcorecount" => Ok(Value::Int(net().len() as i64)),
+            "netcoreversion" => {
+                let n = crate::host::arg(a, 0).to_int()?;
+                match usize::try_from(n).ok().and_then(|n| net().into_iter().nth(n)) {
+                    Some(v) => Ok(Value::str(v)),
+                    None => fail(format!("Invalid index of Microsoft .NET Framework ({n})")),
+                }
+            }
+            "virtualpc" | "vmware" => {
+                let maker = |n: &str| registry(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\BIOS", n).unwrap_or_default().to_lowercase();
+                Ok(Value::Bool(if name.eq_ignore_ascii_case("vmware") { maker("SystemManufacturer").contains("vmware") } else { maker("SystemManufacturer").contains("microsoft") && maker("SystemProductName").contains("virtual") }))
+            }
+            "mediacenter" => Ok(Value::Bool(unsafe { GetSystemMetrics(SM_MEDIACENTER) } != 0)),
+            "tabletpc" => Ok(Value::Bool(unsafe { GetSystemMetrics(SM_TABLETPC) } != 0)),
+            "remotesession" => Ok(Value::Bool(unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0)),
             _ => fail(format!("Sys.OSInfo.{name} is not implemented")),
         }
     }

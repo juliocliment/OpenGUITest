@@ -173,6 +173,13 @@ pub(super) fn of_window(rt: &Runtime, h: HWND) -> Option<Place> {
 }
 
 /// A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`.
+/// What is directly inside of one.
+pub(super) fn children(rt: &Runtime, n: u32) -> Res<Vec<Place>> {
+    let e = element(rt, n)?;
+    let all = with(rt, |s| inside(s, Some(&e), TreeScope_Children).map_err(windows_says))?;
+    all.iter().map(|e| place(rt, e)).collect()
+}
+
 pub(super) fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option<Place>> {
     let from = match from {
         Some(Place::Seen(n)) => Some(element(rt, n)?),

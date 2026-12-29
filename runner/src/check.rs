@@ -200,7 +200,7 @@ impl Checker<'_> {
                     }
                     args.extend(a);
                 }
-                Kind::RunApp(a) if !self.p.apps.iter().any(|x| x.name.eq_ignore_ascii_case(a)) => self.problem(format!("{}: the application {a} is missing (used by {test})", self.p.name)),
+                Kind::RunApp(a) if !self.p.apps.borrow().iter().any(|x| x.name.eq_ignore_ascii_case(a)) => self.problem(format!("{}: the application {a} is missing (used by {test})", self.p.name)),
                 _ => {}
             }
             for a in args {

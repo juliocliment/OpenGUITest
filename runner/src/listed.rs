@@ -11,7 +11,7 @@ use std::rc::Rc;
 const READ: &[(&str, &str)] = &[
     ("aqString", "ListSeparator QuoteSymbol StAll StLeading StTrailing"), ("aqFile", "ctANSI ctUnicode ctUTF8 faRead faReadWrite faWrite"),
     ("aqFileSystem", "Drives faArchive faHidden faNormal faNotContentIndexed faOffline faReadOnly faSystem faTemporary fattrFree fattrInvert fattrSet"),
-    ("aqObject", "EmptyObject EmptyVariant"), ("aqTestCase", "CurrentTestCase"), ("Indicator", "Text"), ("DDT", "CurrentDriver"), ("Options", "Run"), ("WshShell", "CurrentDirectory Environment SpecialFolders"),
+    ("aqObject", "EmptyObject EmptyVariant"), ("aqTestCase", "CurrentTestCase"), ("Indicator", "Text"), ("DDT", "CurrentDriver"), ("Options", "Run"), ("WshShell", "CurrentDirectory Environment SpecialFolders"), ("TestedApps", "Count"),
     ("Log", "CheckpointCount Enabled ErrCount EvnCount FileCount FolderCheckpointCount FolderErrCount FolderEvnCount FolderFileAndLinkCount FolderImgCount FolderMsgCount FolderWrnCount ImgCount LinkCount MsgCount Path WrnCount"),
     ("Project", "ConfigPath FileName Name Path Variables"), ("ProjectSuite", "ConfigPath FileName Path Variables"), ("Sys", "Clipboard CPU CPUCount CPUUsage Desktop DomainName Exists FullName HostName Id MemUsage Name OleObject OSInfo UserName"),
 ];
