@@ -10,6 +10,8 @@ use openguitest_studio::languages::Language;
 pub(super) enum Change {
     /// Some logs. It changes nothing in the suite.
     Erase,
+    /// A log in another format, by its ending. It changes nothing either.
+    Export(&'static str),
     /// Asks before `Remove`, as the key does.
     AskRemove,
     /// Runs it. It changes nothing.
@@ -275,6 +277,22 @@ impl Studio {
                 run_ui::open_outside(&folder);
                 ui.close();
             }
+            let mut kind = None;
+            if let Node::Log(run) = node {
+                ui.menu_button(t!("Export"), |ui| {
+                    for (ending, name, about) in openguitest_studio::export::KINDS {
+                        let can = openguitest_studio::export::can(run, ending);
+                        let r = ui.add_enabled(can, Button::new(t!(name)).shortcut_text(format!(".{ending}")));
+                        if r.on_hover_text(t!(about)).on_disabled_hover_text(t!("This run did not leave the log of TestComplete")).clicked() {
+                            kind = Some(ending);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+            if let Some(kind) = kind {
+                return Some((node.clone(), Change::Export(kind)));
+            }
             let some = !self.runs_of(node).is_empty();
             let name = if let Node::Log(_) = node { t!("Delete this log…") } else { t!("Delete logs…") };
             if ui.add_enabled(some, Button::new(name).shortcut_text(if let Node::Log(_) = node { t!("Del") } else { "" })).clicked() {
@@ -503,6 +521,9 @@ impl Studio {
         self.message = None;
         if change == Change::Erase {
             return self.ask_to_erase(node.clone());
+        }
+        if let (Change::Export(kind), Node::Log(run)) = (change, node) {
+            return self.ask_to_export(run, kind);
         }
         if change == Change::AskRemove {
             return self.ask_to_remove(node.clone());

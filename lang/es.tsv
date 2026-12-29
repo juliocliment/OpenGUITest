@@ -2247,3 +2247,40 @@ matches the pattern	coincide con el patrón
 does not match the pattern	no coincide con el patrón
 is in the text	está en el texto
 is not in the text	no está en el texto
+Web page	Página web
+Only one file, with its pictures inside, that any browser opens	Un solo archivo, con sus imágenes dentro, que abre cualquier navegador
+Web archive	Archivo web
+Only one file, as TestComplete exports it. Edge and Word open it	Un solo archivo, como lo exporta TestComplete. Lo abren Edge y Word
+Compressed web page	Página web comprimida
+A ZIP with the page and its pictures, as TestExecute exports it	Un ZIP con la página y sus imágenes, como lo exporta TestExecute
+Log of TestComplete	Registro de TestComplete
+All that TestComplete has of the run, in a file	Todo lo que TestComplete tiene de la ejecución, en un archivo
+JUnit results	Resultados JUnit
+For Jenkins and other programs that gather results	Para Jenkins y otros programas que recogen resultados
+Only the messages	Solo los mensajes
+Export	Exportar
+Export the log	Exportar el registro
+This run did not leave the log of TestComplete	Esta ejecución no dejó el registro de TestComplete
+Exporting to {}…	Exportando a {}…
+Exported to {}	Exportado a {}
+The log could not be exported: {e}	No se ha podido exportar el registro: {e}
+The log could not be exported	No se ha podido exportar el registro
+the runner could not be opened: {e}	no se ha podido abrir el ejecutor: {e}
+the runner does not answer	el ejecutor no responde
+With %{}% it is worth also in other computers.	Con %{}% vale también en otros equipos.
+Change the path	Cambiar la ruta
+It would be {short}	Quedaría {short}
+Not defined in Windows: {}	No definida en Windows: {}
+Define it in the environment variables of Windows, and open Studio again: it only has those of when it was opened	Defínela en las variables de entorno de Windows y vuelve a abrir Studio: solo tiene las que había al abrirse
+Now: step {}	Ahora: paso {}
+Now: line {n}	Ahora: línea {n}
+Go in	Entrar
+Go out	Salir
+Until the next breakpoint or the end	Hasta el siguiente punto de parada o el final
+Watched	Vigiladas
+Used by this step	Las que usa este paso
+Changed by the last step	Cambiadas por el último paso
+Of the test	Del test
+   before: {}	   antes: {}
+What the last step left in the log	Lo que dejó el último paso en el registro
+What there is in the log	Lo que hay en el registro

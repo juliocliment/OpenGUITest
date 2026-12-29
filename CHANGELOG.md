@@ -7,6 +7,14 @@ What is new for who uses OpenGUITest.
 - **A new version can be extracted over the old one** without losing the settings. The zip only has an example of each file, `runner.example.ini` and `OpenGUITestStudio.example.ini`, with every setting explained; the real one is made with the first change.
 - What is new in each version is in its page, in the zip and in Studio, in **Help** → **What is new**.
 - **Logs can be deleted from Studio**, one of them or all but the last ones, with their menu in the tree or `Del`. They go to the Recycle Bin, and out of the list that TestComplete shows.
+- **Running step by step, the panel says what is going to be done**, which values the step uses, which ones have just changed and what they were, and what the last step left in the log. It no longer blinks between two steps, and is higher.
+- The language of a script is beside its name.
+- **The panels below are given another height by dragging their edge:** the run, the search, the problems and the detail of a log.
+- **In the tree, each project has an arrow that runs it**, and the logs of the suite, a bin to delete them.
+- The links of an exported `.mht` go to its own parts: Edge and Chrome opened `localhost`. In a single file, clicking a picture enlarges it there.
+- **A log can be exported from Studio**, with its menu in the tree, in **Export**: a web page in a single file, `.mht`, `.htmlx`, `.tclogx`, JUnit or text. Also those of TestComplete, and without Studio, with `runner export`.
+- Adding a program to `TestedApps` from the inspector goes there, and the new one stands out for a moment.
+- **The path of a program that is added is written with a variable of Windows**, such as `%LocalAppData%`, when there is one that fits. Below a fixed path that could have it, a link changes it.
 - **The name mapping and `TestedApps` can be taken out of a project**, with their menu in the tree or `Del`. Studio says before who uses them. Their file stays on the disk, or goes to the Recycle Bin if no other project has it.
 - The folder of a new name mapping is chosen.
 - **The steps PDF Checkpoint and PDF to Text**, without the add-on that TestComplete needs or any server. Studio takes the text of a PDF, keeps it in `Files`, and there it is chosen what is not compared. `PDF.ConvertToText` gives each text in its own line, as TestComplete.
@@ -30,6 +38,7 @@ What is new for who uses OpenGUITest.
 - **DelphiScript is closer to that of TestComplete:** an element of an array and a letter of a text can be changed, there are `Insert` and `Delete`, `with` works with objects such as `aqString`, and the counter of a `for` ends one step after its limit and can be changed inside. `Now` and `Date` are numbers.
 - `aqFile`, `aqFileSystem` and `aqDateTime` answer as those of TestComplete in what does not go right or is there already: `CreateFolder`, `Delete`, `CopyFolder`, names repeated, ANSI texts…
 - The buttons of the dialogs that Windows draws (`TaskDialog`) are found again: since the 28th of December they were not. Their panel, that a test can click, is found too.
+- **The log says which environment variable is not defined** when a program of `TestedApps` or the file of some data needs it, and what to do. Studio says it too, below the path of the program.
 - **The log says when the session of Windows is locked**, with a warning in each test, and when it no longer is.
 - `Sys.HighlightObject`, `Runner.CallObjectMethodAsync`, `Runner.SetObjectPropertyAsync`, `Log.CallStackSettings`, `BuiltIn.ParamCount` and `ParamStr`.
 - `Files.CalculateHashValue`, `Files.LastError`, `GetVariableDescription` and `GetVariableCategory`. `Compare Files` accepts the `HashValue` of TestComplete.

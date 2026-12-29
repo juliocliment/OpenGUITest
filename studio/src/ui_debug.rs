@@ -1,7 +1,7 @@
 //! Stopping a run between two steps, or two lines of a script: where it stops, how it goes on, and what there is meanwhile.
 
 use super::*;
-use openguitest_studio::runner::{Halt, Here};
+use openguitest_studio::runner::{Halt, Here, Shown};
 
 /// Where a run stops: a step of a test, or a line of a script, from 0.
 #[derive(Clone, Debug, PartialEq)]
@@ -28,6 +28,32 @@ pub(super) struct Debugging {
     watched: Vec<String>,
     /// Value that is being changed: where it is, its name and what has been typed.
     editing: Option<(String, String, String)>,
+    /// How it was when it went on, and what the log had: what is new is known with that.
+    before: Option<(Halt, Vec<String>)>,
+    /// When it went on: until it stops again, that is usually at once, the panel stays as it was.
+    left: Option<std::time::Instant>,
+}
+
+/// The lines of the log that were not there. It only keeps the last ones, so the first ones of before may have gone.
+fn new_lines<'a>(before: &[String], now: &'a [String]) -> &'a [String] {
+    let same = (0..=before.len()).find(|i| now.starts_with(&before[*i..])).map_or(0, |i| before.len() - i);
+    &now[same..]
+}
+
+/// Whether a text names something, as a whole word.
+fn names(text: &str, name: &str) -> bool {
+    let (text, name) = (text.to_lowercase(), name.to_lowercase());
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    !name.is_empty() && text.match_indices(&name).any(|(i, _)| !part(text[..i].chars().next_back()) && !part(text[i + name.len()..].chars().next()))
+}
+
+/// What a value was before the last step, when it has changed. Those of a test are only compared inside of the same one.
+fn was<'a>(before: &'a Halt, now: &Halt, v: &Shown) -> Option<&'a str> {
+    let of = |h: &Halt| h.stack.last().map(|h| match h { Here::Step(t, _) => t.to_lowercase(), Here::Line(r, _) => r.to_lowercase() });
+    if !["project", "suite", "watch"].contains(&v.scope.as_str()) && of(before) != of(now) {
+        return None;
+    }
+    before.values.iter().find(|b| b.scope == v.scope && b.name == v.name).filter(|b| b.value != v.value).map(|b| b.value.as_str())
 }
 
 /// What a step says, as it is seen.
@@ -52,6 +78,12 @@ impl Studio {
     /// How the run that was begun here is stopped, if it is.
     pub(super) fn halted(&self) -> Option<&Halt> {
         self.running.status.as_ref().filter(|_| self.busy()).and_then(|s| s.paused.as_ref())
+    }
+
+    /// The pause that the panel shows: that of now or, for a moment, the one that has just ended.
+    pub(super) fn halt_shown(&self) -> Option<Halt> {
+        let recent = || self.debugging.left.is_some_and(|l| l.elapsed().as_millis() < 700) && self.busy();
+        self.halted().cloned().or_else(|| self.debugging.before.as_ref().filter(|_| recent()).map(|b| b.0.clone()))
     }
 
     fn text_at(&self, file: &Path, at: &At) -> Option<String> {
@@ -180,6 +212,8 @@ impl Studio {
             return;
         }
         self.debugging.editing = None;
+        self.debugging.before = self.halted().cloned().zip(self.running.status.as_ref().map(|s| s.recent.clone()));
+        self.debugging.left = Some(std::time::Instant::now());
         self.tell_run(how);
         // Until it says where it stops next.
         if let Some(s) = &mut self.running.status {
@@ -211,6 +245,9 @@ impl Studio {
         let now = self.halted().map(|h| h.stack.clone());
         if now == self.debugging.seen {
             return;
+        }
+        if !self.busy() {
+            (self.debugging.before, self.debugging.left) = (None, None);
         }
         let was = std::mem::replace(&mut self.debugging.seen, now.clone());
         let Some(stack) = now else { return };
@@ -282,8 +319,8 @@ impl Studio {
     }
 
     /// What was being done, the last one first. Each one leads to its place.
-    pub(super) fn halt_stack(&mut self, ui: &mut Ui) {
-        let Some(stack) = self.halted().map(|h| h.stack.clone()) else { return };
+    fn halt_stack(&mut self, ui: &mut Ui, h: &Halt) {
+        let stack = &h.stack;
         ui.label(RichText::new(t!("Call stack")).small().color(look().dim));
         let mut go = None;
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -311,11 +348,20 @@ impl Studio {
         }
     }
 
+    /// The file of one of the places of the stack.
+    fn file_of(&self, here: &Here) -> Option<PathBuf> {
+        let name = self.running.status.as_ref()?.suite.rsplit(" · ").next()?;
+        let project = self.projects().iter().find(|p| p.name == name)?;
+        let (list, name) = match here {
+            Here::Step(test, _) => (&project.keywords, test.as_str()),
+            Here::Line(routine, _) => (&project.scripts, routine.split('.').next()?),
+        };
+        list.iter().find(|l| l.name.eq_ignore_ascii_case(name)).map(|l| l.path.clone())
+    }
+
     /// Number of a step, as it is seen in its test.
     fn number_of(&self, test: &str, path: &[usize]) -> String {
-        let project = self.running.status.as_ref().map(|s| s.suite.rsplit(" · ").next().unwrap_or("").to_string()).unwrap_or_default();
-        let file = self.session.suite.as_ref().and_then(|s| s.projects.iter().find(|p| p.name == project)?.keywords.iter().find(|k| k.name.eq_ignore_ascii_case(test)).map(|k| k.path.clone()));
-        let number = file.and_then(|f| self.session.test_now(&f)).and_then(|t| {
+        let number = self.file_of(&Here::Step(test.into(), path.into())).and_then(|f| self.session.test_now(&f)).and_then(|t| {
             let mut all = Vec::new();
             all_steps(&t.steps, &[], &mut all);
             all.iter().position(|x| x.0 == path)
@@ -323,9 +369,89 @@ impl Studio {
         number.map_or("?".into(), |n| (n + 1).to_string())
     }
 
+    /// What it says there, and all that it has inside, to know what it uses.
+    fn text_of(&self, here: &Here) -> Option<(String, String)> {
+        let file = self.file_of(here)?;
+        let (at, all) = match here {
+            Here::Step(_, path) => {
+                let values = self.session.test_now(&file)?.step(path)?.fields.iter().map(|f| f.value.as_str()).collect::<Vec<_>>().join("\n");
+                (At::Step(path.clone()), values)
+            }
+            Here::Line(_, n) => (At::Line(n.saturating_sub(1) as usize), String::new()),
+        };
+        let text = self.text_at(&file, &at)?;
+        Some((text.clone(), format!("{text}\n{all}")))
+    }
+
+    /// What it is going to do, how to go on and, when there is more than one, the calls that have led there.
+    pub(super) fn halt_next(&mut self, ui: &mut Ui) {
+        let Some(h) = self.halt_shown() else { return };
+        let Some(last) = h.stack.last() else { return };
+        let title = match last {
+            Here::Step(test, path) => tf!("Now: step {}", self.number_of(test, path)),
+            Here::Line(_, n) => tf!("Now: line {n}"; n = n),
+        };
+        ui.label(RichText::new(title).small().color(look().dim));
+        let text = self.text_of(last).map_or(String::new(), |t| t.0);
+        let font = if matches!(last, Here::Line(..)) { FontId::monospace(13.0) } else { FontId::new(14.0, theme::bold()) };
+        let r = egui::Frame::new().fill(look().warn.gamma_multiply(0.14)).corner_radius(4.0).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // Those of its own test, only by their name.
+            let text = match last { Here::Step(test, _) => text.replace(&format!("KeywordTests.{test}.Variables."), "").replace(&format!("KeywordTests.{test}.Parameters."), ""), _ => text.clone() };
+            let short: String = if text.chars().count() > 220 { text.chars().take(220).chain(['…']).collect() } else { text.clone() };
+            ui.add(egui::Label::new(RichText::new(short).font(font).color(look().strong)).wrap());
+        });
+        r.response.on_hover_text(text);
+        ui.add_space(4.0);
+        let mut how = None;
+        ui.add_enabled_ui(self.halted().is_some(), |ui| ui.horizontal_wrapped(|ui| {
+            for (symbol, name, about, key, order) in [
+                (icon::OVER, t!("Next"), t!("Next step, without going into what it calls"), "F10", "over"), (icon::ENTER, t!("Go in"), t!("Next step, going into the test or routine that it calls"), "F11", "into"),
+                (icon::LEAVE, t!("Go out"), t!("Until this test or routine ends"), t!("Shift+F11"), "out"), (icon::PLAY, t!("Go on"), t!("Until the next breakpoint or the end"), "F5", "go"),
+            ] {
+                if ui.add(theme::button(symbol, name)).on_hover_text(format!("{about} · {key}")).clicked() {
+                    how = Some(order);
+                }
+            }
+        }));
+        if let Some(order) = how {
+            self.go_on(order);
+        }
+        if h.stack.len() > 1 {
+            ui.add_space(6.0);
+            self.halt_stack(ui, &h);
+        }
+    }
+
+    /// What the log has since the last time that it stopped.
+    pub(super) fn halt_done(&self, ui: &mut Ui) {
+        let Some(s) = &self.running.status else { return };
+        let before = self.debugging.before.as_ref();
+        ui.label(RichText::new(if before.is_some() { t!("What the last step left in the log") } else { t!("What there is in the log") }).small().color(look().dim));
+        let lines = before.map_or(&s.recent[..], |b| new_lines(&b.1, &s.recent));
+        if lines.is_empty() {
+            ui.label(RichText::new(t!("Nothing")).color(look().faint));
+            return;
+        }
+        ScrollArea::vertical().id_salt("halt done").auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            lines.iter().for_each(|l| run_ui::log_line(ui, l, true));
+        });
+    }
+
     /// Variables and parameters: name, value and type. A value is changed by clicking on it.
     pub(super) fn halt_values(&mut self, ui: &mut Ui) {
-        let Some(h) = self.halted().cloned() else { return };
+        let Some(h) = self.halt_shown() else { return };
+        let used = h.stack.last().and_then(|l| self.text_of(l)).map_or(String::new(), |t| t.1);
+        let before = self.debugging.before.as_ref().map(|b| b.0.clone());
+        // First what is watched, then what the step uses, what has changed and the rest, that keeps its order.
+        let mut values: Vec<(u8, &Shown, Option<&str>)> = h.values.iter().filter_map(|v| {
+            let was = before.as_ref().and_then(|b| was(b, &h, v));
+            let uses = names(&used, &v.name);
+            let rank = if v.scope == "watch" { 0 } else if uses { 1 } else if was.is_some() { 2 } else if v.scope == "last" && v.value.is_empty() { return None } else if v.scope == "project" { 4 } else if v.scope == "suite" { 5 } else { 3 };
+            Some((rank, v, was))
+        }).collect();
+        values.sort_by_key(|v| v.0);
         let (mut set, mut asked, mut unwatch) = (None, None, None);
         let room = ui.available_height() - 58.0;
         ui.allocate_ui(egui::vec2(ui.available_width(), room.max(40.0)), |ui| {
@@ -337,13 +463,14 @@ impl Studio {
                         ui.label(RichText::new(title).small().color(look().dim));
                     }
                     ui.end_row();
-                    let mut group = "";
-                    for v in &h.values {
-                        if ["project", "suite"].contains(&v.scope.as_str()) && group != v.scope {
-                            ui.label(RichText::new(if v.scope == "suite" { t!("Of the suite") } else { t!("Of the project") }).small().color(look().dim));
+                    let mut group = None;
+                    for (rank, v, was) in &values {
+                        if group != Some(*rank) {
+                            let title = [t!("Watched"), t!("Used by this step"), t!("Changed by the last step"), t!("Of the test"), t!("Of the project"), t!("Of the suite")][usize::from(*rank)];
+                            ui.label(RichText::new(title).small().strong().color(if *rank < 3 { look().accent } else { look().dim }));
                             ui.end_row();
                         }
-                        group = &v.scope;
+                        group = Some(*rank);
                         ui.horizontal(|ui| {
                             ui.set_width(wide * 0.3);
                             if v.scope == "watch" && ui.add(Button::new(theme::symbol(icon::CLOSE, 9.0, look().faint)).frame(false)).on_hover_text(t!("Stop watching it")).clicked() {
@@ -362,12 +489,17 @@ impl Studio {
                                 }
                             }
                         } else {
-                            let shade = if v.kind == "error" { look().bad } else { look().value };
+                            let shade = if v.kind == "error" { look().bad } else if was.is_some() { look().warn } else { look().value };
                             let can = ["parameter", "variable", "project", "suite", "local"].contains(&v.scope.as_str()) && !["object", "list", "date"].contains(&v.kind.as_str());
                             ui.scope(|ui| {
                                 ui.set_width(wide * 0.5);
-                                let text = v.value.replace(['\r', '\n'], " ");
-                                let r = ui.add(egui::Label::new(RichText::new(if text.is_empty() { "—" } else { &text }).color(shade)).truncate().sense(if can { egui::Sense::click() } else { egui::Sense::hover() }));
+                                let flat = |t: &str| if t.is_empty() { "—".to_string() } else { t.replace(['\r', '\n'], " ") };
+                                let mut line = Line::default();
+                                if was.is_some() { line.strong(&flat(&v.value), shade) } else { line.plain(&flat(&v.value), shade) };
+                                if let Some(old) = was {
+                                    line.small(&tf!("   before: {}", flat(old)), look().dim);
+                                }
+                                let r = ui.add(egui::Label::new(line.0).truncate().sense(if can { egui::Sense::click() } else { egui::Sense::hover() }));
                                 let r = r.on_hover_text(if can { tf!("{}\nClick to change it", v.value) } else { v.value.clone() });
                                 if r.clicked() {
                                     self.debugging.editing = Some((v.scope.clone(), v.name.clone(), v.value.clone()));
@@ -437,5 +569,25 @@ impl Studio {
         } else if !ctx.input(|i| i.modifiers.shift) && pressed(Modifiers::NONE, Key::F5) {
             self.go_on("go");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_last_step_did_is_known() {
+        let all = |t: &[&str]| t.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(new_lines(&all(&["a", "b"]), &all(&["a", "b", "c"])), all(&["c"]));
+        // The first ones have gone, and all of them.
+        assert_eq!((new_lines(&all(&["a", "b", "c"]), &all(&["c", "d"])), new_lines(&all(&["a"]), &all(&["x"]))), (&all(&["d"])[..], &all(&["x"])[..]));
+        assert!(new_lines(&all(&["a"]), &all(&["a"])).is_empty() && new_lines(&[], &[]).is_empty());
+        assert!(names("Project.Variables.City + 1", "city") && names("City", "City") && !names("Cityhall", "city") && !names("my_city", "city") && !names("x", ""));
+        let halt = |test: &str, city: &str| Halt { stack: vec![Here::Step(test.into(), vec![0])], values: ["variable", "project"].map(|s| Shown { scope: s.into(), name: "city".into(), kind: "text".into(), value: city.into() }).into(), ..Default::default() };
+        let (one, two, other) = (halt("A", "x"), halt("a", "y"), halt("B", "y"));
+        assert_eq!((was(&one, &two, &two.values[0]), was(&one, &one, &one.values[0])), (Some("x"), None));
+        // Another test has its own ones; those of the project are the same.
+        assert_eq!((was(&one, &other, &other.values[0]), was(&one, &other, &other.values[1])), (None, Some("x")));
     }
 }

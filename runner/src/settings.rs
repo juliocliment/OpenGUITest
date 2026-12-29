@@ -316,6 +316,17 @@ pub fn expanded(text: &str) -> PathBuf {
     Path::new(&openguitest_formats::apps::expanded(text, None)).into()
 }
 
+/// Why something that names a variable that Windows does not have cannot be done, said so that it is known what to do. `what`: what cannot be done.
+pub fn undefined(text: &str, what: &str) -> Option<String> {
+    let all: Vec<String> = openguitest_formats::apps::undefined(text).iter().map(|v| format!("%{v}%")).collect();
+    let (one, them) = match all.len() {
+        0 => return None,
+        1 => ("The environment variable", ("is", "it")),
+        _ => ("The environment variables", ("are", "them")),
+    };
+    Some(format!("{one} {} {} not defined on this computer: {what}. Define {} in Windows and open again the program from which the tests are run, that only has those of when it was opened", all.join(", "), them.0, them.1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -228,12 +228,17 @@ pub fn small_tool(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool {
 
 /// The same, over a row that is already there, at its end.
 pub fn end_tool(ui: &mut Ui, row: Rect, icon: &str, name: &str) -> bool {
-    let area = Rect::from_center_size(pos2(row.right() - 14.0, row.center().y), vec2(22.0, 20.0));
+    place_tool(ui, row, 0, icon, look().dim, name)
+}
+
+/// The same with a colour, and in its place: 0 is the last one, 1 the one before it.
+pub fn place_tool(ui: &mut Ui, row: Rect, place: u8, icon: &str, shade: Color32, name: &str) -> bool {
+    let area = Rect::from_center_size(pos2(row.right() - 14.0 - 24.0 * f32::from(place), row.center().y), vec2(22.0, 20.0));
     let r = ui.interact(area, ui.scope_id().with(("end tool", name, row.top() as i32)), Sense::click());
     if r.hovered() {
         ui.painter().rect(area, 4.0, look().raised, Stroke::new(1.0, look().line), egui::StrokeKind::Inside);
     }
-    paint_symbol(ui.painter(), area.center(), icon, 11.0, if r.hovered() { look().strong } else { look().dim });
+    paint_symbol(ui.painter(), area.center(), icon, 11.0, if r.hovered() && shade == look().dim { look().strong } else { shade });
     told(ui, r, name, name, "")
 }
 
@@ -514,6 +519,12 @@ pub fn show_row(ui: &Ui, at: usize, first: usize) {
     ui.scroll_to_rect(rect, (!seen).then_some(egui::Align::Center));
 }
 
+/// Over what has just come to a list: how much it stands out, from 0 to 1.
+pub fn just_come(painter: &egui::Painter, rect: Rect, fresh: f32) {
+    painter.rect_filled(rect, 0.0, look().good.gamma_multiply(0.28 * fresh));
+    painter.rect_filled(Rect::from_min_size(rect.min, vec2(4.0, rect.height())), 0.0, look().good.gamma_multiply(fresh));
+}
+
 /// Where a run is stopped.
 pub fn halt_arrow(painter: &egui::Painter, c: egui::Pos2) {
     let points = vec![c + vec2(-6.0, -2.0), c + vec2(0.0, -2.0), c + vec2(0.0, -5.0), c + vec2(6.0, 0.0), c + vec2(0.0, 5.0), c + vec2(0.0, 2.0), c + vec2(-6.0, 2.0)];
@@ -538,8 +549,7 @@ pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
         painter.rect_filled(rect, 4.0, c);
     }
     if row.fresh > 0.0 {
-        painter.rect_filled(rect, 0.0, look().good.gamma_multiply(0.28 * row.fresh));
-        painter.rect_filled(Rect::from_min_size(rect.min, vec2(4.0, rect.height())), 0.0, look().good.gamma_multiply(row.fresh));
+        just_come(&painter, rect, row.fresh);
     }
     if row.wrong {
         painter.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, rect.height())), 1.0, look().bad);

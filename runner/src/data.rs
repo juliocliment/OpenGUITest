@@ -89,15 +89,16 @@ impl DataVariable {
         self.from.more.is_empty() && !matches!(self.from.from, Origin::Unknown | Origin::Nothing)
     }
 
-    fn file(&self, rt: &Runtime) -> std::path::PathBuf {
+    fn file(&self, rt: &Runtime) -> Res<std::path::PathBuf> {
         // It has been made whole when it was read.
-        let file = crate::settings::expanded(&self.from.file);
-        readable(rt, &file.to_string_lossy())
+        let file = readable(rt, &crate::settings::expanded(&self.from.file).to_string_lossy());
+        let lacks = crate::settings::undefined(&self.from.file, &format!("the data of {} cannot be read", self.from.file)).filter(|_| !file.exists());
+        lacks.map_or(Ok(file), |e| Err(Flow::Error(e)))
     }
 
     /// Those of a sheet, as TestComplete gives them: all the numbers are decimals, an empty cell is Null, and a column that has numbers and texts is of texts.
     fn sheet(&self, rt: &Runtime, name: &str, header: bool) -> Res<Rows> {
-        let path = self.file(rt);
+        let path = self.file(rt)?;
         let all = spreadsheet::read(&path).map_err(Flow::Error)?;
         let wanted = name.trim_matches('\'').trim_end_matches('$');
         let sheet = all.iter().find(|s| s.name.eq_ignore_ascii_case(wanted)).ok_or_else(|| Flow::Error(format!("{} has no sheet '{wanted}'", path.display())))?;
@@ -134,7 +135,7 @@ impl DataVariable {
             Origin::Nothing => return fail("it is not said where its rows come from"),
             Origin::Unknown => return fail("its rows come from a place that is not known here"),
         };
-        let path = self.file(rt);
+        let path = self.file(rt)?;
         let bytes = std::fs::read(&path).map_err(|e| Flow::Error(format!("{}: {e}", path.display())))?;
         // Without its mark, one of UTF-8 is read as ANSI, as in TestComplete.
         let text = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) || bytes.starts_with(&[0xff, 0xfe]) { crate::aq::read(&path)? } else { crate::aq::from_ansi(&bytes) };

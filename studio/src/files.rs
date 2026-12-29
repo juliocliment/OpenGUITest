@@ -1,7 +1,7 @@
 //! The window of Windows to choose a file.
 
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW};
+use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, GetSaveFileNameW, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OFN_ALLOWMULTISELECT, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OPENFILENAMEW};
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
@@ -93,6 +93,25 @@ fn several(text: &[u16]) -> Vec<PathBuf> {
     let Some(first) = parts.next().map(PathBuf::from) else { return vec![] };
     let names: Vec<String> = parts.collect();
     if names.is_empty() { vec![first] } else { names.iter().map(|n| first.join(n)).collect() }
+}
+
+/// Where to write a file of a kind: how it is called and its ending, that is put when it is not typed. Windows asks before going over another one.
+pub fn choose_new(title: &str, kind: (&str, &str), name: &str, folder: Option<&Path>) -> Option<PathBuf> {
+    let (filter, title, ending) = (wide(&format!("{0} (*.{1})\0*.{1}\0", kind.0, kind.1)), wide(title), wide(kind.1));
+    let folder = folder.map(|f| wide(&f.to_string_lossy()));
+    let mut file = wide(name);
+    file.resize(32768, 0);
+    let mut options: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    options.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+    options.lpstrFilter = filter.as_ptr();
+    options.lpstrTitle = title.as_ptr();
+    options.lpstrDefExt = ending.as_ptr();
+    options.lpstrFile = file.as_mut_ptr();
+    options.nMaxFile = file.len() as u32;
+    options.lpstrInitialDir = folder.as_ref().map_or(std::ptr::null(), |f| f.as_ptr());
+    options.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
+    // Every pointer is to something alive until the call returns.
+    if unsafe { GetSaveFileNameW(&mut options) } == 0 { None } else { several(&file).into_iter().next() }
 }
 
 /// Blocks until something is chosen. Nothing when it is cancelled.

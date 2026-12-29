@@ -12,6 +12,15 @@ What is not right in the scripts that are not of DelphiScript. Only the engines 
 - `fn follow(folder: &Path, language: Language, text: &str, wake: impl FnOnce() + Send + 'static) -> Option<Vec<Problem>>`: The same without waiting: nothing until it is known, and then `wake` is called.
 - `fn python(folder: &Path, file: &str, wake: impl FnOnce() + Send + 'static) -> Option<Result<String, String>>`: Which Python runs the scripts, with its version, or why there is none: that of a file or, when it is empty, the one that the runner finds. Nothing until it is known.
 
+## export.rs
+
+A run that has ended, in another format: `runner export` writes it, with what the run left or with its messages, that are given to it.
+
+- `const KINDS: [(&str, &str, &str); 6]`: Its ending, how it is called and what it is for.
+- `fn can(run: &Path, kind: &str) -> bool`: Whether a run can be taken to that format. Only the one of TestComplete needs what the run left.
+- `fn name(past: &Past, kind: &str) -> String`: `Suite 2026-12-29 13.05.10.html`
+- `fn export(folder: &Path, past: &Past, file: &Path) -> Result<(), String>`: Blocks until it is written.
+
 ## files.rs
 
 The window of Windows to choose a file.
@@ -26,6 +35,7 @@ The window of Windows to choose a file.
 - `fn choose_log(folder: Option<&Path>) -> Option<PathBuf>`
 - `fn choose_folder(title: &str, folder: Option<&Path>) -> Option<PathBuf>`: Asks for a folder, beginning in one.
 - `fn choose_existing(title: &str, kinds: &[(&str, &str)], folder: Option<&Path>) -> Vec<PathBuf>`: Several files of some kinds: how each kind is called, and its extension. The first one offers all of them.
+- `fn choose_new(title: &str, kind: (&str, &str), name: &str, folder: Option<&Path>) -> Option<PathBuf>`: Where to write a file of a kind: how it is called and its ending, that is put when it is not typed. Windows asks before going over another one.
 
 ## frame.rs
 
@@ -412,6 +422,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn users_of_map(&self, p: usize) -> Vec<String>`: Tests, scripts and tables of a project that name something of its map.
 - `fn create_map(&mut self, p: usize, name: &str, folder: &Path) -> Result<PathBuf, String>`: Gives a map of names to a project that has none.
 - `fn add_program(&mut self, file: &Path, program: &Path) -> Result<(), String>`: Adds a program, that takes its name from its file.
+- `fn shorter_program(&self, file: &Path, index: usize) -> Option<String>`: The path of a program with a variable, when it is a fixed one that can be written so: it is worth also in other computers.
 - `fn copy_program(&mut self, file: &Path, index: usize) -> Result<(), String>`
 - `fn remove_program(&mut self, file: &Path, index: usize) -> Result<(), String>`
 - `fn add_region(&mut self, p: usize, picture: &Path) -> Result<(PathBuf, String), String>`: Puts a picture in a project, that gets its list when it has none, and copies its file next to the others. The copy is there at once, and the list when it is saved. Returns the list and the name of the picture.
@@ -578,6 +589,7 @@ and then, what is usual. The file is not needed. What changes in the window is w
 How the tests are run is not here, but in `runner.ini`: they run in the same way from the editor and without it.
 
 - `fn windows_is_light() -> bool`: Whether the programs have light colours in Windows, as when it does not say.
+- `fn windows_variables() -> Vec<String>`: The names of the variables that Windows keeps, for this user and for all of them. What only the program that opened Studio has is not there in another run.
 - `fn order(args: impl Iterator<Item = String>) -> Result<(Vec<(String, String)>, Vec<String>), String>`: Splits what the order says: `--key=value` on one side, and the rest on the other.
 - `struct Settings`
 
@@ -730,6 +742,7 @@ Colours, fonts and the row that the tree and the steps share.
 - `fn flat<R>(ui: &mut Ui, pressed: bool, add: impl FnOnce(&mut Ui) -> R) -> R`: Buttons without a frame until the mouse is on them.
 - `fn small_tool(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool`: The same, for a row of a list.
 - `fn end_tool(ui: &mut Ui, row: Rect, icon: &str, name: &str) -> bool`: The same, over a row that is already there, at its end.
+- `fn place_tool(ui: &mut Ui, row: Rect, place: u8, icon: &str, shade: Color32, name: &str) -> bool`: The same with a colour, and in its place: 0 is the last one, 1 the one before it.
 - `fn box_tool(ui: &mut Ui, field: Rect, icon: &str, name: &str, said: &str) -> bool`: The same, inside a box of text, at its right.
 - `fn paint_target(painter: &egui::Painter, at: egui::Pos2, shade: Color32)`: A circle with a cross, that no font has.
 - `fn target(ui: &mut Ui, text: &str, name: &str, said: &str, on: bool) -> Response`: A target that is dragged and not pressed. With a text, it is seen next to it.
@@ -761,6 +774,7 @@ Colours, fonts and the row that the tree and the steps share.
 
 - `struct RowResponse`
 - `fn show_row(ui: &Ui, at: usize, first: usize)`: Brings a row of a list into view, in the middle when it was not there. `first` is the first one painted.
+- `fn just_come(painter: &egui::Painter, rect: Rect, fresh: f32)`: Over what has just come to a list: how much it stands out, from 0 to 1.
 - `fn halt_arrow(painter: &egui::Painter, c: egui::Pos2)`: Where a run is stopped.
 - `fn fold_mark(painter: &egui::Painter, c: egui::Pos2, open: bool)`: What says whether something is folded.
 - `fn row(ui: &mut Ui, row: Row) -> RowResponse`
@@ -804,7 +818,7 @@ the error names. When several steps fit, all are given.
 The window: suite on the left, steps in the middle and values on the right.
 
 - `struct Studio`
-- `const TITLE: &str`: The name of the program in the title of its window, with its version.
+- `const TITLE: &str`
 
 **`Studio`**
 
@@ -879,6 +893,7 @@ Programs that the tests of a project open: `TestedApps`.
 **`Studio`**
 
 - `fn apps_view(&mut self, ui: &mut Ui, p: usize, e: usize)`: The programs at the left and, at the right, the values of the chosen one.
+- `fn show_added_program(&mut self, p: usize, list: &Path)`: Goes to the programs of a project, to the one that has just been added, that is the last one and stands out for a moment.
 - `fn stop_window(&mut self, ctx: &egui::Context)`: Before ending a process, that may have something without saving.
 - `fn remove_app_window(&mut self, ctx: &egui::Context)`: Before taking a program out: who will be left without it.
 - `fn follow_program(&mut self, ctx: &egui::Context)`: Every frame: whether the program that was asked for is open.
@@ -965,6 +980,7 @@ depend on where it is asked for.
 - `fn add_copy(&mut self, node: &Node, kind: New, asking: Asking)`: The window with something that is made from another one.
 - `fn adding_window(&mut self, ctx: &egui::Context, mut a: Adding, mut asking: Option<Asking>)`
 - `fn why_not(&self, a: &Adding, kind: New) -> String`: Why something cannot be added from where the window has been opened, and where it can.
+- `fn row_buttons(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> Option<Change>`: The other buttons of a row of the tree: a project is run, and the logs are deleted, all from their list and not one by one.
 - `fn new_button(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> bool`: The `+` at the end of a row of the tree. Whether it has been pressed.
 - `fn add_menu(&self, ui: &mut Ui, node: &Node, all: bool) -> Option<Change>`: `Añadir`, in the menu of a place of the tree: what it is, when there is only one thing.
 - `fn add_existing(&mut self, node: &Node, files: &[PathBuf], plan: bool) -> Result<(), (usize, String)>`: Files that already exist, each one by what it is. How many have entered, and why not the next one, when one cannot.
@@ -994,6 +1010,7 @@ Stopping a run between two steps, or two lines of a script: where it stops, how 
 **`Studio`**
 
 - `fn halted(&self) -> Option<&Halt>`: How the run that was begun here is stopped, if it is.
+- `fn halt_shown(&self) -> Option<Halt>`: The pause that the panel shows: that of now or, for a moment, the one that has just ended.
 - `fn toggle_stop(&mut self, file: &Path, at: At)`
 - `fn toggle_stop_here(&mut self)`
 - `fn drop_stops(&mut self)`
@@ -1008,7 +1025,8 @@ Stopping a run between two steps, or two lines of a script: where it stops, how 
 - `fn run_step_by_step(&mut self)`: The same, for the captures.
 - `fn follow_halt(&mut self)`: Goes to where it has stopped, once for each time.
 - `fn go_on_buttons(&mut self, ui: &mut Ui)`: The buttons to go on, instead of the one to run.
-- `fn halt_stack(&mut self, ui: &mut Ui)`: What was being done, the last one first. Each one leads to its place.
+- `fn halt_next(&mut self, ui: &mut Ui)`: What it is going to do, how to go on and, when there is more than one, the calls that have led there.
+- `fn halt_done(&self, ui: &mut Ui)`: What the log has since the last time that it stopped.
 - `fn halt_values(&mut self, ui: &mut Ui)`: Variables and parameters: name, value and type. A value is changed by clicking on it.
 - `fn halt_keys(&mut self, ctx: &egui::Context, pressed: &impl Fn(Modifiers, Key) -> bool)`: The keys of a pause. Says whether there was one.
 
@@ -1274,6 +1292,9 @@ The log of a run that has ended: its totals, what each test said, and its pictur
 - `fn note_runs(&mut self)`: Looks again at the runs of the suite that is open.
 - `fn runs_of(&self, node: &Node) -> Vec<&Past>`: The runs of a node of the tree, the last one first, without the one in progress.
 - `fn ask_to_erase(&mut self, node: Node)`
+- `fn ask_to_export(&mut self, run: &Path, kind: &'static str)`: Asks where, and writes a log in another format. It may have many pictures: meanwhile Studio goes on.
+- `fn export(&mut self, past: openguitest_studio::log::Past, file: PathBuf)`
+- `fn follow_export(&mut self, ctx: &egui::Context)`: Every frame: what has been written is said.
 - `fn erase_window(&mut self, ctx: &egui::Context)`: Before deleting logs: which ones.
 - `fn put_log(&mut self, folder: &Path)`: Reads a log, unless it is the one that is being seen.
 - `fn open_log(&mut self, folder: &Path)`
@@ -1442,7 +1463,7 @@ The settings of a project that say how it runs.
 Recording: what is done with the open program becomes steps of the test that is being seen, with a small window over the program.
 
 - `struct Recording`: The recording in progress.
-- `struct Fresh`: What has just been recorded or added. It is forgotten in a few seconds, or when something changes.
+- `struct Fresh`: What has just been recorded or added: steps of a test, or programs of a list, by their position. It is forgotten in a few seconds, or when something changes.
 
 **`Studio`**
 
@@ -1453,6 +1474,7 @@ Recording: what is done with the open program becomes steps of the test that is 
 - `fn stop_recording(&mut self)`
 - `fn follow_recording(&mut self, ctx: &egui::Context)`: Every frame while it is recording.
 - `fn stand_out(&mut self, file: &Path, steps: Vec<Vec<usize>>)`: Steps that have just been added: for a moment, so that it is seen where they are.
+- `fn not_seen_yet(&self) -> bool`: Whether what stands out has not been painted yet: only then it is brought into view.
 - `fn just_recorded(&mut self, ui: &Ui, file: &Path) -> Option<(Vec<Vec<usize>>, f32)>`: The steps that have just been recorded or added while they stand out, and how much: they fade at the end.
 - `fn under_mouse(&mut self, v: &serde_json::Value)`: What is under the mouse, to be seen in the small window.
 - `fn recorded(&mut self, v: &serde_json::Value)`: Puts in the test what has been done since the last time.
@@ -1486,6 +1508,7 @@ Running tests from the window: what to run, how it goes and what went wrong.
 - `fn time(seconds: f64) -> String`
 - `fn open_outside(path: &Path)`
 - `fn show_in_folder(path: &Path)`: The folder of a file, with it chosen.
+- `fn log_line(ui: &mut Ui, l: &str, whole: bool)`: A message as the runner tells it; `whole`, in all the lines that it needs.
 
 **`Studio`**
 

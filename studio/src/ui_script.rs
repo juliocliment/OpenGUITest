@@ -404,7 +404,8 @@ impl Studio {
         let modified = v.changed || self.session.is_modified(&v.file);
         let users = self.session.suite.as_ref().map_or(0, |s| s.projects.iter().filter(|p| p.scripts.iter().any(|x| file_id(&x.path) == file_id(&v.file))).count());
         let about = tf!("{} lines · {}", v.text.matches('\n').count() + 1, if v.routines.len() == 1 { t!("1 routine").into() } else { tf!("{} routines", v.routines.len()) });
-        heading(ui, icon::CODE, look().violet, &name_of(&v.file), modified, &about, |ui| {
+        let language = Language::called(Language::of(&v.file));
+        heading_of(ui, icon::CODE, look().violet, (&name_of(&v.file), language), modified, &about, |ui| {
             beside(ui, &about, look().dim);
             if users > 1 && ui.available_width() > 16.0 {
                 let said = tf!("{users} projects use it"; users = users);

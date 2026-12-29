@@ -15,6 +15,7 @@ mod dates;
 mod debug;
 mod engine;
 mod events;
+mod export;
 mod steps;
 mod workbook;
 mod xmlcheck;
@@ -73,6 +74,8 @@ Usage:
   runner run   <suite.pjs | project.mds>         Runs the tests, and nothing else
   runner open  <project.mds> <program>           Opens a program of TestedApps
   runner logs  <suite.pjs | project.mds>...      Puts again its runs in the list of TestComplete, that may have lost them
+  runner export <folder of a run> <file>         Takes a run to another format, by the ending of the file: html (all in one file), mht,
+                                                 htmlx, tclogx or xml (JUnit)
   runner tree  <process> [--all]                 Controls of an open program (with --all, the hidden ones too)
   runner try   <project.mds> <process> <code>...  Runs loose DelphiScript in an open program
   runner inspect <process>                       For other programs: controls and properties, in JSON lines
@@ -371,6 +374,13 @@ fn main() -> ExitCode {
         }
         Some("inspect") if args.get(1).and_then(|p| p.parse().ok()).is_some_and(uia::suits) => uia::serve(args[1].parse().unwrap_or(0)),
         Some("inspect") => attached(args.get(1), Project::empty(), true).and_then(|rt| inspect::serve(&rt)),
+        Some("export") => match &args[1..] {
+            [run, file, more @ ..] if more.is_empty() || more[0] == "--messages" => {
+                let messages = if more.is_empty() { Ok(String::new()) } else { std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string()) };
+                messages.and_then(|m| export::export(Path::new(run), Path::new(file), &m)).map(|_| true)
+            }
+            _ => Err("the folder of the run and the file to write are missing".into()),
+        },
         Some("open") => open_one(&args[1..]),
         Some("help" | "--help" | "-h" | "/?") => {
             print!("{HELP}");

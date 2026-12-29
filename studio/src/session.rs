@@ -214,6 +214,16 @@ fn new_id() -> String {
     format!("{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}", g.data1, g.data2, g.data3, d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7])
 }
 
+/// File name and folder of a program for a list. The variables are asked once: Studio has those of when it was opened.
+fn placed_program(list: &Path, home: Option<&Path>, program: &Path, used: apps::Root) -> (String, String) {
+    static ALL: std::sync::OnceLock<Vec<(String, PathBuf)>> = std::sync::OnceLock::new();
+    let near = home.map_or_else(|| apps::written(program, used), |h| apps::written_near(list, h, program, used));
+    if !apps::fixed(&near.1) {
+        return near;
+    }
+    apps::shortened(program, ALL.get_or_init(|| apps::folder_variables(crate::settings::windows_variables()))).unwrap_or(near)
+}
+
 impl Session {
     pub fn new(settings: Settings) -> Session {
         Session { settings, ..Session::default() }
@@ -1243,7 +1253,7 @@ impl Session {
         let key = new_id();
         let mut doc = Doc::create(&list);
         doc.apply(vec![Edit { range: 0..0, text: crate::create::programs(&key) }])?;
-        let (exe, folder) = apps::written_near(&list, own.parent().unwrap_or(&own), program, None);
+        let (exe, folder) = placed_program(&list, own.parent(), program, None);
         let edits = apps::add(&doc, &self.free_name(&list, &stem(program)), &exe, &folder, &new_id())?;
         doc.apply(edits)?;
         self.open_list(&own)?;
@@ -1329,11 +1339,24 @@ impl Session {
     /// Adds a program, that takes its name from its file.
     pub fn add_program(&mut self, file: &Path, program: &Path) -> Result<(), String> {
         let name = self.free_name(file, &stem(program));
+        let (exe, folder) = self.written_program(file, program);
+        self.edit_programs(file, |d| apps::add(d, &name, &exe, &folder, &new_id()))
+    }
+
+    /// How the path of a program is written in a list: from the variable of the others, from the project or from one of Windows.
+    fn written_program(&self, file: &Path, program: &Path) -> (String, String) {
         let used = self.programs(file).and_then(|l| apps::used_variable(l.iter().map(|e| e.fields[apps::FOLDER].value.as_str())));
         let used = used.as_ref().map(|(v, f)| (v.as_str(), f.as_path()));
         let home = self.suite.iter().flat_map(|s| &s.projects).find(|p| p.extras.iter().any(|x| suite::file_id(&x.path) == suite::file_id(file))).and_then(|p| p.path.parent()).map(Path::to_path_buf);
-        let (exe, folder) = home.map_or_else(|| apps::written(program, used), |h| apps::written_near(file, &h, program, used));
-        self.edit_programs(file, |d| apps::add(d, &name, &exe, &folder, &new_id()))
+        placed_program(file, home.as_deref(), program, used)
+    }
+
+    /// The path of a program with a variable, when it is a fixed one that can be written so: it is worth also in other computers.
+    pub fn shorter_program(&self, file: &Path, index: usize) -> Option<String> {
+        let app = self.programs(file)?.get(index)?;
+        let folder = app.fields[apps::FOLDER].value.as_str();
+        let (exe, short) = self.written_program(file, &Path::new(folder).join(&app.fields[apps::PROGRAM].value));
+        (apps::fixed(folder) && short.starts_with('%')).then(|| format!("{short}{exe}"))
     }
 
     pub fn copy_program(&mut self, file: &Path, index: usize) -> Result<(), String> {

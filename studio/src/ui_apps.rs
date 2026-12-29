@@ -25,6 +25,8 @@ enum Do {
     /// Asks before.
     Remove(usize),
     Open(usize),
+    /// Its path, with a variable.
+    Shorten(usize, String),
     Go(Use),
     /// Ends one of its processes, and opens it again when it is said so.
     Stop(usize, Box<Process>, bool),
@@ -174,6 +176,8 @@ impl Studio {
             }
             let seen: Vec<_> = programs.iter().map(|x| self.on_disk(ui.ctx(), &x.2)).collect();
             self.app_open.follow(ui.ctx(), programs.iter().map(|x| x.2.clone()).collect());
+            let new = self.not_seen_yet();
+            let fresh = self.just_recorded(ui, &file);
             let area = ui.available_rect_before_wrap();
             let middle = area.left() + (area.width() * 0.4).clamp(240.0, 460.0);
             let list = egui::Rect::from_min_max(area.min, egui::pos2(middle, area.bottom()));
@@ -185,7 +189,14 @@ impl Studio {
                     for (i, (name, path, _)) in programs.iter().enumerate() {
                         let idle = self.app_uses.as_ref().is_some_and(|u| u.of(name).is_empty());
                         let hint = if idle { tf!("Unused: no step or script of this project names it\n{path}"; path = path) } else { path.clone() };
-                        if program_row(ui, name, path, seen[i], (self.app_open.of(i).is_some_and(|p| !p.is_empty()), idle), i == at).on_hover_text_at_pointer(hint).clicked() {
+                        let row = program_row(ui, name, path, seen[i], (self.app_open.of(i).is_some_and(|p| !p.is_empty()), idle), i == at);
+                        if let Some((_, much)) = fresh.as_ref().filter(|f| f.0.contains(&vec![i])) {
+                            theme::just_come(ui.painter(), row.rect, *much);
+                            if new {
+                                row.scroll_to_me(None);
+                            }
+                        }
+                        if row.on_hover_text_at_pointer(hint).clicked() {
                             done = Some(Do::Choose(i));
                         }
                     }
@@ -198,6 +209,14 @@ impl Studio {
         if let Some(d) = done.filter(|_| self.set_aside()) {
             self.app_done(p, &file, &programs, d);
         }
+    }
+
+    /// Goes to the programs of a project, to the one that has just been added, that is the last one and stands out for a moment.
+    pub(super) fn show_added_program(&mut self, p: usize, list: &Path) {
+        let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(list)) else { return };
+        self.app_row = self.projects()[p].extras[e].entries.len().saturating_sub(1);
+        self.choose(Chosen::Extra(p, e));
+        self.stand_out(list, vec![vec![self.app_row]]);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -222,6 +241,24 @@ impl Studio {
                     ui.label(theme::symbol(symbol, 12.0, shade));
                     ui.add(egui::Label::new(RichText::new(format!("{said}: {}", path.display())).small().color(look().dim)).truncate());
                 });
+                let lacks = apps::undefined(&path.to_string_lossy());
+                if !lacks.is_empty() && seen.0 != Some(true) {
+                    let names: Vec<String> = lacks.iter().map(|v| format!("%{v}%")).collect();
+                    ui.horizontal(|ui| {
+                        ui.label(theme::symbol(icon::ERROR, 12.0, look().bad));
+                        ui.label(RichText::new(tf!("Not defined in Windows: {}", names.join(", "))).small().color(look().bad)).on_hover_text(t!("Define it in the environment variables of Windows, and open Studio again: it only has those of when it was opened"));
+                    });
+                }
+                if let Some(short) = self.session.shorter_program(file, i).filter(|_| !locked) {
+                    ui.horizontal(|ui| {
+                        ui.label(theme::symbol(icon::INFO, 12.0, look().accent));
+                        let variable = short.split('%').nth(1).unwrap_or("");
+                        ui.label(RichText::new(tf!("With %{}% it is worth also in other computers.", variable)).small().color(look().dim));
+                        if ui.link(RichText::new(t!("Change the path")).small().color(look().accent).underline()).on_hover_text(tf!("It would be {short}"; short = short)).clicked() {
+                            *done = Some(Do::Shorten(i, short));
+                        }
+                    });
+                }
             }
             ui.add_space(8.0);
         }
@@ -414,6 +451,7 @@ impl Studio {
                 self.app_removing = programs.get(i).map(|x| (p, file.to_path_buf(), x.0.clone()));
                 Ok(())
             }
+            Do::Shorten(i, short) => self.session.set(&Place::AppPath(file.into(), i), &short),
             Do::Go(u) => {
                 self.go_to_use(&u);
                 Ok(())

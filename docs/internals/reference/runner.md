@@ -562,6 +562,17 @@ they can change it or keep it out.
 - `fn begin_test(&self, name: &str, case: bool) -> Res<()>`: Before the first step of an entry of the plan. A handler can end it here.
 - `fn end_test(&self) -> bool`: After its last one, whatever has happened. Whether nothing else has to run.
 
+## export.rs
+
+`runner export <folder of a run> <file>`: takes a run that has ended to another format, by the ending of the file. What the run left is used as it is; what it did not
+leave is made with its messages, that whoever asks for it gives in JSON through the standard input: the editor does, that also reads the logs of TestComplete.
+
+- `const KINDS: [&str; 6]`: The endings that can be asked for.
+- `fn links(page: &str) -> Vec<String>`: What the page of a run points to in its own folder.
+- `fn plain(link: &str) -> String`: The name of a file as a page writes it.
+- `fn enlarging(page: &str) -> String`: The pictures of a page that goes in a single file. No browser lets a link open what is inside of the file: they get bigger where they are, while they have the focus: in a `.mht` there are no scripts nor boxes to check. A second click goes through, and takes it away.
+- `fn export(folder: &Path, file: &Path, messages: &str) -> Result<(), String>`: `messages`, those of the run in JSON, or nothing.
+
 ## filling.rs
 
 Controls that the tests use and that are not in the name mapping: they are found by their Delphi name, it is said in the log and, unless it is
@@ -1008,11 +1019,13 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 **In the file**
 
 - `fn save_as(log: &Log, title: &str, to: &Path, format: i64, only_this: bool) -> std::io::Result<()>`: `Log.SaveResultsAs`: what there is until now, in the format of that number.
+- `fn plain(results: &[TestResult], skipped: &[(String, String)]) -> String`: The same as on the console.
 - `fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path, summed: bool) -> Vec<(String, Vec<u8>)>`: The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
-- `fn web_archive(files: &[(String, Vec<u8>)]) -> String`: A page and what it needs in a single file, as mail does it. The first one is the page.
+- `fn web_archive(files: &[(String, Vec<u8>)]) -> String`: A page and what it needs in a single file, as mail does it. The first one is the page. It has no address, or its own links would leave the file to go there; and the others are called by their number, because without an address only that finds them.
 - `fn esc(s: &str) -> String`: Escaped for HTML and XML. Control characters are not valid XML.
 - `fn steps(list: &[(String, Vec<usize>)], first: usize, level: &str, then: &str) -> String`: `Outer 2/0 > Inner 4`: for programs, from 0 and with "/"; for people, from 1 and with ".".
 - `fn short(results: &[TestResult], title: &str) -> String`: The summary that TestComplete makes with `/ExportSummary`: JUnit, with each project apart and only the errors. The tests that did not run are not in it.
+- `fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> String`: JUnit as Jenkins and GitLab read it: every error of the test, its log, and the pictures as attachments (Jenkins, with the "JUnit Attachments" plugin).
 - `fn address(to: &str) -> Option<String>`: What a page can open: an address, or a file by its whole path. Anything else is only said.
 
 ## runtime.rs
@@ -1134,6 +1147,7 @@ usual. The file is not needed.
 **In the file**
 
 - `fn expanded(text: &str) -> PathBuf`: A path with its environment variables.
+- `fn undefined(text: &str, what: &str) -> Option<String>`: Why something that names a variable that Windows does not have cannot be done, said so that it is known what to do. `what`: what cannot be done.
 
 ## shots.rs
 

@@ -446,6 +446,18 @@ impl Studio {
         files::choose_existing(t!("Add"), &[(name, extensions(a.now)[0])], folder.filter(|f| f.is_dir()).as_deref())
     }
 
+    /// The other buttons of a row of the tree: a project is run, and the logs are deleted, all from their list and not one by one.
+    pub(super) fn row_buttons(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> Option<Change> {
+        match node {
+            Node::Project(p) if !self.busy() => {
+                let name = tf!("Run {}", self.projects().get(*p).map_or("", |p| &p.name));
+                theme::place_tool(ui, row, 1, icon::PLAY, look().good, &name).then_some(Change::Run)
+            }
+            Node::Logs if !self.past.is_empty() => theme::place_tool(ui, row, 1, icon::DELETE, look().dim, t!("Delete logs…")).then_some(Change::Erase),
+            _ => None,
+        }
+    }
+
     /// The `+` at the end of a row of the tree. Whether it has been pressed.
     pub(super) fn new_button(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> bool {
         // Only where everything that there can be is offered.
@@ -510,12 +522,7 @@ impl Studio {
                     self.catalog = None;
                     self.choose(Chosen::Map(p));
                 }),
-                Some(p) if extensions(New::App).iter().any(|e| is(e)) => self.rearrange(|s| s.session.add_program_to(p, file)).map(|list| {
-                    if let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(&list)) {
-                        self.app_row = self.projects()[p].extras[e].entries.len().saturating_sub(1);
-                        self.choose(Chosen::Extra(p, e));
-                    }
-                }),
+                Some(p) if extensions(New::App).iter().any(|e| is(e)) => self.rearrange(|s| s.session.add_program_to(p, file)).map(|list| self.show_added_program(p, &list)),
                 Some(p) if is("png") => self.rearrange(|s| s.session.add_region(p, file)).map(|(list, _)| {
                     if let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(&list)) {
                         self.choose(Chosen::Extra(p, e));

@@ -96,7 +96,7 @@ impl Studio {
         }).collect()
     }
 
-    pub(super) fn choose_process(&mut self, id: u32) {
+    pub(in super::super) fn choose_process(&mut self, id: u32) {
         self.inspecting.chosen = Some(Spot::Process(id));
         self.inspecting.members.clear();
         (self.inspecting.seen, self.inspecting.message, self.inspecting.browser.end) = (None, None, None);
@@ -236,10 +236,17 @@ impl Studio {
         let there = self.session.apps().iter().any(|a| same_program(a, &p.name));
         let r = ui.add_enabled(!there, theme::button(icon::ADD, t!("Add to TestedApps"))).on_disabled_hover_text(t!("It is already there"));
         if r.on_hover_text(t!("The tests will be able to open it by its name")).clicked() {
-            self.inspecting.message = Some(match self.session.add_program_to(project, &path) {
-                Ok(list) => tf!("Added to {}. It has to be saved", name_of(&list)),
-                Err(e) => e,
-            });
+            match self.rearrange(|s| s.session.add_program_to(project, &path)) {
+                Ok(list) => {
+                    self.show_added_program(project, &list);
+                    self.message = Some((true, tf!("Added to {}. It has to be saved", name_of(&list))));
+                    // From the small window, the other one comes to the front.
+                    if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+                        ui.ctx().send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);
+                    }
+                }
+                Err(e) => self.inspecting.message = Some(e),
+            }
         }
     }
 

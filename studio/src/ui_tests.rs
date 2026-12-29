@@ -1360,6 +1360,25 @@ fn fake_api(port: u16, status: std::sync::Arc<std::sync::Mutex<String>>) {
     });
 }
 
+/// The arrow of a project runs it, and the bin of the logs asks which ones. Only the row of all the logs has it.
+#[test]
+fn the_tree_runs_a_project_and_deletes_the_logs() {
+    let mut s = Screen::new("tree-buttons");
+    fake_runner(&mut s, r#"Set-Content "$Resultados\junit.xml" -Encoding UTF8 '<testsuite name="S" tests="1"><testcase classname="S.P" name="Good" time="1"/></testsuite>'
+exit 0"#);
+    let button = |s: &Screen, name: &str| s.ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique(("tool", name.to_string()))));
+    s.frame(vec![]);
+    assert!(button(&s, "Ejecutar P").is_some() && button(&s, "Eliminar registros…").is_none());
+    s.click_at(button(&s, "Ejecutar P").unwrap().center());
+    wait_for(&mut s, "todo correcto, 1 test");
+    s.app.note_runs();
+    s.frame(vec![]);
+    let bin = button(&s, "Eliminar registros…").unwrap_or_else(|| panic!("{:?}", s.app.past.len()));
+    s.click_at(bin.center());
+    s.frame(vec![]);
+    assert!(s.app.erasing.as_ref().is_some_and(|e| e.0 == Node::Logs), "{:?}", s.texts);
+}
+
 #[test]
 fn a_run_stops_and_goes_on_step_by_step() {
     let mut s = Screen::new("debug");
@@ -1397,14 +1416,40 @@ exit 0"#);
         panic!("{:?}", orders(s));
     };
     assert_eq!(ordered(&mut s, 1), ["breaks\tstep|first|1"]);
-    let paused = |turn: u64, value: &str, answer: &str| format!(r#"{{"program":"openguitest","ended":false,"suite":"S · P","test":"First","number":1,"total":1,"passed":0,"failed":0,"action":"en pausa","action_seconds":0,"test_seconds":0,"total_seconds":1,"app_pid":0,"finished":[],"recent":[],
-        "paused":{{"turn":{turn},"stack":[{{"test":"First","step":[1]}}],"values":[{{"scope":"variable","name":"city","type":"texto","value":"{value}"}},{{"scope":"last","name":"LastResult","type":"vacío","value":""}}],"answer":{answer}}}}}"#);
+    let paused = |turn: u64, value: &str, answer: &str| format!(r#"{{"program":"openguitest","ended":false,"suite":"S · P","test":"First","number":1,"total":1,"passed":0,"failed":0,"action":"en pausa","action_seconds":0,"test_seconds":0,"total_seconds":1,"app_pid":0,"finished":[],"recent":["0.1 Message begun"{}],
+        "paused":{{"turn":{turn},"stack":[{{"test":"First","step":[1]}}],"values":[{{"scope":"variable","name":"city","type":"texto","value":"{value}"}},{{"scope":"last","name":"LastResult","type":"vacío","value":""}}],"answer":{answer}}}}}"#, if turn > 3 { r#","0.4 Message told by the step""# } else { "" });
     *status.lock().unwrap() = paused(1, "Alicante", "null");
     wait_for(&mut s, "En pausa en First");
     s.frame(vec![]);
     // It goes to the step, and says what there is.
     assert_eq!(s.app.step, Some(vec![1]));
-    assert!(s.sees("Pila de llamadas") && s.sees("First   paso 2") && s.sees("city") && s.sees("LastResult"), "{:?}", s.texts);
+    // It is nearly half of the window, and its edge is dragged, up to a limit.
+    let top = |s: &Screen| s.texts.iter().find(|t| t.0 == "En pausa en First").unwrap().1.top();
+    let drag = |s: &mut Screen, by: f32| {
+        // The edge is over the title, after the margin.
+        let from = Pos2::new(900.0, top(s) - 11.0);
+        s.frame(vec![Event::PointerMoved(from)]);
+        for (at, pressed) in [(from, true), (from + vec2(0.0, by), false)] {
+            s.frame(vec![Event::PointerMoved(at)]);
+            s.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+        }
+        s.frame(vec![]);
+        s.frame(vec![]);
+    };
+    let first = top(&s);
+    assert!((430.0..560.0).contains(&first), "{first}");
+    drag(&mut s, -100.0);
+    assert!((top(&s) - first + 100.0).abs() < 9.0, "{} {first}", top(&s));
+    drag(&mut s, 700.0);
+    let least = top(&s);
+    assert!((650.0..730.0).contains(&least), "{least}");
+    drag(&mut s, -800.0);
+    assert!(top(&s) > 200.0 && top(&s) < 330.0, "{}", top(&s));
+    let back = first - top(&s);
+    drag(&mut s, back);
+    assert!(s.sees("Ahora: paso 2") && s.sees("Siguiente") && s.sees("city") && s.sees("Del test") && s.sees("Lo que hay en el registro") && s.sees("   0.1  begun"), "{:?}", s.texts);
+    // With only one place there is no stack, and what is empty is not said.
+    assert!(!s.sees("Pila de llamadas") && !s.sees("LastResult"), "{:?}", s.texts);
     s.click("Alicante");
     s.key(Key::A, Modifiers::COMMAND);
     s.frame(vec![Event::Text("a\\b".into())]);
@@ -1419,9 +1464,17 @@ exit 0"#);
     assert!(s.sees("1 + 1  →  2"), "{:?}", s.texts);
     s.click("Vigilar");
     assert_eq!(ordered(&mut s, 4)[3], "watch\t1 + 1");
+    // The next step: what has changed goes first, with what it was, and only what is new in the log.
+    s.click("Entrar");
+    assert_eq!(ordered(&mut s, 5)[4], "into");
+    *status.lock().unwrap() = paused(4, "Murcia", "null");
+    wait_for(&mut s, "Cambiadas por el último paso");
+    assert!(s.sees("Murcia   antes: Elche") && s.sees("Lo que dejó el último paso en el registro") && s.sees("   0.4  told by the step") && !s.sees("   0.1  begun"), "{:?}", s.texts);
     s.key(Key::F10, Modifiers::NONE);
+    // It does not go away while the next one comes.
+    s.frame(vec![]);
     *status.lock().unwrap() = "null".into();
-    assert_eq!(ordered(&mut s, 5)[4], "over");
+    assert_eq!(ordered(&mut s, 7)[5..], ["watch\t1 + 1", "over"]);
     wait_for(&mut s, "todo correcto, 1 test");
 }
 
@@ -1909,6 +1962,66 @@ fn all_the_programs_are_browsed_and_several_controls_mapped() {
     assert!(s.sees("Mapear lo que Panel1 tiene dentro") && s.sees("Aliases.APP.FormA.Accept") && s.sees("Mapear 0"), "{:?}", s.texts);
     s.click("Cancelar");
     assert!(!s.sees("Mapear lo que Panel1 tiene dentro"));
+}
+
+/// From the inspector, Studio goes to the programs of the project, to the one that has just been added, that stands out for a moment.
+#[test]
+fn a_program_added_from_the_inspector_is_shown() {
+    let mut s = Screen::new("tested");
+    s.app.inspect_for_tests(fake_inspector);
+    s.click("First");
+    s.click("Inspector");
+    s.frame(vec![]);
+    wait_for(&mut s, "FormA   TFormA");
+    let own = std::env::current_exe().unwrap().file_stem().unwrap().to_string_lossy().replace('-', "_");
+    s.app.choose_process(std::process::id());
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Añadir a TestedApps");
+    s.frame(vec![]);
+    let Some(Chosen::Extra(p, e)) = s.app.chosen.clone() else { panic!("{:?}", s.app.message) };
+    let programs = &s.app.projects()[p].extras[e].entries;
+    assert_eq!(programs[s.app.app_row].name, own);
+    assert!(s.app.app_row + 1 == programs.len() && s.sees(&own) && s.fresh == 1, "{:?}", s.texts);
+    assert!(s.app.message.as_ref().is_some_and(|m| m.0 && m.1.contains("TestedApps")), "{:?}", s.app.message);
+    s.time += 7.0;
+    s.frame(vec![]);
+    assert_eq!(s.fresh, 0);
+}
+
+/// A program takes the variable of Windows that says the most of its path. A fixed one that could have it says so, and is changed there.
+#[test]
+fn the_path_of_a_program_takes_a_variable() {
+    let mut s = Screen::new("variables");
+    let program = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()).join(r"NoSuchTree\app-3\Tree.exe");
+    let list = s.app.session.add_program_to(0, &program).unwrap();
+    let path = |s: &Screen, i: usize| s.app.session.programs(&list).unwrap()[i].whole.as_ref().unwrap().value.clone();
+    let short = r"%LocalAppData%\NoSuchTree\app-3\Tree.exe";
+    assert_eq!(path(&s, 0), short);
+    s.app.session.add_program(&list, std::path::Path::new(r"C:\NoSuchFolder\a.exe")).unwrap();
+    s.app.show_added_program(0, &list);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    // One that Windows does not have.
+    let place = Place::AppPath(list.clone(), 1);
+    s.app.session.set(&place, r"%NoSuchThing%\a.exe").unwrap();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("No definida en Windows: %NoSuchThing%"), "{:?}", s.texts);
+    s.key(Key::Z, Modifiers::CTRL);
+    s.frame(vec![]);
+    let link = "Cambiar la ruta";
+    assert!(path(&s, 1) == r"C:\NoSuchFolder\a.exe" && !s.sees(link));
+    // A fixed one of before.
+    let place = Place::AppPath(list.clone(), 1);
+    s.app.session.set(&place, &program.display().to_string()).unwrap();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click(link);
+    s.frame(vec![]);
+    assert!(path(&s, 1) == short && !s.sees(link), "{:?}", s.app.message);
+    s.key(Key::Z, Modifiers::CTRL);
+    assert_eq!(path(&s, 1), program.display().to_string());
 }
 
 /// Below 500 there is nothing; at the left, a button that the map has; at the right, one that it does not have.
@@ -4936,6 +5049,10 @@ fn a_script_of_another_language_is_edited() {
     s.app.open_suite(&suite);
     s.app.show_script(0, &file);
     s.frame(vec![]);
+    // Its language, beside its name.
+    let at = |s: &Screen, text: &str| s.texts.iter().filter(|t| t.0 == text).map(|t| t.1).max_by(|a, b| a.height().total_cmp(&b.height()));
+    let (name, language) = (at(&s, "Js").unwrap(), at(&s, "JScript").unwrap_or_else(|| panic!("{:?}", s.texts)));
+    assert!(language.left() > name.right() && language.left() < name.right() + 20.0 && language.height() < name.height());
     let v = s.app.script.as_ref().expect("it opens");
     assert!(v.problems.is_empty() && v.routines.iter().map(|r| r.name.as_str()).eq(["Main"]), "{:?}", v.problems);
     assert!(s.app.session.troubles().iter().all(|t| t.name != "Js"));
@@ -5883,6 +6000,50 @@ fn logs_are_deleted() {
     assert_eq!(openguitest_studio::log::delete(&[results.join("mine"), results.clone()]), Ok(0));
     assert!(results.join("mine/notes.txt").is_file() && results.join("other").is_dir());
     assert_eq!(s.app.session.modified().len(), 0);
+}
+
+/// The formats that a log can be taken to, and what they are called. The one of TestComplete, only when the run left it.
+#[test]
+fn a_log_is_exported() {
+    use openguitest_studio::export;
+    let mut s = Screen::new("export");
+    let results = s.dir.join("S/Log");
+    for f in ["a1", "a2"] {
+        std::fs::create_dir_all(results.join(f)).unwrap();
+        std::fs::write(results.join(f).join("junit.xml"), r#"<testsuite name="S" tests="1" timestamp="2026-12-24T10:05:06"><testcase classname="S.P" name="Good" time="3" timestamp="2026-12-24T10:05:06"><system-out>    0.50  Message: said here</system-out></testcase></testsuite>"#).unwrap();
+    }
+    s.app.running.test_setup = Some((1, 0, results.clone()));
+    s.app.note_runs();
+    s.frame(vec![]);
+    let past = s.app.past.iter().find(|p| p.folder == results.join("a1")).unwrap().clone();
+    assert_eq!(export::name(&past, "html"), "P 2026-12-24 10.05.06.html");
+    assert!(export::can(&past.folder, "html") && !export::can(&past.folder, "tclogx"));
+    std::fs::write(results.join("a1/Description.tcLog"), "x").unwrap();
+    assert!(export::can(&past.folder, "tclogx"));
+    std::fs::remove_file(results.join("a1/Description.tcLog")).unwrap();
+    // Where there is no runner, that is said.
+    s.app.session.settings.runner = Some(s.dir.join("nowhere"));
+    let wait = |s: &mut Screen| for _ in 0..200 {
+        s.frame(vec![]);
+        if s.app.exporting.is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let file = s.dir.join("out.html");
+    s.app.export(past.clone(), file.clone());
+    wait(&mut s);
+    assert!(s.app.message.as_ref().is_some_and(|m| !m.0 && m.1.contains("nowhere")), "{:?}", s.app.message);
+    // With the one that has been compiled, when it has.
+    let Some(runner) = std::env::current_exe().unwrap().ancestors().find(|f| f.join("runner.exe").is_file()).map(std::path::Path::to_path_buf) else { return };
+    s.app.session.settings.runner = Some(runner);
+    for (kind, has) in [("html", "said here"), ("xml", "<testsuite"), ("txt", "said here"), ("mht", "MIME-Version")] {
+        let file = file.with_extension(kind);
+        s.app.export(past.clone(), file.clone());
+        wait(&mut s);
+        assert!(s.app.message.as_ref().is_some_and(|m| m.0), "{kind}: {:?}", s.app.message);
+        assert!(std::fs::read_to_string(&file).unwrap().contains(has), "{kind}");
+    }
 }
 
 /// The map of names and the programs go out of a project, after saying who uses them, and come back.

@@ -132,6 +132,24 @@ pub fn expanded(text: &str, root: Root) -> String {
     out + rest
 }
 
+/// The variables that a path or some parameters name and Windows does not have, once each. In `100%` or in the `%1 %2` of a script there is none.
+pub fn undefined(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut rest = text;
+    while let Some((_, after)) = rest.split_once('%') {
+        let named = after.split_once('%').filter(|(n, _)| !n.is_empty() && n.trim() == *n && !n.contains(['\\', '/', ':', '"', '=']));
+        let Some((name, tail)) = named else {
+            rest = after;
+            continue;
+        };
+        if std::env::var_os(name).is_none() && !out.iter().any(|o| o.eq_ignore_ascii_case(name)) {
+            out.push(name.into());
+        }
+        rest = tail;
+    }
+    out
+}
+
 /// The variable with which the folders of other programs are written, if Windows knows it: the first one.
 pub fn used_variable<'a>(folders: impl Iterator<Item = &'a str>) -> Option<(String, PathBuf)> {
     folders.filter_map(|f| f.strip_prefix('%')?.split_once('%')).find_map(|(name, _)| Some((name.to_string(), PathBuf::from(std::env::var_os(name)?))))
@@ -149,6 +167,36 @@ pub fn written(program: &Path, root: Root) -> (String, String) {
     });
     let folder = inside.unwrap_or_else(|| folder.display().to_string());
     (file, format!("{}\\", folder.trim_end_matches('\\')))
+}
+
+/// Those that Windows always has, from the most particular one. `ProgramFiles` and `CommonProgramFiles` are not here: they are one folder for the programs of 32
+/// bits, as TestComplete may be, and another one for those of 64.
+pub const KNOWN: [&str; 11] = ["LocalAppData", "AppData", "UserProfile", "Public", "ProgramData", "CommonProgramW6432", "CommonProgramFiles(x86)", "ProgramW6432", "ProgramFiles(x86)", "SystemRoot", "AllUsersProfile"];
+
+/// The variables that mean a folder, of those names and `KNOWN`, as Windows has them now. Those of a whole drive or of temporary files say nothing of a program.
+pub fn folder_variables(others: impl IntoIterator<Item = String>) -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = vec![];
+    for name in KNOWN.iter().map(|k| k.to_string()).chain(others) {
+        let not = ["TEMP", "TMP", "ProgramFiles", "CommonProgramFiles"].iter().any(|n| name.eq_ignore_ascii_case(n)) || out.iter().any(|o| o.0.eq_ignore_ascii_case(&name));
+        let folder = std::env::var_os(&name).map(PathBuf::from).filter(|f| f.is_absolute() && f.parent().is_some() && f.is_dir());
+        if let Some(f) = folder.filter(|_| !not) {
+            out.push((name, f));
+        }
+    }
+    out
+}
+
+/// File name and folder of a program from the variable that says the most of its path, when it is inside of some.
+pub fn shortened(program: &Path, variables: &[(String, PathBuf)]) -> Option<(String, String)> {
+    let long = |f: &Path| f.to_string_lossy().trim_end_matches('\\').len();
+    let all = variables.iter().map(|(name, folder)| (long(folder), written(program, Some((name, folder))))).filter(|(_, w)| w.1.starts_with('%'));
+    // With two that are the same folder, the first one.
+    all.reduce(|a, b| if b.0 > a.0 { b } else { a }).map(|a| a.1)
+}
+
+/// Whether a folder says its drive, and so it is only that of this computer.
+pub fn fixed(folder: &str) -> bool {
+    folder.trim_start().get(1..2) == Some(":")
 }
 
 /// A folder of a program. One that does not say its drive begins where the list of programs is.
@@ -212,6 +260,18 @@ mod tests {
         assert_eq!(located(&list, Some(&home), r"Bin\", "none.exe", None), home.join(r"TestedApps\Bin\none.exe"));
         std::fs::remove_dir_all(home).unwrap();
         assert_eq!(expanded("100% %NoSuchThing% x", None), "100% %NoSuchThing% x");
+        // The variable that says the most; with the same folder, the first one. What only begins with the same letters is outside.
+        let all = [("Home", r"C:\Homes\Me"), ("Local", r"C:\Homes\Me\AppData\Local\"), ("Again", r"C:\Homes\Me\AppData\Local")].map(|(n, f)| (n.to_string(), PathBuf::from(f)));
+        let short = |p: &str| shortened(Path::new(p), &all).map(|s| s.1);
+        assert_eq!(short(r"c:\homes\me\appdata\local\Tree\app-3\Tree.exe").unwrap(), r"%Local%\Tree\app-3\");
+        assert_eq!((short(r"C:\Homes\Me\a.exe").unwrap(), short(r"C:\Homes\Meg\a.exe"), short(r"D:\a.exe")), (r"%Home%\".into(), None, None));
+        assert!(fixed(r"C:\a\") && !fixed(r"%Home%\") && !fixed(r"..\Bin\") && !fixed(""));
+        // Only those that there are, and none that is another folder for the programs of 32 bits.
+        let there = folder_variables(["NoSuchThing", "TEMP", "ProgramFiles", "PATH", "SystemDrive", "windir"].map(String::from));
+        let has = |n: &str| there.iter().any(|v| v.0 == n);
+        assert!(has("LocalAppData") && has("SystemRoot") && has("windir") && !["NoSuchThing", "TEMP", "ProgramFiles", "PATH", "SystemDrive"].iter().any(|n| has(n)), "{there:?}");
+        assert_eq!(undefined(r"%NoSuchThing%\%SystemRoot%\%nosuchthing%\%Other One%\a.exe"), ["NoSuchThing", "Other One"]);
+        assert!(["", "100% sure", "50% of 100%", "%1 %2", r"C:\a%b\c%d", "%%", "%SystemRoot%"].iter().all(|t| undefined(t).is_empty()));
         let used = used_variable(["C:\\a", "%NoSuchThing%\\a", "%SystemRoot%\\b"].into_iter()).unwrap();
         assert_eq!((used.0.as_str(), used.1.is_dir()), ("SystemRoot", true));
     }

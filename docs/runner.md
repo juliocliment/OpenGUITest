@@ -69,6 +69,9 @@ message and a warning is left.
 not prevent anybody from locking it with `Win+L`, and maybe not a policy of your organisation either. When the session is locked, each test says so in the log with a warning,
 before its first error if it happens in the middle, and there is a message when somebody signs in.
 
+**Environment variables that are missing:** if the path or the working folder of a program of `TestedApps`, or the file of some data, names one that Windows does not have, the error says so first, with its name: *The environment variable
+%Home% is not defined on this computer*. In the parameters it is a warning, and the program is opened. After defining it, the program from which the tests are run has to be opened again.
+
 **Status window**: it appears at the top right. It turns red with the first error of the test in progress, and says how many there are. With Ctrl pressed it can be dragged, and it stays there for the next times; Ctrl and a double
 click return it to its place. `--window` chooses a corner (`top-right`, `top-left`, `bottom-right`, `bottom-left`), a point (`x,y`) or `no`.
 
@@ -120,6 +123,7 @@ There are two outputs, that can be asked for together:
 - `junit.xml` also says when the run and each test began (`timestamp`), and which projects ran (`projects`, separated by `|`).
 - **That of TestExecute:** `--formats testexecute`, the files that its Jenkins plugin reads (format of version 14.10 and later). Tests that did not run appear with a warning, because that format has no such state.
   `--export-log <file>` chooses the name and, with `.mht`, leaves the page and its pictures in a single file, that a browser opens; `--no-summary` leaves the summary out of the `.htmlx` or the `.mht`, as `/NoSummary`.
+- **A run that has already ended:** `runner export <folder of the run> <file>`, in the format of the ending of the file: `.html` (a single file, with its pictures), `.mht`, `.htmlx`, `.tclogx`, `.xml` (JUnit) or `.txt`. It uses what the run left; what is missing is made by Studio, that gives it the messages (`--messages`).
 - **A short summary:** `--export-summary <file>`, as `/ExportSummary`: the JUnit of TestComplete, with each project apart, its tests and their errors, and without those that did not run.
 
 The runner also accepts the command line of TestExecute, with its exit codes (0 right, 1 with warnings, 2 with errors, 3 could not run, 4 cut by `/Timeout`), and its own options can be added:

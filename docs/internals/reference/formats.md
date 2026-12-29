@@ -23,8 +23,13 @@ value changes only its text.
 - `fn remove(doc: &Doc, index: usize) -> P<Vec<Edit>>`
 - `type Root<'a> = Option<(&'a str, &'a Path)>`: An environment variable with a folder.
 - `fn expanded(text: &str, root: Root) -> String`: A text with its environment variables. Those that Windows does not know stay as they are written.
+- `fn undefined(text: &str) -> Vec<String>`: The variables that a path or some parameters name and Windows does not have, once each. In `100%` or in the `%1 %2` of a script there is none.
 - `fn used_variable<'a>(folders: impl Iterator<Item = &'a str>) -> Option<(String, PathBuf)>`: The variable with which the folders of other programs are written, if Windows knows it: the first one.
 - `fn written(program: &Path, root: Root) -> (String, String)`: File name and folder of a program, as they are written: from that variable when it is inside.
+- `const KNOWN: [&str; 11]`: Those that Windows always has, from the most particular one. `ProgramFiles` and `CommonProgramFiles` are not here: they are one folder for the programs of 32 bits, as TestComplete may be, and another one for those of 64.
+- `fn folder_variables(others: impl IntoIterator<Item = String>) -> Vec<(String, PathBuf)>`: The variables that mean a folder, of those names and `KNOWN`, as Windows has them now. Those of a whole drive or of temporary files say nothing of a program.
+- `fn shortened(program: &Path, variables: &[(String, PathBuf)]) -> Option<(String, String)>`: File name and folder of a program from the variable that says the most of its path, when it is inside of some.
+- `fn fixed(folder: &str) -> bool`: Whether a folder says its drive, and so it is only that of this computer.
 - `fn placed(list: &Path, folder: &str, root: Root) -> String`: A folder of a program. One that does not say its drive begins where the list of programs is.
 - `fn located(list: &Path, home: Option<&Path>, folder: &str, program: &str, root: Root) -> PathBuf`: The program that a folder and a file name mean, in the list of a file. As TestComplete does, one that is not there is looked for from the folder of the project, `home`.
 - `fn written_near(list: &Path, home: &Path, program: &Path, root: Root) -> (String, String)`: The same as `written`, but from the list when the program is in the folder of the project: it can be taken to another place.

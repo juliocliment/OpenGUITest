@@ -596,7 +596,7 @@ pub fn save_as(log: &Log, title: &str, to: &Path, format: i64, only_this: bool) 
 }
 
 /// The same as on the console.
-fn plain(results: &[TestResult], skipped: &[(String, String)]) -> String {
+pub fn plain(results: &[TestResult], skipped: &[(String, String)]) -> String {
     let mut out = String::new();
     for r in results {
         let errors = r.count(Level::Error);
@@ -620,11 +620,18 @@ pub fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, f
     [("index.htm".to_string(), html.into_bytes()), ("report.css".to_string(), page::style(results.len()).into_bytes())].into_iter().chain(pictures).collect()
 }
 
-/// A page and what it needs in a single file, as mail does it. The first one is the page.
+/// A page and what it needs in a single file, as mail does it. The first one is the page. It has no address, or its own links would leave the file to go there; and the
+/// others are called by their number, because without an address only that finds them.
 pub fn web_archive(files: &[(String, Vec<u8>)]) -> String {
     const LIMIT: &str = "----=_OpenGUITest_0F1E2D3C4B5A";
     let mut out = format!("From: <OpenGUITest>\r\nSubject: Log of the run\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related;\r\n\tboundary=\"{LIMIT}\";\r\n\ttype=\"text/html\"\r\n\r\nThis is a multi-part message in MIME format.\r\n");
-    for (name, data) in files {
+    let mut page = files.first().map_or(String::new(), |f| crate::export::enlarging(&String::from_utf8_lossy(&f.1)));
+    for link in crate::export::links(&page) {
+        if let Some(i) = files.iter().skip(1).position(|f| f.0.replace('\\', "/") == crate::export::plain(&link)) {
+            page = page.replace(&format!("=\"{link}\""), &format!("=\"cid:part{}@openguitest\"", i + 1));
+        }
+    }
+    for (i, (name, data)) in files.iter().enumerate() {
         let kind = match Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
             Some("htm" | "html") => "text/html; charset=utf-8",
             Some("css") => "text/css; charset=utf-8",
@@ -633,9 +640,9 @@ pub fn web_archive(files: &[(String, Vec<u8>)]) -> String {
             Some("txt" | "log" | "xml" | "json") => "text/plain; charset=utf-8",
             _ => "application/octet-stream",
         };
-        let place: String = name.replace('\\', "/").bytes().map(|b| if b.is_ascii_alphanumeric() || b"/._-".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
-        out += &format!("\r\n--{LIMIT}\r\nContent-Type: {kind}\r\nContent-Transfer-Encoding: base64\r\nContent-Location: http://localhost/{place}\r\n\r\n");
-        let text = crate::steps::base64(data);
+        let id = if i == 0 { String::new() } else { format!("Content-ID: <part{i}@openguitest>\r\n") };
+        out += &format!("\r\n--{LIMIT}\r\nContent-Type: {kind}\r\nContent-Transfer-Encoding: base64\r\n{id}\r\n");
+        let text = crate::steps::base64(if i == 0 { page.as_bytes() } else { data });
         for line in text.as_bytes().chunks(76) {
             out += std::str::from_utf8(line).unwrap_or("");
             out += "\r\n";
@@ -700,7 +707,7 @@ pub fn short(results: &[TestResult], title: &str) -> String {
 
 /// JUnit as Jenkins and GitLab read it: every error of the test, its log, and the pictures as
 /// attachments (Jenkins, with the "JUnit Attachments" plugin).
-fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> String {
+pub fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path) -> String {
     let failed = results.iter().filter(|r| r.count(Level::Error) > 0).count();
     let time: f64 = results.iter().map(|r| r.seconds).sum();
     let begun = |date: f64| format!(" timestamp=\"{}\"", crate::dates::iso(date));

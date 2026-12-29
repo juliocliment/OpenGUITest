@@ -39,6 +39,33 @@ pub fn windows_is_light() -> bool {
     failed != 0 || value != 0
 }
 
+/// The names of the variables that Windows keeps, for this user and for all of them. What only the program that opened Studio has is not there in another run.
+pub fn windows_variables() -> Vec<String> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegEnumValueW, RegOpenKeyExW};
+    let mut out = vec![];
+    for (root, path) in [(HKEY_CURRENT_USER, "Environment"), (HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")] {
+        let path: Vec<u16> = path.encode_utf16().chain([0]).collect();
+        let mut key = std::ptr::null_mut();
+        // SAFETY: the path ends in zero, and the key is closed below.
+        if unsafe { RegOpenKeyExW(root, path.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
+            continue;
+        }
+        for i in 0.. {
+            // The longest name of a value, and its zero.
+            let mut name = [0u16; 16384];
+            let mut size = name.len() as u32;
+            // SAFETY: the size is that of the name, and nothing else is asked.
+            if unsafe { RegEnumValueW(key, i, name.as_mut_ptr(), &mut size, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } != 0 {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&name[..size as usize]));
+        }
+        // SAFETY: it has been opened above, and is not used any more.
+        unsafe { RegCloseKey(key) };
+    }
+    out
+}
+
 /// Values of the file and of the order: those come later, and the last one counts.
 fn values(text: &str, order: &[(String, String)]) -> Vec<(String, String)> {
     let own = |k: &str| order.iter().any(|(o, _)| o == k);

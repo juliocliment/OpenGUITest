@@ -138,7 +138,8 @@ expected comes from a variable or from code, or if the step has already changed.
 
 **Logs of the suite**, below it in the tree, has the runs made with Studio, with `runner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
 kept in its `Log` folder; below are those of the suite, which are in its own. When a run made from Studio ends, its log opens by itself, and what was being seen keeps its tab; **See the log**, in the panel of the run, goes back to it. Those from elsewhere are opened with **Run** → **Open a log…**, choosing
-their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with `Del`, and that of the list or of a project, all of them but the last ones. They go to the Recycle Bin, and out of the list that TestComplete shows. There are two views, changed at the bottom:
+their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with `Del`, and that of the list or of a project, all of them but the last ones. They go to the Recycle Bin, and out of the list that TestComplete shows. The bin of **Logs of the suite** also deletes them, asking which ones. There are two views, changed at the bottom.
+In the menu of one, **Export** writes it in another format, in the file that is chosen: a web page (`.html`) or a web archive (`.mht`), both a single file with its pictures; `.htmlx`, as TestExecute; `.tclogx`, only if the run left the log of TestComplete; JUnit (`.xml`); or text (`.txt`). Those of TestComplete are exported too. The two views:
 
 - **Summary**: how many tests went well, with warnings, with errors or did not run, and the table of those that ran, with their errors below. The percentages refer to those. The check boxes above leave only some of them, or show
   the ones that did not run, and the names of the columns sort the table; by duration, the slowest first. Clicking a test, or an error, goes to its details. **General** has the dates and the folder.
@@ -164,13 +165,13 @@ their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with 
   nothing, that it is visible). Passwords are not checked. Windows dialogs opened by the application are recorded too, and so is its main menu, as `Window.MainMenu.Click('File|Open')`.
 - **Inspector with other programs:** of those that are not made with Delphi, what Windows knows of each control is seen: its kind, text, place, state and picture. They are put in the map, recorded and used in tests like the others. Their
   internal properties are not seen. How they are recognised and what can be done with them is in [the runner guide](runner.md#applications-that-are-not-made-with-delphi).
-- **Debugging:** `F9`, or a click on the number, puts a breakpoint in a step or in a line of a script. The run stops before doing it and shows the call stack and the variables, which are changed by clicking their value. `F10` does the next
+- **Debugging:** `F9`, or a click on the number, puts a breakpoint in a step or in a line of a script. The run stops before doing it, and the panel below shows what it is going to do, with the buttons to go on; the values, first the watched ones, those that the step uses and those that the last one has changed, with what they were; and what the last step left in the log. A value is changed by clicking it. When a test or a routine has been called, there is also the call stack. `F10` does the next
   step, `F11` goes into the test or routine that it calls, `Shift+F11` leaves it, `F4` goes on to the chosen step and `F5` goes on. Below, an expression is evaluated (`Ctrl+F12`), or watched to see it at each stop. With nothing running,
   `F11` runs and stops at the first step. Breakpoints are not kept when closing.
 - **Operations bar**, next to the steps: the kinds of action, in the groups of TestComplete, that fold and unfold with a click and stay so. The first one, **Frequently Used**, always has ten: the last ones that were added and, until there are ten, those that are more times in the open test and in its suite. One is dragged to its place in the test, or double-clicked to put it below the chosen step; what it does in particular, such as `Click` or `SetText`, is chosen
   later in the form. Searching also finds those operations by their name. The bar is put away with the button at its top, and unfolds from its strip; **Add step** has the same operations. A step that has just been added is green for a moment.
 - **Values of a step:** the name is dimmed when the value is the default one. The button on the right (`abc`, `123`, `var.`…) changes where it comes from.
-- **Tree:** like that of TestComplete. The suite, its projects and, in each one, `KeywordTests` (with its folders), the name mapping, `Script`, `Stores`, `TestedApps` and `Events`. A test with a grey icon and the word **auxiliary** does not
+- **Tree:** like that of TestComplete, and the green arrow of a project runs it. The suite, its projects and, in each one, `KeywordTests` (with its folders), the name mapping, `Script`, `Stores`, `TestedApps` and `Events`. A test with a grey icon and the word **auxiliary** does not
   run by itself: others call it. With **test**, in green, it is in the plan of the project. With its name in grey and **disabled**, it is in the plan but does not run. With its name in amber and **unused**, nobody uses
   it in that project: it is not in its plan, not even disabled, and no other test or script calls it. When the mouse is over it, it says whether other projects have it. Searching `sin usar` in the tree shows only those. In red and with
   **with errors**, it has something that cannot work. With an amber triangle, something that may fail: for example, a step that calls a missing test, but is inside an `If`; inside the test it is in amber, with the reason.
@@ -186,6 +187,8 @@ their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with 
   runner (`runner open`), if there is no run in progress. If it is already open, the list says so, and on the right there is a table with its processes, updated every second: their window or the parameters with which they were opened, since
   when, and the processor, memory, threads and Windows objects that they use; the rest, when the mouse is over them. The chosen one can be brought to the front, closed as with its cross, stopped at once or restarted, which ask first, and
   its folder can be shown. It is searched by the name of the `.exe`, and there is a warning if the open one is from another folder. This cannot be known for a `.bat`.
+  A program that is added is written from the variable that the others use, from the project if it is inside or, if not, from the variable of Windows that says the most of its path (`%LocalAppData%`, `%ProgramW6432%`, or one of yours).
+  Below a fixed path that could be written so, a link changes it. `%ProgramFiles%` is not offered: it is another folder for the programs of 32 bits.
 - **Read-only:** a bar says so when the file of the suite is marked like that in its Windows properties.
 - **Menus:** **File**, **Edit**, **View**, **Run** and **Help**, which has all the shortcuts (`F1`) and the licence.
 - **Steps:** in columns, as in TestComplete: object, operation, value and, if there is room, description. Their width is changed by dragging. Instructions are in English (`If`, `While`, `SetText`…). A button above the steps turns them into sentences.
@@ -262,7 +265,7 @@ At the top, one view is changed for the other without losing the chosen object. 
 is next to the button and leads to it.
 
 **All the programs**, at the top of the inspector, adds those that are open in the computer, as the Object Browser of TestComplete; with **Without windows**, also those that show nothing. Nothing is done to a program until it is unfolded: then its windows and its controls
-are read, as those of the tested one. Choosing it says what is known of its process, and there it is brought to the front, added to `TestedApps` or ended. **Map what it has inside…**, in a control with others inside, asks which ones go to the name mapping. The other button
+are read, as those of the tested one. Choosing it says what is known of its process, and there it is brought to the front, added to `TestedApps` (Studio goes there, and the new one stands out for a moment) or ended. **Map what it has inside…**, in a control with others inside, asks which ones go to the name mapping. The other button
 of the mouse, on a row, has the same and copies its names.
 
 - **Name mapping**: the objects that the tests know, how each one is recognised and in which steps it is used. It does not need the application. **View**, next to the object of a step, leads directly to its own.

@@ -86,6 +86,23 @@ pub(super) fn show_in_folder(path: &Path) {
     let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
 }
 
+/// A message as the runner tells it; `whole`, in all the lines that it needs.
+pub(super) fn log_line(ui: &mut Ui, l: &str, whole: bool) {
+    // `15.2 Message Wait for the object`: seconds, kind and text.
+    let mut parts = l.splitn(3, ' ');
+    let (at, kind, text) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next());
+    let shade = match kind {
+        "Error" => look().bad,
+        "Warning" => look().warn,
+        "Folder" => look().text,
+        _ => look().dim,
+    };
+    let mut line = Line::default();
+    line.small(&format!("{at:>6}  "), look().faint).small(text.unwrap_or(l), shade);
+    let line = egui::Label::new(line.0);
+    ui.add(if whole { line.wrap() } else { line.truncate() }).on_hover_text(text.unwrap_or(l));
+}
+
 /// What it is doing now, and its last messages: one line each.
 fn run_log(ui: &mut Ui, s: &Status) {
     let slow = s.action_seconds > 20.0;
@@ -96,18 +113,7 @@ fn run_log(ui: &mut Ui, s: &Status) {
     ScrollArea::vertical().id_salt("run log").auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         for l in &s.recent {
-            // `15.2 Message Wait for the object`: seconds, kind and text.
-            let mut parts = l.splitn(3, ' ');
-            let (at, kind, text) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next());
-            let shade = match kind {
-                "Error" => look().bad,
-                "Warning" => look().warn,
-                "Folder" => look().text,
-                _ => look().dim,
-            };
-            let mut line = Line::default();
-            line.small(&format!("{at:>6}  "), look().faint).small(text.unwrap_or(l), shade);
-            ui.add(egui::Label::new(line.0).truncate()).on_hover_text(text.unwrap_or(l));
+            log_line(ui, l, false);
         }
     });
 }
@@ -516,7 +522,7 @@ impl Studio {
             (Some(r), None) if r.end.is_none() => (t!("Starting…").into(), look().dim),
             (_, Some(s)) => {
                 let who = if mine { String::new() } else { t!("Another run in progress · ").into() };
-                if let Some(h) = self.halted() {
+                if let Some(h) = self.halt_shown() {
                     let at = match h.stack.last() { Some(runner::Here::Step(t, _)) => t.clone(), Some(runner::Here::Line(r, n)) => tf!("{r}, line {n}"; r = r, n = n), None => String::new() };
                     (tf!("Paused at {at}"; at = at), look().warn)
                 } else {
@@ -564,8 +570,8 @@ impl Studio {
                 });
             };
             let tests = room.x * 0.32;
-            let halted = self.halted().is_some();
-            part(ui, if halted { room.x * 0.22 } else { tests }, &mut |ui| if halted { self.halt_stack(ui) } else { self.run_tests(ui, live.as_ref()) });
+            let halted = self.halt_shown().is_some();
+            part(ui, if halted { room.x * 0.27 } else { tests }, &mut |ui| if halted { self.halt_next(ui) } else { self.run_tests(ui, live.as_ref()) });
             ui.add_space(8.0);
             let Some(s) = &live else {
                 let rest = ui.available_width();
@@ -573,9 +579,16 @@ impl Studio {
             };
             // The picture takes what its height lets it, and the messages the rest.
             let picture = self.running.picture.as_ref().map(|t| (t.clone(), t.resolution_vec2()));
-            let wide = picture.as_ref().map_or(0.0, |(_, size)| (room.y * size.x / size.y.max(1.0)).min(room.x * 0.36));
+            let wide = picture.as_ref().map_or(0.0, |(_, size)| (room.y * size.x / size.y.max(1.0)).min(room.x * if halted { 0.2 } else { 0.36 }));
             let rest = ui.available_width() - wide - 14.0;
-            part(ui, rest, &mut |ui| if halted { self.halt_values(ui) } else { run_log(ui, s) });
+            if halted {
+                let done = rest * 0.36;
+                part(ui, rest - done - 14.0, &mut |ui| self.halt_values(ui));
+                ui.add_space(8.0);
+                part(ui, done, &mut |ui| self.halt_done(ui));
+            } else {
+                part(ui, rest, &mut |ui| run_log(ui, s));
+            }
             if let Some((t, _)) = &picture {
                 ui.add(egui::Image::new(t).max_size(egui::vec2(wide, room.y)).maintain_aspect_ratio(true).corner_radius(4.0));
             }

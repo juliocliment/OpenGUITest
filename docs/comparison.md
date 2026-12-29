@@ -298,7 +298,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | JUnit | ✅ | |
 | HTML | ✅ | A report of its own, and the `.htmlx` that the Jenkins plugin reads |
 | tcLogX | ✅ | |
-| MHT | ✅ | A single file, with its pictures |
+| MHT | ✅ | A single file, with its pictures. All of them, also from the menu of a log in Studio |
 | XML | ❌ | |
 | PDF | ❌ | |
 

@@ -343,6 +343,9 @@ pub struct Studio {
     whole_users: Vec<String>,
     /// The logs that are going to be deleted, while it is asked: which ones, and how many of the last ones stay.
     erasing: Option<(Node, usize)>,
+    /// A log that is being written in another format, and the folder of the last one.
+    exporting: Option<std::sync::mpsc::Receiver<(PathBuf, Result<(), String>)>>,
+    exported: Option<PathBuf>,
     /// What uses it, when it is a test.
     test_users: Option<openguitest_studio::session::TestUsers>,
     app_stopping: Option<(apps_ui::Stopping, std::sync::mpsc::Receiver<Result<(), String>>)>,
@@ -462,14 +465,30 @@ fn beside(ui: &mut Ui, text: &str, shade: Color32) -> Option<egui::Response> {
 }
 
 /// The name of the program in the title of its window, with its version.
+/// A panel below, whose edge is dragged to give it another height: from `least` to most of the room that there is.
+fn low_panel(ui: &mut Ui, name: &str, frame: Frame, height: f32, least: f32, add: impl FnOnce(&mut Ui)) {
+    let most = (ui.available_height() * 0.75).max(least);
+    egui::Panel::bottom(egui::Id::unique(name)).frame(frame).resizable(true).default_size(height.clamp(least, most)).size_range(least..=most).show(ui, |ui| {
+        // Without filling it, it would shrink to what it has inside.
+        ui.set_min_height(ui.available_height());
+        add(ui);
+    });
+}
+
 pub const TITLE: &str = concat!("OpenGUITest Studio ", env!("OPENGUITEST_VERSION"));
 
 /// Name of what is shown in the middle, and what is known of it. `least` is what has to fit beside the name, that is cut for it.
 fn heading(ui: &mut Ui, symbol: &str, shade: Color32, name: &str, modified: bool, least: &str, more: impl FnOnce(&mut Ui)) {
+    heading_of(ui, symbol, shade, (name, ""), modified, least, more);
+}
+
+/// The same, with what kind of thing it is after its name, smaller.
+fn heading_of(ui: &mut Ui, symbol: &str, shade: Color32, (name, kind): (&str, &str), modified: bool, least: &str, more: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
         ui.label(theme::symbol(symbol, 18.0, shade));
         let gap = ui.spacing().item_spacing.x;
-        let mark = if modified { width_of(ui, t!("● not saved")) + gap } else { 0.0 };
+        let sort = if kind.is_empty() { 0.0 } else { width_of(ui, kind) + gap };
+        let mark = sort + if modified { width_of(ui, t!("● not saved")) + gap } else { 0.0 };
         let taken = width_of(ui, least) + 2.0 * gap;
         // What is said beside it goes away before the name.
         let left = ui.available_width();
@@ -479,6 +498,9 @@ fn heading(ui: &mut Ui, symbol: &str, shade: Color32, name: &str, modified: bool
             ui.set_max_width(room);
             ui.add(egui::Label::new(RichText::new(name).font(FontId::new(18.0, theme::bold())).color(look().strong)).truncate()).on_hover_text(name);
         });
+        if !kind.is_empty() && marked {
+            ui.label(RichText::new(kind).small().color(look().dim));
+        }
         if modified && marked {
             ui.label(RichText::new(t!("● not saved")).small().color(look().accent));
         }
@@ -517,7 +539,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, whole_users: vec![], erasing: None, test_users: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, whole_users: vec![], erasing: None, exporting: None, exported: None, test_users: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -1107,6 +1129,7 @@ impl Studio {
         self.watch_settings();
         self.follow_disk(&ctx);
         self.follow_updates(&ctx);
+        self.follow_export(&ctx);
         self.follow_zoom(&ctx);
         if look().dark == self.is_light() {
             theme::paint(&ctx, self.is_light());
@@ -1137,13 +1160,15 @@ impl Studio {
             self.drawer(ui, Drawer::Projects, true);
         }
         if self.running.shown {
-            egui::Panel::bottom("run").frame(margin(12, 8).fill(look().panel)).default_size(220.0).size_range(130.0..=700.0).show(ui, |ui| self.run_panel(ui));
+            // Stopped there is more to see: it has its own height, nearly half of the window.
+            let (name, height, least) = if self.halt_shown().is_some() { ("run stopped", (ui.available_height() * 0.45).clamp(260.0, 560.0), 180.0) } else { ("run", 220.0, 130.0) };
+            low_panel(ui, name, margin(12, 8).fill(look().panel), height, least, |ui| self.run_panel(ui));
         }
         if suite && self.searching.shown {
-            egui::Panel::bottom("search").frame(margin(12, 8).fill(look().panel)).default_size(260.0).size_range(120.0..=700.0).show(ui, |ui| self.search_panel(ui));
+            low_panel(ui, "search", margin(12, 8).fill(look().panel), 260.0, 120.0, |ui| self.search_panel(ui));
         }
         if suite && self.health.shown {
-            egui::Panel::bottom("health").frame(margin(12, 8).fill(look().panel)).default_size(260.0).size_range(120.0..=700.0).show(ui, |ui| self.health_panel(ui));
+            low_panel(ui, "health", margin(12, 8).fill(look().panel), 260.0, 120.0, |ui| self.health_panel(ui));
         }
         // The other parts have everything in the middle.
         // Going to a step shows the steps.
@@ -1471,7 +1496,10 @@ impl Studio {
                 let done = theme::row(ui, Row { depth: r.depth, fold: r.fold, selected, mark: r.mark, icon: r.icon, line: r.line, right: r.right, tag: r.tag, ..Default::default() });
                 let node = r.node.clone();
                 done.response.context_menu(|ui| action = action.take().or(self.node_menu(ui, &node)));
-                if self.new_button(ui, &node, done.response.rect) {
+                let button = self.row_buttons(ui, &node, done.response.rect);
+                if let Some(change) = button {
+                    action = Some((node, change));
+                } else if self.new_button(ui, &node, done.response.rect) {
                     action = Some((node, lists_ui::Change::New));
                 } else if done.fold_clicked {
                     fold = Some(r.node);
@@ -2625,6 +2653,12 @@ impl Studio {
             "existing" => self.change_list(&Node::Suite, lists_ui::Change::Existing),
             "existing item" => self.change_list(&Node::Project(2), lists_ui::Change::Existing),
             "options" => self.open_options(0),
+            "apps" => {
+                let found = self.projects().iter().enumerate().find_map(|(p, x)| Some((p, x.extras.iter().find(|e| e.kind == suite::ExtraKind::Apps)?.path.clone())));
+                if let Some((p, list)) = found {
+                    self.show_added_program(p, &list);
+                }
+            }
             "projects" | "operations" | "values" => {
                 // Put away, and unfolded over the rest.
                 (self.recent.no_projects, self.recent.no_palette, self.recent.no_values) = (true, true, true);

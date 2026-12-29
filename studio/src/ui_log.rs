@@ -267,6 +267,43 @@ impl Studio {
         }
     }
 
+    /// Asks where, and writes a log in another format. It may have many pictures: meanwhile Studio goes on.
+    pub(super) fn ask_to_export(&mut self, run: &Path, kind: &'static str) {
+        let Some(past) = self.past.iter().find(|p| p.folder == run).cloned() else { return };
+        let name = openguitest_studio::export::KINDS.iter().find(|k| k.0 == kind).map_or(kind, |k| t!(k.1));
+        let folder = self.exported.clone().or_else(|| std::env::var_os("USERPROFILE").map(|h| Path::new(&h).join("Documents")).filter(|f| f.is_dir()));
+        if let Some(file) = files::choose_new(t!("Export the log"), (name, kind), &openguitest_studio::export::name(&past, kind), folder.as_deref()) {
+            self.exported = file.parent().map(Into::into);
+            self.export(past, file);
+        }
+    }
+
+    pub(super) fn export(&mut self, past: openguitest_studio::log::Past, file: PathBuf) {
+        let ((send, receive), folder) = (std::sync::mpsc::channel(), self.session.settings.runner_folder());
+        self.message = Some((true, tf!("Exporting to {}…", file.display())));
+        std::thread::spawn(move || {
+            let done = openguitest_studio::export::export(&folder, &past, &file);
+            let _ = send.send((file, done));
+        });
+        self.exporting = Some(receive);
+    }
+
+    /// Every frame: what has been written is said.
+    pub(super) fn follow_export(&mut self, ctx: &egui::Context) {
+        let Some(done) = &self.exporting else { return };
+        match done.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
+            got => {
+                self.exporting = None;
+                self.message = Some(match got {
+                    Ok((file, Ok(()))) => (true, tf!("Exported to {}", file.display())),
+                    Ok((_, Err(e))) => (false, tf!("The log could not be exported: {e}"; e = e)),
+                    Err(_) => (false, t!("The log could not be exported").into()),
+                });
+            }
+        }
+    }
+
     /// Before deleting logs: which ones.
     pub(super) fn erase_window(&mut self, ctx: &egui::Context) {
         let Some((node, mut keep)) = self.erasing.take() else { return };
@@ -374,7 +411,7 @@ impl Studio {
             let frame = |x: i8, y: i8| Frame::new().inner_margin(Margin::symmetric(x, y));
             egui::Panel::left("log tests").frame(frame(0, 0)).default_size(270.0).size_range(160.0..=700.0).show(ui, |ui| log_tests(ui, &mut v));
             if v.line.is_some() {
-                egui::Panel::bottom("log detail").frame(Frame::new().inner_margin(Margin { left: 8, right: 0, top: 6, bottom: 0 })).default_size(270.0).size_range(90.0..=700.0).show(ui, |ui| log_detail(ui, &mut v, &mut go, &mut accept));
+                low_panel(ui, "log detail", Frame::new().inner_margin(Margin { left: 8, right: 0, top: 6, bottom: 0 }), 270.0, 90.0, |ui| log_detail(ui, &mut v, &mut go, &mut accept));
             }
             egui::CentralPanel::no_frame().frame(frame(8, 0)).show(ui, |ui| {
                 log_filters(ui, &mut v);

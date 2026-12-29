@@ -2727,10 +2727,16 @@ pub fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value> {
     let folder = expanded(&app.folder);
     let exe = folder.join(expanded(&app.file));
     let parameters = expanded(&app.parameters).to_string_lossy().into_owned();
-    if let Some(variable) = exe.to_string_lossy().split('%').nth(1).filter(|_| !exe.exists()) {
-        return fail(format!("{} cannot be opened: the environment variable {variable} is not defined", exe.display()));
-    }
     let own = expanded(&app.work);
+    // Said before anything else: what Windows says of such a path does not help.
+    let lacks = |path: &Path, what: String| crate::settings::undefined(&path.to_string_lossy(), &what).filter(|_| !path.exists());
+    if let Some(e) = lacks(&exe, format!("{} cannot be opened, its path is {}", app.name, exe.display())).or_else(|| lacks(&own, format!("{} cannot be opened, its working folder is {}", app.name, own.display()))) {
+        return fail(e);
+    }
+    // They may be for the program, that is opened all the same.
+    if let Some(e) = crate::settings::undefined(&parameters, &format!("{} is opened with the parameters {parameters}", app.name)) {
+        rt.note(Level::Warning, e, "");
+    }
     let work = if own.as_os_str().is_empty() { folder } else { own };
     finish(rt);
     let process = process::name_of(&exe.to_string_lossy()).to_string();

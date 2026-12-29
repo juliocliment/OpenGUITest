@@ -41,7 +41,7 @@ pub(in super::super) struct Recording {
     away: bool,
 }
 
-/// What has just been recorded or added. It is forgotten in a few seconds, or when something changes.
+/// What has just been recorded or added: steps of a test, or programs of a list, by their position. It is forgotten in a few seconds, or when something changes.
 pub(super) struct Fresh {
     test: PathBuf,
     steps: Vec<Vec<usize>>,
@@ -186,6 +186,11 @@ impl Studio {
     /// Steps that have just been added: for a moment, so that it is seen where they are.
     pub(in super::super) fn stand_out(&mut self, file: &Path, steps: Vec<Vec<usize>>) {
         self.inspecting.fresh = Some(Fresh { test: file.into(), steps, version: self.session.version, lasts: 3.0, since: None });
+    }
+
+    /// Whether what stands out has not been painted yet: only then it is brought into view.
+    pub(in super::super) fn not_seen_yet(&self) -> bool {
+        self.inspecting.fresh.as_ref().is_some_and(|f| f.since.is_none())
     }
 
     /// The steps that have just been recorded or added while they stand out, and how much: they fade at the end.

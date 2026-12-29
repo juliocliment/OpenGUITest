@@ -198,7 +198,21 @@ fn programs_of_the_project_are_opened() {
         Err(Flow::Error(m)) => m,
         _ => String::new(),
     };
-    assert!(failed("none").contains("NoSuchVariable") && failed("gone").contains("does not exist"));
+    let none = failed("none");
+    assert!(none.starts_with("The environment variable %NoSuchVariable% is not defined on this computer: none cannot be opened, its path is %NoSuchVariable%\\x.exe."), "{none}");
+    // Also that of the working folder; one in the parameters is only a warning.
+    let with = |parameters: &str, work: &str| crate::project::TestedApp { parameters: parameters.into(), work: work.into(), ..app("other", format!("{}\\a b\\", folder.display()), "make.bat") };
+    rt.project.apps.extend([with("", "%NoSuchFolder%\\w"), crate::project::TestedApp { name: "warned".into(), ..with("%NoSuchParameter%", "") }]);
+    let failed = |name: &str| match crate::app::run_tested_app(&rt, name) {
+        Err(Flow::Error(m)) => m,
+        _ => String::new(),
+    };
+    assert!(failed("other").contains("%NoSuchFolder% is not defined"), "{}", failed("other"));
+    rt.log.start("P", "T");
+    crate::app::run_tested_app(&rt, "warned").unwrap();
+    let warned = rt.log.results.borrow().iter().flat_map(|t| &t.entries).filter(|e| e.level == Level::Warning && e.text.contains("%NoSuchParameter% is not defined")).count();
+    assert_eq!(warned, 1);
+    assert!(failed("gone").contains("does not exist"));
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -2482,7 +2496,11 @@ fn a_group_has_its_longest_time() {
 
 #[test]
 fn a_page_goes_in_a_single_file() {
-    let all = crate::report::web_archive(&[("index.htm".into(), b"<html>".to_vec()), ("pictures/a b.png".into(), vec![0; 100])]);
-    assert!(all.starts_with("From: ") && all.contains("Content-Location: http://localhost/index.htm\r\n\r\nPGh0bWw+\r\n") && all.contains("Content-Type: image/png") && all.contains("/pictures/a%20b.png"));
+    let page = r##"<a href="#t0">x</a><a href="pictures/a%20b.png"><img src="pictures/a%20b.png"></a><a href="b.txt">b</a>"##;
+    let all = crate::report::web_archive(&[("index.htm".into(), page.into()), ("pictures/a b.png".into(), vec![0; 100]), ("b.txt".into(), b"b".to_vec())]);
+    // With an address, the links of the page would go there and not to its other parts.
+    assert!(all.starts_with("From: ") && !all.contains("Content-Location") && all.contains("Content-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <part1@openguitest>\r\n\r\nAAAA"), "{all}");
+    let wanted = r##"<a href="#t0">x</a><span class="zoom" tabindex="0"><img src="cid:part1@openguitest"></span><a href="cid:part2@openguitest">b</a>"##;
+    assert!(all.replace("\r\n", "").contains(&crate::steps::base64(wanted.as_bytes())), "{all}");
     assert!(all.trim_end().ends_with("--") && all.lines().all(|l| l.len() <= 100));
 }

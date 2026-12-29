@@ -488,7 +488,7 @@ pub fn put_variable(all: &mut HashMap<String, Value>, name: &str, text: &str) ->
 fn data(from: &keyword::Data, own: &Path) -> Value {
     let mut from = from.clone();
     let file = crate::settings::expanded(&from.file);
-    if !from.file.is_empty() && !file.is_absolute() {
+    if !from.file.is_empty() && !file.is_absolute() && !from.file.starts_with('%') {
         from.file = own.with_file_name("").join(file).components().collect::<std::path::PathBuf>().display().to_string();
     }
     Value::obj(crate::data::DataVariable::new(from))
