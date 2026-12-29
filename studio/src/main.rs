@@ -8,6 +8,7 @@ extern crate openguitest_formats;
 mod files;
 mod graphics;
 mod theme;
+mod plain;
 mod ui;
 
 use eframe::egui::ViewportBuilder;
@@ -35,7 +36,11 @@ fn main() {
     let step = args.next().and_then(|n| n.parse().ok());
     // For the captures of `tools\window.ps1`: it does not take the focus from anyone.
     let background = std::env::var_os("OPENGUITEST_STUDIO_BACKGROUND").is_some();
-    let recent = Recent::load(Settings::file().unwrap_or_default(), order, !background);
+    let mut recent = Recent::load(Settings::file().unwrap_or_default(), order, !background);
+    if background {
+        // Nor asks anything outside.
+        recent.checked = Some(openguitest_studio::updates::today());
+    }
     recent.speak();
     let graphics = settings.graphics.clone();
     let options = eframe::NativeOptions {

@@ -198,6 +198,13 @@ impl Studio {
         self.note_tabs();
     }
 
+    /// What is being seen goes on having its tab when the log of a run is opened. The one of another run gives its place to it.
+    pub(super) fn keep_tab(&mut self) {
+        if !matches!(self.chosen, Some(Chosen::Log(_))) && let Some(i) = self.current_tab() {
+            self.tabs.list[i].fixed = true;
+        }
+    }
+
     fn tab_look(&self) -> Option<(String, String, &'static str)> {
         let project = |p: &usize| self.session.suite.as_ref()?.projects.get(*p);
         let (name, icon) = match self.chosen.as_ref()? {

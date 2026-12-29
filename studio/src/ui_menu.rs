@@ -8,6 +8,7 @@ use openguitest_studio::runner::Scope;
 /// What a menu asks for.
 pub(super) enum Do {
     News,
+    Updates,
     Drawer(Drawer),
     Description,
     ChooseSuite,
@@ -65,6 +66,7 @@ pub(super) enum Help {
     Keys,
     License,
     About,
+    Updates,
 }
 
 #[derive(Default)]
@@ -157,7 +159,6 @@ impl Studio {
             ui.menu_button(t!("View"), |ui| self.view_menu(ui, &mut done));
             ui.menu_button(t!("Run¦button"), |ui| self.runs_menu(ui, &mut done));
             ui.menu_button(t!("Help"), |ui| self.help_menu(ui, &mut done));
-            self.update_notice(ui);
         });
         self.menus.bar = Some(r.response.rect);
         if let Some(d) = done {
@@ -372,6 +373,9 @@ impl Studio {
         if entry(ui, icon::LIST, t!("What is new"), "", true) {
             *done = Some(Do::News);
         }
+        if entry(ui, icon::DOWNLOAD, t!("Check for updates"), "", true) {
+            *done = Some(Do::Updates);
+        }
         ui.separator();
         if entry(ui, icon::PAGE, t!("Licence"), "", true) {
             *done = Some(Do::Help(Help::License));
@@ -385,6 +389,7 @@ impl Studio {
         match what {
             Do::ChooseSuite => self.choose_suite(),
             Do::Everything => self.open_finder(),
+            Do::Updates => self.look_for_updates(ctx),
             Do::NewSuite => self.ask_for_new_suite(),
             Do::Open(path) => self.request(Next::Open(path)),
             Do::Save => self.save = true,
@@ -482,6 +487,9 @@ impl Studio {
 
     pub(super) fn help_window(&mut self, ctx: &egui::Context) {
         let Some(help) = self.menus.help else { return };
+        if help == Help::Updates {
+            return self.updates_window(ctx);
+        }
         if help == Help::About {
             return self.about_window(ctx);
         }

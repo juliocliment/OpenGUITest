@@ -64,6 +64,8 @@ struct Item {
     /// It is a project, or the suite.
     whole: bool,
     suite: bool,
+    /// Of the plan: it is told as a project, but inside of one.
+    group: bool,
     status: u8,
     children: Vec<String>,
 }
@@ -90,11 +92,13 @@ fn items(folder: &Path) -> Option<(HashMap<String, Item>, Vec<String>)> {
         let (moniker, key, test) = (value(n, "moniker").to_string(), value(n, "projectkey"), value(n, "test"));
         let item = Item {
             name: value(n, "name").into(), owner: value(n, "ownermoniker").into(), file: value(n, "filename").into(), status: value(n, "status").parse().unwrap_or(0),
-            whole: test == key || key.trim_matches(['{', '}', '-', '0']).is_empty(), suite: key.trim_matches(['{', '}', '-', '0']).is_empty(), children: children.into_iter().map(|c| c.1).collect(),
+            whole: test == key || key.trim_matches(['{', '}', '-', '0']).is_empty(), suite: key.trim_matches(['{', '}', '-', '0']).is_empty(), children: children.into_iter().map(|c| c.1).collect(), group: false,
         };
         order.push(moniker.clone());
         all.insert(moniker, item);
     }
+    let groups: Vec<String> = all.iter().filter(|(_, i)| i.whole && !i.suite && all.get(&i.owner).is_some_and(|o| !o.suite)).map(|(m, _)| m.clone()).collect();
+    groups.iter().for_each(|g| all.get_mut(g).unwrap().group = true);
     let roots = order.into_iter().filter(|m| !all.contains_key(&all[m].owner)).collect();
     Some((all, roots))
 }
@@ -117,11 +121,11 @@ fn left(folder: &Path) -> Vec<(String, String)> {
 /// What is under something of the tree, down to the tests.
 fn walk<'a>(all: &'a HashMap<String, Item>, at: &str, project: Option<&'a str>, group: &str, out: &mut Vec<(Option<&'a str>, String, &'a Item)>) {
     let Some(i) = all.get(at) else { return };
-    let project = if i.whole && !i.suite { Some(i.name.as_str()) } else { project };
+    let project = if i.whole && !i.suite && !i.group { Some(i.name.as_str()) } else { project };
     if i.children.is_empty() {
         out.push((project, format!("{group}{}", plain(&i.name)), i));
     }
-    let group = if i.whole || i.children.is_empty() { String::new() } else { format!("{group}{} / ", plain(&i.name)) };
+    let group = if i.whole && !i.group || i.children.is_empty() { String::new() } else { format!("{group}{} / ", plain(&i.name)) };
     i.children.iter().for_each(|c| walk(all, c, project, &group, out));
 }
 
@@ -168,7 +172,7 @@ pub fn past(folder: &Path) -> Option<Past> {
     let ended = if stop > start { crate::log::local(stop) } else { folder.join(RESULTS).metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH) };
     Some(Past {
         folder: folder.into(), suite: opened, started: moment(start), projects, ended, tests: tests.len() + skipped, failed: tests.iter().filter(|t| t.2.status == 2).count(),
-        skipped, seconds: ((stop - start) * 86400.0).max(0.0), testcomplete: true, project, status: value(root, "status").parse().unwrap_or(0),
+        skipped, seconds: ((stop - start) * 86400.0).max(0.0), testcomplete: true, version: None, project, status: value(root, "status").parse().unwrap_or(0),
     })
 }
 
@@ -371,7 +375,7 @@ mod tests {
         write("Description.tcLog", prp(&[("start time", "46381,5"), ("stop time", "46381.501")]));
         let item = |i: usize, moniker: &str, owner: &str, name: &str, test: &str, key: &str, status: &str, children: &[(&str, &str)]| node(&format!("item {i}"), prp(&[("moniker", moniker), ("ownermoniker", owner), ("filename", moniker), ("name", name), ("test", test), ("projectkey", key), ("status", status)]) + &node("children", prp(children)));
         write("RootLogData.dat", [
-            item(0, "s", "", "S", "k", "{00000000-0000}", "2", &[("child 1", "p"), ("child 0", "o")]), item(1, "p", "s", "P", "p", "p", "2", &[("child 0", "g")]), item(2, "g", "p", "Group", "x", "p", "2", &[("child 0", "t")]),
+            item(0, "s", "", "S", "k", "{00000000-0000}", "2", &[("child 1", "p"), ("child 0", "o")]), item(1, "p", "s", "P", "p", "p", "2", &[("child 0", "g")]), item(2, "g", "p", "Group", "p", "p", "2", &[("child 0", "t")]),
             item(3, "t", "g", "Test [KeywordTests - T]", "KDT", "p", "2", &[]), item(4, "o", "s", "O", "o", "o", "0", &[("child 0", "u")]), item(5, "u", "o", "Open", "U", "o", "0", &[]),
         ].concat());
         let row = |details: &str| node("row0", prp(&[("details", details), ("start time", "46381.5001"), ("end time", "46381.5002")]));
@@ -386,6 +390,10 @@ mod tests {
         let p = Past::read(&dir).unwrap();
         assert_eq!((p.suite.as_str(), p.when().as_str(), p.finished().as_str(), p.tests, p.failed, p.skipped, p.testcomplete), ("S & T", "25/12/2026 12:00:00", "25/12/2026 12:01:26", 3, 1, 1, true));
         assert_eq!((p.projects.join(" "), p.seconds.round()), ("O P".into(), 86.0));
+        // The group says the same key as its project, and it is not one.
+        assert_eq!(p.version, None);
+        std::fs::write(dir.join(crate::log::RESULTS), r#"<testsuite name="S &amp; T" runner="0.3.0">"#).unwrap();
+        assert!(Past::read(&dir).is_some_and(|p| !p.testcomplete && p.version.as_deref() == Some("0.3.0")));
         let all = read(&dir).unwrap();
         assert_eq!(all.iter().map(|t| (t.project.as_str(), t.name.as_str(), t.skipped)).collect::<Vec<_>>(), [("O", "Open", false), ("P", "Group / Test", false), ("P", "Late", true)]);
         assert_eq!(all[0].log[0].text, "X.Click\n\nObject:");

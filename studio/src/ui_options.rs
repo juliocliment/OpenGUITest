@@ -71,7 +71,8 @@ const PAGES: [Page; 7] = [
         own("open", n!("Open at the start"), n!("A suite or a project."), "", How::Suite(n!("The last thing that was open"))),
         own("invisibles", n!("Show the spaces and line breaks of the scripts"), "", "no", How::Yes),
         own("program", n!("Program that the inspector looks at"), n!("Hardly ever needed: it is the one that TestedApps opens and is in the name mapping."), "", How::Text(n!("That of TestedApps"))),
-        own("updates", n!("Say when there is a later version"), n!("When Studio is opened, once a day at most, it asks GitHub. Nothing is said of this computer or of the suites, and nothing is downloaded."), "no", How::Yes),
+        own("updates", n!("Say when there is a later version"), n!("When Studio is opened, once a day at most, it asks GitHub. Nothing is said of this computer or of the suites, and nothing is downloaded."), "yes", How::Yes),
+        own("update_window", n!("Show what is new in a later version when Studio is opened"), n!("If not, it is only said at the bottom of the window."), "yes", How::Yes),
     ] },
     Page { icon: icon::PLAY, name: n!("Run¦noun"), about: n!("They count when running from here and from the console."), list: &[
         run("Run", "settings", n!("Pauses and windows in the way"), n!("With what each project says, it acts as TestComplete. With what the runner says there are no pauses and no window is closed."), "project",

@@ -14,8 +14,8 @@ const MOST: usize = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Answer {
-    /// The last one, whether it is later or not.
-    Version(String),
+    /// The last one, whether it is later or not, and what its page says of it.
+    Version(String, String),
     /// Nothing has been published, or not for everybody.
     Nothing,
     Failed(String),
@@ -48,12 +48,17 @@ pub fn is_of_develop(version: &str) -> bool {
     version.contains('-')
 }
 
+/// Today, as it is written down when it has been asked.
+pub fn today() -> String {
+    crate::log::date(std::time::SystemTime::now()).chars().take(10).collect()
+}
+
 /// Page of a version.
 pub fn page(version: &str) -> String {
     format!("https://github.com/{REPOSITORY}/releases/tag/v{version}")
 }
 
-/// The last release or, for who has one of develop, the last of all. It waits for the network: never in the thread of the window.
+/// The last release or, for who has one of develop, the last of develop. It waits for the network: never in the thread of the window.
 pub fn ask(develop: bool) -> Answer {
     last_of(REPOSITORY, develop)
 }
@@ -72,17 +77,21 @@ fn version_of(release: &serde_json::Value) -> Option<String> {
     release["tag_name"].as_str().map(|t| t.trim_start_matches('v').to_string()).filter(|t| parts(t).is_some())
 }
 
+fn notes_of(release: &serde_json::Value) -> String {
+    release["body"].as_str().unwrap_or("").into()
+}
+
 fn read(body: &[u8]) -> Answer {
-    match serde_json::from_slice(body).ok().and_then(|v| version_of(&v)) {
-        Some(t) => Answer::Version(t),
+    match serde_json::from_slice(body).ok().and_then(|v| Some((version_of(&v)?, notes_of(&v)))) {
+        Some((v, notes)) => Answer::Version(v, notes),
         None => Answer::Failed(t!("the answer is not understood").into()),
     }
 }
 
-/// The latest one by its numbers: they may have been published in another order.
+/// The latest one of develop by its numbers: they may have been published in another order.
 fn read_all(body: &[u8]) -> Answer {
     match serde_json::from_slice::<Vec<serde_json::Value>>(body) {
-        Ok(all) => all.iter().filter_map(version_of).max_by_key(|v| parts(v)).map_or(Answer::Nothing, Answer::Version),
+        Ok(all) => all.iter().filter_map(|r| Some((version_of(r)?, r))).filter(|(v, _)| is_of_develop(v)).max_by_key(|(v, _)| parts(v)).map_or(Answer::Nothing, |(v, r)| Answer::Version(v, notes_of(r))),
         Err(_) => Answer::Failed(t!("the answer is not understood").into()),
     }
 }
@@ -158,16 +167,20 @@ mod tests {
         // Nobody knows which one goes first.
         assert!(!is_later("0.1.3-dev.b", "0.1.3-dev.a") && !is_later("0.1.3-dev.a", "0.1.3-dev.b"));
         assert!(!is_later("0.9.0-dev.a/b", "0.1.0") && !is_later("0.9.0-dev.", "0.1.0") && !is_later("0.9.0-dev.x.a", "0.1.0") && !is_later("0.9.0-dev.1.a.b", "0.1.0"));
-        let all = br#"[{"tag_name":"v0.1.2-dev.a"},{"tag_name":"v0.1.10-dev.b"},{"tag_name":"v0.1.0"},{"tag_name":"other"}]"#;
-        assert_eq!(read_all(all), Answer::Version("0.1.10-dev.b".into()));
-        assert_eq!(read_all(br#"[{"tag_name":"v0.1.10-dev.b"},{"tag_name":"v0.2.0"}]"#), Answer::Version("0.2.0".into()));
+        let all = br#"[{"tag_name":"v0.1.2-dev.a","body":"old"},{"tag_name":"v0.1.10-dev.b","body":"- one\n- two"},{"tag_name":"v0.1.0"},{"tag_name":"other"}]"#;
+        assert_eq!(read_all(all), Answer::Version("0.1.10-dev.b".into(), "- one\n- two".into()));
+        // A release is not for who has one of develop, although it is later.
+        assert_eq!(read_all(br#"[{"tag_name":"v0.1.10-dev.b"},{"tag_name":"v0.2.0"}]"#), Answer::Version("0.1.10-dev.b".into(), String::new()));
+        assert_eq!(read_all(br#"[{"tag_name":"v0.2.0"}]"#), Answer::Nothing);
         assert_eq!(read_all(b"[]"), Answer::Nothing);
         assert!(matches!(read_all(b"{}"), Answer::Failed(_)));
     }
 
     #[test]
     fn the_answer_is_only_a_version() {
-        assert_eq!(read(br#"{"tag_name":"v0.2.0","html_url":"x"}"#), Answer::Version("0.2.0".into()));
+        assert_eq!(read(br#"{"tag_name":"v0.2.0","html_url":"x","body":"New"}"#), Answer::Version("0.2.0".into(), "New".into()));
+        // Without notes, or with something else in their place.
+        assert_eq!(read(br#"{"tag_name":"v0.2.0","body":null}"#), Answer::Version("0.2.0".into(), String::new()));
         for bad in [&br#"{"tag_name":"v2 <b>"}"#[..], b"{}", b"", b"<html>"] {
             assert!(matches!(read(bad), Answer::Failed(_)));
         }
@@ -177,8 +190,9 @@ mod tests {
     #[test]
     #[ignore = "asks to GitHub"]
     fn github_answers() {
-        assert!(matches!(last_of("rust-lang/rust", false), Answer::Version(v) if is_later(&v, "1.80.0")));
-        assert!(matches!(last_of("rust-lang/rust", true), Answer::Version(v) if is_later(&v, "1.80.0")));
+        assert!(matches!(last_of("rust-lang/rust", false), Answer::Version(v, _) if is_later(&v, "1.80.0")));
+        assert!(matches!(last_of(REPOSITORY, true), Answer::Version(v, _) if is_of_develop(&v) && is_later(&v, "0.2.0")));
+        assert!(matches!(last_of(REPOSITORY, false), Answer::Version(v, _) if !is_of_develop(&v) && !is_later("0.2.0", &v)));
         assert_eq!(last_of("rust-lang/there-is-no-such-project", false), Answer::Nothing);
         assert!(matches!(get("no-such-host.invalid", "/"), Err(12007)));
     }

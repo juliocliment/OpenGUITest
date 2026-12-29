@@ -143,7 +143,7 @@ fn general(ui: &mut Ui, v: &mut LogView) {
             let mut projects: Vec<&str> = Vec::new();
             v.tests.iter().for_each(|t| if !projects.contains(&t.project.as_str()) { projects.push(&t.project) });
             let begun = p.started.as_ref().map(|s| s.text());
-            let all = [("Suite", p.suite.clone()), (t!("Made with"), if p.testcomplete { "TestComplete" } else { "OpenGUITest Runner" }.into()), (t!("Projects"), projects.join(", ")), (t!("Began"), begun.unwrap_or_else(|| t!("not known").into())), (t!("Ended"), p.finished()), (t!("Folder"), p.folder.display().to_string())];
+            let all = [("Suite", p.suite.clone()), (t!("Made with"), match &p.version { _ if p.testcomplete => "TestComplete".into(), Some(v) => format!("OpenGUITest Runner {v}"), None => "OpenGUITest Runner".into() }), (t!("Projects"), projects.join(", ")), (t!("Began"), begun.unwrap_or_else(|| t!("not known").into())), (t!("Ended"), p.finished()), (t!("Folder"), p.folder.display().to_string())];
             egui::Grid::new(t!("general log")).num_columns(2).spacing(vec2(18.0, 5.0)).show(ui, |ui| {
                 for (name, value) in all {
                     ui.label(RichText::new(format!("          {name}")).color(look().dim));

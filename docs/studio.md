@@ -137,7 +137,7 @@ expected comes from a variable or from code, or if the step has already changed.
 ### Log
 
 **Logs of the suite**, below it in the tree, has the runs made with Studio, with `runner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
-kept in its `Log` folder; below are those of the suite, which are in its own. When a run ends, **See the log** opens it. Those from elsewhere are opened with **Run** → **Open a log…**, choosing
+kept in its `Log` folder; below are those of the suite, which are in its own. When a run made from Studio ends, its log opens by itself, and what was being seen keeps its tab; **See the log**, in the panel of the run, goes back to it. Those from elsewhere are opened with **Run** → **Open a log…**, choosing
 their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with `Del`, and that of the list or of a project, all of them but the last ones. They go to the Recycle Bin, and out of the list that TestComplete shows. There are two views, changed at the bottom:
 
 - **Summary**: how many tests went well, with warnings, with errors or did not run, and the table of those that ran, with their errors below. The percentages refer to those. The check boxes above leave only some of them, or show
@@ -303,12 +303,12 @@ They are all in one window, **Settings**, by sections and with a search box. Eac
 - What is said when opening it (`OpenGUITestStudio.exe --theme=light --pictures=errors`) goes first, only counts that time, and cannot be changed in the window.
 
 The window is drawn with OpenGL and, where there is none, as in some virtual machines, with DirectX 12, which Windows can also do without a graphics card. It can be chosen with `graphics`: `opengl`, `directx` or `software` (DirectX without
-a card). With an NVIDIA card, the notice of its overlay (`Alt+Z`) may appear when Studio is opened: it belongs to the NVIDIA application, and is turned off there.
+a card). Without a card it is the processor that draws, so with a very big window, as in a 4K screen, it goes less smoothly: when there is a card, `auto` is better. With an NVIDIA card, the notice of its overlay (`Alt+Z`) may appear when Studio is opened: it belongs to the NVIDIA application, and is turned off there.
 
 ## New versions
 
-**Help** → **About OpenGUITest Studio** has **Check for updates**, which asks GitHub for the last published version. A release only looks for later releases; a version of `develop` (its number has `-dev`) also looks for later ones of `develop`, that are published as pre-releases. With **Settings** → **Editor** → **Say when there is a later version**, off by default, it is also asked
-when Studio is opened, once a day at most, and a later version is announced at the right of the menus. The link opens its page: nothing is downloaded or installed, and nothing is said of the computer or of the suites.
+When Studio is opened, once a day at most, it asks GitHub whether there is a later version, and says it at the bottom, on the right, and in a window with what is new in it, that has **Do not show it again** (`update_window=no`). The link opens its page, with what is new and its zip: nothing is downloaded or installed, and nothing is said of the computer or of the suites.
+A release only looks for later releases, and a version of `develop` (its number has `-dev`) only for later ones of `develop`, that are published as pre-releases. **Settings** → **Editor** → **Say when there is a later version** turns it off (`updates=no`), and **Help** → **Check for updates** asks at any time: when there is one, a window shows this version, the new one, what is new in it and its page. It is also in **About OpenGUITest Studio**.
 The runner never asks.
 
 ## Limitations

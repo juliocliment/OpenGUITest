@@ -1522,7 +1522,12 @@ exit 0"#);
     let own = std::process::id().to_string();
     let at = n.to_string();
     assert_eq!(options(&s), ["--project", "P", "--exact", "Group / First", "--attach", &own, "--from", &at, "--formats", "tclog,html,junit"]);
+    // Its log opens by itself, and the test goes on having its tab.
+    let logs = |s: &Screen| s.app.tabs_for_tests().iter().filter(|t| t.starts_with(['*', '~']) && t.contains('/')).count();
+    assert!(matches!(&s.app.chosen, Some(Chosen::Log(f)) if f.join("options.txt").is_file()) && s.app.tabs_for_tests().iter().any(|t| t == "First") && logs(&s) == 1, "{:?}", s.app.tabs_for_tests());
     std::thread::sleep(std::time::Duration::from_millis(1100));
+    s.app.go_to("First", None);
+    s.frame(vec![]);
     // Only the first two, that fill it themselves.
     (s.app.step, s.app.anchor) = (Some(vec![1]), Some(0));
     s.click("Ejecutar");
@@ -1531,6 +1536,8 @@ exit 0"#);
     assert_eq!(s.app.message, None);
     wait_for(&mut s, "2 pasos de First, desde el 1: todo correcto");
     assert_eq!(options(&s)[4..10], ["--attach".to_string(), own, "--from".into(), "0".into(), "--to".into(), "1".into()]);
+    // That of the new run takes the place of the other one.
+    assert!(matches!(s.app.chosen, Some(Chosen::Log(_))) && logs(&s) == 1, "{:?}", s.app.tabs_for_tests());
 }
 
 #[test]
@@ -1787,6 +1794,8 @@ fn it_does_not_run_when_there_is_another_run() {
     assert!(s.sees("Otra ejecución en marcha · Another"));
     let folder = std::fs::read_dir(s.dir.join("results")).unwrap().next().unwrap().unwrap().path();
     assert!(!folder.join("touched.txt").exists());
+    // There is no log of it to open.
+    assert!(!matches!(s.app.chosen, Some(Chosen::Log(_))));
 }
 
 #[test]
@@ -5236,7 +5245,8 @@ fn all_the_settings_are_in_a_window() {
     s.click("Claros");
     s.frame(vec![]);
     assert!(s.app.is_light() && s.app.recent.phrases);
-    assert_eq!(read(&own), "; mine\r\n[Editor]\r\nsteps=sentences\r\ntheme=light\r\n");
+    // Besides the day when the later versions were asked for.
+    assert_eq!(read(&own), format!("; mine\r\n[Editor]\r\nsteps=sentences\r\ntheme=light\r\n\r\n[State]\r\nchecked={}\r\n", openguitest_studio::updates::today()));
     s.click("Valores siempre a la vista");
     s.frame(vec![]);
     assert!(s.app.recent.no_values && read(&own).contains("values=no"));
@@ -5303,7 +5313,7 @@ fn the_size_of_everything_is_remembered() {
     assert_eq!((s.ctx.zoom_factor(), s.app.recent.zoom), (1.0, None));
 }
 
-/// Once a day and only when it is chosen; by hand, always.
+/// Once a day, unless it is chosen not to; by hand, always.
 #[test]
 fn a_later_version_is_said() {
     use openguitest_studio::updates::Answer;
@@ -5328,15 +5338,18 @@ fn a_later_version_is_said() {
     s.frame(vec![]);
     s.click("Buscar actualizaciones");
     wait(&mut s, "Todavía no hay ninguna versión publicada");
-    s.app.updates.ask = |_| Answer::Version("0.1.0".into());
+    s.app.updates.ask = |_| Answer::Version("0.1.0".into(), String::new());
     s.click("Comprobar otra vez");
     wait(&mut s, "Es la última versión");
     s.click("Cerrar");
     s.frame(vec![]);
     // When it is opened, without looking for it.
-    s.app.updates.ask = |_| Answer::Version("99.0.0".into());
+    s.app.updates.ask = |_| Answer::Version("99.0.0".into(), String::new());
     s.app.recent.updates = true;
     wait(&mut s, "Hay una versión nueva: 99.0.0");
+    // At the bottom, on the right.
+    let at = s.texts.iter().find(|t| t.0.contains("99.0.0")).unwrap().1;
+    assert!(at.right() > s.size.x - 40.0 && at.bottom() > s.size.y - 30.0, "{at:?}");
     // The same day it is not asked again.
     s.app.updates.ask = |_| panic!("it was asked today");
     s.frame(vec![]);
@@ -5347,12 +5360,100 @@ fn a_later_version_is_said() {
     assert!(!s.sees("Hay una versión nueva: 99.0.0"));
     // One of develop asks for those of develop; what it finds is not said to a release.
     s.app.updates.own = "0.1.3-dev.1a2b3c4";
-    s.app.updates.ask = |develop| Answer::Version(if develop { "0.1.9-dev.5d6e7f8" } else { "0.1.0" }.into());
+    s.app.updates.ask = |develop| Answer::Version(if develop { "0.1.9-dev.5d6e7f8" } else { "0.1.0" }.into(), String::new());
     (s.app.recent.updates, s.app.recent.checked) = (true, None);
     wait(&mut s, "Hay una versión nueva: 0.1.9-dev.5d6e7f8");
     s.app.updates.own = "0.1.0";
     s.frame(vec![]);
     assert!(!s.sees("Hay una versión nueva"));
+    // Nor a release to one of develop.
+    (s.app.updates.own, s.app.recent.newest) = ("0.1.3-dev.1a2b3c4", Some("0.9.0".into()));
+    s.frame(vec![]);
+    assert!(!s.sees("Hay una versión nueva"));
+}
+
+/// By hand it is asked although it has been today, and what there is new is seen in a window.
+#[test]
+fn updates_are_looked_for_in_the_menu() {
+    use openguitest_studio::updates::Answer;
+    let mut s = Screen::new("look-for-updates");
+    let wait = |s: &mut Screen, text: &str| {
+        for _ in 0..100 {
+            s.frame(vec![]);
+            if s.sees(text) {
+                // A window takes its size in its first frames.
+                (0..4).for_each(|_| s.frame(vec![]));
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("«{text}» is not seen: {:?}", s.texts);
+    };
+    let from_menu = |s: &mut Screen| {
+        s.click("Ayuda");
+        s.frame(vec![]);
+        s.click("Buscar actualizaciones");
+    };
+    s.app.updates.own = "0.1.0";
+    s.app.recent.checked = Some(openguitest_studio::updates::today());
+    s.app.updates.ask = |_| Answer::Version("0.1.0".into(), "- Old".into());
+    from_menu(&mut s);
+    wait(&mut s, "Es la última versión");
+    assert!(s.sees("0.1.0") && !s.sees("Old") && !s.sees("Ir a la descarga"), "{:?}", s.texts);
+    s.click("Cerrar");
+    s.frame(vec![]);
+    s.app.updates.ask = |_| Answer::Failed("no hay red".into());
+    from_menu(&mut s);
+    wait(&mut s, "no hay red");
+    s.click("Cerrar");
+    s.frame(vec![]);
+    s.app.updates.ask = |_| Answer::Version("0.2.0".into(), "- **Something** new\n\n<details>\n<summary>All of it</summary>\n\n- More\n\n</details>".into());
+    from_menu(&mut s);
+    wait(&mut s, "Hay una versión nueva");
+    for text in ["Esta versión", "0.1.0", "0.2.0", "releases/tag/v0.2.0", "Something", "All of it", "More", "Ir a la descarga"] {
+        assert!(s.sees(text), "{text}: {:?}", s.texts);
+    }
+    assert!(!s.texts.iter().any(|t| t.0.contains("<details>") || t.0.contains("<summary>")));
+    s.click("Cerrar");
+    s.frame(vec![]);
+    // From the window of the program, the same one.
+    s.app.menus.help = Some(menu_ui::Help::About);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let row = s.texts.iter().filter(|t| t.0 == "Hay una versión nueva: 0.2.0").map(|t| t.1).min_by(|a, b| a.top().total_cmp(&b.top())).unwrap();
+    s.click_at(row.center());
+    wait(&mut s, "Ir a la descarga");
+    // And when it is found from there.
+    s.click("Cerrar");
+    (s.app.updates, s.app.recent.newest) = (Default::default(), None);
+    (s.app.updates.own, s.app.updates.ask) = ("0.1.0", |_| Answer::Version("0.2.0".into(), String::new()));
+    s.app.menus.help = Some(menu_ui::Help::About);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Buscar actualizaciones");
+    wait(&mut s, "Su página no dice nada");
+    s.click("Cerrar");
+    // When the program is opened, its window comes by itself, until it is said that it does not have to.
+    let open = |s: &mut Screen| {
+        (s.app.updates, s.app.recent.checked, s.app.recent.newest, s.app.recent.updates) = (Default::default(), None, None, true);
+        (s.app.updates.own, s.app.updates.ask) = ("0.1.0", |_| Answer::Version("0.2.0".into(), "- News".into()));
+        wait(s, "Hay una versión nueva: 0.2.0");
+        s.frame(vec![]);
+    };
+    open(&mut s);
+    assert!(s.sees("Ir a la descarga") && s.sees("News"), "{:?}", s.texts);
+    let (box_, close) = (s.texts.iter().find(|t| t.0 == "No volver a mostrar").unwrap().1, s.texts.iter().find(|t| t.0 == "Cerrar").unwrap().1);
+    assert!(box_.right() < close.left() && (box_.center().y - close.center().y).abs() < 8.0);
+    s.click("No volver a mostrar");
+    s.frame(vec![]);
+    assert!(s.app.recent.no_update_window);
+    s.click("Cerrar");
+    open(&mut s);
+    assert!(!s.sees("Ir a la descarga"), "{:?}", s.texts);
+    // Another day, with the program open: only at the bottom.
+    (s.app.recent.no_update_window, s.app.recent.checked) = (false, None);
+    (0..5).for_each(|_| s.frame(vec![]));
+    assert!(s.app.recent.checked.is_some() && s.sees("Hay una versión nueva: 0.2.0") && !s.sees("Ir a la descarga"));
 }
 
 #[test]

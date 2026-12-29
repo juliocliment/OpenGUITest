@@ -81,7 +81,7 @@ impl Studio {
     }
 }
 
-fn paint(ui: &mut Ui, blocks: &[Block], go: Option<&str>, to: &mut Option<To>) {
+pub(super) fn paint(ui: &mut Ui, blocks: &[Block], go: Option<&str>, to: &mut Option<To>) {
     for b in blocks {
         match b {
             Block::Title(level, name, title) => {

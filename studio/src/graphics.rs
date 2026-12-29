@@ -2,7 +2,7 @@
 //! without a graphics card.
 
 use crate::ui::Studio;
-use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
+use eframe::egui_wgpu::{SurfaceConfig, WgpuSetup, WgpuSetupCreateNew};
 use eframe::{CreationContext, NativeOptions, Renderer};
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -38,11 +38,16 @@ pub fn run(graphics: &str, mut options: NativeOptions, start: impl FnOnce(&Creat
     } else {
         options.renderer = Renderer::Wgpu;
         options.wgpu_options.wgpu_setup = WgpuSetup::CreateNew(directx(way));
+        // Without a frame waiting behind another one, what is done is seen before.
+        options.wgpu_options.surface = SurfaceConfig::LOW_LATENCY;
     }
     let opened = Rc::new(Cell::new(false));
     let begun = opened.clone();
     let begin = move |cc: &CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
         begun.set(true);
+        if let Some(state) = cc.wgpu_render_state.as_ref().filter(|s| s.adapter.get_info().device_type == DeviceType::Cpu) {
+            crate::plain::paint_with(&cc.egui_ctx, state.target_format);
+        }
         Ok(Box::new(start(cc)))
     };
     // Without a suitable OpenGL, the library sometimes says it and sometimes breaks.

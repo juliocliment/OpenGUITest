@@ -579,8 +579,8 @@ fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, fold
         }
     }
     let mut out = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"{0}\" tests=\"{1}\" failures=\"{failed}\" errors=\"0\" skipped=\"{2}\" time=\"{time:.2}\"{3} projects=\"{4}\">\n",
-        esc(title), results.len() + skipped.len(), skipped.len(), results.first().map(|r| begun(r.begun)).unwrap_or_default(), esc(&projects.join("|"))
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuite name=\"{0}\" tests=\"{1}\" failures=\"{failed}\" errors=\"0\" skipped=\"{2}\" time=\"{time:.2}\"{3} projects=\"{4}\" runner=\"{5}\">\n",
+        esc(title), results.len() + skipped.len(), skipped.len(), results.first().map(|r| begun(r.begun)).unwrap_or_default(), esc(&projects.join("|")), env!("OPENGUITEST_VERSION")
     );
     for (t, r) in results.iter().enumerate() {
         out += &format!("  <testcase classname=\"{}.{}\" name=\"{}\" time=\"{:.2}\"{}>\n", esc(title), esc(&r.project), esc(&r.name), r.seconds, begun(r.begun));
@@ -669,7 +669,7 @@ mod tests {
         assert!(page.contains("in Outer 3.4") && page.contains("<td>With the real mouse</td>"));
         assert!(plain(&all, &[("p".into(), "later".into())]).contains("✗ here\n") && plain(&all, &[]).contains("── 2 errors"));
         let when = crate::dates::iso(all[0].begun);
-        assert!(junit(&all, &[("q".into(), "later".into())], "s", Path::new("x")).contains(&format!("timestamp=\"{when}\" projects=\"p|q\">")));
+        assert!(junit(&all, &[("q".into(), "later".into())], "s", Path::new("x")).contains(&format!("timestamp=\"{when}\" projects=\"p|q\" runner=\"{}\">", env!("OPENGUITEST_VERSION"))));
         assert!(junit(&all, &[("p".into(), "later".into())], "s", Path::new("x")).contains("tests=\"2\" failures=\"1\" errors=\"0\" skipped=\"1\""));
     }
 

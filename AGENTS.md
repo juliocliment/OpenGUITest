@@ -51,7 +51,7 @@ cargo test --profile testing -p openguitest-runner
 - Comments say why, or what cannot be seen in the code.
 - Commits: `Type - Description`, with `Feat`, `Fix`, `Doc`, `Test`, `Refactor` or `Chore`.
 - The work goes to `develop`; what arrives to `main` is published. Each change of `develop` that builds and passes its tests is a pre-release, and only the last 5 are kept (`KEEP`, in `build.yml`). Versions come from the tags of Git and from the commits (`tools/version.ps1`). The next one of `main` raises the third number when all its commits are `Fix`, `Doc`, `Test`, `Refactor` or `Chore`, and the second one when any is `Feat`: that is why their type matters. Those of the other branches are on their way to it, with the number of commits: `0.2.1-dev.3.1a2b3c4`.
-- What somebody who uses the programs would notice goes in [CHANGELOG.md](CHANGELOG.md) with the change, below the number of the next version, that `tools/version.ps1 -Next` says. It may go up with a later commit. Before going to `main` it gets the date. `tools/notes.ps1` puts that part in the page of the version.
+- What somebody who uses the programs would notice goes in [CHANGELOG.md](CHANGELOG.md) with the change, below the number of the next version, that `tools/version.ps1 -Next` says. It may go up with a later commit. Before going to `main` it gets the date. `tools/notes.ps1` puts that part in the page of the version; in one of `develop`, first only what the one before it did not have, and the whole part folded.
 - Add a test with each change. The tests of the window (`studio/src/ui_tests.rs`) click and type without a screen.
 
 ## Common changes

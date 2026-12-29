@@ -57,6 +57,17 @@ pub fn all() -> &'static [Guide] {
     ALL.get_or_init(|| GUIDES.iter().enumerate().map(|(i, (_, title, text))| Guide { title, blocks: Reader { own: i }.blocks(&text.lines().collect::<Vec<_>>()) }).collect())
 }
 
+/// What the page of a version says of it. What is folded there is below a title, and the address of the changes is left out.
+pub fn notes(text: &str) -> Vec<Block> {
+    let lines: Vec<String> = text.lines().filter(|l| !["<details>", "</details>"].contains(&l.trim()) && !l.starts_with("**All the changes**") && !l.starts_with("**Full Changelog**")).map(|l| {
+        match l.trim().strip_prefix("<summary>").and_then(|l| l.strip_suffix("</summary>")) {
+            Some(title) => format!("### {title}"),
+            None => l.into(),
+        }
+    }).collect();
+    Reader { own: CHANGES }.blocks(&lines.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 /// The name that GitHub gives to a title, for the links.
 fn anchor(title: &str) -> String {
     title.to_lowercase().chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).map(|c| if c == ' ' { '-' } else { c }).collect()
@@ -224,6 +235,17 @@ mod tests {
     }
 
     /// Nothing is left without being understood, and the links inside lead to a title that is there.
+    #[test]
+    fn the_notes_of_a_version_are_read() {
+        let all = notes("**New since 0.3.0-dev.1.a**\n\n- One\n- `Two`\n\n<details>\n<summary>All that 0.3.0 brings</summary>\n\n- Zero\n\n</details>\n\n**All the changes**: https://github.com/a/b\n");
+        assert!(matches!(&all[..], [Block::Text(new), Block::List(false, a), Block::Title(3, _, title), Block::List(false, b)] if plain(new) == "New since 0.3.0-dev.1.a" && a.len() == 2 && plain(title) == "All that 0.3.0 brings" && b.len() == 1), "{all:?}");
+        assert!(notes("").is_empty());
+        // It comes from outside: whatever it is, it is only text.
+        for odd in ["|", "| a |\n|", "```", "- ", "[x](", "<summary>", "#", "**", "1.", "\u{0}é[é](é"] {
+            notes(odd);
+        }
+    }
+
     #[test]
     fn the_guides_are_read_whole() {
         fn walk(blocks: &[Block], spans: &mut Vec<Span>) {

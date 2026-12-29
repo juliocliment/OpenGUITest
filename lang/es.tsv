@@ -1776,6 +1776,17 @@ it was not possible to connect (error {})	no se ha podido conectar (error {})
 the answer is not understood	no se entiende la respuesta
 Asking…	Preguntando…
 Check for updates	Buscar actualizaciones
+There is a later version	Hay una versión nueva
+This version	Esta versión
+The new one	La nueva
+Download	Descarga
+Do not show it again	No volver a mostrar
+It will only be said at the bottom of the window. It can be changed in the settings	Solo se dirá abajo, en la ventana. Se puede cambiar en los ajustes
+Show what is new in a later version when Studio is opened	Enseñar las novedades de una versión nueva al abrir Studio
+If not, it is only said at the bottom of the window.	Si no, solo se dice abajo, en la ventana.
+Its page does not say anything	Su página no dice nada
+Go to the download	Ir a la descarga
+See what is new in it	Ver sus novedades
 Asks GitHub which one is the last version. Nothing is downloaded	Pregunta a GitHub cuál es la última versión. No se descarga nada
 This is the last version	Es la última versión
 No version has been published yet	Todavía no hay ninguna versión publicada

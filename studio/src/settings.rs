@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 const RUN: &[&str] = &["settings", "on_error", "close_windows", "retry", "fill_map", "max_test", "pictures"];
 
 const KEYS: [(&str, &[&str]); 3] = [
-    ("Editor", &["open", "runner", "program", "language", "theme", "steps", "description", "operations", "projects", "values", "invisibles", "zoom", "graphics", "updates"]),
+    ("Editor", &["open", "runner", "program", "language", "theme", "steps", "description", "operations", "projects", "values", "invisibles", "zoom", "graphics", "updates", "update_window"]),
     ("Run", RUN),
     ("State", &["suite", "tab", "test", "window", "maximized", "columns", "suite_columns", "plan_columns", "folded_operations", "used_operations", "checked", "newest"]),
 ];
@@ -165,6 +165,8 @@ pub struct Recent {
     pub light: Option<bool>,
     /// Whether there is a later version is looked at once a day.
     pub updates: bool,
+    /// Its window does not open by itself.
+    pub no_update_window: bool,
     /// The last day that it was, and the later version that there was.
     pub checked: Option<String>,
     pub newest: Option<String>,
@@ -177,7 +179,7 @@ impl Recent {
 
     /// `keep` says whether it can be written.
     pub fn load(file: PathBuf, order: Vec<(String, String)>, keep: bool) -> Recent {
-        let mut out = Recent { maximized: true, ..Default::default() };
+        let mut out = Recent { maximized: true, updates: true, ..Default::default() };
         for (key, value) in values(&std::fs::read_to_string(&file).unwrap_or_default(), &order) {
             let value = value.as_str();
             match key.as_str() {
@@ -199,7 +201,8 @@ impl Recent {
                 "language" => out.language = Some(value.to_lowercase()).filter(|v| v == "en" || lang::all().iter().any(|l| l.code == *v)),
                 "theme" => out.light = match value { "light" => Some(true), "dark" => Some(false), _ => None },
                 "zoom" => out.zoom = value.parse().ok().filter(|z| (60..=250).contains(z)),
-                "updates" => out.updates = yes(value),
+                "updates" => out.updates = value != "no",
+                "update_window" => out.no_update_window = value == "no",
                 "checked" if !value.is_empty() => out.checked = Some(value.into()),
                 "newest" if !value.is_empty() => out.newest = Some(value.into()),
                 "maximized" => out.maximized = yes(value),
@@ -250,7 +253,7 @@ impl Recent {
         let now = Recent::load(file.clone(), self.order.clone(), false);
         (self.no_palette, self.no_projects, self.no_description) = (now.no_palette, now.no_projects, now.no_description);
         (self.phrases, self.no_values, self.invisibles, self.light) = (now.phrases, now.no_values, now.invisibles, now.light);
-        self.updates = now.updates;
+        (self.updates, self.no_update_window) = (now.updates, now.no_update_window);
         (self.zoom, self.language) = (now.zoom, now.language);
     }
 
@@ -263,7 +266,7 @@ impl Recent {
             ("language", self.language.clone().into_iter().collect()),
             ("theme", self.light.map(|l| if l { "light" } else { "dark" }.to_string()).into_iter().collect()), ("steps", when(self.phrases, "sentences")), ("description", when(self.no_description, "no")), ("operations", when(self.no_palette, "no")), ("projects", when(self.no_projects, "no")), ("values", when(self.no_values, "no")), ("invisibles", when(self.invisibles, "yes")),
             ("zoom", self.zoom.filter(|z| *z != 100).map(|z| z.to_string()).into_iter().collect()),
-            ("updates", when(self.updates, "yes")), ("checked", self.checked.clone().into_iter().collect()), ("newest", self.newest.clone().into_iter().collect()),
+            ("updates", when(!self.updates, "no")), ("update_window", when(self.no_update_window, "no")), ("checked", self.checked.clone().into_iter().collect()), ("newest", self.newest.clone().into_iter().collect()),
             ("suite", self.suites.iter().map(|s| s.display().to_string()).collect()), ("tab", self.tabs.clone()), ("test", self.test.clone().into_iter().collect()),
             ("window", self.size.map(|[w, h]| format!("{w}x{h}")).into_iter().collect()), ("maximized", when(!self.maximized, "no")),
             ("folded_operations", self.folded_operations.iter().map(|f| if f.is_empty() { "none".into() } else { f.join(", ") }).collect()),
@@ -413,7 +416,7 @@ mod tests {
         let file = dir.join("s.ini");
         std::fs::write(&file, "; Mine\r\n[Editor]\r\n; where it is\r\nrunner=C:\\x\r\n").unwrap();
         let mut r = Recent::load(file.clone(), vec![], true);
-        assert!(r.suites.is_empty() && r.maximized);
+        assert!(r.suites.is_empty() && r.maximized && r.updates);
         (0..10).for_each(|n| r.add(&suite(n)));
         r.test = Some("A = B".into());
         r.tabs = vec!["Ñ".into(), "Tools.".into()];
@@ -421,7 +424,7 @@ mod tests {
         (r.size, r.maximized) = (Some([1200.0, 800.5]), false);
         (r.light, r.zoom) = (Some(true), Some(120));
         (r.phrases, r.no_values, r.columns) = (true, true, vec![0.25, 0.5, 0.75]);
-        r.invisibles = true;
+        (r.invisibles, r.updates, r.no_update_window) = (true, false, true);
         (r.suite_columns, r.plan_columns) = (vec![0.5], vec![0.25, 0.75]);
         r.save();
         // What was written by hand stays, and saving again changes nothing.
@@ -435,7 +438,7 @@ mod tests {
         assert_eq!((again.tabs.join(" "), again.zoom, again.light), ("Ñ Tools.".into(), Some(120), Some(true)));
         assert_eq!((again.phrases, again.no_values, again.columns.as_slice()), (true, true, &[0.25, 0.5, 0.75][..]));
         assert_eq!((again.suite_columns.as_slice(), again.plan_columns.as_slice()), (&[0.5][..], &[0.25, 0.75][..]));
-        assert!(again.invisibles);
+        assert!(again.invisibles && !again.updates && again.no_update_window && text.contains("\r\nupdates=no\r\nupdate_window=no\r\n"));
         // Another suite: that test is not of it. This one is not written.
         let mut again = again;
         again.add(&suite(3));

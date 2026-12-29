@@ -57,3 +57,7 @@ The logs of the tree are what `log.rs` finds in the `Log` folders. A log is of t
 false one, a small script that answers as the real one.
 
 To see the window as it is, without taking the focus from anyone, there is `tools/window.ps1`, and the variables `OPENGUITEST_STUDIO_*` that open it in a given place.
+
+## Drawing without a graphics card
+
+When the DirectX adapter is the processor, `plain.rs` paints in the place of `egui-wgpu`. It is a plugin of egui that takes what there is to paint, cuts it into triangles and leaves a single callback that draws all of them. Measured on 29 December 2026 with a window of 2850 × 1575: reading a texture smoothed costs some 90 ms for a whole layer, as it is, 6, and only a colour, 2. The library smooths everything. Here what has only a colour does not read any texture, the letters are read as they are, and only the pictures and the letters that are slanted or turned are smoothed. A frame went from 133 ms to some 30, and the picture is the same, point by point.

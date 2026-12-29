@@ -1329,6 +1329,7 @@ impl Studio {
     fn status_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                self.update_notice(ui);
                 if self.session.suite.as_ref().is_some_and(|s| self.session.locked(&s.path)) {
                     ui.label(RichText::new(t!("Read-only")).small().color(look().warn)).on_hover_text(t!("The file of the suite is marked as read-only in its Windows properties"));
                     ui.label(theme::symbol(icon::LOCK, 12.0, look().warn));
@@ -2633,6 +2634,10 @@ impl Studio {
                 }
             }
             "run options" => self.open_options(options_ui::RUN),
+            "updates" => {
+                // It asks as at the start of the day.
+                (self.recent.checked, self.menus.help) = (None, Some(menu_ui::Help::Updates));
+            }
             "about" => self.menus.help = Some(menu_ui::Help::About),
             "license" => self.menus.help = Some(menu_ui::Help::License),
             "plan values" | "take out" => {

@@ -84,6 +84,7 @@ pub mod icon {
     pub const PAUSE: &str = "\u{E769}";
     pub const OVER: &str = "\u{E893}";
     pub const ENTER: &str = "\u{E896}";
+    pub const DOWNLOAD: &str = "\u{E896}";
     pub const LEAVE: &str = "\u{E898}";
     pub const STOP: &str = "\u{E71A}";
     pub const SEARCH: &str = "\u{E721}";

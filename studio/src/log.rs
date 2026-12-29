@@ -2,7 +2,7 @@
 
 use crate::tclog;
 use crate::trace::{self, Line, Moment, TestResult};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,6 +23,8 @@ pub struct Past {
     pub seconds: f64,
     /// Made by TestComplete, and not by the runner.
     pub testcomplete: bool,
+    /// Version of the runner that made it. The first ones did not say it.
+    pub version: Option<String>,
     /// The project that was run, when it was not the suite.
     pub project: Option<String>,
     /// The worst that there was: 2 an error, 1 a warning.
@@ -36,27 +38,23 @@ impl Past {
     /// Reads only the first lines: there may be many runs, and some logs are long. Those of before did not say there their projects.
     pub fn read(folder: &Path) -> Option<Past> {
         if folder.join(tclog::RESULTS).is_file() {
-            return tclog::past(folder).map(|p| Past { testcomplete: !folder.join(RESULTS).is_file(), ..p });
+            let version = || head(&folder.join(RESULTS))?.get("runner").cloned();
+            return tclog::past(folder).map(|p| Past { testcomplete: !folder.join(RESULTS).is_file(), version: version(), ..p });
         }
         let file = std::fs::File::open(folder.join(RESULTS)).ok()?;
         let ended = file.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
-        let mut head = Vec::new();
-        (&file).take(8192).read_to_end(&mut head).ok()?;
-        let head = String::from_utf8_lossy(&head);
-        let tag = head.match_indices("<testsuite").map(|(i, _)| &head[i..]).find(|t| t["<testsuite".len()..].starts_with([' ', '>']))?;
-        let tag = format!("{}/>", tag[..tag.find('>')?].trim_end_matches('/'));
-        let xml = roxmltree::Document::parse(&tag).ok()?;
-        let said = |name: &str| xml.root_element().attribute(name).unwrap_or("").to_string();
+        let all = head(&folder.join(RESULTS))?;
+        let said = |name: &str| all.get(name).cloned().unwrap_or_default();
         let number = |name: &str| said(name).parse().unwrap_or(0);
         let name = said("name");
-        let projects = match xml.root_element().attribute("projects") {
+        let projects = match all.get("projects") {
             Some(all) => all.split('|').filter(|p| !p.is_empty()).map(Into::into).collect(),
             None => projects_of(&folder.join(RESULTS), &name),
         };
         let started = Moment::parse(&said("timestamp")).or_else(|| Moment::parse(&folder.file_name()?.to_string_lossy()));
         let project = match &projects[..] { [one] => Some(one.clone()), _ => None };
         let status = if number("failures") > 0 { 2 } else { 0 };
-        Some(Past { project, status, folder: folder.into(), suite: name, started, projects, ended, tests: number("tests"), failed: number("failures"), skipped: number("skipped"), seconds: said("time").parse().unwrap_or(0.0), testcomplete: false })
+        Some(Past { project, status, folder: folder.into(), suite: name, started, projects, ended, tests: number("tests"), failed: number("failures"), skipped: number("skipped"), seconds: said("time").parse().unwrap_or(0.0), testcomplete: false, version: all.get("runner").cloned() })
     }
 
     /// `24/12/2026 23:01:15`, in the time of here: when it began or, without knowing it, when it ended.
@@ -78,6 +76,17 @@ impl Past {
         let all = self.when();
         all.get(..5).zip(all.get(10..16)).map_or(String::new(), |(day, time)| format!("{day}{time}"))
     }
+}
+
+/// What the results say at their beginning. Only that is read.
+fn head(file: &Path) -> Option<HashMap<String, String>> {
+    let mut head = Vec::new();
+    std::fs::File::open(file).ok()?.take(8192).read_to_end(&mut head).ok()?;
+    let head = String::from_utf8_lossy(&head);
+    let tag = head.match_indices("<testsuite").map(|(i, _)| &head[i..]).find(|t| t["<testsuite".len()..].starts_with([' ', '>']))?;
+    let tag = format!("{}/>", tag[..tag.find('>')?].trim_end_matches('/'));
+    let xml = roxmltree::Document::parse(&tag).ok()?;
+    Some(xml.root_element().attributes().map(|a| (a.name().to_string(), a.value().to_string())).collect())
 }
 
 /// Names of the projects in the results of a suite, that go before those of their tests.
@@ -344,10 +353,11 @@ mod tests {
         // With what the runner says now, and with the name of the folder and the tests for those of before.
         std::fs::create_dir_all(dir.join("20261225-105330")).unwrap();
         std::fs::write(dir.join("20261225-105330").join(RESULTS), r#"<testsuite name="Old" tests="2"><testcase classname="Old.B &amp; C" name="x"/><testcase classname="Old.B &amp; C" name="y"/></testsuite>"#).unwrap();
-        std::fs::write(dir.join("b").join(RESULTS), r#"<testsuite name="New" tests="1" timestamp="2026-12-25T10:53:59" projects="Open-A|B|C"/>"#).unwrap();
+        std::fs::write(dir.join("b").join(RESULTS), r#"<testsuite name="New" tests="1" timestamp="2026-12-25T10:53:59" projects="Open-A|B|C" runner="0.3.0-dev.2.a"/>"#).unwrap();
         let (old, new) = (&runs(&dir, "old")[0], &runs(&dir, "new")[0]);
         assert_eq!((old.when().as_str(), old.short().as_str(), old.of_project()), ("25/12/2026 10:53:30", "25/12 10:53", Some("B & C")));
         assert_eq!((new.when().as_str(), new.of_project()), ("25/12/2026 10:53:59", None));
+        assert_eq!((old.version.as_deref(), new.version.as_deref()), (None, Some("0.3.0-dev.2.a")));
         assert_eq!(new.started.as_ref().unwrap().after(2.5), "10:54:01");
         assert!(found[0].when().len() == 19 && found[0].short().len() == 11, "{} {}", found[0].when(), found[0].short());
         std::fs::remove_dir_all(&dir).unwrap();

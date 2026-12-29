@@ -66,6 +66,7 @@ The guides, that go inside the program: few computers have something for the `.m
 - `enum Block`
 - `struct Guide`
 - `fn all() -> &'static [Guide]`: All of them, read once.
+- `fn notes(text: &str) -> Vec<Block>`: What the page of a version says of it. What is folded there is below a title, and the address of the changes is left out.
 - `fn plain(spans: &[Span]) -> String`: The text without its looks.
 
 ## health.rs
@@ -218,6 +219,15 @@ The log of a run that has ended, and those of before.
 - `fn shown(&self, log: &[Line], filter: &Filter, looking: Option<&dyn Fn(&str) -> bool>, closed: &HashSet<usize>) -> Vec<usize>`: Lines to be shown. Looking for something, or without some kinds, everything that is left is seen, whatever is closed.
 
 ## main.rs
+
+## plain.rs
+
+Paints the window when there is no graphics card and Windows does its work with the processor. What the library uses reads each point of a texture
+smoothed, also where there is only a colour, and there that is nearly all the time that a frame takes: 100 ms for a window of 2850 × 1575. The
+letters are already in the points of the screen: they are read as they are, and what has only a colour is not read at all. Only the pictures are
+smoothed, and the letters that are slanted or turned.
+
+- `fn paint_with(ctx: &Context, format: wgpu::TextureFormat)`: Makes the window be painted in this way from now on.
 
 ## processes.rs
 
@@ -639,6 +649,7 @@ Colours, fonts and the row that the tree and the steps share.
 - `const PAUSE: &str`
 - `const OVER: &str`
 - `const ENTER: &str`
+- `const DOWNLOAD: &str`
 - `const LEAVE: &str`
 - `const STOP: &str`
 - `const SEARCH: &str`
@@ -1086,6 +1097,10 @@ The window of the guides: which one, its index at the left, and what it says.
 
 - `fn open_guide(&mut self, guide: usize)`
 - `fn guide_window(&mut self, ctx: &egui::Context)`
+
+**In the file**
+
+- `fn paint(ui: &mut Ui, blocks: &[Block], go: Option<&str>, to: &mut Option<To>)`
 
 ## ui_health.rs
 
@@ -1575,6 +1590,7 @@ Tabs of what is open, and going back to where one was.
 - `fn has_tab(&self) -> bool`
 - `fn leave(&mut self) -> Option<Tab>`: Before showing something else: keeps how this one is seen, and gives it to be able to come back.
 - `fn arrive(&mut self, from: Option<Tab>)`: After showing something: its tab, that may be there already. `from` is what was being seen.
+- `fn keep_tab(&mut self)`: What is being seen goes on having its tab when the log of a run is opened. The one of another run gives its place to it.
 - `fn prune_tabs(&mut self)`: Without the tabs of what is no longer in the suite.
 - `fn close_logs(&mut self)`: Without the tabs of the logs that are no longer there, also when one of them is being seen.
 - `fn move_tab(&mut self, old: &Path, new: &Path)`: A file has another name now: its tab is still the same.
@@ -1609,15 +1625,17 @@ Tables brought from a control of the program that is open: new ones, and those t
 
 ## ui_updates.rs
 
-Later versions: once a day when it is chosen in the settings, and when it is asked for in the window of the program. It only says it.
+Later versions: once a day, unless the settings say no, and when it is asked for in the window of the program. It only says it.
 
 - `struct Updates`
 
 **`Studio`**
 
+- `fn look_for_updates(&mut self, ctx: &egui::Context)`: By hand: it is asked now, whatever has been known before, and its window says it.
 - `fn follow_updates(&mut self, ctx: &egui::Context)`: Every frame.
-- `fn update_notice(&self, ui: &mut Ui)`: At the right of the menus, when there is one and it is chosen to be told.
+- `fn update_notice(&self, ui: &mut Ui)`: At the right of the bar at the bottom, when there is one, unless it is chosen not to be told.
 - `fn update_row(&mut self, ui: &mut Ui)`: In the window of the program.
+- `fn updates_window(&mut self, ctx: &egui::Context)`: What `look_for_updates` has found.
 
 ## updates.rs
 
@@ -1628,5 +1646,6 @@ downloaded. It uses what Windows has for it, with its proxy.
 - `enum Answer`
 - `fn is_later(new: &str, now: &str) -> bool`: Whether a version such as `0.10.0` goes after another one. What is not one goes before all.
 - `fn is_of_develop(version: &str) -> bool`: Whether it is one of develop, and not a release.
+- `fn today() -> String`: Today, as it is written down when it has been asked.
 - `fn page(version: &str) -> String`: Page of a version.
-- `fn ask(develop: bool) -> Answer`: The last release or, for who has one of develop, the last of all. It waits for the network: never in the thread of the window.
+- `fn ask(develop: bool) -> Answer`: The last release or, for who has one of develop, the last of develop. It waits for the network: never in the thread of the window.

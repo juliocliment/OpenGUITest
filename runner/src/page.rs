@@ -139,7 +139,7 @@ pub fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, a
     if let (Some(a), Some(b)) = (results.first(), results.last()) {
         general.extend([("Start time", when(a.begun)), ("End time", when(b.begun + b.seconds / 86400.0))]);
     }
-    general.extend([("How", about.to_string()), ("Program", format!("OpenGUITest {}", env!("CARGO_PKG_VERSION")))]);
+    general.extend([("How", about.to_string()), ("Program", format!("OpenGUITest {}", env!("OPENGUITEST_VERSION")))]);
     out += "<details class=\"general\"><summary>General</summary><table>";
     for (name, v) in general.iter().filter(|g| !g.1.is_empty()) {
         let _ = write!(out, "<tr><td>{name}</td><td>{}</td></tr>", esc(v));

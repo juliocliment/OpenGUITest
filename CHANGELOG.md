@@ -21,6 +21,10 @@ What is new for who uses OpenGUITest.
 - **The menus of WinForms and WPF are used as in TestComplete**, `StripMainMenu.Click('File|New')` in the form and `WPFMenu` in the menu, and they are recorded so. The box of WinForms is checked by its `wState`: there `ClickButton` takes no state.
 - What is chosen in a menu is recorded in the language of the project.
 - **The log in the format of TestComplete is closer to its own**: the groups of the plan are in its tree, a called test and a group of steps do not open a folder, closing a program is said, and `CompareProperty` and the errors of a code snippet are said with its sentences.
+- **Studio says when there is a later version**, in a window with what is new in it, that can be told not to come again, and at the bottom on the right, with a link to its page. It asks GitHub when it is opened, once a day at most, and `updates=no` turns it off. **Help** → **Check for updates** asks at any time, and shows what is new. One of `develop` only looks for those of `develop`. The runner never asks.
+- When a run made from Studio ends, its log opens by itself.
+- **Studio is several times faster without a graphics card**, as in some virtual machines.
+- The logs and the reports say the version of the runner that made them.
 - The logs of a suite whose folder has another name are seen.
 - The versions of `develop` are numbered on their way to the next one: `0.2.1-dev.3.1a2b3c4` goes before `0.2.1`. An editor of a version `-dev` from before this change does not see the new ones of `develop`, only the releases.
 

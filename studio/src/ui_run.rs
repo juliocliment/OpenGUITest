@@ -499,6 +499,11 @@ impl Studio {
                 if !self.run_choices().is("fill_map", "no") && self.session.forget_maps() {
                     self.catalog = None;
                 }
+                // What it has left is what is wanted to be seen. One that did not begin has nothing.
+                if let Some(folder) = self.last_log() {
+                    self.keep_tab();
+                    self.open_log(&folder);
+                }
             }
         }
     }
