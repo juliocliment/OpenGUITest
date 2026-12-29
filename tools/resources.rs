@@ -22,9 +22,11 @@ fn main() {
     let var = |name: &str| std::env::var(name).unwrap();
     let package = var("CARGO_PKG_NAME");
     let short = package.rsplit('-').next().unwrap();
-    let library = short == "agent";
+    // Those of 32 bits.
+    let library = ["agent", "library"].contains(&short);
     let (file, kind) = match short {
         "agent" => ("agent.dll", "0x2L"),
+        "library" => ("library32.exe", "0x1L"),
         "studio" => ("OpenGUITestStudio.exe", "0x1L"),
         _ => ("runner.exe", "0x1L"),
     };
@@ -59,5 +61,5 @@ fn main() {
     std::fs::write(&source, text).unwrap();
     let done = std::process::Command::new("windres").arg(&source).args(["-O", if library { "res" } else { "coff" }, "-o"]).arg(&made).status();
     assert!(done.is_ok_and(|s| s.success()), "windres, that comes with MinGW, has not made the icon and the properties");
-    println!("cargo:rustc-link-arg-{}={}", if library { "cdylib" } else { "bins" }, made.display());
+    println!("cargo:rustc-link-arg-{}={}", if short == "agent" { "cdylib" } else { "bins" }, made.display());
 }

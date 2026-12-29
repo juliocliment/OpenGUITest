@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll",
 ];
 
 /// `aqHttpStatusCode`.
@@ -41,6 +41,9 @@ pub fn is_global(o: &dyn Object) -> bool {
 
 /// Whether one of them has a member with that name, among those that are known.
 pub fn member_known(object: &str, name: &str) -> bool {
+    if object.eq_ignore_ascii_case("win32api") {
+        return crate::native::has(name);
+    }
     use openguitest_formats::members::{HELPERS, OBJECTS};
     HELPERS.iter().chain(OBJECTS).filter(|o| o.0.eq_ignore_ascii_case(object)).any(|o| o.1.split_whitespace().any(|m| m.eq_ignore_ascii_case(name)))
 }
@@ -50,6 +53,9 @@ pub fn global(key: &str) -> Option<Value> {
 }
 
 pub fn constant(key: &str) -> Option<Value> {
+    if key.starts_with("vt_") {
+        return crate::native::TYPES.iter().find(|t| t.0 == key).map(|t| Value::Int(t.1));
+    }
     let n = match key {
         "cmpequal" => 0, "cmpnotequal" => 1, "cmpgreater" => 2, "cmpless" => 3, "cmpgreaterorequal" => 4, "cmplessorequal" => 5,
         "cmpcontains" => 6, "cmpnotcontains" => 7, "cmpstartswith" => 8, "cmpnotstartswith" => 9, "cmpendswith" => 10, "cmpnotendswith" => 11,
@@ -465,7 +471,11 @@ impl Object for Global {
             "aqstring" => string(rt, &low, a),
             "aqconvert" => convert(&low, a),
             "aqdatetime" => datetime(&low, a),
-            "aqenvironment" if low == "getenvironmentvariable" => Some(Ok(Value::str(environment(&text(a, 0))))),
+            "aqenvironment" if low == "getenvironmentvariable" => {
+                // For a program of 32 bits, when it is said so, the folder of the programs is another one.
+                let of_32 = a.get(1).is_some_and(|v| !v.is_empty() && !v.truthy().unwrap_or(true)) && ["ProgramFiles", "CommonProgramFiles"].iter().any(|n| n.eq_ignore_ascii_case(&text(a, 0)));
+                Some(Ok(Value::str(environment(&if of_32 { format!("{}(x86)", text(a, 0)) } else { text(a, 0) }))))
+            }
             "aqenvironment" | "aqperformance" | "aqtestcase" => aq::other(rt, self.0, &low, a),
             "aqfile" => aq::file(rt, &low, a),
             "aqfilesystem" => aq::file_system(rt, &low, a),
@@ -589,12 +599,15 @@ impl Object for Global {
             "xml" => crate::keyword::xmls(rt, name, a),
             "regions" if low == "compare" => Some(crate::pictures::compare(rt, a)),
             "wmi" => crate::wmi::call(rt, &low, a),
+            "win32api" => Some(crate::native::win32(rt, name, a)),
+            "dll" => crate::native::dll(rt, &low, a),
             "utils" => crate::timers::utils(rt, &low, a).or_else(|| crate::pictures::utils(&low)),
             "regions" if low == "createregioninfo" => Some((|| {
                 let Value::Obj(of) = arg(a, 0) else { return fail("CreateRegionInfo needs a control") };
                 let n = |i: usize| arg(a, i).to_int().map(|n| n as i32);
                 Ok(Value::obj(app::Region { of, x: n(1)?, y: n(2)?, width: n(3)?, height: n(4)? }))
             })()),
+            "regions" => crate::pictures::regions(rt, name, a),
             _ => None,
         };
         known.unwrap_or_else(|| fail(format!("{}.{name} is not implemented", self.0)))
@@ -1303,6 +1316,12 @@ impl Object for Options {
         let low = name.to_ascii_lowercase();
         match low.as_str() {
             "timeout" => rt.config.auto_wait.set(Duration::from_millis(value.to_int()?.max(0) as u64)),
+            // The name of one of them, and nothing else. Here a control is found by the program itself: it changes nothing.
+            "objectsearchstrategy" => {
+                let known = ["Depth-first", "Breadth-first"].into_iter().find(|n| n.eq_ignore_ascii_case(&value.text()));
+                let Some(known) = known else { return fail(format!("Object search strategy\r\nUnable to apply the \"{}\" value.\r\n\r\nPossible values: \"Depth-first\", \"Breadth-first\"", value.text())) };
+                rt.options.borrow_mut().insert(low, Value::str(known));
+            }
             "delay" => {
                 value.to_int()?;
                 rt.options.borrow_mut().insert(low, value);

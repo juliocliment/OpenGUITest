@@ -65,6 +65,34 @@ impl Object for Taken {
                 let other = given(rt, &arg(a, 0))?.ok_or_else(|| Flow::Error("Difference needs a picture".into()))?;
                 Ok(marked(&own, &other).map_or(Value::Null, Taken::new))
             }
+            "find" => {
+                let other = given(rt, &arg(a, 0))?.ok_or_else(|| Flow::Error("Find needs a picture".into()))?;
+                let n = |i: usize| a.get(i).filter(|v| !v.is_empty()).map_or(Ok(0), Value::to_int);
+                Ok(found(&own, &other, (n(1)?, n(2)?), yes(3)?, n(4)?, n(6)?))
+            }
+            "getrect" => {
+                let n = |i: usize| arg(a, i).to_int();
+                let (x, y, width, height) = (n(0)?.max(0), n(1)?.max(0), n(2)?.max(0), n(3)?.max(0));
+                own.part(own.left + x as i32, own.top + y as i32, width as usize, height as usize).filter(|p| p.width > 0 && p.height > 0).map(Taken::new).ok_or_else(|| Flow::Error("the area is outside the picture".into()))
+            }
+            "savetoclipboard" => crate::clipboard::write(&crate::clipboard::Content::Picture(Picture { rgb: own.rgb.clone(), ..*own })).map(|()| Value::Empty).map_err(Flow::Error),
+            // Changes this one.
+            "stretch" => {
+                let (width, height) = (arg(a, 0).to_int()?, arg(a, 1).to_int()?);
+                if !(1..=20000).contains(&width) || !(1..=20000).contains(&height) || own.width == 0 || own.height == 0 {
+                    return fail("Stretch: the size has to be 1 or more");
+                }
+                let (width, height) = (width as usize, height as usize);
+                let mut rgb = Vec::with_capacity(width * height * 3);
+                for y in 0..height {
+                    for x in 0..width {
+                        let at = (y * own.height / height * own.width + x * own.width / width) * 3;
+                        rgb.extend_from_slice(&own.rgb[at..at + 3]);
+                    }
+                }
+                *self.0.borrow_mut() = Rc::new(Picture { width, height, rgb, ..*own });
+                Ok(Value::Empty)
+            }
             _ => fail(format!("'{name}' is not implemented for a picture")),
         }
     }
@@ -143,6 +171,94 @@ fn different(one: &Picture, other: &Picture, transparent: bool) -> Option<usize>
     }
     let clear = one.rgb.get(..3).filter(|_| transparent);
     Some(one.rgb.chunks_exact(3).zip(other.rgb.chunks_exact(3)).filter(|(a, b)| a != b && Some(*a) != clear).count())
+}
+
+/// Where a picture is inside of another one, from a point on, line by line; nothing when it is not. With so many pixels that may be different, and so much each one.
+fn found(all: &Picture, what: &Picture, from: (i64, i64), transparent: bool, allowed: i64, tolerance: i64) -> Value {
+    if what.width == 0 || what.height == 0 || what.width > all.width || what.height > all.height {
+        return Value::Null;
+    }
+    let clear = what.rgb.get(..3).filter(|_| transparent);
+    let near = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| i64::from(a.abs_diff(*b)) <= tolerance);
+    let line = |p: &'_ Picture, x: usize, y: usize| (y * p.width + x) * 3;
+    let fits = |left: usize, top: usize| {
+        let mut wrong = 0;
+        (0..what.height).all(|y| {
+            let (own, other) = (line(what, 0, y), line(all, left, top + y));
+            let (own, other) = (&what.rgb[own..own + what.width * 3], &all.rgb[other..other + what.width * 3]);
+            if own != other {
+                wrong += own.chunks_exact(3).zip(other.chunks_exact(3)).filter(|(a, b)| Some(*a) != clear && !near(a, b)).count() as i64;
+            }
+            wrong <= allowed
+        })
+    };
+    let (x, y) = (from.0.max(0) as usize, from.1.max(0) as usize);
+    for top in y..=all.height - what.height {
+        for left in x..=all.width - what.width {
+            if fits(left, top) {
+                return numbers("rect", &["Left", "Top", "Right", "Bottom"], &[left as i64, top as i64, (left + what.width) as i64, (top + what.height) as i64]);
+            }
+        }
+    }
+    Value::Null
+}
+
+/// `Regions.…`, besides `Compare` and `CreateRegionInfo`.
+pub fn regions(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
+    let low = name.to_lowercase();
+    if low == "lasterror" {
+        return Some(Ok(Value::str(rt.files_error.borrow().clone())));
+    }
+    if low == "getpicture" {
+        return Some(Ok(given(rt, &arg(a, 0)).ok().flatten().map_or(Value::Null, |p| Taken::new(Picture { rgb: p.rgb.clone(), ..*p }))));
+    }
+    // The same, with what is looked for before or after.
+    if low == "find" || low == "findregion" {
+        return Some((|| {
+            let mut both = [0, 1].map(|i| given(rt, &arg(a, i)));
+            if low == "findregion" {
+                both.reverse();
+            }
+            let [all, what] = both;
+            let (Some(all), Some(what)) = (all?, what?) else { return fail("Cannot get a picture object from the input parameter.") };
+            let n = |i: usize| a.get(i).filter(|v| !v.is_empty()).map_or(Ok(0), Value::to_int);
+            Ok(found(&all, &what, (n(2)?, n(3)?), a.get(4).filter(|v| !v.is_empty()).map_or(Ok(false), Value::truthy)?, n(6)?, 0))
+        })());
+    }
+    crate::stores::files(rt, true, &low, a).or_else(|| rt.kept(name).map(|_| Ok(Value::obj(Stored(name.into())))))
+}
+
+/// `Regions.Name`.
+struct Stored(String);
+
+impl Object for Stored {
+    fn describe(&self) -> String {
+        format!("Regions.{}", self.0)
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        if !name.eq_ignore_ascii_case("check") {
+            return fail(format!("Undeclared identifier: {name}"));
+        }
+        let n = |i: usize| a.get(i).filter(|v| !v.is_empty()).map_or(Ok(0), Value::to_int);
+        let (Some(own), Some(shown)) = (given(rt, &Value::str(&self.0))?, given(rt, &arg(a, 0))?) else { return fail("Cannot get a picture object from the input parameter.") };
+        let transparent = a.get(1).filter(|v| !v.is_empty()).map_or(Ok(false), Value::truthy)?;
+        let count = if transparent { different(&own, &shown, true) } else { own.different(&shown, n(4)?.clamp(0, 255) as u8) };
+        let right = count.is_some_and(|c| c as i64 <= n(3).unwrap_or(0));
+        rt.log.as_testcomplete(|| Some(crate::said::stored("region", &self.0, right)));
+        if right {
+            rt.note(Level::Checkpoint, format!("picture {}: right", self.0), "");
+        } else {
+            let why = count.map_or_else(|| format!("it measures {}×{} and the stored one {}×{}", shown.width, shown.height, own.width, own.height), |c| format!("{c} different pixels of {}", own.width * own.height));
+            if let Some(png) = shown.png() {
+                rt.log.found("png", png);
+            }
+            rt.note(Level::Error, format!("picture {}: {why}", self.0), "");
+        }
+        Ok(Value::Bool(right))
+    }
 }
 
 /// Where two pictures are not the same, in red over the first one, that is lighter. Nothing when their sizes are not.

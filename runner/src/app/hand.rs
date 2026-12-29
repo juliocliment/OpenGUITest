@@ -2,6 +2,7 @@
 //! meanwhile. Every action checks before that what it is going to touch belongs to the program.
 
 use super::*;
+use std::cell::RefCell;
 use windows::Win32::UI::Controls::{COMBOBOXINFO, GetComboBoxInfo};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -112,6 +113,68 @@ fn go(rt: &Runtime, x: i32, y: i32) -> Res<()> {
     input(&[mouse(MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, 0, part(x - left, width), part(y - top, height))])?;
     std::thread::sleep(STEP);
     rt.hand.set(Some((x, y)));
+    Ok(())
+}
+
+thread_local! {
+    /// What a script has pressed and not released yet: keys and buttons, with what releases them.
+    static HELD: RefCell<Vec<(bool, u16)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The real mouse and keyboard, also when the run does not use them: there is no other way to do what is asked for. Somebody may be using the computer then, so
+/// moving the mouse does not stop anything.
+fn forced(rt: &Runtime, what: impl FnOnce() -> Res<()>) -> Res<()> {
+    if real(rt) {
+        undisturbed(rt)?;
+        return what();
+    }
+    available().map_err(Flow::Error)?;
+    let done = what();
+    rt.hand.set(None);
+    done
+}
+
+fn hold(is_key: bool, code: u16, up: bool) {
+    HELD.with_borrow_mut(|h| {
+        h.retain(|k| *k != (is_key, code));
+        if !up {
+            h.push((is_key, code));
+        }
+    });
+}
+
+/// Releases what a test has left pressed: it would be so for whoever uses the computer after it.
+pub fn release() {
+    for (is_key, code) in HELD.take().into_iter().rev() {
+        let _ = input(&[if is_key { key(code, true) } else { mouse(press(code, true).unwrap_or_default(), 0, 0, 0) }]);
+    }
+}
+
+/// `Sys.Desktop.KeyDown` and `KeyUp`: whoever is in front gets it.
+pub(super) fn hold_key(rt: &Runtime, code: u16, up: bool) -> Res<()> {
+    forced(rt, || input(&[key(code, up)]))?;
+    hold(true, code, up);
+    Ok(())
+}
+
+/// The left, right and middle buttons, as `VK_LBUTTON`, `VK_RBUTTON` and `VK_MBUTTON` call them.
+fn press(button: u16, up: bool) -> Option<MOUSE_EVENT_FLAGS> {
+    Some(match (button, up) {
+        (1, false) => MOUSEEVENTF_LEFTDOWN,
+        (1, true) => MOUSEEVENTF_LEFTUP,
+        (2, false) => MOUSEEVENTF_RIGHTDOWN,
+        (2, true) => MOUSEEVENTF_RIGHTUP,
+        (4, false) => MOUSEEVENTF_MIDDLEDOWN,
+        (4, true) => MOUSEEVENTF_MIDDLEUP,
+        _ => return None,
+    })
+}
+
+/// `Sys.Desktop.MouseDown` and `MouseUp`, in a point of the screen.
+pub(super) fn hold_button(rt: &Runtime, button: u16, x: i32, y: i32, up: bool) -> Res<()> {
+    let Some(flags) = press(button, up) else { return fail(format!("{button} is not a button of the mouse: 1, 2 or 4")) };
+    crate::screen::real(|| forced(rt, || go(rt, x, y).and_then(|()| input(&[mouse(flags, 0, 0, 0)]))))?;
+    hold(false, button, up);
     Ok(())
 }
 

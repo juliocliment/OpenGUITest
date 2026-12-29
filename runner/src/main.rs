@@ -1,5 +1,7 @@
 //! Runs TestComplete suites against the program without TestComplete or TestExecute.
 
+extern crate alloc;
+
 mod absent;
 mod agent;
 mod api;
@@ -38,6 +40,8 @@ mod limit;
 mod listed;
 mod overlay;
 mod machine;
+mod library;
+mod native;
 mod page;
 mod pictures;
 mod pdf;
@@ -365,6 +369,7 @@ fn main() -> ExitCode {
         return like_testexecute(&args);
     }
     let done = match args.first().map(String::as_str) {
+        Some(library::ORDER) => library::host::serve(),
         Some("check") => options(&args[1..]).and_then(|o| check::run(&o.files)),
         Some("list") => options(&args[1..]).and_then(|o| list(&o)),
         Some("logs") => options(&args[1..]).and_then(|o| logs(&o.files)),

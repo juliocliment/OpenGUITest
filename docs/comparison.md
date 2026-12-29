@@ -16,7 +16,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Steps: running them | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Steps: creating them in the editor | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Languages | 5 | 0 | 2 | 7 | **71 %** | 71 % | ███████░░░ |
-| Script objects | 22 | 10 | 13 | 45 | **49 %** | 71 % | █████▒▒░░░ |
+| Script objects | 25 | 9 | 11 | 45 | **56 %** | 76 % | ██████▒▒░░ |
 | Everyday work ◦ | 13 | 4 | 5 | 22 | **59 %** | 77 % | ██████▒▒░░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
 | Command line | 22 | 3 | 13 | 38 | **58 %** | 66 % | ██████▒░░░ |
@@ -220,24 +220,24 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqFile | ✅ | Text and binary files |
 | aqFileSystem | ✅ | With the version and the certificate of a file, and network drives |
 | aqObject | ✅ | With the lists of properties, methods and fields of the controls and of these objects, and `SaveObjectSnapshotToFile`. No object has events |
-| aqEnvironment | 🟡 | Environment variables, version of Windows and what it knows of each language. Without what changes the computer: time, language, restarting. Without the keyboard layouts |
+| aqEnvironment | 🟡 | All that is only asked, and the keyboard of a program. Without `SetLocaleInfo` or `RebootAndContinue`, that change the computer |
 | aqUtils | ✅ | |
 | aqHttp | ✅ | |
 | aqHttpStatusCode | ✅ | |
 | aqPerformance ◦ | ✅ | |
 | aqTestCase ◦ | ✅ | |
-| Sys | 🟡 | Processes, highlighting an object, searching for a process, keys, OLE objects, the clipboard, and all that it says of the computer and of its Windows. Without `FindAll`, `Browser`, `WindowFromHandle` or the mouse of `Desktop` |
+| Sys | ✅ | Processes and windows of any program, looking for them, keys, highlighting, OLE objects, the clipboard, and all that it says of the computer, of its Windows and of the desktop. Its mouse and its keys are always the real ones. `Browser` finds none, and `Restart` and `Shutdown` are errors, on purpose |
 | Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, `CustomMessage` and `SaveResultsAs`. `CallStackSettings` is only remembered. Without `CreatePictureConfiguration` or sending it to a bug tracker |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
 | Project | ✅ | `Logs` is always empty, as in TestComplete when it is launched from the command line |
 | ProjectSuite | ✅ | |
 | Runner | 🟡 | `Stop`, `Halt`, `CallMethod`, `Start` and `Pause`, that does nothing. `CallObjectMethodAsync` and `SetObjectPropertyAsync` wait for what they call, except for what a click opens |
-| Options | 🟡 | `Run`: `Timeout` and `Delay` can be changed during the test; the others are read |
+| Options | ✅ | `Run`: `Timeout` and `Delay` can be changed during the test. The others are only remembered |
 | ADO | ✅ | Connection, command, query, set of data, table and stored procedure, also to change their rows, and the objects of Windows. Without `Lookup`, `FindFirst` or `FindNext` |
 | DDT | ✅ | Excel, CSV and ADO |
 | Files | ✅ | What a script adds goes to the list of the project, if it has one |
-| Regions | 🟡 | `Compare` and `CreateRegionInfo` |
+| Regions | ✅ | With its list, that a script changes, and looking for a picture inside of another one. Without masks |
 | BuiltIn | 🟡 | What is used most. TestComplete calls it obsolete |
 | HISUtils | 🟡 | `StopWatch` and `RegExpr`, with all their members. Without expressions that point back to a part of what they have found, such as `\1` |
 | JavaClasses | 🟡 | Only reading the text of a PDF with PDFBox |
@@ -248,8 +248,8 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | Indicator | ✅ | Its text is seen in the status window |
 | UserForms | ❌ | |
 | Utils | ✅ | Timers call their routine between two lines and while something is waited for |
-| Win32API | ❌ | |
-| DLL | ❌ | |
+| Win32API | 🟡 | Its constants, functions and structures, almost all of them. Without callbacks |
+| DLL | ✅ | Libraries of 32 and of 64 bits, with their own structures. Without texts of OLE, variants or callbacks |
 | dotNET | ❌ | |
 | WMI | 🟡 | Only of this computer. `RestartComputer` is an error, on purpose |
 | BDE | ❌ | |
@@ -290,7 +290,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Distributing tests among computers | ❌ | |
 | Self-healing | ❌ | A control that is not in the map is looked for by its Delphi name, and nothing else |
 | Log with details and pictures | ✅ | Kept in the `Log` folder in the format of TestComplete, and those of TestComplete are read |
-| Accepting the new value from a failure | ✅ | Properties, tables, pictures, files and XML. Not PDF or workbooks |
+| Accepting the new value from a failure | ✅ | Properties, tables, pictures, files, XML, PDF and workbooks |
 
 <!-- table: Exporting results -->
 | Format | | Notes |
@@ -312,7 +312,7 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | file_name | ✅ | `.pjs` and `.mds` |
 | /run | ✅ | |
 | /project | ✅ | |
-| /projectitem | 🟡 | Only a keyword test |
+| /projectitem | 🟡 | Keyword tests and routines |
 | /test | 🟡 | Those of the plan, loose keyword tests and routines, and `@tags`. Not those of other kinds, such as scenarios |
 | /unit | ✅ | |
 | /routine | ✅ | |

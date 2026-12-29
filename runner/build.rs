@@ -6,8 +6,8 @@ mod resources {
     }
 }
 
-/// What is loaded in the programs, those of Delphi and those with JavaFX. It is compiled apart, before: without it the runner works for everything else.
-const AGENTS: [(&str, &str); 2] = [("../agent/target/i686-pc-windows-msvc/release/openguitest_agent.dll", "agent.dll"), ("../agent/target/agent.jar", "agent.jar")];
+/// What is loaded in the programs, those of Delphi and those with JavaFX, and what loads the libraries of 32 bits of the scripts. It is compiled apart, before: without it the runner works for everything else.
+const AGENTS: [(&str, &str); 3] = [("../library/target/i686-pc-windows-msvc/release/library32.exe", "library32.exe"), ("../agent/target/i686-pc-windows-msvc/release/openguitest_agent.dll", "agent.dll"), ("../agent/target/agent.jar", "agent.jar")];
 
 fn main() {
     resources::put();

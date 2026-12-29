@@ -556,10 +556,10 @@ mod tests {
     fn what_is_not_here_is_said() {
         let of = |file: &str, text: &str| absent(Path::new(file), text).into_iter().map(|(n, w)| format!("{n} {w}")).collect::<Vec<_>>();
         assert_eq!(of("a.js", "function f() {\n  OCR.Recognize(x);\n  aqEnvironment.RebootAndContinue('a');\n  aqFile.Exists('OCR.x'); // DLL.x\n  my.OCR.x();\n}"), ["2 OCR", "3 aqEnvironment.RebootAndContinue"]);
-        assert_eq!(of("a.sd", "procedure a;\nbegin\n  win32api.MessageBox(0);\n  aqfile.exists('x');\nend;"), ["3 Win32API"]);
+        assert_eq!(of("a.sd", "procedure a;\nbegin\n  dotnet.System;\n  aqfile.exists('x');\nend;"), ["3 dotNET"]);
         assert_eq!(of("a.svb", "x = dotnet.System"), ["1 dotNET"]);
         // Another case is another name there, and something of its own is not that of TestComplete.
-        assert!(of("a.py", "ocr.x()\nWeb = 1\nWeb.y()").is_empty() && of("a.js", "function f(OCR) { OCR.x(); }").is_empty() && of("a.py", "import DLL\nDLL.x()").is_empty());
+        assert!(of("a.py", "ocr.x()\nWeb = 1\nWeb.y()").is_empty() && of("a.js", "function f(OCR) { OCR.x(); }").is_empty() && of("a.py", "import Jira\nJira.x()").is_empty());
         let u = unit(Path::new("a.py"), "U", "OCR.x()").unwrap();
         assert_eq!(u.foreign.unwrap().absent(), [(1, "OCR".into())]);
     }

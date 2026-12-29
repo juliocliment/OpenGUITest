@@ -1,0 +1,18 @@
+[package]
+name = "openguitest-library"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "library32"
+path = "src/main.rs"
+test = false
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+
+[workspace]

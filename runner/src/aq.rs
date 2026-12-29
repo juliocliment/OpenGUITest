@@ -695,6 +695,14 @@ pub fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<
                 Value::Int((v >> if name.contains("major") { 48 } else if name.contains("minor") { 32 } else { 16 } & 0xffff) as i64)
             }
             ("aqenvironment", "getwinadditionalinfo") => Value::str(""),
+            // With eight digits: that of the keyboard and that of the language. A window that is not there has none.
+            ("aqenvironment", "getkeyboardlayout") => {
+                use windows::Win32::UI::{Input::KeyboardAndMouse::GetKeyboardLayout, WindowsAndMessaging::GetWindowThreadProcessId};
+                let thread = unsafe { GetWindowThreadProcessId(windows::Win32::Foundation::HWND(int(a, 0)? as isize as *mut _), None) };
+                let of = if thread == 0 { 0xffff } else { unsafe { GetKeyboardLayout(thread) }.0 as usize as u32 };
+                Value::str(format!("{of:08x}"))
+            }
+            ("aqenvironment", "setkeyboardlayout") => Value::Bool(layout(int(a, 0)?, int(a, 1)?)),
             // Those of TestComplete, that are not here.
             ("aqenvironment", "isplugininstalled" | "isscriptextensioninstalled") => Value::Bool(false),
             ("aqenvironment", "getlocaleinfo") => match locale(int(a, 0)?, int(a, 1)?) {
@@ -757,6 +765,17 @@ pub fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<
 }
 
 /// What Windows knows of a language and its country, by the numbers of both.
+/// Asks the windows of a process to use another keyboard, among those that this user has. Says whether there is one of that language.
+fn layout(process: i64, language: i64) -> bool {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::{Input::KeyboardAndMouse::{GetKeyboardLayoutList, HKL}, WindowsAndMessaging::{PostMessageW, WM_INPUTLANGCHANGEREQUEST}};
+    let mut all = [HKL::default(); 64];
+    let n = unsafe { GetKeyboardLayoutList(Some(&mut all)) }.clamp(0, 64) as usize;
+    let Some(one) = all[..n].iter().find(|k| k.0 as usize as i64 & 0xffff == language) else { return false };
+    let windows = crate::app::windows_of_number(process as u32);
+    windows.iter().filter(|h| unsafe { PostMessageW(Some(**h), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(one.0 as isize)) }.is_ok()).count() > 0
+}
+
 fn locale(which: i64, what: i64) -> Option<String> {
     let mut out = [0u16; 512];
     let n = unsafe { windows::Win32::Globalization::GetLocaleInfoW(u32::try_from(which).ok()?, u32::try_from(what).ok()?, Some(&mut out)) };

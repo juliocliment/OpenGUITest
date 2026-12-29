@@ -492,3 +492,101 @@ What TestComplete 15.86 gives, one after another, with `private/tests/ask_rest.p
 = d.Open => ! Missing Connection or ConnectionString
 = c.Close => [0] 
 = c.Connected => [11] false
+= Sys.ChildCount > 50 => [11] true
+= Sys.Child(99999) => ! List index out of bounds (99999)
+= Sys.Child(99999).Exists => ! List index out of bounds (99999)
+= Sys.MappedName => [8] 
+. a := Sys.FindAll('ProcessName', 'explorer', 1)
+= aqObject.GetVarType(a) => [n] 8204
+. a := Sys.FindAll('ProcessName', 'nosuch', 1)
+= VarArrayHighBound(a, 1) => [n] -1
+= Sys.WindowFromHandle(0) => ! Cannot find the window with handle 0.
+= Sys.WindowFromHandle(0).Exists => ! Cannot find the window with handle 0.
+= Sys.WindowFromHandle(12345678) => ! Cannot find the window with handle 12345678.
+= Sys.FindEx('ProcessName', 'nosuch', 1, true, 100).Exists => [11] false
+= Sys.FindChild('ProcessName', 'nosuch').Exists => [11] false
+= Sys.WaitChild('Process("nosuch")', 100).Exists => [11] false
+= Sys.WaitProperty('Exists', true, 100) => [11] true
+= Sys.WaitProperty('Exists', false, 100) => [11] false
+= Sys.Browser('edge').Exists => [11] false
+= Sys.WaitBrowser('edge', 100).Exists => [11] false
+= Win32API.MB_OK => [n] 0
+= Win32API.WM_CLOSE => ! Undeclared identifier: WM_CLOSE
+= Win32API.SW_SHOWMAXIMIZED => [n] 3
+= Win32API.GetCurrentProcessId > 0 => [11] true
+= Win32API.IsWindow(0) => [11] false
+= Win32API.FindWindow('NoSuchClass', 'x') => [n] 0
+= Win32API.GetParent(0) => [n] 0
+= Win32API.GetWindowRect(Win32API.GetDesktopWindow) => !  Wrong number of parameters or invalid property assignment
+. a := Win32API.GetWindowRect(Win32API.GetDesktopWindow) => !  Wrong number of parameters or invalid property assignment
+= Win32API.NoSuchFunction => ! Undeclared identifier: NoSuchFunction
+= Win32API.NoSuchFunction(1) => ! Undeclared identifier: NoSuchFunction
+= Win32API.GetSystemMetrics => !  Wrong number of parameters or invalid property assignment
+= Win32API.GetSystemMetrics(0, 1) => !  Wrong number of parameters or invalid property assignment
+= Win32API.SendMessage(0, 0, 0, 0) => [n] 0
+= Win32API.PostMessage(0, 0, 0, 0) => [11] true
+= Win32API.MulDiv(10, 6, 4) => [n] 15
+= Win32API.lstrlen('abc') => [n] 3
+= Win32API.GetUserName => !  Wrong number of parameters or invalid property assignment
+= Win32API.GetComputerName => !  Wrong number of parameters or invalid property assignment
+= Win32API.CharUpper('abc') => [8] ABC
+= Win32API.GetWindowsDirectory => !  Wrong number of parameters or invalid property assignment
+= Win32API.GetTempPath => !  Wrong number of parameters or invalid property assignment
+= Win32API.RegOpenKey => !  Wrong number of parameters or invalid property assignment
+= Win32API.IsWindowVisible(0) => [11] false
+= Win32API.MessageBeep => !  Wrong number of parameters or invalid property assignment
+= Win32API.VK_RETURN => [n] 13
+= Win32API.GWL_STYLE => [n] -16
+= Win32API.CreateRect => ! Undeclared identifier: CreateRect
+= vt_i4 => [n] 3
+= vt_lpstr => [n] 30
+= vt_lpwstr => [n] 31
+= vt_void => [n] 24
+= vt_bool => [n] 11
+= vt_b1 => [n] 100
+= vt_b4 => [n] 11
+= vt_i1 => [n] 16
+= vt_ui1 => [n] 17
+= vt_i2 => [n] 2
+= vt_ui2 => [n] 18
+= vt_ui4 => [n] 19
+= vt_i8 => [n] 20
+= vt_ui8 => [n] 21
+= vt_int => [n] 22
+= vt_uint => [n] 23
+= vt_r4 => [n] 4
+= vt_r8 => [n] 5
+= vt_ptr => [n] 26
+= vt_bstr => [n] 8
+= vt_variant => [n] 12
+= vt_date => [n] 7
+. a := DLL.DefineDLL('kernel32')
+. b := a.DefineProc('MulDiv', vt_i4, vt_i4, vt_i4, vt_i4)
+= b => [0] 
+. b := a.DefineProc('lstrlenW', vt_lpwstr, vt_i4)
+. b := a.DefineProc('NoSuch', vt_i4)
+. c := DLL.Load('kernel32.dll')
+= c.MulDiv(10, 6, 4) => [n] 15
+= c.lstrlenW('abc') => [n] 3
+= c.NoSuch => ! Undeclared identifier: NoSuch
+= c.Undefined(1) => ! Undeclared identifier: Undefined
+= c.MulDiv(1) => !  Wrong number of parameters or invalid property assignment
+= c.MulDiv(10, 6, 4) => [n] 15
+. d := DLL.DefineType('TMine', vt_i4, 'X', vt_i4, 'Y', vt_i2, 'W', vt_lpwstr, 'S')
+. d := DLL.New('TMine')
+= d.X => [n] 0
+. d.X := 7
+= d.X => [n] 7
+= d.S => [8] 
+. d.S := 'hey'
+= d.S => [8] hey
+= d.SizeOf => ! Undeclared identifier: SizeOf
+= d.Size => ! Undeclared identifier: Size
+. a := DLL.DefineDLL('user32')
+. c := DLL.Load('user32.dll')
+. d := DLL.New('TMine')
+. e := DLL.New('LPWSTR', 256)
+. e := DLL.New('LPSTR', 10)
+. e.Text := 'abc'
+= e.Text => [8] abc
+= DLL.Options.CharSet => ! Undeclared identifier: CharSet

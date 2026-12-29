@@ -38,6 +38,8 @@ pub fn translate(args: &[String]) -> Result<Order, String> {
             "/test" | "/t" if value.trim().starts_with('@') => add("--tags", value),
             // A test or a routine that may not be in the plan.
             "/test" | "/t" if value.to_lowercase().starts_with("keywordtests|") || value.to_lowercase().starts_with("script|") => add("--item", value),
+            // Only a name is that of a keyword test.
+            "/projectitem" | "/pi" if ["keywordtests|", "script|"].iter().any(|p| value.to_lowercase().starts_with(p)) => add("--item", value),
             "/projectitem" | "/pi" => add("--item", format!("KeywordTests|{value}")),
             "/unit" | "/u" => unit = Some(value),
             "/routine" | "/rt" => routine = Some(value),

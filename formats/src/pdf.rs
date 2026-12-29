@@ -469,6 +469,15 @@ impl Content {
         })
     }
 
+    /// What another PDF says, to be kept in the place of this one: what is ignored here goes on being so.
+    pub fn renewed(&self, other: &Content) -> Content {
+        let mut new = other.clone();
+        for e in &mut new.entries {
+            e.ignored = self.entries.iter().any(|o| o.ignored && o.page == e.page && (o.x - e.x).abs() <= 1 && (o.y - e.y).abs() <= 1);
+        }
+        new
+    }
+
     /// What another PDF has in another way: with other pages, only that. A point of difference in a place does not count: it depends on how it is
     /// measured. What is ignored is so with whatever there is in its place.
     pub fn differences(&self, other: &Content) -> Vec<String> {
@@ -851,6 +860,7 @@ mod tests {
         one.entries[3].ignored = true;
         assert_eq!(one.differences(&other).len(), 3);
         assert_eq!(one.differences(&sample(&[(10, 10, "Title"), (10, 30, "Total"), (90, 30, "12")])), Vec::<String>::new());
+        assert_eq!(one.renewed(&other).entries.iter().map(|e| (e.text.as_str(), e.ignored)).collect::<Vec<_>>(), [("Title", false), ("Total", false), ("13", false), ("Tomorrow", true), ("More", false)]);
         let mut two = other.clone();
         two.pages.push((612, 792));
         assert_eq!(one.differences(&two).len(), 1);

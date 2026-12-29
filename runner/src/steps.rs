@@ -151,7 +151,8 @@ fn add_row(rt: &Runtime, path: &str, sheet: &str, args: &[(&str, Value)]) -> Res
 fn check(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
     let stored = &rt.kept(name).ok_or_else(|| Flow::Error(format!("Excel {name}: it is not in the project")))?;
     let read = |f: &std::path::Path| crate::spreadsheet::read(f).map_err(|e| Flow::Error(format!("Excel {name}: {e}")));
-    let found = workbook::differences(&read(stored)?, &read(&host::readable(rt, path))?);
+    let other = host::readable(rt, path);
+    let found = workbook::differences(&read(stored)?, &read(&other)?);
     if found.is_empty() {
         rt.log.as_testcomplete(|| Some(format!("Excel checkpoint \"{name}\" passed.")));
         rt.log.highest();
@@ -160,6 +161,9 @@ fn check(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
     }
     let more = if found.len() > 10 { format!("; and {} more", found.len() - 10) } else { String::new() };
     rt.log.as_testcomplete(|| Some(format!("The Excel '{name}' check failed. See Details for additional information.")));
+    if let Ok(data) = std::fs::read(&other) {
+        rt.log.found(&other.extension().unwrap_or_default().to_string_lossy(), data);
+    }
     rt.note(Level::Error, format!("Excel {name}: it is not the same: {}{more}", found.iter().take(10).cloned().collect::<Vec<_>>().join("; ")), found.iter().take(200).cloned().collect::<Vec<_>>().join("\n"));
     Ok(Value::Bool(false))
 }
@@ -168,13 +172,15 @@ fn check(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
 fn check_pdf(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
     let stored = &rt.kept(name).ok_or_else(|| Flow::Error(format!("PDF {name}: it is not in the project")))?;
     let kept = openguitest_formats::xml::read_text(stored).ok().and_then(|t| openguitest_formats::pdf::Content::read(&t)).ok_or_else(|| Flow::Error(format!("PDF {name}: {} does not keep the text of a PDF", stored.display())))?;
-    let found = kept.differences(&crate::pdf::content(rt, path)?);
+    let other = crate::pdf::content(rt, path)?;
+    let found = kept.differences(&other);
     rt.log.as_testcomplete(|| Some(crate::said::stored("PDF", name, found.is_empty())));
     if found.is_empty() {
         rt.note(Level::Checkpoint, format!("PDF {name}: right"), "");
         return Ok(Value::Bool(true));
     }
     let more = if found.len() > 10 { format!("; and {} more", found.len() - 10) } else { String::new() };
+    rt.log.found("json", kept.renewed(&other).stored().into_bytes());
     rt.note(Level::Error, format!("PDF {name}: it is not the same: {}{more}", found.iter().take(10).cloned().collect::<Vec<_>>().join("; ")), found.iter().take(200).cloned().collect::<Vec<_>>().join("\n"));
     Ok(Value::Bool(false))
 }

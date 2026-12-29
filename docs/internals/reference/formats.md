@@ -431,7 +431,7 @@ editor what can be typed.
 
 - `const HELPERS: &[(&str, &str)]`: The helpers whose members are all known here.
 - `const OBJECTS: &[(&str, &str)]`: The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
-- `const ABSENT: [&str; 14]`: The objects of TestComplete that are not here at all.
+- `const ABSENT: [&str; 12]`: The objects of TestComplete that are not here at all.
 - `const VARIABLES: &str`: Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
 - `const CONTROLS: &[(&str, &str)]`: What TestComplete adds to each class of controls. Values are read with "get".
 - `const CLASSES: &[(&[&str], &[&str], &str)]`: The classes of `CONTROLS` that go with a class of a program, by a part of its name, and what Delphi has in them. The first line that fits. A program may have classes of its own: when none fits, nothing is known.
@@ -540,6 +540,7 @@ Two documents made in the same way give the same text: it is for comparing them,
 - `fn stored(&self) -> String`: As `PDF Checkpoint` keeps it in its file.
 - `fn given(&self) -> String`: As `PDF.GetTextContent` gives it.
 - `fn read(text: &str) -> Option<Content>`: What there is in the file of a checkpoint.
+- `fn renewed(&self, other: &Content) -> Content`: What another PDF says, to be kept in the place of this one: what is ignored here goes on being so.
 - `fn differences(&self, other: &Content) -> Vec<String>`: What another PDF has in another way: with other pages, only that. A point of difference in a place does not count: it depends on how it is measured. What is ignored is so with whatever there is in its place.
 
 ## properties.rs

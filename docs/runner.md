@@ -4,7 +4,7 @@ OpenGUITest Runner (`runner.exe`) runs TestComplete suites as they are, without 
 
 ## Usage
 
-`runner.exe` does everything, with `agent.dll` next to it: the library that it loads in the application to see it from the inside. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
+`runner.exe` does everything, with `agent.dll` next to it: the library that it loads in the application to see it from the inside; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
 from the defaults. The file is not needed.
 
 ```powershell
@@ -205,6 +205,12 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - **`ADO.CreateADODataSet`, `CreateADOTable`, `CreateADOQuery` and `CreateADOStoredProc`** go through their rows and change them: `Locate`, `Sort`, `Filter`, `Edit`, `Append`, `Post`, `Delete`, `LoadFromFile`, `SaveToFile`… A connection never opens the window of the user and the password: they go in its text or in `Open`. `Lookup`, `FindFirst` and `FindNext` are missing.
 - **`WMI`** starts a process and writes in the log the variables, the disks, the processors, the programs or the last events of this computer.
 - **`aqObject.SaveObjectSnapshotToFile`** saves a program, a window or a control in the XML of TestComplete, with what it has inside if it is asked for. Their methods and the level of the last value are not used.
+- **`Win32API`** has the constants, the functions and the structures of Windows, and **`DLL`** calls any other library: `DefineDLL`, `DefineProc`, `DefineAlias`, `DefineType`, `Load` and `New`. Functions that call back are not supported, and those of Windows that end the program or the session are refused.
+- **The libraries of `DLL` can be of 32 or of 64 bits:** it is seen when they are loaded, and the script is the same. Each kind is loaded in a program of its own, without a window: `library32.exe`, next to the runner, and another `runner.exe`. If one fails, the test has an error and goes on, and the library is loaded again when it is
+  needed, without what it had. Of those of Windows, that are in both kinds, the one of 64 is loaded, unless the script says `DLL.DefineEnvironment(True)`. A structure is given with its texts and with the other ones that it says where they are, and what the function leaves in them comes back when it ends; a place that a library
+  gives as a number is only good for that library, and not for `Win32API`.
+- **`Regions`** is changed by a script as `Files` is, with `AddPicture`; `Find` and `FindRegion` say where a picture is inside of another one, and nothing when it is not there. A picture has also `Find`, `GetRect`, `Stretch` and `SaveToClipboard`.
+- `FindAll`, `FindAllChildren`, `FindEx`, `FindChildEx` and `WaitChild` work with `Sys` and with any process, window or control; `Sys.WindowFromHandle` and `Handle` go from one to the other. `Sys.Desktop` gives the active window, the one with the focus and the one in a point. Its `MouseDown`, `MouseUp`, `KeyDown` and `KeyUp` always use the real mouse and keyboard, also without `--input physical`: whoever uses the computer sees the mouse move. What a test leaves pressed is released when it ends.
 - `ChildCount` and `Child(i)` give what is directly inside of any process, window or control.
 - `aqHttpStatusCode` has the codes of HTTP by their name, as `aqHttpStatusCode.NotFound`.
 - **Push Indicator Text**, **Pop Indicator Text** and `Indicator` write in the status window, instead of the action in progress. The text lasts until it is taken out, also in the next tests.

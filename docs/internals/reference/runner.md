@@ -153,6 +153,9 @@ meanwhile. Every action checks before that what it is going to touch belongs to 
 - `fn real(rt: &Runtime) -> bool`
 - `fn available() -> Result<(), String>`: Whether there is a desktop to use: not with the session locked, or in a service.
 - `fn front(rt: &Runtime, window: HWND) -> Res<()>`: Brings the program to the front, with that window. Windows only lets it to who has just used the keyboard: a key that does nothing is enough.
+- `fn release()`: Releases what a test has left pressed: it would be so for whoever uses the computer after it.
+- `fn hold_key(rt: &Runtime, code: u16, up: bool) -> Res<()>`: `Sys.Desktop.KeyDown` and `KeyUp`: whoever is in front gets it.
+- `fn hold_button(rt: &Runtime, button: u16, x: i32, y: i32, up: bool) -> Res<()>`: `Sys.Desktop.MouseDown` and `MouseUp`, in a point of the screen.
 - `fn holding(shift: i64, act: impl FnOnce() -> Res<()>) -> Res<()>`: Keys held during a click, as the tests give them.
 - `fn click(rt: &Runtime, window: HWND, (x, y): (i32, i32), button: [u32; 3], double: bool, shift: i64) -> Res<()>`
 - `fn hover(rt: &Runtime, window: HWND, (x, y): (i32, i32)) -> Res<()>`
@@ -162,6 +165,14 @@ meanwhile. Every action checks before that what it is going to touch belongs to 
 - `fn type_char(rt: &Runtime, window: HWND, c: char) -> Res<()>`: Types a character with the keys that write it in the keyboard of the program. One that it does not have is sent as it is.
 - `fn choose(rt: &Runtime, spot: &Spot, i: usize, combo: bool, shift: i64) -> Res<()>`: Chooses an item of a list with the mouse. That of a combo box has to be unfolded before.
 - `fn menu(rt: &Runtime, way: &[usize], more: bool) -> Res<()>`: Goes through the menu that is open: the position of an option in each level. The last one may open another.
+
+## app/looking.rs
+
+`FindAll`, `FindAllChildren`, `FindEx`, `FindChildEx` and `WaitChild`, of any object; and what `Sys.Desktop` says of the windows that there are.
+
+- `fn looked(rt: &Runtime, low: &str, a: &[Value], itself: impl Fn() -> Option<Rc<dyn Object>>, below: impl Fn() -> Res<Vec<Rc<dyn Object>>>) -> Option<Res<Value>>`: What an object answers to them: itself, when it is looked for too, and how what is inside of it is got.
+- `fn window_numbered(handle: &Value) -> Res<Value>`: The window of that number, of any program.
+- `fn desktop(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `Sys.Desktop.…`, besides its size, where the mouse is and its picture.
 
 ## app/seen.rs
 
@@ -305,6 +316,8 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `const OF_PROCESS: [&str; 32]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
 - `fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
+- `fn release_held()`: What a test has left pressed of the real keyboard and mouse.
+- `fn windows_of_number(pid: u32) -> Vec<HWND>`
 - `fn end_tested_app(rt: &Runtime, file: &str, how: &str, a: &[Value]) -> Res<Value>`: Closes a program of the project, by its file, or ends it.
 - `fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value>`: Opens a program of the project, whatever it is, and gives its process.
 - `fn tree(agent: &mut Agent, hidden: bool) -> Result<(), String>`: Forms and controls of a program already open, as the agent sees them.
@@ -757,6 +770,27 @@ Runs keyword tests (.tcKDTest) operation by operation.
 - `fn xmls(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>>`: `XML.Name`.
 - `fn table_object(rt: &Runtime, name: &str) -> Option<Res<Value>>`: `Tables.X` for scripts.
 
+## library.rs
+
+The libraries of the scripts, each kind in a program of its own: `library32.exe` for those of 32 bits, and another runner for those of 64. What they are asked is in `host`. Here is how
+it goes and comes: a structure does not measure the same in both, and what it points to has to go with it.
+
+- `const ORDER: &str`: With this order the runner is where the libraries of 64 bits are loaded.
+- `fn leave(id: u64)`: A structure or a text is no longer used.
+- `enum Given`: What is given to a function.
+- `struct Library`: A library that a script has loaded. If what has it fails, it is loaded again when it is needed.
+
+**`Library`**
+
+- `fn load(rt: &Runtime, path: &str, first: bool) -> Res<Library>`: Of 64 bits or of 32: it is seen when it is loaded. `first` says which one is tried before, as those of Windows are in both.
+- `fn find(&self, rt: &Runtime, name: &str) -> Res<Option<u64>>`: Where a function is, or nothing when it does not have it.
+- `fn call(&self, rt: &Runtime, name: &str, at: u64, gives: u8, failed: u32, args: &[Given]) -> Res<(u64, f64, Vec<u8>, u32)>`: Calls it: what it gives as a number, with decimals and as a text, and the error of Windows that it has left.
+
+**In the file**
+
+- `fn environment(a: &[Value]) -> Res<bool>`: Whether the first libraries that are tried are those of 32 bits, as the script says it.
+- `fn environment_of(rt: &Runtime, a: &[Value]) -> Res<bool>`: The same, as a library is: what its file says.
+
 ## limit.rs
 
 Cuts the scripts of the engines of Windows when their time is over. They ask nobody while they run, and in a loop that calls nothing of ours nobody else could.
@@ -802,6 +836,38 @@ What `Sys` says of the computer: its name, who uses it, its Windows and how busy
 
 Runs TestComplete suites against the program without TestComplete or TestExecute.
 
+## native.rs
+
+`Win32API` and `DLL`: the functions of Windows, with their constants and their structures, and those of any other library, once the script says what they take and what
+they give. Those of Windows are called from here, because many of them are about the program that calls them; the others are in a program of their own: see `library`.
+
+- `enum Kind`: What something is for a library. The letters are those of `win32.txt`.
+- `struct Layout`
+
+**`Kind`**
+
+- `fn size(&self) -> (usize, usize)`
+
+**In the file**
+
+- `fn is_constant(name: &str) -> bool`: Whether a member of `Win32API` is only read.
+- `fn has(name: &str) -> bool`
+- `const TYPES: [(&str, i64); 22]`: `vt_i4` and the like.
+- `struct Memory`: Where a structure or a text is. It does not move while somebody has it.
+
+**`Memory`**
+
+- `fn new(size: usize, of: Option<(Rc<Layout>, usize)>) -> Rc<Memory>`
+- `fn keep_text(&self, at: usize, bytes: Vec<u8>)`: A text of its own in one of its pointers.
+- `fn write_wide(&self, at: usize, bytes: &[u8])`: A number in the place of a pointer, that may come with only four bytes.
+- `fn write(&self, at: usize, bytes: &[u8])`
+- `fn all(&self, at: usize, size: usize) -> Vec<u8>`
+
+**In the file**
+
+- `fn win32(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `Win32API.…`
+- `fn dll(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `DLL.…`
+
 ## overlay.rs
 
 Small window, always on top, that tells what is being run. It never takes the focus and lets
@@ -845,6 +911,7 @@ TestComplete 15.86 (28/12/2026).
 
 - `fn utils(name: &str) -> Option<Res<Value>>`: `Utils`: each time, a new one.
 - `fn given(rt: &Runtime, v: &Value) -> Res<Option<Rc<Picture>>>`: The picture that something is: one that has been taken, a control as it is seen now, the name of one of `Regions` or a file. Nothing when it is not there.
+- `fn regions(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `Regions.…`, besides `Compare` and `CreateRegionInfo`.
 - `fn compare(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Compare Pictures`, and `Regions.Compare`: the two pictures, whether the first colour is transparent, whether the mouse is in them, whether the difference is shown, how many pixels may be different, and how it is said: not at all, or as a message, a warning or an error.
 
 ## plan.rs
@@ -1263,7 +1330,7 @@ TestComplete, byte by byte: what one writes the other reads.
 
 ## stores.rs
 
-What a script adds to `Files` and to `XML`, and takes away. As TestComplete, it is there at once, and also in the project, in its list; when it has none, only until the run ends.
+What a script adds to `Files`, to `Regions` and to `XML`, and takes away. As TestComplete, it is there at once, and also in the project, in its list; when it has none, only until the run ends.
 
 - `struct Stores`: What has changed since the project was read.
 
@@ -1274,7 +1341,7 @@ What a script adds to `Files` and to `XML`, and takes away. As TestComplete, it 
 
 **In the file**
 
-- `fn files(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: The methods of `Files` that change its list or go through it.
+- `fn files(rt: &Runtime, pictures: bool, low: &str, a: &[Value]) -> Option<Res<Value>>`: The methods of `Files`, or of `Regions`, that change its list or go through it.
 - `fn xml(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`
 
 ## tclog.rs

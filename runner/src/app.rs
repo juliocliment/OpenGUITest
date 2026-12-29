@@ -26,6 +26,7 @@ use windows::core::BOOL;
 pub mod fx;
 pub mod fx_look;
 pub mod hand;
+mod looking;
 pub mod seen;
 mod given;
 mod vcl;
@@ -1864,6 +1865,12 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         "exists" => return Ok(Value::Bool(true)),
         "waitproperty" => return wait_property(rt, me, a),
         "picture" => return part_of(picture_at(rt, p, None)?, a),
+        // One of Delphi has its own.
+        "handle" if !matches!(p, Place::Delphi(_)) => return describe(rt, p).map(|s| Value::Int(s.window.0 as i64)),
+        "findall" | "findallchildren" | "findex" | "findchildex" | "waitchild" => {
+            let of = |p: Place| if let Value::Obj(o) = made(p) { Some(o) } else { None };
+            return looking::looked(rt, &low, a, || of(p), || Ok(below(rt, Some(p))?.into_iter().filter_map(of).collect())).unwrap_or(Ok(Value::Empty));
+        }
         "childcount" => return below(rt, Some(p)).map(|all| Value::Int(all.len() as i64)),
         "child" => {
             let i = a.first().map_or(Ok(0), Value::to_int)?;
@@ -2561,6 +2568,10 @@ impl Object for Process {
                     _ => not_yet(Asked::Process(self.name.clone(), self.own()), &low, a),
                 });
             }
+            "findall" | "findallchildren" | "findex" | "findchildex" | "waitchild" => {
+                let itself = || Some(Rc::new(Process { name: self.name.clone(), pid: self.open(), index: 1 }) as Rc<dyn Object>);
+                return looking::looked(rt, &low, a, itself, || self.children(rt)).unwrap_or(Ok(Value::Empty));
+            }
             "childcount" => return self.children(rt).map(|all| Value::Int(all.len() as i64)),
             "child" => {
                 let i = arg(0).to_int()?;
@@ -2687,11 +2698,27 @@ pub fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             found.map_or_else(|| missing(told(&wanted)), Value::obj)
         }),
         "desktop" => Ok(Value::obj(Desktop)),
+        low if let Some(v) = looking::looked(rt, low, a, || None, || Ok(process::all().into_iter().map(|(pid, name)| Rc::new(Process { name, pid: Some(pid), index: 1 }) as Rc<dyn Object>).collect())) => v,
+        "windowfromhandle" => looking::window_numbered(a.first().unwrap_or(&Value::Empty)),
+        "restart" | "shutdown" => fail("a test does not restart the computer or turn it off"),
+        // That of a process or, as many programs have none, that of a window.
+        "findid" => a.first().map_or(Ok(0), Value::to_int).map(|id| {
+            let one = process::all().into_iter().find(|p| i64::from(p.0) == id);
+            one.map_or_else(|| looking::window_numbered(&Value::Int(id)).unwrap_or_else(|_| missing(format!("Sys.FindId({id})"))), |(pid, name)| Value::obj(Process { name, pid: Some(pid), index: 1 }))
+        }),
+        "mappedname" => Ok(Value::str("")),
+        "parent" => Ok(Value::Null),
+        "waitproperty" => match (a.first(), a.get(1)) {
+            (Some(p), Some(v)) => sys(rt, &p.text().to_ascii_lowercase(), &[]).unwrap_or_else(|| fail(format!("Sys has no '{}'", p.text()))).map(|x| Value::Bool(x.same(v))),
+            _ => fail("WaitProperty needs a property and a value"),
+        },
+        // The tests of pages are not for here.
+        "browser" | "waitbrowser" => Ok(missing(format!("Sys.Browser('{}')", arg(0)))),
         "childcount" => Ok(Value::Int(process::all().len() as i64)),
         "child" => a.first().map_or(Ok(0), Value::to_int).map(|i| {
             let one = usize::try_from(i).ok().and_then(|i| process::all().into_iter().nth(i));
-            one.map_or_else(|| missing(format!("Sys.Child({i})")), |(pid, name)| Value::obj(Process { name, pid: Some(pid), index: 1 }))
-        }),
+            one.map(|(pid, name)| Value::obj(Process { name, pid: Some(pid), index: 1 })).ok_or_else(|| Flow::Error(format!("List index out of bounds ({i})")))
+        }).and_then(|v| v),
         "keys" => {
             // To the window in use.
             let top = windows_of(rt, None).into_iter().next();
@@ -2723,7 +2750,7 @@ struct Desktop;
 
 impl Object for Desktop {
     fn describe(&self) -> String {
-        "Escritorio".into()
+        "Sys.Desktop".into()
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -2735,11 +2762,23 @@ impl Object for Desktop {
         if name.eq_ignore_ascii_case("picture") {
             return part_of(of_desktop(rt)?, a);
         }
+        if let Some(v) = looking::desktop(rt, &name.to_ascii_lowercase(), a) {
+            return v;
+        }
         if let Some(v) = crate::machine::desktop(&name.to_ascii_lowercase()) {
             return Ok(v);
         }
         Ok(Value::Empty)
     }
+}
+
+/// What a test has left pressed of the real keyboard and mouse.
+pub fn release_held() {
+    hand::release();
+}
+
+pub fn windows_of_number(pid: u32) -> Vec<HWND> {
+    windows_of_process(pid)
 }
 
 /// Closes a program of the project, by its file, or ends it.

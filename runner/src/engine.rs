@@ -34,7 +34,8 @@ pub const CONSTANTS: &[&str] = &[
     "cmpEqual", "cmpNotEqual", "cmpGreater", "cmpLess", "cmpGreaterOrEqual", "cmpLessOrEqual", "cmpContains", "cmpNotContains", "cmpStartsWith", "cmpNotStartsWith", "cmpEndsWith", "cmpNotEndsWith", "cmpMatches", "cmpNotMatches", "cmpIn", "cmpNotIn", "skNoShift",
     "skShift", "skCtrl", "skAlt", "cbUnchecked", "cbChecked", "cbGrayed", "lmNone", "lmMessage", "lmWarning", "lmError", "pmLowest", "pmLower", "pmNormal", "pmHigher", "pmHighest",
     "clAqua", "clBlack", "clBlue", "clDkGray", "clFuchsia", "clGray", "clGreen", "clLime", "clLtGray", "clMaroon", "clNavy", "clOlive", "clPurple", "clRed", "clSilver", "clTeal", "clWhite", "clYellow",
-    "lesCurrentProject", "lesCurrentTestItem", "lesFull", "lsHTML", "lsJUnit", "lsMHT", "lsPackedHTML", "lsXML", "lsZip",
+    "lesCurrentProject", "lesCurrentTestItem", "lesFull", "lsHTML", "lsJUnit", "lsMHT", "lsPackedHTML", "lsXML", "lsZip", "HKEY_CLASSES_ROOT", "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE", "HKEY_USERS", "HKEY_CURRENT_CONFIG", "AQRT_32_BIT", "AQRT_64_BIT",
+    "vt_i2", "vt_i4", "vt_r4", "vt_r8", "vt_date", "vt_bstr", "vt_bool", "vt_b4", "vt_variant", "vt_i1", "vt_ui1", "vt_ui2", "vt_ui4", "vt_i8", "vt_ui8", "vt_int", "vt_uint", "vt_void", "vt_ptr", "vt_lpstr", "vt_lpwstr", "vt_b1",
 ];
 /// Besides those that the editor knows.
 const OTHERS: &[&str] = &["Xml"];

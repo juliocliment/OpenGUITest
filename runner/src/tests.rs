@@ -13,7 +13,7 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     let settings = crate::settings::Settings { pace: Duration::ZERO, ..Default::default() };
     Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings }, Log::new(true))
@@ -2641,4 +2641,140 @@ fn an_object_is_saved_in_a_file() {
     assert_eq!((value("Name"), value("NoSuch"), value("OSInfo").map(|v| v.0)), (Some(("2".into(), "Sys".into())), None, Some("7".into())));
     assert_eq!((value("CPUCount").unwrap().0.as_str(), made.matches("\"CPUCount\"").count(), value("Exists").unwrap().1.as_str()), ("1", 1, "True"));
     assert!(rt.log.results.borrow().iter().flat_map(|r| &r.entries).any(|e| e.level == Level::Error && e.text.contains("Unable to save a snapshot")));
+}
+
+/// The functions of Windows and those of a library, with structures and texts, in all the languages.
+#[test]
+fn libraries_are_called_from_the_scripts() {
+    let rt = runtime_of(&[("U.sd", "function f; var p, d, l, t; begin p := Win32API.TRect; result := VarToStr(Win32API.SetRect(p, 1, 2, 30, 40)) + ' ' + VarToStr(p.right) + ' ' + VarToStr(Win32API.OffsetRect(p, 5, 5)) + ' ' + VarToStr(p.Left) + ' ';
+        d := DLL.DefineDLL('user32'); d.DefineProc('CharLowerW', vt_lpwstr, vt_lpwstr); d.DefineAlias('Lower', 'CharLowerW'); DLL.DefineType('MyPoint', vt_i4, 'X', vt_i4, 'Y');
+        d.DefineProc('PtInRect', vt_ptr, 'MyPoint', vt_b4); l := DLL.Load('user32.dll'); t := DLL.New('MyPoint', 2); t.Item(1).X := 20; t.Item(1).Y := 20; result := result + VarToStr(l.PtInRect(p, t.Item(1))) + ' ' + VarToStr(l.PtInRect(p, t)) + ' ' + l.Lower('ÑandÚ') + ' ';
+        t := DLL.New('LPWSTR', 4); t.Text := 'abcdef'; result := result + t.Text + VarToStr(t.Count) + ' '; t := Win32API.LOGFONT; t.lfFaceName := 'Arial'; result := result + t.lfFaceName + VarToStr(t.lfHeight); end;
+        function g; begin Win32API.ExitProcess(0); end; function h; begin DLL.New('MyPoint').Z := 1; end; function k; begin Win32API.MulDiv(1, 2); end;"),
+        ("J.sj", "function f() { var p = Win32API.POINT(); p.x = 3; return [Win32API.MB_YESNO, Win32API.MulDiv(10, 6, 4), Win32API.GetCurrentProcessId() > 0, p.x, vt_i4, Win32API.CharUpper('ñ')].join(' '); }"),
+        ("V.svb", "Function f\n f = Win32API.MB_YESNO & \" \" & Win32API.MulDiv(10, 6, 4) & \" \" & vt_lpwstr\nEnd Function")]);
+    let call = |u: &str, n: &str| rt.call(&rt.find_routine(Some(u), n).unwrap(), vec![]).map(|v| v.text());
+    assert_eq!(call("u", "f").unwrap(), "true 30 true 6 true false ñandú abcd4 Arial0");
+    assert!(matches!(call("u", "g"), Err(Flow::Error(m)) if m.contains("would end the run")) && matches!(call("u", "h"), Err(Flow::Error(m)) if m.contains("Undeclared identifier: Z")) && matches!(call("u", "k"), Err(Flow::Error(m)) if m.contains("Wrong number of parameters")));
+    assert_eq!(call("j", "f").unwrap(), "4 15 true 3 3 Ñ");
+    assert_eq!(call("v", "f").unwrap(), "4 15 31");
+}
+
+/// `Regions` from a script, as TestComplete 15.86 does: what is added goes also to the list of the project.
+#[test]
+fn pictures_are_kept_and_looked_for() {
+    let folder = std::env::temp_dir().join(format!("openguitest-regions-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(folder.join("Regions")).unwrap();
+    let make = |name: &str, width: usize, height: usize, dots: &[usize]| {
+        let mut rgb = vec![240; width * height * 3];
+        dots.iter().for_each(|i| rgb[i * 3..i * 3 + 3].copy_from_slice(&[9, 9, 9]));
+        std::fs::write(folder.join(name), crate::screen::Picture { left: 0, top: 0, width, height, rgb }.png().unwrap()).unwrap();
+    };
+    make("Regions/logo.png", 10, 8, &[34, 45]);
+    // The same two dots, alone.
+    make("dots.png", 2, 2, &[0, 3]);
+    let list = folder.join("Regions.tcRegions");
+    std::fs::write(&list, r#"<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{DA6D7EF7-5B05-4735-AAF0-A85E47D47989}" version="15.0">
+	<children>
+		<child name="logo" key="{1}">
+			<data caption="logo" ID="{1}" FileName="Regions\logo.png" Update="False" />
+		</child>
+	</children>
+</Root>"#).unwrap();
+    let mut rt = runtime(&[("U", "function f(d); var r; begin result := VarToStr(Regions.Count) + VarToStr(Regions.Contains('LOGO')) + ' ' + VarToStr(Regions.logo.Check(d + '\\Regions\\logo.png')) + VarToStr(Regions.logo.Check(d + '\\dots.png')) + ' ';
+        r := Regions.Find('logo', d + '\\dots.png'); result := result + VarToStr(r.Left) + ',' + VarToStr(r.Top) + ',' + VarToStr(r.Right) + ' ' + VarToStr(aqObject.GetVarType(Regions.FindRegion('logo', d + '\\dots.png'))) + ' ';
+        result := result + VarToStr(Regions.AddPicture(d + '\\dots.png', 'dots')) + VarToStr(Regions.AddPicture('none', 'x')) + VarToStr(Regions.AddPicture('logo', 'dots')) + ' ' + Regions.NamesList(';') + ' ' + VarToStr(Regions.GetPicture('dots').Size.Width) + ' ' + VarToStr(Regions.Compare('dots', 'logo')); end;
+        function g; begin result := VarToStr(Regions.Remove('zz')) + VarToStr(Regions.Remove('dots')) + VarToStr(Regions.Count); Regions.dots.Check('logo'); end;")]);
+    rt.project.regions = vec![("logo".into(), folder.join(r"Regions\logo.png"))];
+    rt.project.pictures.insert("logo".into(), folder.join(r"Regions\logo.png"));
+    rt.project.regions_list = Some(list.clone());
+    rt.log.start("p", "t");
+    let call = |n: &str, a: Vec<Value>| rt.call(&rt.find_routine(Some("u"), n).unwrap(), a).map(|v| v.text());
+    let (f, after, g) = (call("f", vec![Value::str(folder.to_string_lossy())]), std::fs::read_to_string(&list).unwrap(), call("g", vec![]));
+    let end = std::fs::read_to_string(&list).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(f.unwrap(), "1true truefalse 4,3,6 1 truefalsetrue logo;dots 10 true");
+    assert!(after.contains("FileName=\"Regions\\dots.png\"") && !end.contains("dots") && g.is_err(), "{after}");
+}
+
+/// What only the real mouse and keyboard can do is done with them, also in a run that does not use them; and nothing is left pressed. The mouse goes back to where it was.
+#[test]
+#[ignore = "uses the real mouse and keyboard for a moment, on a window of its own"]
+fn the_desktop_is_used_with_the_real_mouse() {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::UI::{Input::KeyboardAndMouse::GetAsyncKeyState, WindowsAndMessaging::*};
+    static PRESSED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    extern "system" fn own(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        if [WM_MBUTTONDOWN, WM_MBUTTONUP].contains(&m) {
+            PRESSED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+    let rt = runtime(&[("U", "procedure f; begin Sys.Desktop.KeyDown(135); Sys.Desktop.MouseDown(4, 120, 120); end; procedure g; begin Sys.Desktop.MouseUp(4, 122, 122); end; procedure h; begin Sys.Desktop.MouseDown(9, 1, 1); end;")]);
+    assert!(!rt.config.settings.physical);
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).map(|_| ());
+    let down = |k: i32| unsafe { GetAsyncKeyState(k) } as u16 & 0x8000 != 0;
+    let mut before = POINT::default();
+    let (first, held, kept, then, wrong) = crate::screen::real(|| unsafe {
+        GetCursorPos(&mut before).unwrap();
+        let class = windows::core::w!("OpenGUITestHand");
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(own), lpszClassName: class, ..Default::default() });
+        let h = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, None, WS_POPUP | WS_VISIBLE, 60, 60, 160, 160, None, None, None, None).unwrap();
+        let attend = || {
+            std::thread::sleep(Duration::from_millis(80));
+            let mut m = MSG::default();
+            while PeekMessageW(&mut m, Some(h), 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&m);
+            }
+        };
+        attend();
+        let first = call("f");
+        attend();
+        // 135 is F24, that no keyboard has.
+        let held = (down(135), down(4));
+        let then = call("g");
+        attend();
+        let kept = (down(135), down(4));
+        crate::app::release_held();
+        std::thread::sleep(Duration::from_millis(50));
+        let wrong = call("h");
+        let _ = SetCursorPos(before.x, before.y);
+        DestroyWindow(h).unwrap();
+        (first, held, kept, then, wrong)
+    });
+    assert!(first.is_ok() && then.is_ok() && wrong.is_err(), "{first:?} {then:?}");
+    assert_eq!((held, kept, down(135), PRESSED.load(std::sync::atomic::Ordering::SeqCst)), ((true, true), (true, false), false, 2));
+}
+
+/// The same calls to libraries of 64 bits and of 32, each kind in its own program: numbers of all sizes, texts, structures with others and with texts inside, and what a function leaves in them.
+#[test]
+fn libraries_of_both_kinds_are_called_the_same() {
+    let code = "function f(narrow); var d, k, m, u, a, b, c, t; begin DLL.DefineEnvironment(narrow);
+        d := DLL.DefineDLL('msvcrt'); d.DefineProc('pow', vt_r8, vt_r8, vt_r8); d.DefineProc('strlen', vt_lpstr, vt_i4); d.DefineProc('_i64tow', vt_i8, vt_lpwstr, vt_i4, vt_lpwstr); d.DefineProc('_atoi64', vt_lpstr, vt_i8); d.DefineProc('strchr', vt_lpstr, vt_i4, vt_lpstr); d.DefineProc('memcpy', vt_ptr, vt_ptr, vt_i4, vt_void);
+        m := DLL.Load('msvcrt.dll'); result := VarToStr(m.pow(2, 0.5) > 1.414) + ' ' + VarToStr(m.pow(2, 10)) + ' ' + VarToStr(m.strlen('año')) + ' ' + m._i64tow(aqConvert.StrToInt64('-5000000000'), DLL.New('LPWSTR', 40), 10) + ' ' + VarToStr(m._atoi64('123456789012')) + ' ' + m.strchr('one,two', 44) + ' ';
+        d := DLL.DefineDLL('user32'); d.DefineProc('SetRect', vt_ptr, vt_i4, vt_i4, vt_i4, vt_i4, vt_b4); d.DefineProc('PtInRect', vt_ptr, 'POINT', vt_b4); d.DefineProc('RegisterClassW', vt_ptr, vt_ui2); d.DefineProc('GetClassInfoW', vt_ptr, vt_lpwstr, vt_ptr, vt_b4); d.DefineProc('CharUpperW', vt_lpwstr, vt_lpwstr);
+        u := DLL.Load('user32.dll'); a := Win32API.TRect; u.SetRect(a, 1, 2, 30, 40); b := Win32API.TPoint; b.x := 29; b.y := 39; result := result + VarToStr(a.Right) + VarToStr(u.PtInRect(a, b)); b.x := 30; result := result + VarToStr(u.PtInRect(a, b)) + ' ' + u.CharUpperW('ñu') + ' ';
+        d := DLL.DefineDLL('kernel32'); d.DefineProc('GetModuleHandleW', vt_ptr, vt_ptr); k := DLL.Load('kernel32.dll'); c := Win32API.WNDCLASS; c.hInstance := k.GetModuleHandleW(0); c.lpszMenuName := 'OwnMenu'; c.lpszClassName := 'OwnClass'; c.cbWndExtra := 24; result := result + VarToStr(u.RegisterClassW(c) > 0); t := Win32API.WNDCLASS; result := result + VarToStr(u.GetClassInfoW(c.hInstance, 'OwnClass', t)) + VarToStr(t.cbWndExtra) + t.lpszMenuName + ' ';
+        DLL.DefineType('Inner', vt_i2, 'A', vt_r8, 'B', vt_lpwstr, 'S'); DLL.DefineType('Outer', vt_ui1, 'N', vt_ptr, 'Next', 'Inner', 'In'); a := DLL.New('Outer', 2); b := DLL.New('Outer'); a.Item(1).N := 7; a.Item(1).In.B := 2.5; a.Item(1).In.S := 'hé'; a.Item(1).Next := b; b.In.A := -3;
+        k := DLL.New('Outer'); d := DLL.DefineDLL('msvcrt'); d.DefineAlias('Copy', 'memcpy'); if narrow then m.Copy(k, a.Item(1), 32) else m.Copy(k, a.Item(1), 40); result := result + VarToStr(k.N) + ' ' + VarToStr(k.In.B) + ' ' + k.In.S + ' ' + VarToStr(k.In.A) + ' ' + VarToStr(k.Next <> 0) + ' ';
+        d := DLL.DefineDLL('kernel32'); d.DefineProc('GetNativeSystemInfo', vt_ptr, vt_void); d.DefineProc('IsWow64Process', vt_ptr, vt_ptr, vt_b4); d.DefineProc('GetCurrentProcess', vt_ptr); d.DefineProc('SetLastError', vt_ui4, vt_void); DLL.DefineType('Flag', vt_b4, 'V');
+        k := DLL.Load('kernel32.dll'); t := DLL.New('Flag'); k.IsWow64Process(k.GetCurrentProcess, t); k.SetLastError(87); result := result + VarToStr(t.V) + VarToStr(Win32API.GetLastError); DLL.DefineEnvironment(False); end;
+        function g(narrow); var d, k, m; begin DLL.DefineEnvironment(narrow); d := DLL.DefineDLL('kernel32'); d.DefineProc('ExitProcess', vt_ui4, vt_void); d.DefineProc('MulDiv', vt_i4, vt_i4, vt_i4, vt_i4); d.DefineProc('lstrcpyW', vt_ptr, vt_ptr, vt_void); d.DefineProc('RtlZeroMemory', vt_ptr, vt_ptr, vt_void); k := DLL.Load('kernel32.dll'); DLL.DefineEnvironment(False); result := '';
+        try k.ExitProcess(7); except result := ExceptionMessage; end; result := result + '|' + VarToStr(k.MulDiv(10, 6, 4)) + '|'; try k.RtlZeroMemory(16, 64); except result := result + ExceptionMessage; end; result := result + '|' + VarToStr(k.MulDiv(10, 6, 4)); end;";
+    let rt = runtime(&[("U", code)]);
+    let call = |n: &str, narrow: bool| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![Value::Bool(narrow)]).map(|v| v.text()).unwrap();
+    let begun = std::time::Instant::now();
+    assert_eq!(call("f", false), "true 1024 3 -5000000000 123456789012 ,two 30truefalse ÑU truetrue24OwnMenu 7 2,5 hé 0 true false87");
+    // Without it, compiling only the runner, there is nothing else to look at.
+    if std::env::current_exe().unwrap().ancestors().any(|f| f.join("library32.exe").is_file()) {
+        assert_eq!(call("f", true), "true 1024 3 -5000000000 123456789012 ,two 30truefalse ÑU truetrue24OwnMenu 7 2,5 hé 0 true true87");
+    }
+    for narrow in [false, true] {
+        let said = call("g", narrow);
+        let parts: Vec<&str> = said.split('|').collect();
+        assert!(parts.len() == 4 && parts[0].contains("(code 0x00000007)") && parts[1] == "15" && parts[2].contains("(code 0xC0000005)") && parts[3] == "15", "{said}");
+    }
+    assert!(begun.elapsed() < Duration::from_secs(30));
 }

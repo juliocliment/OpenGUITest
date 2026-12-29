@@ -519,6 +519,7 @@ impl Runtime {
 
     /// After its last one, whatever has happened. Whether nothing else has to run.
     pub fn end_test(&self) -> bool {
+        crate::app::release_held();
         // Those of `aqTestCase` that were left open too.
         while !self.events.cases.borrow().is_empty() {
             self.end_case();

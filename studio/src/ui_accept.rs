@@ -35,9 +35,9 @@ impl Studio {
                 }
                 Ok(What::Table(name.clone(), shown))
             }
-            Kind::CheckPicture(name) | Kind::CheckFile(name) | Kind::CheckXml(name) => {
+            Kind::CheckPicture(name) | Kind::CheckFile(name) | Kind::CheckXml(name) | Kind::CheckExcel(name) | Kind::CheckPdf(name) => {
                 let Some(new) = l.new.clone().filter(|f| f.is_file()) else { return };
-                let sort = match &step.kind { Kind::CheckPicture(_) => suite::ExtraKind::Regions, Kind::CheckFile(_) => suite::ExtraKind::Files, _ => suite::ExtraKind::Xml };
+                let sort = match &step.kind { Kind::CheckPicture(_) => suite::ExtraKind::Regions, Kind::CheckXml(_) => suite::ExtraKind::Xml, _ => suite::ExtraKind::Files };
                 let found = self.session.suite.as_ref().and_then(|s| s.projects.get(project)).and_then(|p| {
                     p.extras.iter().filter(|x| x.kind == sort).find_map(|x| Some((x.path.clone(), x.entries.iter().position(|e| e.name.eq_ignore_ascii_case(name))?)))
                 });

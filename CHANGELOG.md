@@ -31,8 +31,10 @@ What is new for who uses OpenGUITest.
 - Studio warns of what works here and not in TestComplete: giving values in a code snippet of Python or VBScript, and `ClickButton` with a state in a check box of WinForms.
 - **The step Run Test with tags**, one of them or an expression, `@fast and not @web`.
 - **More objects for the scripts, as in TestComplete**: `Storages`, with files of INI, XML and binary, and the registry; `TestedApps`, that can be changed; the tables, sets of data and stored procedures of `ADO`; all of `Sys.OSInfo`; what `WMI` writes in the log and `CreateProcess`; `Log.CustomMessage`, and `aqObject.SaveObjectSnapshotToFile`.
+- **`Win32API` and `DLL`**: the scripts can call the functions of Windows and those of any library, of 32 or of 64 bits, with their structures. A library that fails does not end the run: it is in a program of its own.
+- `Regions` can be changed from a script, and says where a picture is inside of another one. `Sys` and any object have `FindAll`, `FindEx` and `WaitChild`, and `Sys.Desktop` knows the windows that there are. Its mouse and its keys are the real ones, also in a run that does not use them.
 - `ChildCount` and `Child(i)` work with all the programs, and not only with those of Java.
-- **A picture, a file or an XML document that is not like the stored one can be accepted** from the log or from its step, as the values and the tables.
+- **A picture, a file, a workbook, an XML document or a PDF that is not like the stored one can be accepted** from the log or from its step, as the values and the tables.
 - **Scripts can ask for the plan and for the computer**: `Project.TestItems`, `ProjectSuite.TestItems` and `WMI`. `Runner.Halt` ends the run with an error.
 - **The comparisons 8 and 9 of a property are now "starts with" and its opposite, as in TestComplete**; they were taken for patterns. The other ones are here too: `cmpEndsWith`, `cmpMatches`, that is 12, `cmpIn` and their opposites, and the log says all of them as TestComplete does.
 - In the scripts of Python, the properties of the objects of TestComplete, as `Log.ErrCount` or `Sys.CPU`, were taken for methods.

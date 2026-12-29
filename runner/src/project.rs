@@ -298,6 +298,9 @@ pub struct Project {
     /// Those of `Files`, in their order, and the lists of the files and of the XML documents.
     pub files: Vec<(String, PathBuf)>,
     pub files_list: Option<PathBuf>,
+    /// `Regions`, the same.
+    pub regions: Vec<(String, PathBuf)>,
+    pub regions_list: Option<PathBuf>,
     pub xmls_list: Option<PathBuf>,
     pub map: NameMap,
     /// The one where what is missing would go.
@@ -560,7 +563,7 @@ impl Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
             items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -630,6 +633,10 @@ impl Project {
                 ExtraKind::Files => {
                     p.files_list = Some(extra.path.clone());
                     p.files.extend(extra.entries.iter().filter_map(|e| Some((e.name.clone(), e.file.clone()?))));
+                }
+                ExtraKind::Regions => {
+                    p.regions_list = Some(extra.path.clone());
+                    p.regions.extend(extra.entries.iter().filter_map(|e| Some((e.name.clone(), e.file.clone()?))));
                 }
                 ExtraKind::Xml => p.xmls_list = Some(extra.path.clone()),
                 _ => {}

@@ -1,5 +1,5 @@
 ﻿<#
-Compiles the runner and the editor (64 bits) and the agent (32 bits) without internet, and leaves them in dist\, with an example of their .ini files in dist\conf\ and the languages in dist\lang\.
+Compiles the runner and the editor (64 bits) and what is of 32 bits, the agent and what loads the libraries of the scripts, without internet, and leaves them in dist\, with an example of their .ini files in dist\conf\ and the languages in dist\lang\.
   .\build.ps1 [-App <folder>]    with the runner.ini of that folder, for an application
 #>
 param([string]$App)
@@ -9,7 +9,7 @@ $env:OPENGUITEST_BUILD = & "$PSScriptRoot\tools\version.ps1"
 New-Item -ItemType Directory -Force $dist | Out-Null
 # The agents go first: the build of the runner puts them next to the program.
 & "$PSScriptRoot\agent\java\build.ps1"
-foreach ($part in "$PSScriptRoot\agent", $PSScriptRoot) {
+foreach ($part in "$PSScriptRoot\agent", "$PSScriptRoot\library", $PSScriptRoot) {
     Push-Location $part
     try {
         # Cargo writes its progress as if it were errors.
@@ -20,7 +20,7 @@ foreach ($part in "$PSScriptRoot\agent", $PSScriptRoot) {
     } finally { Pop-Location }
 }
 Get-ChildItem "$dist\*.old" | Remove-Item -ErrorAction SilentlyContinue
-$built = 'runner.exe', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
+$built = 'runner.exe', 'library32.exe', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
 foreach ($f in $built + "$PSScriptRoot\LICENSE.txt", "$PSScriptRoot\CHANGELOG.md") {
     $target = Join-Path $dist (Split-Path $f -Leaf)
     if ((Test-Path $target) -and (Get-FileHash $f).Hash -eq (Get-FileHash $target).Hash) { continue }

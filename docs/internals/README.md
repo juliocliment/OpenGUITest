@@ -25,6 +25,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 - **`runner`** turns what `formats` reads into something that can be run (`project.rs`), and runs it.
 - **`studio`** has two halves: a library without a window (`session*.rs`, `health.rs`, `search.rs`…), and the window (`ui*.rs`), made with `egui`.
 - **`agent`** is a DLL of 32 bits without the standard library. It goes next to `runner.exe`. It is another workspace because it is built for another architecture.
+- **`library`** is `library32.exe`, also of 32 bits and without the standard library: the runner opens it to load the libraries of 32 bits that a script calls. The runner opens itself, with `--library`, for those of 64. `library/src/host.rs` is the same code in both.
 
 ## What goes from one to another
 
@@ -35,10 +36,11 @@ Technical documentation, for whoever changes the code. How the programs are used
 | Studio | Runner, to look at a program | `runner inspect <process>`: JSON objects, one per line, described in `runner/src/inspect.rs`. Recording goes the same way |
 | Studio | Runner, after a run | `junit.xml` and its attachments, or the log of TestComplete in the `Log` folder |
 | Runner | Agent | A named pipe. A message is its length and a list of values (`agent/src/protocol.rs`), whose first one is the name of the request |
+| Runner | `library32.exe`, or another runner | Its standard input and output. Each question and each answer goes with its length before (`library/src/host.rs`) |
 
 ## Building and testing
 
-`build.ps1` builds the agent first, then the two programs, and leaves everything in `dist`. All the scripts work without a network, once `cargo fetch` has been done.
+`build.ps1` builds what is of 32 bits first, `agent` and `library`, then the two programs, and leaves everything in `dist`. All the scripts work without a network, once `cargo fetch` has been done.
 
 | Tests | Where | What they are |
 |---|---|---|

@@ -1,4 +1,4 @@
-//! What a script adds to `Files` and to `XML`, and takes away. As TestComplete, it is there at once, and also in the project, in its list; when it has none, only until the run ends.
+//! What a script adds to `Files`, to `Regions` and to `XML`, and takes away. As TestComplete, it is there at once, and also in the project, in its list; when it has none, only until the run ends.
 
 use crate::host::{arg, text, writable};
 use crate::runtime::Runtime;
@@ -15,18 +15,17 @@ use std::path::{Path, PathBuf};
 pub struct Stores {
     /// `Files`, in its order. Nothing until something changes.
     files: RefCell<Option<Vec<(String, PathBuf)>>>,
+    regions: RefCell<Option<Vec<(String, PathBuf)>>>,
     xmls: RefCell<HashMap<String, PathBuf>>,
 }
 
 impl Runtime {
     /// A picture or a file that is kept, by its name.
     pub fn kept(&self, name: &str) -> Option<PathBuf> {
-        let low = name.to_lowercase();
-        let changed = self.stores.files.borrow();
-        let Some(files) = changed.as_ref() else { return self.project.pictures.get(&low).cloned() };
         let of = |all: &[(String, PathBuf)]| all.iter().find(|f| f.0.eq_ignore_ascii_case(name)).map(|f| f.1.clone());
-        // One of `Files` that is no longer there is not one of the project any more.
-        of(files).or_else(|| self.project.pictures.get(&low).filter(|_| of(&self.project.files).is_none()).cloned())
+        let known = of(&self.files(false)).or_else(|| of(&self.files(true)));
+        // One that is no longer there is not one of the project any more.
+        known.or_else(|| self.project.pictures.get(&name.to_lowercase()).filter(|_| of(&self.project.files).or_else(|| of(&self.project.regions)).is_none()).cloned())
     }
 
     pub fn kept_xml(&self, name: &str) -> Option<PathBuf> {
@@ -34,8 +33,10 @@ impl Runtime {
         self.stores.xmls.borrow().get(&low).or_else(|| self.project.xmls.get(&low)).cloned()
     }
 
-    fn files(&self) -> Vec<(String, PathBuf)> {
-        self.stores.files.borrow().clone().unwrap_or_else(|| self.project.files.clone())
+    /// Those of `Files`, or those of `Regions`.
+    fn files(&self, pictures: bool) -> Vec<(String, PathBuf)> {
+        let (changed, own) = if pictures { (&self.stores.regions, &self.project.regions) } else { (&self.stores.files, &self.project.files) };
+        changed.borrow().clone().unwrap_or_else(|| own.clone())
     }
 
     /// Whether what is written goes to the project, and not to another folder.
@@ -60,9 +61,12 @@ fn same(a: &Path, b: &str) -> bool {
     a.to_string_lossy().eq_ignore_ascii_case(&b.replace('/', "\\"))
 }
 
-/// The methods of `Files` that change its list or go through it.
-pub fn files(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
-    let all = rt.files();
+/// The methods of `Files`, or of `Regions`, that change its list or go through it.
+pub fn files(rt: &Runtime, pictures: bool, low: &str, a: &[Value]) -> Option<Res<Value>> {
+    use openguitest_formats::suite::ExtraKind;
+    let all = rt.files(pictures);
+    let (list, folder, kind) = if pictures { (rt.project.regions_list.as_ref(), "Regions", ExtraKind::Regions) } else { (rt.project.files_list.as_ref(), "Files", ExtraKind::Files) };
+    let set = |new| *if pictures { &rt.stores.regions } else { &rt.stores.files }.borrow_mut() = Some(new);
     let find = |name: &str| all.iter().position(|f| f.0.eq_ignore_ascii_case(name));
     let by_file = |file: &str| all.iter().position(|f| same(&f.1, file));
     let at = |i: usize| -> Res<&(String, PathBuf)> {
@@ -80,12 +84,12 @@ pub fn files(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
         Value::str(all.join(&between))
     };
     // Where the project keeps its own ones.
-    let home = || rt.project.files_list.as_ref().map_or_else(|| rt.project.dir.join("Stores").join("Files"), |l| l.with_extension(""));
+    let home = || list.map_or_else(|| rt.project.dir.join("Stores").join(folder), |l| l.with_extension(""));
     let add = |name: String, file: PathBuf| -> Res<Value> {
-        rt.change_list(rt.project.files_list.as_ref(), |doc, list| regions::add(doc, &name, &lists::relative(list, &file), &new_id()))?;
+        rt.change_list(list, |doc, list| regions::add(doc, &name, &lists::relative(list, &file), &new_id()))?;
         let mut new = all.clone();
         new.push((name, file));
-        *rt.stores.files.borrow_mut() = Some(new);
+        set(new);
         Ok(Value::Bool(true))
     };
     let run = || -> Res<Value> {
@@ -100,7 +104,7 @@ pub fn files(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
             "nameslist" => joined(all.iter().map(|f| f.0.clone()).collect()),
             "filenameslist" => joined(all.iter().map(|f| f.1.display().to_string()).collect()),
             "items" => match find(&text(a, 0)) {
-                Some(i) => return crate::keyword::files(rt, &all[i].0, &[]).unwrap_or_else(|| fail("it is no longer there")),
+                Some(i) => return if pictures { crate::pictures::regions(rt, &all[i].0, &[]) } else { crate::keyword::files(rt, &all[i].0, &[]) }.unwrap_or_else(|| fail("it is no longer there")),
                 None => return fail(format!("There is no item named \"{}\".", text(a, 0))),
             },
             "add" | "createempty" => {
@@ -139,8 +143,8 @@ pub fn files(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
             "remove" => {
                 let name = text(a, 0);
                 let Some(i) = find(&name) else { return no(format!("There is no item named \"{name}\".")) };
-                rt.change_list(rt.project.files_list.as_ref(), |doc, _| {
-                    let there = openguitest_formats::suite::extra_entries(openguitest_formats::suite::ExtraKind::Files, doc).iter().position(|e| e.name.eq_ignore_ascii_case(&name));
+                rt.change_list(list, |doc, _| {
+                    let there = openguitest_formats::suite::extra_entries(kind, doc).iter().position(|e| e.name.eq_ignore_ascii_case(&name));
                     there.map_or(Ok(vec![]), |n| regions::remove(doc, n))
                 })?;
                 // Only one of the project: with one of somewhere else, only its name goes.
@@ -149,8 +153,44 @@ pub fn files(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
                 }
                 let mut new = all.clone();
                 new.remove(i);
-                *rt.stores.files.borrow_mut() = Some(new);
+                set(new);
                 Value::Bool(true)
+            }
+            "addpicture" if pictures => {
+                let name = text(a, 1);
+                // It is not an error of the script, but the log says it.
+                let picture = match crate::pictures::given(rt, &arg(a, 0)) {
+                    Ok(Some(p)) => p,
+                    Err(e @ Flow::Stop { .. }) => return Err(e),
+                    _ => {
+                        let why = "Cannot get a picture object from the input parameter.";
+                        if !matches!(arg(a, 0), Value::Obj(_)) {
+                            rt.note(crate::report::Level::Error, format!("There is no item named \"{}\".", text(a, 0)), "");
+                        }
+                        rt.note(crate::report::Level::Error, why, "");
+                        return no(why.into());
+                    }
+                };
+                if name.trim().is_empty() || name.contains(['\\', '/', ':', '*', '?', '"', '<', '>', '|']) {
+                    return no(format!("\"{name}\" is not a valid name."));
+                }
+                // One that is already there has the new one.
+                let old = find(&name);
+                let file = old.map_or_else(|| a.get(3).filter(|f| !f.is_empty()).map_or_else(home, |f| PathBuf::from(f.text())).join(format!("{name}.png")), |i| all[i].1.clone());
+                let own = writable(rt, &file.to_string_lossy())?;
+                let png = picture.png().ok_or_else(|| Flow::Error("the picture has nothing in it".into()))?;
+                if let Err(e) = std::fs::create_dir_all(own.parent().unwrap_or(Path::new(""))).and_then(|()| std::fs::write(&own, png)) {
+                    return no(format!("{}: {e}", own.display()));
+                }
+                match old {
+                    None => return add(name, own),
+                    Some(i) => {
+                        let mut new = all.clone();
+                        new[i].1 = own;
+                        set(new);
+                        Value::Bool(true)
+                    }
+                }
             }
             _ => return Err(Flow::Continue),
         })

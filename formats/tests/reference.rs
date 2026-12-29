@@ -5,11 +5,12 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 /// Its page, where its code is and what it is. The agent of another kind of program is one line more.
-const PARTS: [(&str, &str, &str); 5] = [
+const PARTS: [(&str, &str, &str); 6] = [
     ("formats", "formats/src", "The library that both programs share: how the files of TestComplete are, to read them and to change them."),
     ("runner", "runner/src", "`runner.exe`: runs the suites."),
     ("studio", "studio/src", "`OpenGUITestStudio.exe`: the editor. The files that begin with `ui` are the window; the others do not need it."),
     ("agent-delphi", "agent/src", "`agent.dll`: what is loaded in the Delphi programs."),
+    ("library", "library/src", "`library32.exe`: where the libraries of 32 bits of the scripts are loaded, and what the runner does for those of 64."),
     ("agent-java", "agent/java", "`agent.jar`: what is loaded in the programs of Java. `Agent` has all of JavaFX and what is common, and `Swing`, the rest: here is what each one has inside, by its parts."),
 ];
 

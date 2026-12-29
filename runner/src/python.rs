@@ -79,6 +79,9 @@ const PROPERTIES: &[(&str, &str)] = &[
 ];
 
 fn property(object: &str, name: &str) -> bool {
+    if object.eq_ignore_ascii_case("win32api") {
+        return crate::native::is_constant(name);
+    }
     let (object, name) = (object.to_lowercase(), name.to_lowercase());
     ["aqhttpstatuscode", "utils"].contains(&&*object) || PROPERTIES.iter().filter(|p| p.0.is_empty() || p.0 == object).any(|p| p.1.split_whitespace().any(|n| n == name))
 }

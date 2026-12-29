@@ -14,6 +14,10 @@ Delphi's register calling convention and structured exception handling, both in 
 - `unsafe fn invoke(c: &mut Call) -> Result<(), (u32, usize)>`: Runs the call; on an exception returns its code and the Delphi exception object, if any.
 - `fn protect(f: &mut dyn FnMut()) -> Result<(), (u32, usize)>`: Runs agent code that touches the program's memory: a bad pointer becomes an error.
 
+## bare.rs
+
+What a program without standard library or C runtime needs: memory, and the functions that the compiler expects. `library32.exe` has it too.
+
 ## delphi.rs
 
 Run-time type information of Delphi 10.2 (Win32): members of an object by name.
