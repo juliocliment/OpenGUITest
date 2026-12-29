@@ -23,7 +23,11 @@ pub(super) struct AskingData {
     error: Option<String>,
 }
 
-type Seen = (Vec<String>, Result<Vec<String>, String>);
+/// The sheets; the columns and the first rows.
+type Seen = (Vec<String>, Result<(Vec<String>, Vec<Vec<String>>), String>);
+
+/// The rows of the file that are shown.
+const ROWS: usize = 50;
 
 const KINDS: [(&str, &str); 4] = [
     (n!("Excel sheet"), n!("The rows of a sheet of an Excel file")),
@@ -85,15 +89,41 @@ impl AskingData {
                 self.sheet = sheets.first().cloned().unwrap_or_default();
             }
         }
-        let columns = if self.path.trim().is_empty() { Ok(vec![]) } else { rows::columns(&path, &self.data()) };
+        let columns = if self.path.trim().is_empty() { Ok((vec![], vec![])) } else { rows::first(&path, &self.data(), ROWS) };
         self.seen = Some((format!("{:?}", self.data()), (sheets, columns)));
     }
 }
 
-/// Where a file of data is: as the paths of a project, from its folder.
+/// Where a file of data is. As in TestComplete, one that does not say its drive begins in the folder of the file that has the variable.
 fn place(path: &str, home: Option<&Path>) -> PathBuf {
     let path = PathBuf::from(openguitest_studio::apps::expanded(path.trim(), None));
     if path.is_absolute() { path } else { home.map_or(path.clone(), |h| h.join(&path)) }
+}
+
+/// The first rows of a file, under the names of its columns.
+fn shown(ui: &mut Ui, columns: &[String], rows: &[Vec<String>]) {
+    egui::ScrollArea::both().id_salt("rows").max_height(170.0).auto_shrink([false, true]).show(ui, |ui| {
+        egui::Grid::new("rows").striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
+            for c in columns {
+                ui.label(RichText::new(c).small().strong());
+            }
+            ui.end_row();
+            for r in rows {
+                for i in 0..columns.len() {
+                    let text = r.get(i).map(String::as_str).unwrap_or_default();
+                    // A long one, or one of several lines, is only begun.
+                    let line = text.lines().next().unwrap_or_default();
+                    let short: String = line.chars().take(40).collect();
+                    let whole = short.len() == text.len();
+                    let cell = ui.label(RichText::new(if whole { short } else { format!("{short}…") }).small());
+                    if !whole {
+                        cell.on_hover_text(text);
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    });
 }
 
 impl Studio {
@@ -110,14 +140,14 @@ impl Studio {
         }).flatten().collect()
     }
 
+    /// The folder of the test that is seen.
     fn data_home(&self) -> Option<PathBuf> {
-        let p = self.session.suite.as_ref()?.projects.get(self.test.as_ref()?.1)?;
-        p.path.parent().map(Into::into)
+        self.test.as_ref()?.0.parent().map(Into::into)
     }
 
     pub(super) fn data_window(&mut self, ctx: &egui::Context) {
         let Some(mut a) = self.asking_data.take() else { return };
-        let home = self.data_home();
+        let home = a.file.parent().map(Path::to_path_buf);
         a.look_at(home.as_deref());
         let (mut accept, mut cancel) = (false, false);
         let head = dialog_ui::Head { icon: icon::TABLE, shade: look().good, title: if a.index.is_some() { t!("Where the data come from") } else { t!("Variable with data") }, about: t!("Its rows feed a \"Data-Driven Loop\": the steps inside of it take their values from the columns") };
@@ -137,7 +167,7 @@ impl Studio {
                         if ui.button(t!("Browse…")).clicked() {
                             let kinds: &[(&str, &str)] = if a.kind == 0 { &[("Excel", "xlsx"), ("Excel 97", "xls")] } else { &[("CSV", "csv"), (t!("Text"), "txt")] };
                             if let Some(f) = files::choose_existing(t!("File with the data"), kinds, home.as_deref()).into_iter().next() {
-                                a.path = f.display().to_string();
+                                a.path = self.session.data_path(&a.file, &f);
                                 if let Some(s) = (a.kind == 1).then(|| openguitest_studio::xml::read_text(&f).ok()).flatten() {
                                     a.csv.separators = rows::separator_of(&s).to_string();
                                 }
@@ -191,8 +221,11 @@ impl Studio {
             }
             if let Some((_, (_, columns))) = a.seen.as_ref().filter(|_| a.kind < 2) {
                 match columns {
-                    Ok(c) if c.is_empty() => {}
-                    Ok(c) => dialog_ui::note(ui, &tf!("Columns: {}", c.join(", "))),
+                    Ok((c, _)) if c.is_empty() => {}
+                    Ok((c, rows)) => {
+                        dialog_ui::label(ui, t!("First rows"));
+                        shown(ui, c, rows);
+                    }
                     Err(e) => drop(ui.label(RichText::new(e).small().color(look().warn))),
                 }
             }

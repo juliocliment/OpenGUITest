@@ -359,6 +359,9 @@ impl Studio {
 
     /// Takes what has been typed in a script.
     pub(super) fn commit_script(&mut self) -> bool {
+        if !self.commit_document() {
+            return false;
+        }
         let Some(v) = self.script.as_mut().filter(|v| v.changed) else { return true };
         v.changed = false;
         let (file, text) = (v.file.clone(), v.text.clone());

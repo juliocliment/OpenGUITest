@@ -51,9 +51,27 @@ pub fn of(pid: u32) -> Option<Java> {
     Some(Java { home, version, vendor, small, windows })
 }
 
-/// Whether its controls can be seen from the inside: with JavaFX.
+/// What the controls that can be seen from the inside are made with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Made {
+    JavaFX,
+    /// Or with AWT, that is below.
+    Swing,
+}
+
+impl Java {
+    pub fn made(&self) -> Option<Made> {
+        // A program with JavaFX may have loaded AWT too.
+        [("JavaFX", Made::JavaFX), ("Swing or AWT", Made::Swing)].iter().find(|m| self.windows.contains(&m.0)).map(|m| m.1)
+    }
+}
+
+pub fn made(pid: u32) -> Option<Made> {
+    of(pid)?.made()
+}
+
 pub fn seen_inside(pid: u32) -> bool {
-    of(pid).is_some_and(|j| j.windows.contains(&"JavaFX"))
+    made(pid).is_some()
 }
 
 fn starts(p: &Path, text: &str) -> bool {

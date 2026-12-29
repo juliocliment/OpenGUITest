@@ -15,7 +15,7 @@ pub const HELPERS: &[(&str, &str)] = &[
         ExpandUNCFileName faArchive faHidden faNormal faNotContentIndexed faOffline faReadOnly faSystem faTemporary fattrFree fattrInvert fattrSet FindFiles FindFolders GetCurrentFolder \
         GetDriveInfo GetFileDrive GetFileExtension GetFileFolder GetFileInfo GetFileName GetFileNameWithoutExtension GetFolderInfo GetRelativePath GetShortPathName \
         IncludeTrailingBackSlash MoveFile MoveFolder RenameFile RenameFolder SetCurrentFolder"),
-    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetPropertyValue GetVarType IsSupported SetPropertyValue"),
+    ("aqObject", "CallMethod CheckProperty CompareProperty EmptyObject EmptyVariant GetFields GetMethods GetProperties GetPropertyValue GetVarType IsSupported SetPropertyValue"),
     ("aqEnvironment", "GetEnvironmentVariable GetWinMajorVersion GetWinMinorVersion GetWinPlatform GetWinVersionBuild"),
     ("aqUtils", "Beep Delay IsValidIdent SysErrorMessage"),
     ("aqPerformance", "Check Start Value"),
@@ -31,12 +31,13 @@ pub const HELPERS: &[(&str, &str)] = &[
 /// The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
 pub const OBJECTS: &[(&str, &str)] = &[
     ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", ""), ("Tables", ""), ("Files", "Compare"), ("Regions", "Compare CreateRegionInfo"), ("Utils", "Picture Point Rect Size"),
-    ("Log", "AppendFolder Checkpoint CreateFolder Enabled Error Event File Link Message Picture PopLogFolder Warning"),
-    ("Project", "FileName Name Path Variables"), ("ProjectSuite", "FileName Path Variables"),
-    ("Sys", "CPUUsage Desktop DomainName Find FindChild FullName HostName Keys MemUsage Name OleObject OSInfo Process Refresh UserName WaitProcess"),
+    ("Log", "AppendFolder Checkpoint CheckpointCount CreateFolder CreateNewAttributes Enabled ErrCount Error Event EvnCount File FileCount FolderCheckpointCount FolderCount FolderErrCount FolderEvnCount \
+        FolderFileAndLinkCount FolderImgCount FolderMsgCount FolderWrnCount ImgCount Link LinkCount LockEvents Message MsgCount Path Picture PopLogFolder PushLogFolder SaveResultsAs UnlockEvents Warning WrnCount"),
+    ("Project", "ConfigPath FileName Name Path TestItems Variables"), ("ProjectSuite", "ConfigPath FileName Path TestItems Variables"),
+    ("Sys", "Clipboard CPU CPUCount CPUUsage Desktop DomainName Exists Find FindChild FullName HostName Id Keys MemUsage Name OleObject OSInfo Process Refresh UserName WaitProcess"),
     ("aqHttp", "CreateGetRequest CreatePostRequest CreateRequest"), ("ADO", "CreateADOCommand CreateADOQuery CreateCommand CreateConnection CreateRecordset"),
-    ("DDT", "CloseDriver CSVDriver CurrentDriver ExcelDriver"), ("PDF", "ConvertToText GetTextContent"), ("Runner", "CallMethod Stop"), ("Options", ""), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
-    ("HISUtils", "RegExpr StopWatch"), ("WshShell", "SpecialFolders"), ("JavaClasses", ""),
+    ("DDT", "CloseDriver CSVDriver CurrentDriver ExcelDriver"), ("PDF", "ConvertToText GetTextContent"), ("Runner", "CallMethod Halt Stop"), ("Options", "Run"), ("BuiltIn", ""), ("Utilities", ""), ("Storages", "INI"),
+    ("WMI", "ComputerName GetEnvironmentVariable GetServiceState ProcessExists Service WaitForProcessExit WaitForServiceState"), ("HISUtils", "RegExpr StopWatch"), ("WshShell", "AppActivate CreateShortcut CurrentDirectory Environment Exec ExpandEnvironmentStrings LogEvent Popup RegDelete RegRead RegWrite Run SendKeys SpecialFolders"), ("JavaClasses", ""),
 ];
 
 /// Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
@@ -85,6 +86,7 @@ pub fn of_class(class: &str) -> Option<Vec<&'static str>> {
 pub const OF_CONTROLS: &str = "BringToFront Clear Enabled Find FindChild Height Left MouseWheel Name RemoveFocus SetChecked Top Visible Width";
 
 /// Functions and constants that are written alone.
-pub const FUNCTIONS: &str = "Abs cbChecked cbGrayed cbUnchecked cmpContains cmpEqual cmpGreater cmpGreaterOrEqual cmpLess cmpLessOrEqual cmpMatches cmpNotContains cmpNotEqual cmpNotMatches \
-    Copy Date DateTimeToStr Dec Delay ExceptionMessage FloatToStr GetEnvironmentVariable Inc IntToStr Length LowerCase MkSet Now pmHigher pmHighest pmLower pmLowest pmNormal Pos QuotedStr \
+pub const FUNCTIONS: &str = "Abs cbChecked cbGrayed cbUnchecked clAqua clBlack clBlue clDkGray clFuchsia clGray clGreen clLime clLtGray clMaroon clNavy clOlive clPurple clRed clSilver clTeal clWhite clYellow \
+    cmpContains cmpEqual cmpGreater cmpGreaterOrEqual cmpLess cmpLessOrEqual cmpMatches cmpNotContains cmpNotEqual cmpNotMatches \
+    Copy Date DateTimeToStr Dec Delay ExceptionMessage FloatToStr GetEnvironmentVariable Inc IntToStr Length lesCurrentProject lesCurrentTestItem lesFull lsHTML lsJUnit lsMHT lsPackedHTML lsXML lsZip LowerCase MkSet Now pmHigher pmHighest pmLower pmLowest pmNormal Pos QuotedStr \
     Random Randomize Round SameText skAlt skCtrl skNoShift skShift StrToDate StrToDateTime StrToFloat StrToInt Trim UpperCase VarToInt VarToStr";

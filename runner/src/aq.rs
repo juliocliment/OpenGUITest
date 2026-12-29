@@ -658,7 +658,7 @@ pub fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<
             }
             // In the log, a folder with that name.
             ("aqtestcase", "begin") => {
-                rt.open_folder(&text(a, 0));
+                rt.open_folder(&text(a, 0), "");
                 rt.begin_case(&text(a, 0));
                 Value::Empty
             }
@@ -695,6 +695,10 @@ pub fn object(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
         Ok(match name {
             "emptyvariant" => Value::Empty,
             "emptyobject" => Value::Null,
+            "getproperties" | "getmethods" | "getfields" => {
+                use crate::listed::{Kind, list};
+                list(rt, &of()?, match name { "getproperties" => Kind::Property, "getmethods" => Kind::Method, _ => Kind::Field })?
+            }
             "getpropertyvalue" | "callmethod" => crate::absent::asked(rt, &of()?, &text(a, 1), a.get(2..).unwrap_or(&[]))?,
             "issupported" => Value::Bool(crate::app::supports(rt, &of()?, &text(a, 1))?),
             "setpropertyvalue" => {

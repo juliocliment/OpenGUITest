@@ -118,7 +118,7 @@ impl Map {
                         classes.push(class.unwrap_or_default());
                     }
                     let mut path = path.to_vec();
-                    if criteria.iter().any(|(k, _)| ["JavaFX", "WinFormsControl", "WPFControl"].iter().any(|own| k.starts_with(own)) || ["JavaFullClassName", "WndClass", "FrameworkId"].contains(&k.as_str())) {
+                    if criteria.iter().any(|(k, _)| ["JavaFX", "AWTComponent", "WinFormsControl", "WPFControl"].iter().any(|own| k.starts_with(own)) || ["JavaFullClassName", "WndClass", "FrameworkId"].contains(&k.as_str())) {
                         path.push(criteria.clone());
                     }
                     reals(c, &components, &classes, &path, out);
@@ -183,8 +183,8 @@ impl Map {
 
     /// The alias of a control of a program, given with those that contain it.
     pub fn alias_for(&self, program: Option<&str>, chain: &[crate::mapping::Control]) -> Option<&str> {
-        if chain.last().is_some_and(|c| crate::mapping::is_javafx(&[], c).is_some()) {
-            let same = |o: &&Object| o.path.len() == chain.len() && o.path.iter().zip(chain).all(|(known, c)| crate::mapping::is_javafx(known, c) == Some(true));
+        if chain.last().is_some_and(|c| crate::mapping::is_java(&[], c).is_some()) {
+            let same = |o: &&Object| o.path.len() == chain.len() && o.path.iter().zip(chain).all(|(known, c)| crate::mapping::is_java(known, c) == Some(true));
             return self.objects.iter().find(same).map(|o| o.alias.as_str());
         }
         // The map may leave out some of those that contain it. The one that says more of them goes first.

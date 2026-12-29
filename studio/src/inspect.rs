@@ -63,7 +63,10 @@ impl Member {
     /// Whether it is a value that TestComplete adds, and that is asked for apart. **Asking for one of its
     /// actions does it**: `Click` clicks and `Close` closes. So only what is known to be a value.
     pub fn is_added_value(&self) -> bool {
-        const VALUES: [&str; 4] = ["Exists", "VisibleOnScreen", "WndClass", "WndCaption"];
+        const VALUES: [&str; 13] = [
+            "Exists", "VisibleOnScreen", "WndClass", "WndCaption", "ChildCount", "JavaFullClassName", "JavaClassName", "JavaFXObjectName", "JavaFXObjectText", "JavaFXObjectIndex",
+            "AWTComponentName", "AWTComponentAccessibleName", "AWTComponentIndex",
+        ];
         // wText, wRowCount...: with a capital after the w.
         let own = self.name.strip_prefix('w').is_some_and(|r| r.starts_with(|c: char| c.is_ascii_uppercase()));
         self.kind == MemberKind::TestComplete && (own || VALUES.contains(&self.name.as_str()))
@@ -319,8 +322,24 @@ struct Link {
 pub struct Links(Vec<Link>);
 
 impl Links {
-    pub fn add(&mut self, name: &str, process: u32, inspector: Inspector, outside: bool) {
+    /// Its place.
+    pub fn add(&mut self, name: &str, process: u32, inspector: Inspector, outside: bool) -> usize {
         self.0.push(Link { name: name.into(), process, inspector, gone: false, outside });
+        self.0.len() - 1
+    }
+
+    /// The number of its process, when it is known.
+    pub fn process_at(&self, place: usize) -> Option<u32> {
+        self.0.get(place).filter(|l| !l.gone && l.process != 0).map(|l| l.process)
+    }
+
+    /// Lets go of one of them. The others keep their places.
+    pub fn leave(&mut self, place: usize) {
+        if let Some(l) = self.0.get_mut(place) {
+            l.gone = true;
+            // The runner ends when nobody can ask it anything else.
+            l.inspector.input.take();
+        }
     }
 
     /// Those that are still there: their place and their name.
@@ -476,7 +495,7 @@ mod tests {
         // Everything that the runner lists today.
         let names = "Exists VisibleOnScreen WaitProperty Click ClickR DblClick HoverMouse Drag WndClass WndCaption Keys SetFocus ClickButton wState \
             wChecked wText SetText ClickItem wItemCount wItemList wItem wSelectedItem ClickItemXY SelectItem wRowCount wColumnCount wValue ClickCell \
-            DblClickCell ClickColumnHeader ClickTab Close Activate wait write";
+            DblClickCell ClickColumnHeader ClickTab Close Activate wait write SwingMenu SwingPopupMenu JavaFXMenu JavaFXPopupMenu";
         let list: Vec<Value> = names.split_whitespace().map(|n| json!({ "name": n, "kind": "testcomplete" })).collect();
         let asked: Vec<String> = members(&json!(list)).into_iter().filter(Member::is_added_value).map(|m| m.name).collect();
         assert_eq!(asked.join(" "), "Exists VisibleOnScreen wChecked wColumnCount wItem wItemCount wItemList WndCaption WndClass wRowCount wSelectedItem wState wText wValue");

@@ -10,7 +10,7 @@ const PARTS: [(&str, &str, &str); 5] = [
     ("runner", "runner/src", "`runner.exe`: runs the suites."),
     ("studio", "studio/src", "`OpenGUITestStudio.exe`: the editor. The files that begin with `ui` are the window; the others do not need it."),
     ("agent-delphi", "agent/src", "`agent.dll`: what is loaded in the Delphi programs."),
-    ("agent-java", "agent/java", "`agent.jar`: what is loaded in the programs with JavaFX. All of it is in a class, that offers nothing to the others: here is what it has inside, by its parts."),
+    ("agent-java", "agent/java", "`agent.jar`: what is loaded in the programs of Java. `Agent` has all of JavaFX and what is common, and `Swing`, the rest: here is what each one has inside, by its parts."),
 ];
 
 /// Kinds of things that are listed, in their order inside of a line.

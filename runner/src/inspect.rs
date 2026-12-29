@@ -234,7 +234,7 @@ fn values(rt: &Runtime, o: u32, names: &[&str]) -> Res<Vec<Result<Value, String>
     }).collect())
 }
 
-fn members(rt: &Runtime, o: u32) -> Res<Json> {
+pub fn members(rt: &Runtime, o: u32) -> Res<Json> {
     let all = app::ask(rt, vec![Val::Str("members".into()), Val::Obj(o)])?;
     let field = |m: &Val, i: usize| m.list().get(i).map_or(String::new(), |v| v.str().to_string());
     let readable: Vec<String> = all.list().iter().filter(|m| ["property", "field"].contains(&field(m, 0).as_str())).map(|m| field(m, 2)).collect();

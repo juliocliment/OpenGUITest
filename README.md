@@ -31,7 +31,7 @@ TestComplete projects (`.pjs`, `.mds`, keyword tests, DelphiScript, name mapping
 | Delphi (VCL), 32-bit | Yes, with their internal properties and methods |
 | WinForms, WPF, Win32 and other Windows applications | Through UI Automation: controls, texts and values, without what is internal |
 | Dialogs of Windows | Yes |
-| JavaFX | Yes, of 32 and 64 bits, from the inside, with the properties and methods of Java |
+| Java: JavaFX, Swing and AWT | Yes, of 32 and 64 bits, from the inside, with the properties and methods of Java |
 | Web, mobile and the rest of Java | No |
 
 Scripts are in **DelphiScript**, JavaScript, JScript, VBScript or Python. [A comparison with TestComplete](docs/comparison.md) goes feature by feature.

@@ -721,8 +721,8 @@ fn the_rows_of_a_file_are_gone_through() {
 #[test]
 fn helpers_are_all_there() {
     let rt = runtime(&[]);
-    // What the editor offers of the others too, but what stops the run or looks at the programs that are open.
-    let others = openguitest_formats::members::OBJECTS.iter().filter(|o| !["Sys", "Runner", "Regions"].contains(&o.0));
+    // What the editor offers of the others too, but what stops the run, looks at the programs that are open or, as `WshShell`, does things in Windows.
+    let others = openguitest_formats::members::OBJECTS.iter().filter(|o| !["Sys", "Runner", "Regions", "WshShell"].contains(&o.0));
     for (object, members) in crate::aq::MEMBERS.iter().chain(others) {
         for m in members.split_whitespace().filter(|m| *m != "SetCurrentFolder") {
             let Some(Value::Obj(o)) = crate::host::global(&object.to_lowercase()) else { panic!("{object}") };
@@ -897,6 +897,63 @@ fn a_program_with_javafx() {
     done.unwrap();
 }
 
+/// A program with Swing and AWT, with the names that TestComplete gives to its controls.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/swing.ps1"]
+fn a_program_with_swing() {
+    const MAP: &str = r#"<Root><Nodes Name="NameMapping"><Children><Child Name="Sys" Key="{0}"><Children><Child Name="j" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="javaw"/></Property></Properties><Children>
+        <Child Name="frame" Key="{2}"><Properties><Property Name="AWTComponentName"><Value Value="MainFrame"/></Property></Properties><Children>
+        <Child Name="root" Key="{3}"><Properties><Property Name="JavaFullClassName"><Value Value="javax.swing.JRootPane"/></Property><Property Name="AWTComponentAccessibleName"><Value Value=""/></Property><Property Name="AWTComponentIndex"><Value Value="0" Type="0"/></Property></Properties><Children>
+        <Child Name="layers" Key="{4}"><Properties><Property Name="AWTComponentName"><Value Value="null.layeredPane"/></Property></Properties><Children>
+        <Child Name="all" Key="{5}"><Properties><Property Name="AWTComponentName"><Value Value="all"/></Property></Properties><Children>
+        <Child Name="save" Key="{6}"><Properties><Property Name="AWTComponentName"><Value Value="save"/></Property></Properties></Child>
+        <Child Name="second" Key="{7}"><Properties><Property Name="JavaFullClassName"><Value Value="javax.swing.JButton"/></Property><Property Name="AWTComponentAccessibleName"><Value Value="Add"/></Property><Property Name="AWTComponentIndex"><Value Value="3" Type="0"/></Property></Properties></Child>
+        </Children></Child></Children></Child></Children></Child></Children></Child></Children></Child></Children></Child></Children></Nodes>
+        <LogicalNodes Name="Aliases"><Child Name="J" Owner="{1}"><Child Name="All" Owner="{5}"><Child Name="Save" Owner="{6}"/><Child Name="Second" Owner="{7}"/></Child></Child></LogicalNodes></Root>"#;
+    const SCRIPT: &str = r"
+        procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
+        function f; var p, s, o, a, status, i;
+        begin
+          for i := 1 to 100 do if not Aliases.J.All.Exists then Delay(100);
+          p := Sys.Process('javaw');
+          s := p.SwingObject('MainFrame').SwingObject('JRootPane', '', 0).SwingObject('null.layeredPane').SwingObject('all');
+          status := s.SwingObject('status');
+          Check('by the map', Aliases.J.All.Save.AWTComponentAccessibleName, 'Save');
+          Check('name', s.SwingObject('save').FullName, 'Sys.Process(''javaw'').SwingObject(''MainFrame'').SwingObject(''JRootPane'', '''', 0).SwingObject(''null.layeredPane'').SwingObject(''all'').SwingObject(''save'')');
+          Check('without a name', s.SwingObject('JButton', 'Add', 2).Name, 'SwingObject(''JButton'', ''Add'', 2)'); Check('the last of several', s.SwingObject('JButton', 'Add').AWTComponentIndex, 3);
+          Check('children', s.ChildCount, 18); Check('the first child', s.Child(0).AWTComponentName, 'status'); Check('class', s.SwingObject('save').JavaClassName, 'JButton'); Check('of the window', p.SwingObject('MainFrame').WndClass, 'SunAwtFrame');
+          Check('any depth', p.FindChild('AWTComponentName', 'lines', 20).wRowCount, 2); Check('off', s.SwingObject('off').Enabled, False); Check('seen', s.SwingObject('save').VisibleOnScreen, True);
+          Aliases.J.All.Second.ClickButton; Check('click', status.AWTComponentAccessibleName, 'Add 2');
+          s.SwingObject('customer').SetText('Eva'); s.SwingObject('customer').Keys('[End] Rñ[BS]x[Home]y'); Check('keys', s.SwingObject('customer').wText, 'yEva Rx'); s.SwingObject('customer').Keys('^aLeo'); Check('all chosen', s.SwingObject('customer').wText, 'Leo');
+          s.SwingObject('city').ClickItem('Madrid'); Check('combo', s.SwingObject('city').wText, 'Madrid'); Check('items', s.SwingObject('city').wItemList, 'Alicante|Madrid|Málaga');
+          s.SwingObject('vip').ClickButton(cbChecked); s.SwingObject('vip').ClickButton(cbChecked); Check('checked', s.SwingObject('vip').wState, 1); s.SwingObject('vip').wState := cbUnchecked; Check('not now', s.SwingObject('vip').wState, 0);
+          s.SwingObject('card').ClickButton; Check('radio', s.SwingObject('card').wChecked, True);
+          o := p.FindChild('AWTComponentName', 'extras', 20); o.ClickItem('Baby seat'); Check('list', o.wSelectedItem, 1);
+          s.SwingObject('save').Click(4, 4); Check('saved', status.AWTComponentAccessibleName, 'Saved: Leo, Madrid, false, card, Baby seat');
+          o := s.SwingObject('tabs'); Check('tabs', o.wTabCount, 3); i := p.FindChild('AWTComponentName', 'lines', 20); Check('cell', i.wValue(1, 'Price'), '40'); i.ClickCell(1, 'Item'); Check('its row', i.getSelectedRow, 1);
+          o.ClickTab('Fleet'); Check('tab', o.wFocusedTab, 2); i := p.FindChild('AWTComponentName', 'fleet', 20); i.ClickItem('|Fleet|Cars|Big'); Check('tree', i.getLeadSelectionPath.toString, '[Fleet, Cars, Big]');
+          s.SwingObject('level').wPosition := 55; Check('slider', status.AWTComponentAccessibleName, 'Level 55'); s.SwingObject('count').wValue := 4; Check('counter', status.AWTComponentAccessibleName, 'Count 4');
+          o := p.FindChild('AWTComponentName', 'bar', 20).SwingMenu; Check('menus', o.Count, 2); o.Click('File|New'); Check('entry', status.AWTComponentAccessibleName, 'New chosen'); o.Click('File|Recent|One.txt'); Check('deeper', status.AWTComponentAccessibleName, 'One.txt chosen');
+          i := ''; try o.Click('File|Never'); except i := ExceptionMessage; end; Check('disabled', Pos('the menu item ''Never'' is disabled', i), 1); o.Check('Edit|Bold', True); Check('box', o.Items(1).SubMenu.Items(0).Checked, True);
+          status.SwingPopupMenu.Click('Copy it'); Check('popup', status.AWTComponentAccessibleName, 'Copy it chosen'); status.ClickR; status.SwingPopupMenu.Click('Copy it'); Check('open', status.AWTComponentAccessibleName, 'Copy it chosen');
+          s.SwingObject('ask').ClickButton; o := p.FindChild('JavaClassName', 'JDialog'); Check('dialog', o.Exists, True); Check('waits', s.SwingObject('save').Enabled, False);
+          o.FindChild('AWTComponentAccessibleName', 'No', 20).ClickButton; Check('answer', status.AWTComponentAccessibleName, 'No');
+          a := p.AWTObject('AwtFrame'); Check('of AWT', a.AWTObject('send').Name, 'AWTObject(''send'')'); a.AWTObject('who').SetText('Bo'); a.AWTObject('agree').ClickButton; a.AWTObject('day').ClickItem('Tuesday'); a.AWTObject('pets').ClickItem('Dog');
+          a.AWTObject('send').ClickButton; Check('all of AWT', a.AWTObject('said').AWTComponentAccessibleName, 'Sent Bo true Tuesday Dog'); a.MainMenu.Click('[0]|[0]'); Check('its menu', a.AWTObject('said').AWTComponentAccessibleName, 'New chosen');
+          i := aqObject.GetProperties(a); o := aqObject.GetMethods(a); Check('members', (i.Count > 20) and (o.Count > 20), True);
+          p.Terminate;
+        end;";
+    let find = |name: &str| std::env::current_exe().unwrap().ancestors().map(|f| f.join(name)).find(|f| f.is_file()).expect("swing.ps1");
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let java = std::fs::read_to_string(find("openguitest-swing.java")).unwrap();
+    let mut program = std::process::Command::new(java).args(std::fs::read_to_string(find("openguitest-swing.args")).unwrap().lines()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut rt = runtime(&[("U", SCRIPT)]);
+    rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
+    let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+    let _ = program.kill();
+    done.unwrap();
+}
+
 /// The same program made with WinForms and with WPF, used as somebody would without the mouse.
 #[test]
 #[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
@@ -970,6 +1027,28 @@ fn programs_that_are_not_of_delphi() {
 /// A control of what the inspector says, by its name in the map.
 fn look(list: &serde_json::Value, name: &str) -> Option<serde_json::Value> {
     list.as_array()?.iter().find_map(|c| if c["map"]["name"] == name { Some(c.clone()) } else { look(&c["children"], name) })
+}
+
+/// Two of the same program: by its name, the one that was opened before; the other one, by its position or as it was given (`private/tests/ask_copies.py`).
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
+fn two_copies_of_a_program_are_told_apart() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let mut open: Vec<_> = ["forms", "wpf"].iter().map(|kind| {
+        let p = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(2500));
+        p
+    }).collect();
+    let rt = runtime(&[("U", "function f; var a, b, n; begin n := 'openguitest-sample'; a := Sys.Process(n); b := Sys.Process(n, 2);
+        result := a.FullName + ' ' + b.FullName + ' ' + VarToStr(a.Index) + VarToStr(b.Index) + VarToStr(Sys.WaitProcess(n, 0, 3).Exists);
+        result := result + ' ' + VarToStr(a.WaitWinFormsObject('save', 3000).Exists) + VarToStr(b.Window('*', 'Sample (Forms)').Exists) + VarToStr(b.WaitWPFObject('save', 3000).Exists);
+        result := result + ' ' + VarToStr(a.WaitWinFormsObject('save', 3000).Exists) + ' ' + b.WPFObject('save').FullName;
+        a.Terminate; result := result + ' ' + VarToStr(Sys.WaitProcess(n, 0, 2).Exists) + VarToStr(Sys.Process(n).WaitWPFObject('save', 3000).Exists); end;")]);
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    for p in &mut open {
+        let _ = (p.kill(), p.wait());
+    }
+    assert_eq!(said.unwrap(), "Sys.Process('openguitest-sample') Sys.Process('openguitest-sample', 2) 12false truefalsetrue true Sys.Process('openguitest-sample', 2).UIAObject('Sample_WPF_').UIAObject('Save') falsetrue");
 }
 
 /// What the inspector says of each control is enough to find that very one through the map.
@@ -1194,6 +1273,234 @@ fn a_program_with_javafx_is_inspected_and_recorded() {
     rt.project.map = map.read(|root, _| openguitest_formats::names::NameMap::load(root)).unwrap();
     rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.stageSampleJavaFX.scene; result := s.customer.wText + s.buttonAdd.JavaFXObjectIndex + s.city.wText + s.big.JavaFXObjectText; end;").unwrap()));
     assert_eq!(rt.call(&rt.find_routine(Some("v"), "f").unwrap(), vec![]).unwrap().text(), "Eva1MadridBig");
+}
+
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/swing.ps1"]
+fn a_program_with_swing_is_inspected_and_recorded() {
+    use crate::inspect::Program;
+    use crate::record::{Raw, Recorder};
+    use openguitest_formats::{mapping, xml::{Doc, Edit}};
+    use serde_json::{Value as Json, json};
+    struct Open(std::process::Child);
+    impl Drop for Open {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    fn part<'a>(list: &'a Json, name: &str) -> Option<&'a Json> {
+        list.as_array()?.iter().find_map(|c| if c["name"] == name || c["text"] == name && name.starts_with(char::is_uppercase) && c["class"] != "JFrame" { Some(c) } else { part(&c["children"], name) })
+    }
+    let find = |name: &str| std::env::current_exe().unwrap().ancestors().map(|f| f.join(name)).find(|f| f.is_file()).expect("swing.ps1");
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let java = std::fs::read_to_string(find("openguitest-swing.java")).unwrap();
+    let open = Open(std::process::Command::new(java).args(std::fs::read_to_string(find("openguitest-swing.args")).unwrap().lines()).stderr(std::process::Stdio::null()).spawn().unwrap());
+    let mut rt = runtime(&[("U", "procedure f(name, what, value); var c; begin c := Sys.Process('javaw').FindChild('AWTComponentName', name, 20);
+        if what = 'click' then c.Click; if what = 'menu' then c.ClickR; if what = 'pick' then c.SwingPopupMenu.Click(value); if what = 'bar' then c.SwingMenu.Click(value); if what = 'unfold' then c.Child(1).doClick; if what = 'choose' then c.ClickItem(value); if what = 'tab' then c.ClickTab(value); if what = 'write' then c.SetText(value);
+        if what = 'behind' then begin c.setFocusableWindowState(False); c.setVisible(False); c.setVisible(True); end; end;")]);
+    for _ in 0..100 {
+        if crate::java::seen_inside(open.0.id()) { break; }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    *rt.agent.borrow_mut() = Some(crate::agent::Agent::attach(open.0.id()).unwrap());
+    let act = |name: &str, what: &str, value: &str| {
+        let r = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::str(name), Value::str(what), Value::str(value)]);
+        assert!(r.is_ok(), "{name}: {:?}", r.err());
+    };
+    let done = crate::inspect::real(|| {
+        let mut eyes = crate::app::fx_look::Look::new(&rt);
+        let mut recorder = Recorder::default();
+        let tree = (0..50).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            eyes.answer(&json!({"do": "tree", "hidden": false})).ok().filter(|t| part(t, "save").is_some() && part(t, "who").is_some())
+        }).expect("no window");
+        // The keyboard would be of the last window that was opened.
+        act("AwtFrame", "behind", "");
+        // The pages that are not seen are not there unless they are asked for.
+        assert!(part(&tree, "fleet").is_none() && part(&eyes.answer(&json!({"do": "tree", "hidden": true})).unwrap(), "fleet").is_some());
+        let save = part(&tree, "save").unwrap()["object"].clone();
+        let members = eyes.answer(&json!({"do": "members", "object": save})).unwrap();
+        let member = |n: &str| members.as_array().unwrap().iter().find(|m| m["name"] == n).unwrap_or_else(|| panic!("{n}")).clone();
+        assert_eq!((member("text")["value"].clone(), member("text")["writable"].clone(), member("AWTComponentName")["value"].clone(), member("doClick")["kind"].clone()), (json!("Save"), json!(true), json!("save"), json!("method")));
+        assert!(eyes.answer(&json!({"do": "get", "object": save, "member": "doClick"})).is_err());
+        assert!(eyes.answer(&json!({"do": "picture", "object": save})).unwrap()["png"].as_str().is_some_and(|p| p.starts_with("89504e47")));
+        // Where, and what the runner does meanwhile.
+        for (at, name, what, value) in [("customer", "customer", "click", ""), ("", "customer", "write", "Eva"), ("vip", "vip", "click", ""), ("city", "city", "choose", "Madrid"), ("extras", "extras", "choose", "Baby seat"), ("tabs", "tabs", "tab", "Fleet"),
+            ("card", "card", "click", ""), ("Add", "", "", ""), ("status", "status", "menu", ""), ("Copy it", "status", "pick", "Copy it"), ("Edit", "bar", "", ""), ("save", "save", "click", ""), ("agree", "agree", "click", ""), ("send", "send", "click", "")] {
+            let known = || std::sync::mpsc::sync_channel(1).0;
+            if at.is_empty() {
+                recorder.note(&mut eyes, Raw::Key { code: 0x41, scan: 0, known: known() });
+                act(name, what, value);
+                continue;
+            }
+            let tree = eyes.answer(&json!({"do": "tree"})).unwrap();
+            let c = part(&tree, at).unwrap_or_else(|| panic!("{at}"));
+            let n = |k: &str| c[k].as_i64().unwrap() as i32;
+            // The titles of the tabs are above, and the items of a list, from the top.
+            let (x, y) = if what == "tab" { (n("x") + n("width") - 9, n("y") + 9) } else { (n("x") + n("width") / 2, n("y") + n("height") / 2) };
+            recorder.note(&mut eyes, Raw::Down { x, y, right: what == "menu", known: known() });
+            if !what.is_empty() { act(name, what, value); }
+            recorder.note(&mut eyes, Raw::Up { x, y });
+        }
+        let tree = eyes.answer(&json!({"do": "tree"})).unwrap();
+        let c = part(&tree, "status").unwrap();
+        let n = |k: &str| c[k].as_i64().unwrap() as i32;
+        recorder.note(&mut eyes, Raw::Check { x: n("x") + 3, y: n("y") + 3 });
+        recorder.end(&mut eyes);
+        recorder.take(&mut eyes)
+    });
+    let mut map = Doc::create(std::path::Path::new("m.tcNM"));
+    map.apply(vec![Edit { range: 0..0, text: include_str!("../../formats/tests/fixture/Map.tcNM").into() }]).unwrap();
+    let mut n = 0;
+    let said: Vec<String> = done["steps"].as_array().unwrap().iter().map(|s| {
+        let chain: Vec<mapping::Control> = s["at"]["chain"].as_array().unwrap().iter().map(|c| mapping::Control { class: c["class"].as_str().unwrap().into(), name: c["name"].as_str().unwrap().into() }).collect();
+        let mapped = mapping::add(&map, "javaw", &chain, || { n += 1; format!("{{SW{n}}}") }).unwrap();
+        map.apply(mapped.edits).unwrap();
+        let args: Vec<String> = s["args"].as_array().unwrap().iter().filter(|a| !a[0].as_str().unwrap().starts_with("Client")).map(|a| a[1].to_string().replace('"', "")).collect();
+        format!("{} {} {}", mapped.alias.trim_start_matches("Aliases.javaw.").trim_start_matches("MainFrame.RootPane.null_layeredPane.all."), s["step"].as_str().unwrap(), args.join(",")).trim().to_string()
+    }).collect();
+    assert_eq!(said, ["customer click", "customer write Eva", "vip check-box 1", "city choose Madrid", "ScrollPane.Viewport.extras choose Baby seat", "tabs tab Fleet", "card button", "Button button", "status right-click", "status main-menu Copy it", "save button", "AwtFrame.agree check-box 1", "AwtFrame.send button", "status check-property AWTComponentAccessibleName,Saved: Eva, Madrid, true, card, Baby seat"], "{}", done["missed"]);
+    // And back: the runner finds all of them by that map.
+    rt.project.map = map.read(|root, _| openguitest_formats::names::NameMap::load(root)).unwrap();
+    rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.MainFrame.RootPane.null_layeredPane.all; result := s.customer.wText + s.city.wText + s.Button.AWTComponentIndex; end;").unwrap()));
+    assert_eq!(rt.call(&rt.find_routine(Some("v"), "f").unwrap(), vec![]).unwrap().text(), "EvaMadrid2");
+}
+
+/// The order, the folders and the numbers are those that TestComplete gives to the same script (`private/tests/ask_log.py`).
+#[test]
+fn messages_have_looks_folders_and_counts() {
+    use crate::report::Look;
+    let rt = runtime(&[("U", "function f; var a, one, two, three; begin
+        a := Log.CreateNewAttributes; result := VarToStr(a.Bold) + VarToStr(a.BackColor);
+        a.Bold := True; a.StrikeOut := True; a.BackColor := clYellow; a.FontColor := clRed; Log.Message('all', '', pmHighest, a); Log.Warning('plain', 'more');
+        one := Log.CreateFolder('one', 'of one', pmHigher, a); two := Log.CreateFolder('two'); Log.Message('after');
+        Log.PushLogFolder(one); Log.Message('in one'); Log.Warning('careful'); three := Log.AppendFolder('three'); Log.Message('in three'); Log.Message('in two', '', pmNormal, nil, nil, two);
+        Log.PopLogFolder; Log.Message('in one again'); Log.PopLogFolder; Log.PopLogFolder; Log.Message('out'); Log.Message('nowhere', '', pmNormal, nil, nil, 9999);
+        result := result + ' ' + VarToStr(one) + ' ' + VarToStr(two) + ' ' + VarToStr(three) + ' ' + VarToStr(Log.MsgCount) + ' ' + VarToStr(Log.WrnCount) + ' ' + VarToStr(Log.FolderMsgCount(one)) + ' ' + VarToStr(Log.FolderWrnCount(one)) + ' ' + VarToStr(Log.FolderMsgCount(9999)) + ' ' + VarToStr(Log.FolderCount);
+        Log.LockEvents(2); Log.Event('1'); Log.Event('2'); Log.Event('3'); Log.Message('between'); Log.Warning('lets them out'); Log.Event('4'); Log.UnlockEvents; Log.Event('free'); end;")]);
+    rt.log.start("p", "t");
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    assert_eq!(said.unwrap(), "false-16777211 2 3 7 8 2 3 1 0 3");
+    let all = rt.log.results.borrow();
+    let seen: Vec<String> = all[0].entries.iter().map(|e| format!("{}{}", ".".repeat(e.depth), e.text)).collect();
+    assert_eq!(seen, ["all", "plain", "one", ".in one", ".careful", ".three", "..in three", ".in one again", "two", ".in two", "after", "out", "nowhere", "between", "2", "3", "lets them out", "free"]);
+    let look = Look { priority: 500, back: Some(0xffff), font: Some(0xff), style: 9 };
+    assert_eq!((all[0].entries[0].look, all[0].entries[1].look, all[0].entries[2].look), (look, Look::default(), Look { priority: 400, ..look }));
+    let page = crate::page::html(&all, &[], "s", "");
+    assert!(page.contains("<span style=\"background:#ffff00;color:#ff0000;font-weight:bold;text-decoration:line-through\">all</span><span class=\"p\" title=\"Priority: Highest\">▲▲</span>"), "{page}");
+}
+
+/// The step leaves its attributes, and the one that comes next takes them.
+#[test]
+fn the_steps_of_the_log_have_attributes() {
+    use crate::project::{Arg, KeywordTest, Kind, Named, Op};
+    let op = |kind| Op { kind, wait: None, children: vec![] };
+    let say = |level: u8, all: Vec<Arg>| op(Kind::Message(level.into(), all.into_iter().zip(["MessageText", "AdditionalInformation", "Priority", "Attrib", "Picture", "FolderId"]).map(|(arg, n)| Named { name: n.into(), arg }).collect()));
+    let v = |v: Value| Arg::Value(v);
+    let ops = vec![
+        op(Kind::LogAttributes(vec![("Bold".into(), Value::Bool(true)), ("Italic".into(), Value::Bool(false)), ("FontColor".into(), Value::Int(255))])),
+        say(1, vec![v(Value::str("red")), v(Value::str("more")), v(Value::Int(400)), Arg::LastResult, v(Value::Int(0)), v(Value::Int(-1))]),
+        say(0, vec![v(Value::str("plain")), v(Value::str("")), v(Value::Int(300)), v(Value::Empty), v(Value::Empty), v(Value::Int(-1))]),
+    ];
+    let mut rt = runtime(&[]);
+    rt.project.keywords.insert("t".into(), Rc::new(KeywordTest { name: "t".into(), tags: vec![], params: vec![], variables: vec![], ops }));
+    rt.log.start("p", "t");
+    crate::keyword::run(&rt, "t", vec![]).unwrap();
+    let all = rt.log.results.borrow();
+    let seen: Vec<_> = all[0].entries.iter().map(|e| (e.level, e.text.as_str(), e.look.priority, e.look.font, e.look.style)).collect();
+    assert_eq!(seen, [(crate::report::Level::Error, "red", 400, Some(255), 1), (crate::report::Level::Message, "plain", 300, None, 0)]);
+}
+
+/// What a script asks of the plan while it runs.
+#[test]
+fn the_plan_is_asked_for() {
+    use crate::project::{Arg, TestItem};
+    let mut rt = runtime(&[("U", "function f; var t; begin t := Project.TestItems; result := VarToStr(t.ItemCount) + ' ' + t.Current.Name + ' ' + VarToStr(t.Current.Iteration) + ' ' + t.Current.Parent.Name + ' ' + \
+        VarToStr(t.TestItem(0).Iteration) + VarToStr(t.TestItem(1).Iteration) + ' ' + VarToStr(t.TestItem(0).TestItem(0).StopOnError) + ' ' + t.Current.ElementToBeRun.ParamName(0) + '=' + VarToStr(t.Current.ElementToBeRun.ParamValue(0)); end; \
+        procedure none; begin Project.TestItems.TestItem(9); end; procedure h; begin Runner.Halt('enough'); end;")]);
+    let item = |name: &str, children: Vec<TestItem>| TestItem {
+        name: name.into(), enabled: true, group: !children.is_empty(), count: 3, case: true, timeout: 0, on_error: None, description: String::new(), moniker: if children.is_empty() { "x".into() } else { String::new() },
+        params: vec![("P".into(), Arg::Value(Value::Int(7)))], children,
+    };
+    rt.project.items = vec![item("Group", vec![item("A", vec![])]), item("B", vec![])];
+    let path = crate::plan::place(&rt.project.items, &rt.project.items[0].children[0]).unwrap();
+    assert_eq!(path, [0, 0]);
+    rt.now = Some(crate::plan::Now { path, time: 2 }).into();
+    rt.log.start("p", "t");
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]);
+    assert_eq!(call("f").unwrap().text(), "2 A 2 Group 10 3 P=7");
+    assert!(matches!(call("none"), Err(Flow::Error(e)) if e.contains("there are 2")));
+    assert!(matches!(call("h"), Err(Flow::Stop { all: true })));
+    assert!(rt.log.results.borrow().last().unwrap().entries.iter().any(|e| e.level == crate::report::Level::Error && e.text == "enough"));
+}
+
+/// Windows answers about this computer, and only about it.
+#[test]
+fn windows_says_what_there_is() {
+    let rt = runtime(&[("U", "function f; begin result := VarToStr(WMI.ProcessExists('explorer.exe.no')) + ' ' + WMI.GetEnvironmentVariable('OS') + ' ' + VarToStr(WMI.Service.ExecQuery('SELECT Name FROM Win32_OperatingSystem').Count); end; \
+        procedure g; begin WMI.GetServiceState('It is not there'); end; procedure h; begin WMI.ComputerName := 'other'; end;")]);
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]);
+    assert_eq!(call("f").unwrap().text(), "false Windows_NT 1");
+    assert!(matches!(call("g"), Err(Flow::Error(e)) if e.contains("It is not there")) && matches!(call("h"), Err(Flow::Error(e)) if e.contains("only answers for this computer")));
+}
+
+/// The step that runs what has some tags: tests first, and then routines.
+#[test]
+fn a_step_runs_what_has_its_tags() {
+    use crate::project::{Arg, KeywordTest, Kind, Loose, Named, Op, TestItem};
+    let op = |kind| Op { kind, wait: None, children: vec![] };
+    let by = |tag: &str, expression: &str| op(Kind::Tagged(tag.into(), vec![Named { name: "Expression".into(), arg: Arg::Value(Value::str(expression)) }]));
+    let mut rt = runtime(&[("U", "procedure r; begin Log.Message('routine'); end;")]);
+    let mut add = |name: &str, ops| rt.project.keywords.insert(name.into(), Rc::new(KeywordTest { name: name.into(), tags: vec![], params: vec![], variables: vec![], ops }));
+    add("one", vec![op(Kind::Message(0, vec![Named { name: "MessageText".into(), arg: Arg::Value(Value::str("test")) }]))]);
+    add("tag", vec![by("@fast", "")]);
+    add("some", vec![by("", "@fast and not @web")]);
+    add("none", vec![by("@other", "")]);
+    let item = TestItem { name: String::new(), enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, description: String::new(), moniker: String::new(), params: vec![], children: vec![] };
+    let tags = |t: &str| t.split(' ').map(|t| t.trim_start_matches('@').to_string()).collect();
+    rt.project.loose = [("KeywordTests|one", "@fast"), ("Script|U|r", "@fast @web")].map(|(path, t)| Loose { path: path.into(), item: item.clone(), tags: tags(t), needs: None }).into();
+    let said = |name: &str| {
+        rt.log.start("p", name);
+        let done = crate::keyword::run(&rt, name, vec![]).is_ok();
+        (done, rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level == crate::report::Level::Message).map(|e| e.text.clone()).collect::<Vec<_>>().join(" "))
+    };
+    assert_eq!((said("tag"), said("some"), said("none").0), ((true, "test routine".into()), (true, "test".into()), false));
+}
+
+#[test]
+fn members_are_gone_through() {
+    let rt = runtime(&[("U", "function f; var all, m, a; begin all := aqObject.GetProperties(aqString); m := all.Next; result := VarToStr(all.Count) + ' ' + m.Name + '=' + VarToStr(m.Value) + ' ' + VarToStr(m.Access) + ' ' + VarToStr(m.ParamCount);
+        while all.HasNext do m := all.Next; result := result + ' ' + m.Name; all := aqObject.GetMethods(aqString); all.Skip(1); result := result + ' ' + all.Next.Name + ' ' + all.Item(0).Name;
+        a := Log.CreateNewAttributes; all := aqObject.GetProperties(a); all.Skip(2); m := all.Next; m.Value := True; result := result + ' ' + m.Name + ' ' + VarToStr(a.Bold); end;
+        function g; begin aqObject.GetMethods('x'); end;")]);
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).map(|v| v.text());
+    assert_eq!(call("f").unwrap(), "5 ListSeparator=| 6 0 StTrailing ChangeListItem AddListItem Bold true");
+    assert!(call("g").is_err());
+}
+
+#[test]
+fn options_and_the_shell_of_windows() {
+    let rt = runtime(&[("U", "function f; begin result := WshShell.Run('cmd.exe /c exit 3', 0, True); result := VarToStr(result) + ' ' + VarToStr(WshShell.ExpandEnvironmentStrings('%OS%')) + ' ' + VarToStr(Options.Run.Delay);
+        Options.Run.Delay := 5; Options.Run.Timeout := 700; result := result + ' ' + VarToStr(Options.Run.Delay) + ' ' + VarToStr(Options.Run.Timeout) + ' ' + VarToStr(Options.Run.PressEsc); end;
+        function g; begin result := Options.Run.NoSuchThing; end;")]);
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).map(|v| v.text());
+    assert_eq!(call("f").unwrap(), "3 Windows_NT 0 5 700 true");
+    assert!(matches!(call("g"), Err(Flow::Error(m)) if m.contains("NoSuchThing")));
+}
+
+/// It changes what somebody has copied, and leaves the text that there was.
+#[test]
+#[ignore = "uses the clipboard"]
+fn the_clipboard_has_a_text_or_a_picture() {
+    use crate::clipboard::{Content, read, write};
+    let before = read().unwrap();
+    let rt = runtime(&[("U", "function f; var p; begin Sys.Clipboard := 'año €'; result := Sys.Clipboard; p := Sys.Desktop.Picture(0, 0, 20, 10); Sys.Clipboard := p;
+        result := result + ' ' + VarToStr(Sys.Clipboard.Size.Width) + 'x' + VarToStr(Sys.Clipboard.Size.Height) + ' ' + VarToStr(Sys.Clipboard.Compare(p)); Sys.Clipboard := ''; result := result + '[' + Sys.Clipboard + ']'; end;")]);
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    write(&before).unwrap();
+    drop::<Content>(before);
+    assert_eq!(said.unwrap(), "año € 20x10 true[]");
 }
 
 #[test]
@@ -1908,7 +2215,7 @@ fn pictures_are_compared_and_read() {
 #[test]
 fn a_group_has_its_longest_time() {
     let item = |name: &str, group: bool, timeout: u64, children: Vec<crate::project::TestItem>| crate::project::TestItem {
-        name: name.into(), enabled: true, group, count: 1, case: true, timeout, on_error: None, moniker: if group { String::new() } else { "{K}f".into() }, params: vec![], children,
+        name: name.into(), enabled: true, group, count: 1, case: true, timeout, on_error: None, description: String::new(), moniker: if group { String::new() } else { "{K}f".into() }, params: vec![], children,
     };
     let mut rt = runtime(&[]);
     rt.project.items = vec![item("G", true, 5, vec![item("a", false, 0, vec![]), item("H", true, 2, vec![item("b", false, 0, vec![])]), item("c", false, 0, vec![])]), item("d", false, 0, vec![])];

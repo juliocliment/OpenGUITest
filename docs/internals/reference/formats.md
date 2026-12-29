@@ -26,7 +26,8 @@ value changes only its text.
 - `fn used_variable<'a>(folders: impl Iterator<Item = &'a str>) -> Option<(String, PathBuf)>`: The variable with which the folders of other programs are written, if Windows knows it: the first one.
 - `fn written(program: &Path, root: Root) -> (String, String)`: File name and folder of a program, as they are written: from that variable when it is inside.
 - `fn placed(list: &Path, folder: &str, root: Root) -> String`: A folder of a program. One that does not say its drive begins where the list of programs is.
-- `fn located(list: &Path, folder: &str, program: &str, root: Root) -> PathBuf`: The program that a folder and a file name mean, in the list of a file.
+- `fn located(list: &Path, home: Option<&Path>, folder: &str, program: &str, root: Root) -> PathBuf`: The program that a folder and a file name mean, in the list of a file. As TestComplete does, one that is not there is looked for from the folder of the project, `home`.
+- `fn written_near(list: &Path, home: &Path, program: &Path, root: Root) -> (String, String)`: The same as `written`, but from the list when the program is in the folder of the project: it can be taken to another place.
 
 ## around.rs
 
@@ -320,6 +321,7 @@ The scripts that are not of DelphiScript: what language they have and their rout
 **In the file**
 
 - `fn expression(language: Option<Language>, text: &str) -> Result<Expr, String>`: What a step calculates. The path to an object is the same in all of them, and the usual thing; the rest is for the engine.
+- `fn assigns(language: Option<Language>, text: &str) -> bool`: Whether the code of a step gives a value to something. In Python and VBScript it is an expression for TestComplete.
 - `fn snippet(language: Option<Language>, text: &str) -> Result<Vec<Stmt>, String>`: The code of a step.
 - `fn unit(path: &Path, name: &str, text: &str) -> Result<Unit, String>`: A script, in the language that its file says. In the other ones only the engine knows whether the code is right.
 - `fn places(path: &Path, text: &str) -> Vec<Place>`: Where the routines of a script of another language are.
@@ -389,11 +391,12 @@ control by its class and its Delphi name, inside those that contain it, and an a
 
 - `fn plain_class(&self) -> &str`: What it is without what is only of .NET.
 - `fn in_net(&self) -> Option<String>`: How a control with a name in .NET is reached from the one that contains it: `WinFormsObject('save')`.
-- `fn in_javafx(&self) -> Option<String>`: How a control of JavaFX is reached from the one that contains it: `JavaFXObject('save')`.
+- `fn in_java(&self) -> Option<String>`: How a control of Java is reached from the one that contains it: `JavaFXObject('save')`, `SwingObject('save')`.
 
 **In the file**
 
-- `fn is_javafx(known: &[(String, String)], c: &Control) -> Option<bool>`: Whether these properties of a map are those of a control of JavaFX. Nothing when it is not of JavaFX.
+- `fn java_method(swing: bool, class: &str) -> &'static str`: How TestComplete reaches a control of a program of Java. With Swing, those of AWT are told apart by their class.
+- `fn is_java(known: &[(String, String)], c: &Control) -> Option<bool>`: Whether these properties of a map are those of a control of Java. Nothing when it is not of Java.
 - `fn is_known(known: &[(String, String)], c: &Control) -> bool`: Whether these properties of a map are those of a control.
 - `struct Tree`: The controls of the program, one inside another.
 - `fn arranged(mut windows: Vec<Tree>, windowed: &dyn Fn(&Control) -> bool) -> Vec<Tree>`: The controls as TestComplete puts them in the maps: those without a window of their own (labels, images, flat buttons) are not in what contains them, but directly in the form.
@@ -467,7 +470,7 @@ mapped name from the alias of its parent.
 - `fn get(&self, property: &str) -> Option<&str>`
 - `fn component(&self) -> Option<&str>`: Component name given in Delphi, whatever the property used to map it.
 - `fn accessible(&self) -> Option<(&str, &str)>`: How a control is told from the others when it is seen through the accessibility of Windows: the property and its value. Those of WinForms and WPF have their own in TestComplete, with the name that the program gives them.
-- `fn is_javafx(&self) -> bool`: An object of a program with JavaFX: a window, its scene or a control of it.
+- `fn is_java(&self) -> bool`: An object of a program of Java, with JavaFX, Swing or AWT: a window or something in it.
 - `fn is_drawn_control(&self) -> bool`: A control that its window draws, given by its class. Those with `FrameworkId` are of the accessibility of Windows, as in its file dialogs.
 
 **`NameMap`**
@@ -479,6 +482,21 @@ mapped name from the alias of its parent.
 - `fn process(&self, name: &str) -> Option<usize>`: The process of that name, if the map has it.
 - `fn processes(&self) -> impl Iterator<Item = &str>`: Names of the processes it has.
 - `fn is_process(&self, node: usize) -> bool`
+
+## nodes.rs
+
+An XML document by its nodes, to see it as a tree and to change it. The changes are made in the text, so that the rest of it stays as it was.
+
+- `enum Sort`
+- `struct Node`
+- `enum Place`
+- `fn read(text: &str) -> Result<Vec<Node>, String>`: The nodes of a document, or why it is not right: line and what is wrong.
+- `fn at<'a>(all: &'a [Node], path: &[usize]) -> Option<&'a Node>`: The one at the end of a path of positions.
+- `fn admits(of: Sort, place: Place, new: Sort) -> bool`: Whether it can have others inside, and of which sorts there.
+- `fn rename(text: &str, path: &[usize], new: &str) -> Result<Vec<Edit>, String>`
+- `fn set_value(text: &str, path: &[usize], new: &str) -> Result<Vec<Edit>, String>`
+- `fn remove(text: &str, path: &[usize]) -> Result<Vec<Edit>, String>`
+- `fn add(text: &str, path: &[usize], place: Place, new: Sort) -> Result<Vec<Edit>, String>`: A new node by the side of another one, or inside. The names are to be changed later.
 
 ## pdf.rs
 
@@ -549,7 +567,7 @@ Another name for a keyword test, a script or a table, everywhere it is named.
 - `fn in_code(code: &str, kind: ListKind, old: &str, new: &str) -> Option<String>`: Code with the new name, or nothing when it does not name it. Texts and comments stay as they are.
 - `fn variable_in_code(code: &str, old: &str, new: &str) -> Option<String>`: Code with another name for a variable of the project: `Project.Variables.Old`.
 - `fn suite_variable_in_code(code: &str, old: &str, new: &str) -> Option<String>`: Code with another name for a variable of the suite: `ProjectSuite.Variables.Old`, or `VariableByName('Old')`.
-- `fn suite_variables_of(code: &str) -> (Vec<(usize, String)>, Vec<String>)`: The variables of the suite that a code takes for granted, with their places, and those that it makes.
+- `fn variables_of(suite: bool, code: &str) -> (Vec<(usize, String)>, Vec<String>)`: The variables of the suite, or of the project, that a code takes for granted, with their places, and those that it makes.
 - `fn variable_in_test(test: &KeywordTest, old: &str, new: &str) -> Result<Vec<Edit>, String>`: Changes in a test for another name of a variable of the project.
 - `fn in_test(doc: &Doc, test: &KeywordTest, kind: ListKind, old: &str, new: &str) -> Result<Vec<Edit>, String>`: Changes in a keyword test: the steps that use what is renamed, and the code that names it.
 - `fn in_list(doc: &Doc, key: &str, new: &str, file: &str) -> Result<Vec<Edit>, String>`: Changes in a list of files: the entry of the file with this key, that stays in its folder.
@@ -564,6 +582,7 @@ The rows of the files that feed a test: how a CSV is cut, and which sheets and c
 - `fn fields(text: &str, separators: &str, united: bool, quote: Option<char>) -> Vec<Vec<String>>`: Rows and fields of a CSV. One between quotes may have separators, new lines and, twice, quotes. `united`, several separators together are only one.
 - `fn sheets(file: &Path) -> Result<Vec<String>, String>`: Names of the sheets of an Excel file, as TestComplete stores them: with a `$` at the end.
 - `fn columns(file: &Path, data: &Data) -> Result<Vec<String>, String>`: Names of the columns of a file; those of a database are only known by asking it.
+- `fn first(file: &Path, data: &Data, count: usize) -> Result<(Vec<String>, Vec<Vec<String>>), String>`: Names of the columns of a file and, as text, its first rows.
 
 ## script.rs
 
@@ -628,7 +647,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 
 - `type Offer = (&'static str, &'static str, &'static str)`: Steps that can be created without anything else, by groups: identifier and name. Identifier, name in TestComplete and what it does.
 - `const MENU: [(&str, &[Offer]); 6]`
-- `const KINDS: [Offer; 53]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
+- `const KINDS: [Offer; 54]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
 - `const GROUPS: [(&str, &[&str]); 8]`: The groups of `KINDS`, with the names and the order of TestComplete.
 - `fn groups() -> impl Iterator<Item = (&'static str, Vec<&'static Offer>)>`: Each group with its kinds of step.
 - `const FREQUENT: usize`: How many of the kinds of step that are offered first there are always.

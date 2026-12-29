@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * What the runner loads inside of a program with JavaFX, to see its controls and use them. It connects to the pipe that it is given, answers what
- * comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves.
+ * comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves. Those of Swing and AWT are in `Swing`.
  *
  * It is compiled for Java 8 and only names the classes of JavaFX by reflection: from Java 11 they are not in Java itself.
  */
@@ -59,27 +59,28 @@ public class Agent {
     }
 
     /** Something that cannot be done, said for whoever reads the log. */
-    private static class Refused extends RuntimeException {
+    static class Refused extends RuntimeException {
         Refused(String why) { super(why); }
     }
 
     // ---- In the thread of JavaFX ----
 
     private static List<?> attend(List<?> request) throws Exception {
-        if (window == null && !opened()) return Arrays.asList("busy", "the application is loading");
+        boolean swing = window == null && !opened();
+        if (swing && !loaded("java.awt.Window")) return Arrays.asList("busy", "the application is loading");
         // 0: waiting for its turn; 1: being done; 2: given up.
         AtomicInteger state = new AtomicInteger();
         CompletableFuture<Object> done = new CompletableFuture<>();
         Runnable work = () -> {
             if (!state.compareAndSet(0, 1)) return;
             try {
-                done.complete(answer(request));
+                done.complete(swing ? Swing.answer(request) : answer(request));
             } catch (Throwable e) {
                 done.completeExceptionally(e);
             }
         };
         try {
-            platform.getMethod("runLater", Runnable.class).invoke(null, work);
+            if (swing) Swing.later(work); else platform.getMethod("runLater", Runnable.class).invoke(null, work);
         } catch (InvocationTargetException e) {
             return Arrays.asList("busy", "JavaFX has not started");
         }
@@ -94,6 +95,11 @@ public class Agent {
         }
     }
 
+    private static boolean loaded(String name) {
+        for (Class<?> c : instrumentation.getAllLoadedClasses()) if (c.getName().equals(name)) return true;
+        return false;
+    }
+
     /** Looks for JavaFX among what the program has loaded: asking for it by its name would start what it does not use. */
     private static boolean opened() throws Exception {
         for (Class<?> c : instrumentation.getAllLoadedClasses()) {
@@ -104,14 +110,19 @@ public class Agent {
             window = null;
             return false;
         }
+        open(window, "com.sun.javafx.scene", "com.sun.javafx.stage", "com.sun.javafx.tk", "com.sun.javafx.tk.quantum", "com.sun.glass.ui");
+        return true;
+    }
+
+    /** From Java 9, what says the window of Windows of each control is closed to others: these packages of the module of a class are opened to this one. */
+    static void open(Class<?> of, String... names) throws Exception {
         try {
-            // From Java 9, what says the window of Windows of each stage is closed to others.
             Class<?> type = Class.forName("java.lang.Module");
-            Object theirs = Class.class.getMethod("getModule").invoke(window), own = Class.class.getMethod("getModule").invoke(Agent.class);
+            Object theirs = Class.class.getMethod("getModule").invoke(of), own = Class.class.getMethod("getModule").invoke(Agent.class);
             if ((Boolean) type.getMethod("isNamed").invoke(theirs)) {
                 Map<String, Set<?>> open = new HashMap<>();
                 Set<?> packages = (Set<?>) type.getMethod("getPackages").invoke(theirs);
-                for (String p : new String[] { "com.sun.javafx.scene", "com.sun.javafx.stage", "com.sun.javafx.tk", "com.sun.javafx.tk.quantum", "com.sun.glass.ui" })
+                for (String p : names)
                     if (packages.contains(p)) open.put(p, Collections.singleton(own));
                 Instrumentation.class.getMethod("redefineModule", type, Set.class, Map.class, Map.class, Set.class, Map.class)
                     .invoke(instrumentation, theirs, Collections.emptySet(), open, open, Collections.emptySet(), Collections.emptyMap());
@@ -119,7 +130,6 @@ public class Agent {
         } catch (ClassNotFoundException e) {
             // Java 8.
         }
-        return true;
     }
 
     private static Object answer(List<?> q) throws Exception {
@@ -132,13 +142,6 @@ public class Agent {
         Object o = object(q.get(1));
         switch (what) {
             case "describe": return describe(o);
-            case "kinds": {
-                List<Object> names = new ArrayList<>();
-                for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) names.add(c.getName());
-                return names;
-            }
-            case "get": return result(member(o, (String) q.get(2), (List<?>) q.get(3)));
-            case "set": return change(o, (String) q.get(2), q.get(3));
             case "exists": return isA(o, "javafx.scene.Node") || isA(o, "javafx.scene.Scene") || isA(o, "javafx.stage.Window") ? there(o) : true;
             case "focus": call(o, "requestFocus"); return true;
             case "text": return text(o);
@@ -157,8 +160,23 @@ public class Agent {
             case "menuclick": return menuClick(o, (List<?>) q.get(2), q.get(3));
             case "cellchosen": return cellChosen(o);
             case "unfolded": return truth(call(o, "isShowing"));
+            default: return common(what, o, q);
+        }
+    }
+
+    /** What is asked in the same way to any object. */
+    static Object common(String what, Object o, List<?> q) throws Exception {
+        switch (what) {
+            case "kinds": {
+                List<Object> names = new ArrayList<>();
+                for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) names.add(c.getName());
+                return names;
+            }
+            case "get": return result(member(o, (String) q.get(2), (List<?>) q.get(3)));
+            case "set": return change(o, (String) q.get(2), q.get(3));
             case "members": return members(o);
             case "read": return result(property(o, (String) q.get(2)));
+            case "exists": return true;
             default: throw new Refused("unknown order '" + what + "'");
         }
     }
@@ -175,8 +193,8 @@ public class Agent {
     /** From here on: those below are of the controls that the runner sees from outside, as the dialogs of Windows. */
     private static int last = 0x10000;
 
-    private static Handle number(Object o) {
-        boolean lasting = isA(o, "javafx.scene.Node") || isA(o, "javafx.scene.Scene") || isA(o, "javafx.stage.Window");
+    static Handle number(Object o) {
+        boolean lasting = isA(o, "java.awt.Component") || isA(o, "javafx.scene.Node") || isA(o, "javafx.scene.Scene") || isA(o, "javafx.stage.Window");
         Handle h = lasting ? numbers.get(o) : null;
         if (h == null) {
             h = new Handle(++last);
@@ -191,7 +209,7 @@ public class Agent {
         return h;
     }
 
-    private static Object object(Object given) {
+    static Object object(Object given) {
         int n = ((Handle) given).number;
         WeakReference<Object> r = live.get(n);
         Object o = r != null ? r.get() : held.get(n);
@@ -199,7 +217,7 @@ public class Agent {
         return o;
     }
 
-    private static final class Handle {
+    static final class Handle {
         final int number;
         Handle(int number) { this.number = number; }
     }
@@ -352,7 +370,7 @@ public class Agent {
     }
 
     /** A method that is not public. */
-    private static Object hidden(Object o, String name) throws Exception {
+    static Object hidden(Object o, String name) throws Exception {
         for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) {
             for (Method m : c.getDeclaredMethods()) if (m.getName().equals(name) && m.getParameterCount() == 0 && !Modifier.isAbstract(m.getModifiers())) {
                 m.setAccessible(true);
@@ -874,7 +892,7 @@ public class Agent {
                 if (n.startsWith("set") && m.getParameterCount() == 1) changed.add(n.substring(3));
                 boolean is = n.startsWith("is") && m.getReturnType() == boolean.class;
                 // Only what is of JavaFX is asked for its value: what the program itself does when it is asked is not known.
-                if (m.getParameterCount() == 0 && c.getName().startsWith("javafx.") && (is || n.startsWith("get")) && n.length() > (is ? 2 : 3)) {
+                if (m.getParameterCount() == 0 && (c.getName().startsWith("javafx.") || c.getName().startsWith("java")) && (is || n.startsWith("get")) && n.length() > (is ? 2 : 3)) {
                     String name = n.substring(is ? 2 : 3);
                     if (properties.containsKey(name)) continue;
                     Object v;

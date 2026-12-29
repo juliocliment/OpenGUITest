@@ -108,6 +108,26 @@ pub fn expression(language: Option<Language>, text: &str) -> Result<Expr, String
     }
 }
 
+/// Whether the code of a step gives a value to something. In Python and VBScript it is an expression for TestComplete.
+pub fn assigns(language: Option<Language>, text: &str) -> bool {
+    let file = match language {
+        Some(Language::Python) => "x.py",
+        Some(Language::VBScript) => "x.svb",
+        _ => return false,
+    };
+    let mut depth = 0;
+    pieces(Path::new(file), text).into_iter().filter(|p| p.1 == Piece::Symbol).flat_map(|p| p.0).any(|i| {
+        let near = |i: Option<usize>| i.and_then(|i| text.as_bytes().get(i)).copied().unwrap_or(b' ');
+        match near(Some(i)) {
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b'=' if depth == 0 => return near(Some(i + 1)) != b'=' && !b"=<>!:".contains(&near(i.checked_sub(1))),
+            _ => {}
+        }
+        false
+    })
+}
+
 /// The code of a step.
 pub fn snippet(language: Option<Language>, text: &str) -> Result<Vec<Stmt>, String> {
     match language {
@@ -398,6 +418,14 @@ mod tests {
         let u = unit(Path::new(file), "U", text).unwrap();
         let lines = u.foreign.unwrap().lines;
         (u.uses, u.routines.iter().zip(lines).map(|(r, l)| format!("{l} {}({})", r.name, r.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(","))).collect())
+    }
+
+    #[test]
+    fn what_gives_a_value_is_told_from_what_compares() {
+        let is = |l, all: &[&str]| all.iter().map(|t| assigns(Some(l), t)).collect::<Vec<_>>();
+        assert_eq!(is(Language::Python, &["x = 1", "Aliases.a.wState = 1", "x += 1", "f(a=1)", "x == 1", "x >= 2", "'a = b'", "f(1) # x = 2"]), [true, true, true, false, false, false, false, false]);
+        assert_eq!(is(Language::VBScript, &["Aliases.a.wState = 1", "Log.Message \"a = b\"", "Call f(a = b)"]), [true, false, false]);
+        assert!(!assigns(Some(Language::JavaScript), "x = 1") && !assigns(None, "x := 1"));
     }
 
     #[test]

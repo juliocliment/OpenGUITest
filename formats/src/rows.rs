@@ -51,26 +51,39 @@ pub fn sheets(file: &Path) -> Result<Vec<String>, String> {
 
 /// Names of the columns of a file; those of a database are only known by asking it.
 pub fn columns(file: &Path, data: &Data) -> Result<Vec<String>, String> {
+    first(file, data, 0).map(|f| f.0)
+}
+
+/// Names of the columns of a file and, as text, its first rows.
+pub fn first(file: &Path, data: &Data, count: usize) -> Result<(Vec<String>, Vec<Vec<String>>), String> {
     let numbered = |n: usize| (1..=n).map(|i| format!("F{i}")).collect::<Vec<_>>();
     match &data.from {
         Origin::Csv(how) => {
             let text = read_text(file)?;
             let separators = if how.separators.is_empty() { separator_of(&text).to_string() } else { how.separators.clone() };
-            // Its first lines are enough: what is seen is a list of names.
-            let head: String = text.split_inclusive('\n').take(50).collect();
-            let all = fields(&head, &separators, how.united, how.quote);
-            Ok(match all.first() {
+            // Its first lines are enough. One more than asked for, and enough to know how wide it is without names.
+            let head: String = text.split_inclusive('\n').take(count.max(49) + 1).collect();
+            let mut all = fields(&head, &separators, how.united, how.quote);
+            let names = match all.first() {
                 Some(first) if how.header => first.iter().map(|c| c.trim().to_string()).collect(),
                 _ => numbered(all.iter().map(Vec::len).max().unwrap_or(0)),
-            })
+            };
+            if how.header && !all.is_empty() {
+                all.remove(0);
+            }
+            all.truncate(count);
+            Ok((names, all))
         }
         Origin::Sheet { name, header } => {
             let all = spreadsheet::read(file)?;
             let wanted = name.trim_matches('\'').trim_end_matches('$');
             let sheet = all.iter().find(|s| s.name.eq_ignore_ascii_case(wanted)).ok_or_else(|| tf!("{} does not have the sheet {}", file.display(), wanted))?;
-            let (top, _, left, right) = sheet.used();
-            Ok(if *header { (left..=right).map(|c| sheet.value(top, c).shown()).enumerate().map(|(i, t)| if t.is_empty() { format!("F{}", i + 1) } else { t }).collect() } else { numbered(right + 1 - left) })
+            let (top, bottom, left, right) = sheet.used();
+            let row = |r: usize| (left..=right).map(|c| sheet.value(r, c).shown()).collect::<Vec<_>>();
+            let names = if *header { row(top).into_iter().enumerate().map(|(i, t)| if t.is_empty() { format!("F{}", i + 1) } else { t }).collect() } else { numbered(right + 1 - left) };
+            let begin = top + usize::from(*header);
+            Ok((names, (begin..=bottom).take(count).map(row).collect()))
         }
-        _ => Ok(vec![]),
+        _ => Ok((vec![], vec![])),
     }
 }

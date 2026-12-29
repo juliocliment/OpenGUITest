@@ -13,11 +13,11 @@ pub struct Absent(pub String);
 
 /// What gives another object, and is not yet a use of this one.
 const GIVES: &[&str] = &[
-    "window", "javafxobject", "winformsobject", "uiaobject", "wpfobject", "vclobject", "process", "child", "waitwindow", "waitjavafxobject", "waitwinformsobject", "waituiaobject", "waitwpfobject", "waitvclobject", "waitchild",
+    "window", "javafxobject", "swingobject", "awtobject", "winformsobject", "uiaobject", "wpfobject", "vclobject", "process", "child", "waitwindow", "waitjavafxobject", "waitswingobject", "waitawtobject", "waitwinformsobject", "waituiaobject", "waitwpfobject", "waitvclobject", "waitchild",
 ];
 
 /// What looks for a control at once. `Wait…` and `FindChild` say nothing when there is none.
-const LOOKS: &[&str] = &["window", "javafxobject", "winformsobject", "uiaobject", "wpfobject", "vclobject"];
+const LOOKS: &[&str] = &["window", "javafxobject", "swingobject", "awtobject", "winformsobject", "uiaobject", "wpfobject", "vclobject"];
 
 /// As TestComplete writes what was asked for.
 pub fn written(name: &str, args: &[Value]) -> String {

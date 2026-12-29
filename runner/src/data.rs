@@ -90,9 +90,8 @@ impl DataVariable {
     }
 
     fn file(&self, rt: &Runtime) -> std::path::PathBuf {
+        // It has been made whole when it was read.
         let file = crate::settings::expanded(&self.from.file);
-        // As the paths of the project, from its folder.
-        let file = if file.is_absolute() { file } else { rt.project.dir.join(file) };
         readable(rt, &file.to_string_lossy())
     }
 

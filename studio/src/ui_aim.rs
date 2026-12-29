@@ -473,7 +473,7 @@ impl Studio {
     }
 
     /// Points at a control of the inspector.
-    fn light_control(&mut self, object: u64) {
+    pub(super) fn light_control(&mut self, object: u64) {
         self.show_program(self.program_at(object).as_deref());
         self.ask_where(object);
     }

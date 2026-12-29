@@ -36,6 +36,28 @@ pub struct Entry {
     /// What a control had when it was not as its stored table, in JSON.
     pub table: Option<String>,
     pub link: Option<Link>,
+    /// Its number in the test, that a script uses to put others inside of a folder.
+    pub id: usize,
+    pub look: Look,
+    /// It is only a picture: `Log.Picture`.
+    pub drawn: bool,
+}
+
+/// `LogAttributes` and the priority of a message: how it is seen, as a script says.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Look {
+    pub priority: i64,
+    /// As Windows writes them: red is the lowest byte.
+    pub back: Option<i64>,
+    pub font: Option<i64>,
+    /// The sum of what it has: bold 1, italic 2, underlined 4, struck out 8.
+    pub style: i64,
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look { priority: 300, back: None, font: None, style: 0 }
+    }
 }
 
 /// What an entry points to.
@@ -120,7 +142,12 @@ impl TestResult {
 
 pub struct Log {
     pub results: RefCell<Vec<TestResult>>,
-    depth: Cell<usize>,
+    /// The folders that are open, by their numbers. The last one takes what is written.
+    open: RefCell<Vec<usize>>,
+    /// How the next message is seen, and the folder where it goes, when they are said.
+    pub dress: Cell<Option<(Look, Option<usize>)>>,
+    /// Between `LockEvents` and `UnlockEvents`: how many are kept for an error, and those.
+    locked: RefCell<Option<(usize, Vec<Entry>)>>,
     started: Cell<Instant>,
     pub enabled: Cell<bool>,
     /// Where the run is, as in `Entry::steps`.
@@ -162,7 +189,7 @@ pub struct Log {
 
 impl Log {
     pub fn new(quiet: bool) -> Log {
-        Log { results: Default::default(), depth: Cell::new(0), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
+        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
     }
 
     /// Changes the texts of the indicator, that the status window shows.
@@ -242,7 +269,9 @@ impl Log {
     }
 
     pub fn start_from(&self, project: &str, name: &str, source: Source) {
-        self.depth.set(0);
+        self.open.borrow_mut().clear();
+        self.dress.take();
+        self.locked.take();
         self.started.set(Instant::now());
         self.enabled.set(true);
         self.steps.borrow_mut().clear();
@@ -263,13 +292,43 @@ impl Log {
         self.write(level, text.into(), detail.into(), None, true);
     }
 
-    fn write(&self, level: Level, text: String, detail: String, mark: Option<Mark>, seen: bool) {
+    /// Where the next message goes: its position, and how deep. A folder may have been left before.
+    fn place(&self, r: &TestResult, folder: Option<usize>) -> (usize, usize) {
+        let find = |id: usize| r.entries.iter().rposition(|e| e.id == id && e.level == Level::Folder);
+        let Some(i) = folder.and_then(find).or_else(|| self.open.borrow().iter().rev().find_map(|id| find(*id))) else { return (r.entries.len(), 0) };
+        let depth = r.entries[i].depth;
+        (r.entries[i + 1..].iter().position(|e| e.depth <= depth).map_or(r.entries.len(), |n| i + 1 + n), depth + 1)
+    }
+
+    /// Gives its position in the test, or nothing when it is not written.
+    fn write(&self, level: Level, text: String, detail: String, mark: Option<Mark>, seen: bool) -> Option<usize> {
         let said = self.said.take();
+        let (look, folder) = self.dress.take().unwrap_or_default();
         if !self.enabled.get() {
-            return;
+            return None;
         }
-        let entry = Entry { level, text, said, detail, depth: self.depth.get(), at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, link: None,
+        if matches!(level, Level::Error | Level::Warning) {
+            // Those that were kept say how it got here.
+            let kept = self.locked.borrow_mut().as_mut().map(|l| std::mem::take(&mut l.1)).unwrap_or_default();
+            if let Some(r) = self.results.borrow_mut().last_mut() {
+                for e in kept {
+                    let (i, depth) = self.place(r, None);
+                    r.entries.insert(i, Entry { id: r.entries.len(), depth, ..e });
+                }
+            }
+        }
+        let (at, depth) = self.results.borrow().last().map_or((0, 0), |r| self.place(r, folder));
+        let entry = Entry { level, text, said, detail, look, depth, id: 0, drawn: false, at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, link: None,
             steps: if level == Level::Error { self.failed.take().unwrap_or_else(|| self.steps.borrow().clone()) } else { vec![] } };
+        if level == Level::Event && let Some((most, kept)) = &mut *self.locked.borrow_mut() {
+            if *most > 0 {
+                if kept.len() == *most {
+                    kept.remove(0);
+                }
+                kept.push(entry);
+            }
+            return None;
+        }
         crate::status::log(&format!("{:.1} {:?} {}", entry.at, level, entry.text));
         if level == Level::Error {
             crate::status::error();
@@ -282,29 +341,41 @@ impl Log {
         }
         let mut results = self.results.borrow_mut();
         let test = results.len().saturating_sub(1);
-        if let Some(r) = results.last_mut() {
+        let r = results.last_mut()?;
+        {
             let seen = seen.then(|| self.picture(level, test, r)).flatten();
             let mark = mark.zip(seen.as_ref()).map(|(m, (_, (x, y)))| Mark { area: [m.area[0] - x, m.area[1] - y, m.area[2] - x, m.area[3] - y], point: m.point.map(|p| (p.0 - x, p.1 - y)) });
-            r.entries.push(Entry { picture: seen.map(|s| s.0), mark, ..entry });
+            r.entries.insert(at, Entry { picture: seen.map(|s| s.0), mark, id: r.entries.len(), ..entry });
+        }
+        Some(at)
+    }
+
+    /// Changes a message that has just been written.
+    fn with(&self, at: Option<usize>, change: impl FnOnce(&mut Entry)) {
+        if let Some(e) = at.and_then(|i| self.results.borrow_mut().last_mut()?.entries.get_mut(i).map(|e| change(e))) {
+            let () = e;
         }
     }
 
     /// An error of a table, with what the control had when it is known.
     pub fn add_table(&self, text: String, table: Option<String>) {
-        self.add(Level::Error, text, "");
-        if self.enabled.get() && let Some(e) = self.results.borrow_mut().last_mut().and_then(|r| r.entries.last_mut()) {
-            e.table = table;
-        }
+        let at = self.write(Level::Error, text, String::new(), None, true);
+        self.with(at, |e| e.table = table);
     }
 
     /// A message with a picture that the test gives. It is kept whatever pictures there are of the run. Says where its file is, or nothing when
     /// this run keeps none.
     pub fn add_picture(&self, text: String, detail: String, picture: &crate::screen::Picture) -> String {
-        self.add_picture_as(Level::Message, text, detail, picture)
+        self.keep_picture(Level::Message, text, detail, picture, true)
     }
 
     pub fn add_picture_as(&self, level: Level, text: String, detail: String, picture: &crate::screen::Picture) -> String {
+        self.keep_picture(level, text, detail, picture, false)
+    }
+
+    fn keep_picture(&self, level: Level, text: String, detail: String, picture: &crate::screen::Picture, drawn: bool) -> String {
         if !self.enabled.get() {
+            self.dress.take();
             return String::new();
         }
         let name = {
@@ -313,10 +384,11 @@ impl Log {
         };
         let copy = || crate::screen::Picture { rgb: picture.rgb.clone(), ..*picture };
         let file = name.as_ref().and_then(|n| self.shots.borrow().as_ref()?.keep(n, copy()));
-        self.write(level, if text.is_empty() { "Picture".into() } else { text }, detail, None, false);
-        if file.is_some() && let Some(e) = self.results.borrow_mut().last_mut().and_then(|r| r.entries.last_mut()) {
-            e.picture = name;
-        }
+        let at = self.write(level, if text.is_empty() { "Picture".into() } else { text }, detail, None, false);
+        self.with(at, |e| {
+            e.drawn = drawn;
+            e.picture = name.filter(|_| file.is_some());
+        });
         file.map(|f| f.display().to_string()).unwrap_or_default()
     }
 
@@ -331,10 +403,8 @@ impl Log {
 
     /// A message that points to something.
     pub fn add_link(&self, text: String, detail: String, link: Option<Link>) {
-        self.write(Level::Message, text, detail, None, false);
-        if self.enabled.get() && let Some(e) = self.results.borrow_mut().last_mut().and_then(|r| r.entries.last_mut()) {
-            e.link = link;
-        }
+        let at = self.write(Level::Message, text, detail, None, false);
+        self.with(at, |e| e.link = link);
     }
 
     /// Whether the test in progress, or the whole run, has gone over its longest time.
@@ -403,8 +473,41 @@ impl Log {
     }
 
     pub fn push_folder(&self, name: &str) {
-        self.add(Level::Folder, name, "");
-        self.depth.set(self.depth.get() + 1);
+        let id = self.new_folder(name, "");
+        self.enter_folder(id);
+    }
+
+    /// Its number. What is written does not go in it yet.
+    pub fn new_folder(&self, name: &str, detail: &str) -> Option<usize> {
+        let at = self.write(Level::Folder, name.into(), detail.into(), None, true)?;
+        self.results.borrow().last().map(|r| r.entries[at].id)
+    }
+
+    /// One that is not there does not take anything, but it has to be left too.
+    pub fn enter_folder(&self, id: Option<usize>) {
+        self.open.borrow_mut().push(id.unwrap_or(usize::MAX));
+    }
+
+    /// What comes next has the highest priority, as TestComplete gives to some of its checkpoints.
+    pub fn highest(&self) {
+        self.dress.set(Some((Look { priority: 500, ..Look::default() }, None)));
+    }
+
+    /// `LockEvents`, with how many of them are kept; or nothing, `UnlockEvents`.
+    pub fn lock_events(&self, keep: Option<usize>) {
+        *self.locked.borrow_mut() = keep.map(|n| (n, vec![]));
+    }
+
+    /// How many messages of a kind there are in the test, or in one of its folders.
+    pub fn how_many(&self, folder: Option<i64>, wanted: impl Fn(&Entry) -> bool) -> usize {
+        let all = self.results.borrow();
+        let Some(r) = all.last() else { return 0 };
+        let own = |e: &&Entry| e.said.as_deref() != Some("") || e.level != Level::Folder;
+        match folder {
+            None => r.entries.iter().filter(own).filter(|e| wanted(e)).count(),
+            Some(id) => r.entries.iter().position(|e| e.id as i64 == id && e.level == Level::Folder)
+                .map_or(0, |i| r.entries[i + 1..].iter().take_while(|e| e.depth > r.entries[i].depth).filter(own).filter(|e| wanted(e)).count()),
+        }
     }
 
     /// A folder that is only of this program, for a called test or a group of steps: TestComplete puts what is said there next to the rest.
@@ -414,7 +517,7 @@ impl Log {
     }
 
     pub fn pop_folder(&self) {
-        self.depth.set(self.depth.get().saturating_sub(1));
+        self.open.borrow_mut().pop();
     }
 
     pub fn save(&self, folder: &Path, title: &str) -> std::io::Result<()> {
@@ -460,6 +563,36 @@ fn line(e: &Entry) -> String {
         Level::Folder => "▸",
     };
     format!("{:8.2}  {}{mark} {}", e.at, "  ".repeat(e.depth), e.text)
+}
+
+/// `Log.SaveResultsAs`: what there is until now, in the format of that number.
+pub fn save_as(log: &Log, title: &str, to: &Path, format: i64, only_this: bool) -> std::io::Result<()> {
+    let mut results = log.results.borrow().clone();
+    if only_this {
+        results = results.pop().into_iter().collect();
+    }
+    let folder = log.folder.borrow().clone().unwrap_or_default();
+    let page = || page(&results, &[], title, &folder, true);
+    let above = to.parent().unwrap_or(to);
+    std::fs::create_dir_all(above)?;
+    match format {
+        0 => {
+            // A folder does too: then the file has the name of always.
+            let file = if to.is_dir() || to.extension().is_none() { to.join("Description.tcLog") } else { to.into() };
+            std::fs::create_dir_all(file.parent().unwrap_or(to))?;
+            std::fs::write(file, crate::tclog::description(&results, title))
+        }
+        1 => page().into_iter().try_for_each(|(name, data)| {
+            let file = to.join(name);
+            std::fs::create_dir_all(file.parent().unwrap_or(to))?;
+            std::fs::write(file, data)
+        }),
+        2 => std::fs::write(to, web_archive(&page())),
+        3 => std::fs::write(to, crate::tclog::zip(&log.keeper.borrow().as_ref().map(|k| k.files()).unwrap_or_default())),
+        4 => std::fs::write(to, crate::tclog::zip(&page())),
+        5 => std::fs::write(to, junit(&results, &[], title, &folder)),
+        _ => Err(std::io::Error::other("unknown format")),
+    }
 }
 
 /// The same as on the console.

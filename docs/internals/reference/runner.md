@@ -50,7 +50,7 @@ Starts the program, loads the agent in it and talks to it through a named pipe.
 - `fn wait(&self, time: Duration) -> bool`: Waits for the program to end; true when it did.
 - `fn terminate(&self)`
 - `fn ask(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`
-- `fn ask_java(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`: The same as `ask`, to the agent that a program with JavaFX has inside.
+- `fn ask_java(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`: The same as `ask`, to the agent that a program of Java has inside.
 
 ## api.rs
 
@@ -67,11 +67,14 @@ Read-only HTTP API, only for this computer, to follow a run from outside:
 
 ## app/fx.rs
 
-Controls of the programs with JavaFX, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
+Controls of the programs with JavaFX, and with Swing or AWT, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
 they are looked for and how they are named is decided here, as TestComplete does (measured with its version 15.86).
 
 - `fn tell(rt: &Runtime, request: Vec<Val>) -> Res<Val>`: One request to the agent. While the program is busy, it is repeated.
 - `fn inside(rt: &Runtime) -> bool`: Whether the program that is being used is one of these, and is already seen from the inside.
+- `fn swing(rt: &Runtime) -> bool`: Whether it is of Swing or AWT: they are not called as those of JavaFX, nor have the same classes.
+- `fn native(rt: &Runtime, n: u32) -> Option<Place>`: A control of AWT that Windows draws, as a button or a list: it is used as any other one of Windows.
+- `fn key(rt: &Runtime, n: u32, code: usize, text: &str, held: i64) -> Res<()>`: A key of Windows, or a character with its key when it has one, with Shift, Ctrl and Alt (1, 2, 4).
 - `struct Node`: One of the tree of the program.
 
 **`Node`**
@@ -121,7 +124,7 @@ they are looked for and how they are named is decided here, as TestComplete does
 
 ## app/fx_look.rs
 
-What the inspector and the recording need of a program with JavaFX: its tree with places, its members, and the control that a test would name for
+What the inspector and the recording need of a program with JavaFX, or with Swing or AWT: its tree with places, its members, and the control that a test would name for
 what has been touched. The questions and the answers are those of `inspect.rs`.
 
 - `struct Look<'a>`
@@ -130,6 +133,7 @@ what has been touched. The questions and the answers are those of `inspect.rs`.
 **`Look<'a>`**
 
 - `fn new(rt: &'a Runtime) -> Look<'a>`
+- `fn members(&self, o: u32) -> Res<Json>`
 
 ## app/given.rs
 
@@ -282,6 +286,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn missing(what: impl Into<String>) -> Value`
 - `fn of_program(o: &dyn Object) -> bool`: Whether an object is a program or something of one.
 - `fn supports(rt: &Runtime, o: &Rc<dyn Object>, name: &str) -> Res<bool>`: Whether an object has a property or a method, without doing it. One that does not exist has them all, as in TestComplete.
+- `fn members(rt: &Runtime, o: &Rc<dyn Object>) -> Res<serde_json::Value>`: What a control has, as the inspector shows it.
 - `fn arrived(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Rc<dyn Object>>`: Something that may still come, once it is there; any other object, as it is.
 - `fn note_held(rt: &Runtime)`: Writes down what the program wanted to open with other programs, when it is not left to.
 - `fn close_leftovers(rt: &Runtime)`: Closes the windows that a failed test left waiting for an answer, so that the next one does not fail because of them. Only those: when nothing blocks the first window, it does nothing.
@@ -293,7 +298,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn find_object(rt: &Runtime, parent: &Rc<dyn Object>, wanted: &[(String, String)]) -> Res<Rc<dyn Object>>`: What the step "Find Object" looks for, waiting for it as for any other object.
 - `fn process_missing(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool>`: Whether an object is a process that does not come, after waiting for it as for any other object.
 - `struct Process`: A process of this session: the first one with that name or, when it was looked for, that very one.
-- `const OF_PROCESS: [&str; 30]`: What a process can do here.
+- `const OF_PROCESS: [&str; 32]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
 - `fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn tested_app(rt: &Runtime, name: String) -> Option<Res<Value>>`
@@ -335,6 +340,14 @@ TestComplete. All the units of a project are in the same engine, so what one giv
 Static check: reads everything a suite uses and lists what this runner would not know how to do.
 
 - `fn run(files: &[PathBuf]) -> Result<bool, String>`
+
+## clipboard.rs
+
+`Sys.Clipboard`: a text, or a picture.
+
+- `enum Content`
+- `fn read() -> Result<Content, String>`
+- `fn write(what: &Content) -> Result<(), String>`
 
 ## com.rs
 
@@ -519,11 +532,12 @@ they can change it or keep it out.
 
 **`LogParams`**
 
-- `fn new(text: &str, more: &str) -> Rc<LogParams>`
+- `fn new(text: &str, more: &str, look: Look) -> Rc<LogParams>`
 - `fn text(&self) -> String`
 
 **In the file**
 
+- `struct Style(pub Cell<Look>)`: `LogAttributes`: the colours and the letters of a message.
 - `struct Case`: A test case that has begun: where it is in the log.
 - `struct Events`: What the events of a run need to remember.
 
@@ -533,12 +547,14 @@ they can change it or keep it out.
 - `fn tell(&self, event: &'static str, given: &[(&str, Value)])`: Tells an event to all those that answer it, in the order of the project. What goes wrong in one of them is an error of the test, that goes on.
 - `fn over(&self) -> Res<()>`: What somebody has asked in a handler, or the end of the time of the test.
 - `fn note(&self, level: Level, text: impl Into<String>, more: impl Into<String>)`: Something for the log that TestComplete would write too: it is told before.
+- `fn note_with(&self, level: Level, text: String, more: String, picture: &crate::screen::Picture) -> String`: The same, with a picture that the script gives.
 - `fn note_table(&self, text: String, table: Option<String>)`
 - `fn note_picture(&self, text: String, more: String, picture: &crate::screen::Picture) -> String`
 - `fn note_file(&self, source: &str, text: String, more: String) -> std::io::Result<String>`: `Log.File`: a copy of a file goes with the results. Says where it is, or nothing when this run keeps none.
 - `fn note_link(&self, to: &str, text: String, more: String)`: `Log.Link`: only where it is.
 - `fn action(&self, said: impl FnOnce() -> Action)`: Something that is going to be done in the program.
-- `fn open_folder(&self, name: &str) -> bool`: Opens a folder in the log. Whether it has been opened: only then it has to be closed.
+- `fn open_folder(&self, name: &str, more: &str) -> i64`: Opens a folder in the log. Whether it has been opened: only then it has to be closed. Its number, or -1 when it is not written. What comes next goes in it.
+- `fn new_folder(&self, name: &str, more: &str) -> i64`: The same, and nothing goes in it until it is chosen.
 - `fn close_folder(&self)`
 - `fn begin_case(&self, name: &str)`
 - `fn end_case(&self)`
@@ -586,6 +602,8 @@ TestComplete's global objects and functions, limited to what the program suites 
 - `fn io<T>(r: std::io::Result<T>, what: &str) -> Res<T>`
 - `fn check_condition(code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool>`: Comparison of `aqObject.CheckProperty` and of property checkpoints.
 - `fn condition_name(code: i64) -> &'static str`
+- `fn dress(rt: &Runtime, a: &[Value], from: usize, folder: usize) -> Res<()>`: What a message says of how it is seen and of where it goes: its priority and its attributes from an argument on, and its folder in another one.
+- `fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn report_check(rt: &Runtime, ok: bool, what: &str, code: i64, actual: &Value, expected: &Value, good: Level)`
 - `struct HttpRequest`
 
@@ -624,6 +642,7 @@ line on standard input and one per line as the answer, until the input is closed
 - `fn serve(rt: &Runtime) -> Result<bool, String>`
 - `trait Program: record::Eyes`: A program that can be looked at, whatever it is made with.
 - `fn attend(program: &mut dyn Program, pid: u32) -> Result<bool, String>`: Answers what is asked about a program, and takes note of what is done with it when it is told to.
+- `fn members(rt: &Runtime, o: u32) -> Res<Json>`
 - `fn real<T>(what: impl FnOnce() -> T) -> T`: Does something seeing the screen with its real pixels, whatever the scale of each monitor.
 - `fn named(rt: &Runtime, o: u32) -> Res<Json>`: Name and class of a control, as in the chain that `at` gives.
 - `fn inside(rt: &Runtime, o: u32, x: i32, y: i32) -> Res<(i64, i64)>`: A point of the screen, in its real pixels, inside a control and with the measures of the program.
@@ -635,7 +654,16 @@ Which Java a program runs with, from outside, and what its windows are made with
 
 - `struct Java`
 - `fn of(pid: u32) -> Option<Java>`: Nothing when it does not use Java.
-- `fn seen_inside(pid: u32) -> bool`: Whether its controls can be seen from the inside: with JavaFX.
+- `enum Made`: What the controls that can be seen from the inside are made with.
+
+**`Java`**
+
+- `fn made(&self) -> Option<Made>`
+
+**In the file**
+
+- `fn made(pid: u32) -> Option<Made>`
+- `fn seen_inside(pid: u32) -> bool`
 - `fn tell(process: &str) -> Result<bool, String>`: `runner java <process>`.
 
 ## jvm.rs
@@ -699,6 +727,13 @@ It is the only thing that can be asked of them from another thread.
 - `fn soon()`: The run is over, and nothing answers to the scripts any more: one that catches its errors and does not end is cut.
 - `fn was_cut() -> bool`: Whether something has been cut, once.
 
+## listed.rs
+
+`aqObject.GetProperties`, `GetMethods` and `GetFields`: what an object has, one by one.
+
+- `enum Kind`
+- `fn list(rt: &Runtime, of: &Rc<dyn Object>, kind: Kind) -> Res<Value>`
+
 ## machine.rs
 
 What `Sys` says of the computer: its name, who uses it, its Windows and how busy it is.
@@ -754,6 +789,15 @@ TestComplete 15.86 (28/12/2026).
 - `fn given(rt: &Runtime, v: &Value) -> Res<Option<Rc<Picture>>>`: The picture that something is: one that has been taken, a control as it is seen now, the name of one of `Regions` or a file. Nothing when it is not there.
 - `fn compare(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Compare Pictures`, and `Regions.Compare`: the two pictures, whether the first colour is transparent, whether the mouse is in them, whether the difference is shown, how many pixels may be different, and how it is said: not at all, or as a message, a warning or an error.
 
+## plan.rs
+
+What a script can ask of the plan that is running: `Project.TestItems` and `ProjectSuite.TestItems`.
+
+- `struct Now`: Where the test in progress is: its place in the plan, and which of its times it is, from 1.
+- `fn place(items: &[TestItem], of: &TestItem) -> Option<Vec<usize>>`: The place of a test in the plan.
+- `struct Items`
+- `struct Projects`
+
 ## process.rs
 
 The programs that are open in this session of Windows.
@@ -761,7 +805,9 @@ The programs that are open in this session of Windows.
 - `fn name_of(file: &str) -> &str`: Name of a program, as the tests call it: without its extension.
 - `fn all() -> Vec<(u32, String)>`: Number and name of each one.
 - `fn find(name: &str) -> Option<u32>`
-- `fn with_javafx(name: &str) -> Option<u32>`: The first one of that name that has the windows of JavaFX.
+- `fn nth(name: &str, index: usize) -> Option<u32>`: One of those with a name, from 1.
+- `fn position(pid: u32) -> usize`: Which one it is among those with its name, from 1.
+- `fn with_java(name: &str) -> Option<u32>`: The first one of that name that has windows of Java that can be seen from the inside.
 - `fn ends(pid: u32, time: Duration) -> bool`: Whether it ends in that time. One that cannot be opened is no longer there, unless the list says so.
 - `const KNOWN: [&str; 11]`: What can be asked to a program that is open, in lower case.
 - `enum Said`
@@ -888,6 +934,7 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 
 - `enum Level`
 - `struct Entry`
+- `struct Look`: `LogAttributes` and the priority of a message: how it is seen, as a script says.
 - `enum Link`: What an entry points to.
 - `struct Mark`: A control and the place where it is clicked.
 - `struct Action`: Something that is going to be done in the program.
@@ -932,12 +979,18 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `fn step(&self, i: usize)`
 - `fn leave(&self, by_error: bool)`
 - `fn push_folder(&self, name: &str)`
+- `fn new_folder(&self, name: &str, detail: &str) -> Option<usize>`: Its number. What is written does not go in it yet.
+- `fn enter_folder(&self, id: Option<usize>)`: One that is not there does not take anything, but it has to be left too.
+- `fn highest(&self)`: What comes next has the highest priority, as TestComplete gives to some of its checkpoints.
+- `fn lock_events(&self, keep: Option<usize>)`: `LockEvents`, with how many of them are kept; or nothing, `UnlockEvents`.
+- `fn how_many(&self, folder: Option<i64>, wanted: impl Fn(&Entry) -> bool) -> usize`: How many messages of a kind there are in the test, or in one of its folders.
 - `fn push_own(&self, test: &str)`: A folder that is only of this program, for a called test or a group of steps: TestComplete puts what is said there next to the rest.
 - `fn pop_folder(&self)`
 - `fn save(&self, folder: &Path, title: &str) -> std::io::Result<()>`
 
 **In the file**
 
+- `fn save_as(log: &Log, title: &str, to: &Path, format: i64, only_this: bool) -> std::io::Result<()>`: `Log.SaveResultsAs`: what there is until now, in the format of that number.
 - `fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path, summed: bool) -> Vec<(String, Vec<u8>)>`: The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
 - `fn web_archive(files: &[(String, Vec<u8>)]) -> String`: A page and what it needs in a single file, as mail does it. The first one is the page.
 - `fn esc(s: &str) -> String`: Escaped for HTML and XML. Control characters are not valid XML.
@@ -993,7 +1046,7 @@ for the rest, the log keeps the ones of this program.
 - `const INCOMPLETE_KEYS: &str`
 - `fn stored(what: &str, name: &str, ok: bool) -> String`: A stored table, picture or file: `what` is `table`, `region` or `file`.
 - `fn property(name: &str, code: i64, expected: &Value, case: bool) -> Option<String>`: A property that is as it had to be. `code` is the one of the comparison. Nothing for those that have not been seen.
-- `fn equal(code: i64, actual: &Value, expected: &Value) -> Option<String>`: Two values that are equal, for `CompareProperty`. Nothing for the other comparisons, nor for true and false, that each language writes in its way.
+- `fn equal(code: i64, actual: &Value, expected: &Value, small: bool) -> Option<String>`: Two values that are equal, for `CompareProperty`. Nothing for the other comparisons. True and false are written by each language in its way: `small` is that of JavaScript, and that of the others is not known.
 
 ## screen.rs
 
@@ -1129,6 +1182,7 @@ same way; and those that the TestComplete/TestExecute plugin of Jenkins reads (v
   .mht     the same page and its pictures, in a single file that a browser opens
 ```
 
+- `fn description(results: &[TestResult], title: &str) -> Vec<u8>`
 - `fn export(log: &Log, title: &str, file: &Path, folder: &Path, summed: bool) -> Result<(), String>`: `folder` is that of the results, with the pictures.
 - `fn stamp(date: f64) -> String`: Folder of a run, as TestComplete calls it: `25_12_2026_15_38_36_751`.
 - `struct Keeper`: Writes a run in the `Log` folder of a suite while it goes on, and in the list that TestComplete shows.
@@ -1136,6 +1190,7 @@ same way; and those that the TestComplete/TestExecute plugin of Jenkins reads (v
 **`Keeper`**
 
 - `fn new(suite: &Path, results: &Path) -> Keeper`: `results` is where the rest of the run is left: when it is already in the `Log` folder, everything stays together.
+- `fn files(&self) -> Vec<(String, Vec<u8>)>`: All that it has written, to take it to another place.
 - `fn folder(&self) -> &Path`
 - `fn write(&mut self, all: &[TestResult], skipped: &[(String, String)], results: &Path) -> std::io::Result<()>`: Everything that is known now. The files of the tests that have ended are already there.
 
@@ -1216,6 +1271,13 @@ Values handled by scripts and keyword tests. DelphiScript variables are all vari
 **In the file**
 
 - `fn parse_float(s: &str) -> Option<f64>`
+
+## wmi.rs
+
+`WMI`: what Windows says of the computer. Only of this one: with another, nothing is asked.
+
+- `fn call(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`
+- `fn assign(name: &str, value: &Value) -> Res<()>`
 
 ## workbook.rs
 

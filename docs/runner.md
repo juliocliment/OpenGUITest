@@ -200,10 +200,12 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - `Files.X.Check(file)` compares with a file stored in the project, and `Files.Compare(one, other)`, any two files, byte by byte. A difference is an error of the test.
 - `Log.Picture(picture, text, details)` keeps the picture in the log, whatever `--pictures` says, and returns the path of its file. It accepts a control, `Sys.Desktop` (everything on the screens, of any program) or the result of
   their `Picture(x, y, width, height)`. With the session locked there may be no desktop to capture: an error is logged and the script goes on.
+- **Two copies of the same program:** `Sys.Process('App')` is the one that was opened first, and `Sys.Process('App', 2)` the next one; `Sys.WaitProcess('App', 1000, 2)` waits for it. When the first one ends, the other one takes its place. What `TestedApps.App.Run` gives is always the one that it has opened.
+- **The step `Run Test` with tags**, one or an expression such as `@fast and not @web`, runs the tests of the project that fit, and then the routines, each one in its own folder of the log. If none fits, it is an error.
 - The `Process Action` step does what it says on a process: `Close`, `Terminate`, `WaitProperty`, `Exists`…, or gives what it asks for: `Path`, `CommandLine`, `FileVersionInfo`, `MemUsage`, `CPUUsage`, `Priority`, `ProcessType`, `UserName`… Anything not implemented is an error of the test and does not touch the program; `check` says so without running.
 - **Find Object** looks inside an object, at any depth, for the first one with all the values that it is given, with wildcards, and does something with it. When it is not there after the longest wait, the test ends, unless a `Try` catches it. `Find` and `FindChild` accept the same in a script: a name and a value, or an
   array of each.
-- **Post Screenshot** is `Log.Picture` as a step. **Log Attributes** is accepted, but the results are shown with their usual letters and colours: it says so.
+- **Post Screenshot** is `Log.Picture` as a step. **Log Attributes** gives the colours and the letters that the steps of the log take in `Attrib`, as `Log.CreateNewAttributes`.
 - **Catch** leaves as the last result what went wrong, its code or both, as the step says. The code is always -2147418113, that TestComplete gives to what fails in a script.
 - `PDF.ConvertToText(file)` returns the text of a PDF, each part of it in its own line, and `PDF.GetTextContent(file)` a JSON that says also where each one is. The steps "PDF to Text" and "PDF Checkpoint" are done here, without sending the file anywhere.
 - In `Keys`, `^` is Ctrl, `~` is Alt and `!` is Shift, with whatever follows: `^a`, `![End]`, `^![F4]`.
@@ -258,9 +260,20 @@ Nothing has to be prepared, nor changed in how the application is opened: the fi
 - **Menus:** `bar.JavaFXMenu.Click('_File|_New')` for a menu bar and `control.JavaFXPopupMenu.Click('Copy')` for the one of the other button of the mouse, or for the one that is open. As in TestComplete, each text is as the program has it, with its `_`; a position does too, `[0]|[1]`. They have `Count`, `Items`, `SubMenu`, `Caption`, `Enabled`, `Checked` and `Check`. The menu is not unfolded on the screen, also with `--input physical`. The step *Menu Action* works with both.
 - It has been tested with the JavaFX of Java 8, 11 and 17, of 32 and 64 bits, and with JavaFX 25 of 64. From Java 21 on, the application writes in its error output that an agent has been loaded: it is this one. One that is opened with `-XX:+DisableAttachMechanism` does not let it in.
 
+## Applications with Swing and AWT
+
+The same agent, with the names that TestComplete gives to these controls. All that is said of JavaFX does here too, but for this:
+
+- **In the name mapping:** `AWTComponentName` (what the program gives with `setName`), `AWTComponentAccessibleName` (its text or its title), `AWTComponentIndex` (its position among those of its class), `JavaFullClassName` and `JavaClassName`. The containers are all there, `JRootPane`, `null.layeredPane` and `JViewport` too.
+- **In scripts:** `Sys.Process('java').SwingObject('MainFrame').FindChild('AWTComponentName', 'save', 20)`, `SwingObject('JButton', 'Add', 2)`, and `AWTObject` for those of AWT; `WaitSwingObject` and `WaitAWTObject`.
+- **What can be done** is the same, and `wPosition`, `wMin` and `wMax` of a slider. What is chosen in a list, a table or a tree is clicked in its place, once it is in view.
+- **Menus:** `bar.SwingMenu.Click('File|New')` of a `JMenuBar`, and `control.SwingPopupMenu.Click('Copy')`. That of a window of AWT is `MainMenu`, and there its entries are chosen by their position, `[0]|[1]`: Windows does not know what they say.
+- **The buttons of AWT** look at where the real mouse is: without it, they are told that they were pressed.
+- It has been tested with Java 8, 11, 17 and 25, of 32 and 64 bits. The controls of SWT are those of Windows, and are seen through UI Automation.
+
 ## Applications that are not made with Delphi
 
-Nothing has to be chosen: when a program is opened, the runner looks at its `.exe`. If it is 32-bit and has the mark that Delphi leaves (`DVCLAL`), it uses the agent; otherwise, UI Automation, except for the controls of JavaFX. The same test can use programs of both
+Nothing has to be chosen: when a program is opened, the runner looks at its `.exe`. If it is 32-bit and has the mark that Delphi leaves (`DVCLAL`), it uses the agent; otherwise, UI Automation, except for the controls of JavaFX, Swing and AWT. The same test can use programs of both
 kinds. It has been tested with programs of Windows, WinForms and WPF; others will work depending on what they say of their controls.
 
 - **In the name mapping**, as TestComplete stores them: classic Windows controls, by their window (`WndClass` and `WndCaption`), those of WinForms and WPF, by the name that the program gives them (`WinFormsControlName`, `WPFControlName`) or, in WPF, by `ClrClassName` and `WPFControlText`;

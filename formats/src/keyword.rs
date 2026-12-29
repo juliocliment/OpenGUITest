@@ -572,6 +572,8 @@ pub enum Kind {
     /// What is done when something goes wrong inside the `Try`, that goes no further.
     Catch,
     Finally,
+    /// The tests and the routines with a tag. Without it, those of the expression that is its only value.
+    Tagged(String),
     /// The text of the indicator is another one, or the one that there was before.
     PushIndicator,
     PopIndicator,
@@ -912,6 +914,8 @@ fn step(n: Node, offset: usize) -> Step {
             let path = attr("Path");
             if path.starts_with("Script") {
                 Kind::Script { unit: path.rsplit('|').next().unwrap_or("").into(), routine: attr("TestName") }
+            } else if attr("FullName").starts_with("Tags") {
+                Kind::Tagged(Some(attr("TestName")).filter(|t| t.starts_with('@')).unwrap_or_default())
             } else {
                 Kind::Keyword(attr("TestName"))
             }

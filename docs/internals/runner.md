@@ -91,7 +91,7 @@ A test names a control by its alias. `namemap.rs` says how that one is recognise
 |---|---|---|
 | `Delphi` | An object of a program made with Delphi | The agent; what is only of Delphi is in `app/vcl.rs` |
 | `Window` | A window of Windows, such as a dialog | `app/win.rs` |
-| `Java` | An object of a program with JavaFX | Its own agent: `app/fx.rs`, `jvm.rs` and `agent/java` |
+| `Java` | An object of a program with JavaFX, Swing or AWT | Its own agent: `app/fx.rs`, `jvm.rs` and `agent/java` |
 | `Seen` | A control of any other program | UI Automation: `app/seen.rs` and `uia.rs` |
 
 Before each action, `app.rs` waits for the program to be idle, for the control to be visible and enabled, and looks at whether another window is in the way. After it, it is noted that nobody has waited for the result yet (`unsettled`): the next one that needs it, waits. There
@@ -110,6 +110,8 @@ other one, and ends when the pipe is closed. It is loaded again by the next run.
 - The positions are asked to JavaFX in its own units, and the scale is how much bigger the window is than its scene.
 - The buttons of the mouse go in by `SceneHelper.processMouseEvent`, where JavaFX receives what the real mouse does. Messages of Windows do not do: JavaFX asks Windows which buttons are down, and Windows says at once that the mouse, that is in another place, has left the window. Each event is left for later (`runLater`), because what a click does may not end until a window is closed.
   The keys do go as messages.
+
+**Swing and AWT** use the same agent and the same requests, that `Swing.java` answers in their own thread. `agent.rs` keeps which of the two a program has (`swing`), and `fx.rs` asks it where they are not the same: the names, the classes, and what is only drawn. A cell of a table or a row of a tree is not a control there, so `cell` gives where it is and the click goes to that place. The mouse goes in by the queue of events, over the window, that finds the control as with the real one. The keys go in by the inside too: with another program in front, Swing gives those of Windows to nobody. A button or a list of AWT is a window of Windows (`native`), but Java draws the items of its lists: their position is asked to Java and chosen in Windows.
 
 ## The log
 

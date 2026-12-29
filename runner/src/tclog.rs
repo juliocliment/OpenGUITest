@@ -15,7 +15,7 @@ fn status(r: &TestResult) -> usize {
 
 /// These files have no state for it, and leaving it out or right would hide it: with a warning.
 fn not_run((project, name): &(String, String)) -> TestResult {
-    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, link: None };
+    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, link: None, id: 0, look: Default::default(), drawn: false };
     TestResult { project: project.clone(), name: name.clone(), source: Source::default(), begun: crate::dates::now(), seconds: 0.0, entries: vec![warning] }
 }
 
@@ -40,7 +40,7 @@ fn total(results: &[TestResult], level: Level) -> usize {
     results.iter().map(|r| r.count(level)).sum()
 }
 
-fn description(results: &[TestResult], title: &str) -> Vec<u8> {
+pub fn description(results: &[TestResult], title: &str) -> Vec<u8> {
     let start = results.first().map_or_else(crate::dates::now, |r| r.begun);
     let stop = results.last().map_or(start, |r| r.begun + r.seconds / 86400.0);
     let env = |n: &str| std::env::var(n).unwrap_or_default();
@@ -158,9 +158,9 @@ struct Open {
     children: Vec<String>,
 }
 
-/// Whether it is the folder of a called test or of a group of steps, that TestComplete does not have.
+/// Whether it is something that TestComplete does not have: the folder of a called test or of a group of steps, or that a property has been changed.
 fn only_here(e: &Entry) -> bool {
-    e.level == Level::Folder && e.said.as_deref() == Some("")
+    matches!(e.level, Level::Folder | Level::Event) && e.said.as_deref() == Some("")
 }
 
 /// What goes before the sentence of this program, when the message is the one of TestComplete. The editor looks for it.
@@ -197,6 +197,12 @@ impl Keeper {
             whole: suite.extension().is_some_and(|e| e.eq_ignore_ascii_case("pjs")), suite: suite.into(), folder: if together { results.into() } else { home.join(stamp(begun)) }, key: new_id(), of: of.unwrap_or_else(|| NOTHING.into()), id: new_id(), begun,
             tests: vec![], groups: HashMap::new(), pictures: HashMap::new(), files: 0, done: 0,
         }
+    }
+
+    /// All that it has written, to take it to another place.
+    pub fn files(&self) -> Vec<(String, Vec<u8>)> {
+        let all = std::fs::read_dir(&self.folder).into_iter().flatten().flatten();
+        all.filter_map(|f| Some((f.file_name().to_string_lossy().into_owned(), std::fs::read(f.path()).ok()?))).collect()
     }
 
     pub fn folder(&self) -> &Path {
@@ -239,7 +245,7 @@ impl Keeper {
             let inside = r.entries[i + 1..].iter().take_while(|x| x.depth > e.depth);
             inside.map(|x| match x.level { Level::Error => 3, Level::Warning => 2, _ => 0 }).max().unwrap_or(0)
         } else {
-            match e.level { _ if e.link.is_some() => 5, Level::Message if seen.is_some() && e.mark.is_none() => 4, Level::Event => 1, Level::Warning => 2, Level::Error => 3, Level::Checkpoint => 7, _ => 0 }
+            match e.level { _ if e.link.is_some() => 5, Level::Message if e.drawn => 4, Level::Event => 1, Level::Warning => 2, Level::Error => 3, Level::Checkpoint => 7, _ => 0 }
         };
         let when = r.begun + e.at / 86400.0;
         let link = match &e.link {
@@ -266,10 +272,17 @@ impl Keeper {
         let alone = seen.filter(|_| e.mark.is_none()).unwrap_or_default();
         out += &[
             prp("linkmessage", 'S', if let Some(Link::To(to)) = &e.link { to } else { "" }), prp("picture", 'S', &alone), prp("message", 'S', text), prp("remarks", 'S', &remarks), prp("link", 'S', &link), prp("unit id", 'I', 0), prp("child index", 'I', -1),
-            prp("priority", 'I', 300), prp("owner id", 'I', owner.map_or(-1, |o| o as i64)), prp("type", 'I', level), prp("pictype", 'I', if alone.is_empty() || level == 4 { 0 } else { 2 }), prp("as html", 'B', 0),
-            prp("date", 'D', when), prp("id", 'I', i), prp("line no", 'I', 1),
+            prp("priority", 'I', e.look.priority), prp("owner id", 'I', owner.map_or(-1, |o| r.entries[o].id as i64)), prp("type", 'I', level), prp("pictype", 'I', if alone.is_empty() || level == 4 { 0 } else { 2 }), prp("as html", 'B', 0),
+            prp("date", 'D', when), prp("id", 'I', e.id), prp("line no", 'I', 1),
         ].concat();
-        node(&format!("message {i}"), &out)
+        // Only what somebody has chosen.
+        if e.look.style != 0 {
+            out += &prp("style", 'I', e.look.style);
+        }
+        for (name, colour) in [("bkcolor", e.look.back), ("color", e.look.font)] {
+            out += &colour.map_or(String::new(), |c| prp(name, 'I', c));
+        }
+        node(&format!("message {}", e.id), &out)
     }
 
     fn test(&mut self, r: &TestResult, results: &Path) -> String {

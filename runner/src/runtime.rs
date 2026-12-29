@@ -42,6 +42,8 @@ pub struct Runtime {
     pub suite: Rc<crate::project::Suite>,
     /// Parameters and variables of the keyword tests in progress.
     pub keyword_frames: RefCell<Vec<KeywordFrame>>,
+    /// What a script has given to `Options.Run`.
+    pub options: RefCell<HashMap<String, Value>>,
     pub exception: RefCell<String>,
     /// The last object that did not exist, as its error says it.
     pub lost: RefCell<Option<crate::absent::Lost>>,
@@ -56,6 +58,8 @@ pub struct Runtime {
     /// The program was asked for something and nobody has waited for it to finish yet.
     /// Item of an open menu whose submenu is where the next click goes.
     pub submenu: Cell<Option<u32>>,
+    /// The test of the plan that is running.
+    pub now: RefCell<Option<crate::plan::Now>>,
     /// Where the real mouse was left, and its last click: place, button and when.
     pub hand: Cell<Option<(i32, i32)>>,
     pub clicked: Cell<Option<((i32, i32), u32, std::time::Instant)>>,
@@ -177,7 +181,7 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), keyword_frames: Default::default(),
-            exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
+            options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
         }
     }
 

@@ -15,7 +15,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 ```text
  OpenGUITestStudio.exe ──starts──> runner.exe ──named pipe──> agent.dll, inside a Delphi program (32 bits)
    (studio, 64 bits)   <──HTTP───  (runner, 64 bits)
-            │                           │      ──named pipe──> agent.jar, inside a program with JavaFX
+            │                           │      ──named pipe──> agent.jar, inside a program with JavaFX, Swing or AWT
             │                           │      ──UI Automation──> any other Windows program
             └────────── formats ────────┘
                  files of TestComplete, DelphiScript

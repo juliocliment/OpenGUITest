@@ -63,11 +63,12 @@ pub const MENU: [(&str, &[Offer]); 6] = [
 
 /// What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on
 /// an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
-pub const KINDS: [Offer; 53] = [
+pub const KINDS: [Offer; 54] = [
     ("click", "On-Screen Action", n!("Do something in a control: click, type, choose…")),
     ("menu", "Menu Action", n!("Choose in the popup menu")),
     ("test", "Run Keyword Test", n!("Do another test")),
     ("routine", "Run Script Routine", n!("Run a script routine")),
+    ("run-tags", "Run Test", n!("Do the tests with some tags")),
     ("run-app", "Run TestedApp", n!("Open a program of the project")),
     ("close-process", "Process Action", n!("Close a program, or ask something about it")),
     ("code", "Run Code Snippet", n!("Run code")),
@@ -121,7 +122,7 @@ pub const KINDS: [Offer; 53] = [
 
 /// The groups of `KINDS`, with the names and the order of TestComplete.
 pub const GROUPS: [(&str, &[&str]); 8] = [
-    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "code", "find-object", "if-object"]),
+    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "run-tags", "code", "find-object", "if-object"]),
     ("Logging", &["message", "open-folder", "close-folder", "screenshot", "log-attributes"]),
     ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "check-pdf", "compare", "compare-files", "compare-pictures"]),
     ("Statements", &["if", "else", "for", "while", "label", "go-to", "set-variable", "stop", "return", "try", "catch", "finally", "group"]),
@@ -218,6 +219,7 @@ pub fn kind_of(kind: &Kind) -> Option<&'static str> {
         Kind::PopFolder => "close-folder",
         Kind::Keyword(_) => "test",
         Kind::Script { .. } => "routine",
+        Kind::Tagged(_) => "run-tags",
         _ => return None,
     })
 }

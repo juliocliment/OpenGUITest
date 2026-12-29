@@ -29,6 +29,13 @@ pub struct Trouble {
     pub more: Vec<Spot>,
 }
 
+fn declared(list: &[Declared], name: &str) -> bool {
+    list.iter().any(|d| d.field.name.eq_ignore_ascii_case(name))
+}
+
+/// The variables that some code makes, in small letters: of the suite and of the project.
+type Made<'a> = (&'a HashSet<String>, &'a HashSet<String>);
+
 /// The same thing is said once in each file, with its places, and what is worse goes before.
 fn once(all: Vec<Trouble>) -> Vec<Trouble> {
     let mut out: Vec<Trouble> = Vec::new();
@@ -157,9 +164,16 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
                 }
             }
         }
+        // With a state, those of WinForms do not know it there.
+        Kind::Action { method, property: false } if method.eq_ignore_ascii_case("ClickButton") && step.fields[step.arguments.clone()].iter().any(|a| a.format != Format::Empty) => {
+            let object = step.field("Object").map(|f| f.value.trim()).unwrap_or_default();
+            let of = catalog.and_then(|c| c.map.objects.iter().find(|o| o.alias.eq_ignore_ascii_case(object)));
+            if of.is_some_and(|o| o.criteria.iter().any(|c| c.0 == "WinFormsControlName")) {
+                out.push((Level::Warning, t!("In TestComplete, ClickButton of a check box of WinForms takes no state: it is its wState that has to be given").into()));
+            }
+        }
         _ => {}
     }
-    let declared = |list: &[Declared], n: &str| list.iter().any(|d| d.field.name.eq_ignore_ascii_case(n));
     for f in &step.fields {
         match f.format {
             Format::Parameter if !declared(&test.parameters, &f.value) => out.push((Level::Error, tf!("The test does not have the parameter {}", f.value))),
@@ -176,6 +190,10 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
             }
             Format::Code | Format::Snippet => {
                 out.extend(crate::keys::wrong_in_code(&f.value).into_iter().map(|(_, w)| (Level::Warning, w)));
+                if step.kind == Kind::Code && languages::assigns(f.language, &f.value) {
+                    let text = if f.language == Some(Language::Python) { t!("It gives a value to something, and TestComplete does not take that in a code snippet of Python: there it has to be an expression") } else { t!("In a code snippet of VBScript, TestComplete only compares with =: it gives no value to anything") };
+                    out.push((Level::Warning, text.into()));
+                }
                 if let Some(c) = catalog {
                     out.extend(unmapped(&c.map, &f.value).into_iter().map(|(l, a)| (l, said_unmapped(&a))));
                 }
@@ -336,13 +354,16 @@ impl Session {
     pub fn troubles(&self) -> Vec<Sick> {
         let projects = self.suite.iter().flat_map(|s| &s.projects).enumerate().collect::<Vec<_>>();
         let files: Vec<_> = projects.iter().map(|(_, p)| p.path.as_path()).collect();
-        // The variables of the suite that some code makes: any other one may find them.
-        let mut made: HashSet<String> = HashSet::new();
-        for l in projects.iter().flat_map(|(_, p)| p.keywords.iter().chain(&p.scripts)) {
+        // The variables that some code makes, of the suite and of each project: any other one may find them.
+        let (mut made, mut own): (HashSet<String>, Vec<HashSet<String>>) = (HashSet::new(), vec![HashSet::new(); projects.len()]);
+        for (p, l) in projects.iter().flat_map(|(i, p)| p.keywords.iter().chain(&p.scripts).map(|l| (*i, l))) {
             let text = if languages::is_script(&l.path) { self.script_text(&l.path) } else { self.text_now(&l.path) };
-            if let Some(t) = text.filter(|t| t.contains("ProjectSuite")) {
+            if let Some(t) = text.filter(|t| t.to_ascii_lowercase().contains("addvariable")) {
                 // In a test the quotes are written in another way.
-                made.extend(crate::rename::suite_variables_of(&t.replace("&apos;", "'").replace("&quot;", "\"")).1.into_iter().map(|n| n.to_lowercase()));
+                let t = t.replace("&apos;", "'").replace("&quot;", "\"");
+                for (suite, all) in [(true, &mut made), (false, &mut own[p])] {
+                    all.extend(crate::rename::variables_of(suite, &t).1.into_iter().map(|n| n.to_lowercase()));
+                }
             }
         }
         let mut out: Vec<Sick> = projects.iter().flat_map(|(p, project)| {
@@ -350,7 +371,7 @@ impl Session {
             let same = self.same_keys(&project.path, &files[..*p]).into_iter().map(|(other, names)| {
                 tf!("It has items with the same key as {}, and TestComplete does not open a suite like that: {}", projects[other].1.name, some_of(&names))
             }).collect();
-            self.troubles_of(*p, project, same, &made)
+            self.troubles_of(*p, project, same, (&made, &own[*p]))
         }).collect();
         let mut seen: HashMap<PathBuf, usize> = HashMap::new();
         let mut kept: Vec<Sick> = Vec::new();
@@ -368,14 +389,17 @@ impl Session {
         kept
     }
 
-    /// The variables of the suite that a code uses and nobody makes: where, and what is said.
-    fn lost_suite_variables(&self, code: &str, made: &HashSet<String>) -> Vec<(usize, String)> {
-        let there = self.suite.as_ref().map_or(&[][..], |s| &s.variables);
-        let lost = crate::rename::suite_variables_of(code).0.into_iter().filter(|(_, n)| !made.contains(&n.to_lowercase()) && !there.iter().any(|v| v.field.name.eq_ignore_ascii_case(n)));
-        lost.map(|(at, n)| (at, tf!("The suite does not have the variable {n}: it will fail unless the command line gives it"; n = n))).collect()
+    /// The variables of the suite and of the project that a code uses and nobody makes: where, and what is said.
+    fn lost_variables(&self, project: &Project, code: &str, made: Made) -> Vec<(usize, String)> {
+        let lost = |suite: bool, there: &[Declared], made: &HashSet<String>| -> Vec<(usize, String)> {
+            crate::rename::variables_of(suite, code).0.into_iter().filter(|(_, n)| !made.contains(&n.to_lowercase()) && !declared(there, n)).collect()
+        };
+        let suite = lost(true, self.suite.as_ref().map_or(&[][..], |s| &s.variables), made.0).into_iter().map(|(at, n)| (at, tf!("The suite does not have the variable {n}: it will fail unless the command line gives it"; n = n)));
+        let own = lost(false, &project.variables, made.1).into_iter().map(|(at, n)| (at, tf!("The project does not have the variable {n}: it will fail unless the command line gives it"; n = n)));
+        suite.chain(own).collect()
     }
 
-    fn troubles_of(&self, p: usize, project: &Project, same: Vec<String>, made: &HashSet<String>) -> Vec<Sick> {
+    fn troubles_of(&self, p: usize, project: &Project, same: Vec<String>, made: Made) -> Vec<Sick> {
         let mut out: Vec<Sick> = Vec::new();
         let mut add = |of: Of, name: &str, file: &PathBuf, runs: bool, troubles: Vec<Trouble>| {
             if !troubles.is_empty() {
@@ -405,9 +429,8 @@ impl Session {
                 plan.push(Trouble { spot: Spot::Item(path.to_vec()), level: Level::Error, text, more: vec![] });
             }
             // The test runs, with nothing in that parameter.
-            let declared = |list: &[Declared], n: &str| list.iter().any(|d| d.field.name.eq_ignore_ascii_case(n));
             for f in item.parameters.iter().filter(|f| f.format == Format::Variable) {
-                let there = if f.of_suite { self.suite.as_ref().is_some_and(|s| declared(&s.variables, &f.value)) || made.contains(&f.value.to_lowercase()) } else { declared(&project.variables, &f.value) };
+                let there = if f.of_suite { self.suite.as_ref().is_some_and(|s| declared(&s.variables, &f.value)) || made.0.contains(&f.value.to_lowercase()) } else { declared(&project.variables, &f.value) };
                 if !there {
                     let text = if f.of_suite { tf!("{}: the suite does not have the variable {}, and {} will be empty", item.name, f.value, f.name) } else { tf!("{}: the project does not have the variable {}, and {} will be empty", item.name, f.value, f.name) };
                     plan.push(Trouble { spot: Spot::Item(path.to_vec()), level: Level::Warning, text, more: vec![] });
@@ -458,7 +481,7 @@ impl Session {
                             all.extend(called.into_iter().flat_map(|c| of_call(s, c, name)).map(|t| (Level::Warning, t)));
                         }
                         all.extend(t.step(&path).into_iter().flat_map(|s| &s.fields).filter(|f| f.of_suite || matches!(f.format, Format::Code | Format::Snippet))
-                            .flat_map(|f| if f.of_suite { self.lost_suite_variables(&format!("ProjectSuite.Variables.{}", f.value), made) } else { self.lost_suite_variables(&f.value, made) }).map(|(_, t)| (Level::Warning, t)));
+                            .flat_map(|f| if f.of_suite { self.lost_variables(project, &format!("ProjectSuite.Variables.{}", f.value), made) } else { self.lost_variables(project, &f.value, made) }).map(|(_, t)| (Level::Warning, t)));
                         all.into_iter().map(move |(level, text)| Trouble { spot: Spot::Step(path.clone(), n), level, text, more: vec![] })
                     }).collect()
                 }
@@ -488,7 +511,7 @@ impl Session {
                             all.extend(unmapped(&catalog.map, l).into_iter().map(|(level, a)| Trouble { spot: Spot::Line(n + 1), level, text: said_unmapped(&a), more: vec![] }));
                         }
                     }
-                    all.extend(self.lost_suite_variables(&text, made).into_iter().map(|(at, t)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: t, more: vec![] }));
+                    all.extend(self.lost_variables(project, &text, made).into_iter().map(|(at, t)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: t, more: vec![] }));
                     all.sort_by_key(|t| if let Spot::Line(n) = t.spot { n } else { 0 });
                     all
                 }

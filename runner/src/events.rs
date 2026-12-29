@@ -3,7 +3,7 @@
 
 use crate::keyword;
 use crate::project::Target;
-use crate::report::{Action, Due, Level, Link};
+use crate::report::{Action, Look, Due, Level, Link};
 use crate::runtime::Runtime;
 use crate::value::{Flow, Object, Res, Value, fail};
 use std::cell::{Cell, RefCell};
@@ -17,13 +17,13 @@ pub struct LogParams {
     text: RefCell<String>,
     more: RefCell<String>,
     pub locked: Cell<bool>,
-    /// Its colours, its font and its priority: they are kept, and nobody follows them.
-    others: RefCell<HashMap<String, Value>>,
+    /// Its colours, its letters and its priority, and the folder where it was going.
+    pub look: Rc<Style>,
 }
 
 impl LogParams {
-    pub fn new(text: &str, more: &str) -> Rc<LogParams> {
-        Rc::new(LogParams { text: RefCell::new(text.into()), more: RefCell::new(more.into()), ..Default::default() })
+    pub fn new(text: &str, more: &str, look: Look) -> Rc<LogParams> {
+        Rc::new(LogParams { text: RefCell::new(text.into()), more: RefCell::new(more.into()), look: Rc::new(Style(Cell::new(look))), ..Default::default() })
     }
 
     pub fn text(&self) -> String {
@@ -38,28 +38,78 @@ impl Object for LogParams {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         let low = name.to_ascii_lowercase();
         Ok(match low.as_str() {
             "messagetext" | "str" => Value::str(self.text()),
             "additionaltext" | "strex" => Value::str(self.more.borrow().clone()),
             "locked" => Value::Bool(self.locked.get()),
-            "priority" => self.others.borrow().get(&low).cloned().unwrap_or(Value::Int(300)),
-            "color" | "fontcolor" => self.others.borrow().get(&low).cloned().unwrap_or(Value::Int(0)),
-            // An object of its own, that takes what it is given.
-            "fontstyle" => self.others.borrow_mut().entry(low).or_insert_with(|| Value::obj(Facts { name: "FontStyle", of: Default::default(), open: true })).clone(),
+            "priority" => Value::Int(self.look.0.get().priority),
+            "color" => return self.look.invoke(rt, "BackColor", a),
+            "fontcolor" => return self.look.invoke(rt, name, a),
+            "fontstyle" => Value::Obj(self.look.clone()),
             _ => return fail(format!("LogParams has no '{name}'")),
         })
     }
-    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+    fn assign(&self, rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
         let low = name.to_ascii_lowercase();
         match low.as_str() {
             "messagetext" | "str" => *self.text.borrow_mut() = value.text(),
             "additionaltext" | "strex" => *self.more.borrow_mut() = value.text(),
             "locked" => self.locked.set(value.truthy()?),
-            "priority" | "color" | "fontcolor" | "fontstyle" => drop(self.others.borrow_mut().insert(low, value)),
+            "priority" => self.look.0.set(Look { priority: value.to_int()?, ..self.look.0.get() }),
+            "color" => return self.look.assign(rt, "BackColor", a, value),
+            "fontcolor" => return self.look.assign(rt, name, a, value),
             _ => return fail(format!("LogParams has no '{name}'")),
         }
+        Ok(())
+    }
+}
+
+/// `LogAttributes`: the colours and the letters of a message.
+pub struct Style(pub Cell<Look>);
+
+impl Default for Style {
+    fn default() -> Style {
+        Style(Cell::new(Look::default()))
+    }
+}
+
+/// Which bit of `Look::style` each one is.
+fn letter(name: &str) -> Option<i64> {
+    ["bold", "italic", "underline", "strikeout"].iter().position(|n| n.eq_ignore_ascii_case(name)).map(|i| 1 << i)
+}
+
+impl Object for Style {
+    fn describe(&self) -> String {
+        "LogAttributes".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        let now = self.0.get();
+        Ok(match name.to_ascii_lowercase().as_str() {
+            // Those of Windows, as TestComplete says them.
+            "backcolor" => Value::Int(now.back.unwrap_or(-16777211)),
+            "fontcolor" => Value::Int(now.font.unwrap_or(-16777208)),
+            "extendedmessageasplaintext" => Value::Bool(true),
+            low => Value::Bool(now.style & letter(low).ok_or_else(|| Flow::Error(format!("LogAttributes has no '{name}'")))? != 0),
+        })
+    }
+    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        let mut now = self.0.get();
+        match name.to_ascii_lowercase().as_str() {
+            "backcolor" => now.back = Some(value.to_int()?).filter(|c| *c >= 0),
+            "fontcolor" => now.font = Some(value.to_int()?).filter(|c| *c >= 0),
+            // The details are always shown as they are.
+            "extendedmessageasplaintext" => {}
+            low => {
+                let bit = letter(low).ok_or_else(|| Flow::Error(format!("LogAttributes has no '{name}'")))?;
+                now.style = if value.truthy()? { now.style | bit } else { now.style & !bit };
+            }
+        }
+        self.0.set(now);
         Ok(())
     }
 }
@@ -265,14 +315,15 @@ impl Runtime {
             return Some((text, more));
         }
         // The sentence of TestComplete is for this one, and not for what the handler writes.
-        let said = self.log.hold();
-        let p = LogParams::new(&text, &more);
+        let (said, dress) = (self.log.hold(), self.log.dress.take().unwrap_or_default());
+        let p = LogParams::new(&text, &more, dress.0);
         let mut given = vec![("LogParams", Value::Obj(p.clone()))];
         given.extend(also.iter().cloned());
         self.tell(event, &given);
         if p.locked.get() {
             return None;
         }
+        self.log.dress.set(Some((p.look.0.get(), dress.1)));
         let now = (p.text(), p.more.borrow().clone());
         // With another text it is not what TestComplete would say.
         if now.0 == text {
@@ -286,6 +337,11 @@ impl Runtime {
         if let Some((text, more)) = self.told(event_of(level), text.into(), more.into(), &[]) {
             self.log.add(level, text, more);
         }
+    }
+
+    /// The same, with a picture that the script gives.
+    pub fn note_with(&self, level: Level, text: String, more: String, picture: &crate::screen::Picture) -> String {
+        self.told(event_of(level), text, more, &[]).map_or(String::new(), |(text, more)| self.log.add_picture_as(level, text, more, picture))
     }
 
     pub fn note_table(&self, text: String, table: Option<String>) {
@@ -357,10 +413,18 @@ impl Runtime {
     }
 
     /// Opens a folder in the log. Whether it has been opened: only then it has to be closed.
-    pub fn open_folder(&self, name: &str) -> bool {
-        let told = self.told("OnLogCreateNode", name.into(), String::new(), &[]);
-        told.iter().for_each(|(name, _)| self.log.push_folder(name));
-        told.is_some()
+    /// Its number, or -1 when it is not written. What comes next goes in it.
+    pub fn open_folder(&self, name: &str, more: &str) -> i64 {
+        let Some((name, more)) = self.told("OnLogCreateNode", name.into(), more.into(), &[]) else { return -1 };
+        let id = self.log.new_folder(&name, &more);
+        self.log.enter_folder(id);
+        id.map_or(-1, |i| i as i64)
+    }
+
+    /// The same, and nothing goes in it until it is chosen.
+    pub fn new_folder(&self, name: &str, more: &str) -> i64 {
+        let told = self.told("OnLogCreateNode", name.into(), more.into(), &[]);
+        told.and_then(|(name, more)| self.log.new_folder(&name, &more)).map_or(-1, |i| i as i64)
     }
 
     pub fn close_folder(&self) {

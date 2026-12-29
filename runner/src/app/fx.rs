@@ -1,7 +1,8 @@
-//! Controls of the programs with JavaFX, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
+//! Controls of the programs with JavaFX, and with Swing or AWT, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
 //! they are looked for and how they are named is decided here, as TestComplete does (measured with its version 15.86).
 
 use super::*;
+use openguitest_formats::mapping::java_method;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 
@@ -13,6 +14,31 @@ pub(super) fn tell(rt: &Runtime, request: Vec<Val>) -> Res<Val> {
 /// Whether the program that is being used is one of these, and is already seen from the inside.
 pub(super) fn inside(rt: &Runtime) -> bool {
     rt.agent.borrow().as_ref().is_some_and(|a| a.java.is_some() && a.alive())
+}
+
+/// Whether it is of Swing or AWT: they are not called as those of JavaFX, nor have the same classes.
+pub(super) fn swing(rt: &Runtime) -> bool {
+    rt.agent.borrow().as_ref().is_some_and(|a| a.java.is_some() && a.swing)
+}
+
+/// A control of AWT that Windows draws, as a button or a list: it is used as any other one of Windows.
+pub(super) fn native(rt: &Runtime, n: u32) -> Option<Place> {
+    const DRAWN: [&str; 8] = ["Button", "Checkbox", "Choice", "List", "TextField", "TextArea", "Label", "Scrollbar"];
+    let of = |c: &Val| c.str().strip_prefix("java.awt.").is_some_and(|c| DRAWN.contains(&c));
+    if !swing(rt) || !tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(of)) {
+        return None;
+    }
+    describe(rt, n).ok().map(|s| s.window).filter(|h| !h.is_invalid()).map(|h| plain(rt, h))
+}
+
+/// A key of Windows, or a character with its key when it has one, with Shift, Ctrl and Alt (1, 2, 4).
+pub(super) fn key(rt: &Runtime, n: u32, code: usize, text: &str, held: i64) -> Res<()> {
+    tell(rt, vec![s("key"), Val::Obj(n), Val::Int(code as i64), s(text), Val::Int(held)]).map(|_| ())
+}
+
+/// How one is looked for, `JavaFXObject`, and its properties: its name, its text and its position.
+fn words(swing: bool) -> [&'static str; 3] {
+    if swing { ["AWTComponentName", "AWTComponentAccessibleName", "AWTComponentIndex"] } else { ["JavaFXObjectName", "JavaFXObjectText", "JavaFXObjectIndex"] }
 }
 
 /// One of the tree of the program.
@@ -45,9 +71,9 @@ impl Node {
         Some(match property.to_ascii_lowercase().as_str() {
             "javafullclassname" => self.class.clone(),
             "javaclassname" => self.short().into(),
-            "javafxobjectname" => self.id.clone(),
-            "javafxobjecttext" => self.text.clone(),
-            "javafxobjectindex" => self.index.to_string(),
+            "javafxobjectname" | "awtcomponentname" => self.id.clone(),
+            "javafxobjecttext" | "awtcomponentaccessiblename" => self.text.clone(),
+            "javafxobjectindex" | "awtcomponentindex" => self.index.to_string(),
             "visible" => if self.visible { "True" } else { "False" }.into(),
             _ => return None,
         })
@@ -108,12 +134,12 @@ pub(super) fn child(rt: &Runtime, from: Option<u32>, a: &[Value]) -> Res<Option<
     let all = all(rt, from)?;
     let text = |i: usize| a.get(i).map(Value::text);
     let wanted: Vec<(String, String)> = match a.len() {
-        0 => return fail("JavaFXObject needs the name of the object"),
-        1 => vec![("JavaFXObjectName".into(), text(0).unwrap())],
+        0 => return fail("the name of the object is missing"),
+        1 => vec![(words(swing(rt))[0].into(), text(0).unwrap())],
         _ => {
             let class = text(0).unwrap();
             let property = if class.contains('.') { "JavaFullClassName" } else { "JavaClassName" };
-            [(property, Some(class)), ("JavaFXObjectText", text(1)), ("JavaFXObjectIndex", text(2))].into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect()
+            [(property, Some(class)), (words(swing(rt))[1], text(1)), (words(swing(rt))[2], text(2))].into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect()
         }
     };
     Ok(children(&all, from.map(|_| 0)).find(|i| suits(rt, &all[*i], &wanted)).map(|i| Place::Java(all[i].number)))
@@ -179,6 +205,20 @@ pub(super) fn exists(rt: &Runtime, n: u32) -> bool {
 }
 
 pub(super) fn is(rt: &Runtime, n: u32, kind: Kind) -> bool {
+    if swing(rt) {
+        // Those of AWT after those of Swing.
+        let wanted: &[&str] = match kind {
+            Kind::Control | Kind::Window => &["Component"],
+            Kind::Form => &["Frame", "Dialog"],
+            Kind::Button => &["AbstractButton", "Button", "Checkbox"],
+            Kind::Edit => &["JTextComponent", "TextComponent"],
+            Kind::Combo | Kind::ComboBox => &["JComboBox", "Choice"],
+            Kind::List | Kind::ListBox => &["JList", "List"],
+            Kind::Grid => &["JTable"],
+            Kind::Menu | Kind::MenuItem => return false,
+        };
+        return tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| c.str().starts_with("java") && wanted.contains(&short(c.str()))));
+    }
     let wanted: &[&str] = match kind {
         Kind::Control => &["Control", "Scene", "Window"],
         Kind::Window => &["Control"],
@@ -195,7 +235,7 @@ pub(super) fn is(rt: &Runtime, n: u32, kind: Kind) -> bool {
 }
 
 pub(super) fn hides(rt: &Runtime, n: u32) -> bool {
-    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| c.str().ends_with(".PasswordField")))
+    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| c.str().ends_with("PasswordField")))
 }
 
 pub(super) fn focus(rt: &Runtime, n: u32) -> Res<()> {
@@ -218,6 +258,14 @@ pub(super) fn mouse(rt: &Runtime, n: u32, at: Option<(i32, i32)>, right: bool, t
 }
 
 pub(super) fn click(rt: &Runtime, n: u32, at: Option<(i32, i32)>, button: [u32; 3], double: bool, shift: i64) -> Res<()> {
+    // One that Windows draws is clicked in its own window, but for the buttons: they look at where the real mouse is.
+    if native(rt, n).is_some() && (hand::real(rt) || !is(rt, n, Kind::Button)) {
+        let spot = ready(rt, Place::Java(n))?;
+        overlapped(rt, &spot, at)?;
+        press(rt, &spot, at, button, double, shift)?;
+        rt.unsettled.set(true);
+        return Ok(());
+    }
     let spot = ready(rt, Place::Java(n))?;
     overlapped(rt, &spot, at)?;
     if !hand::real(rt) && (button == LEFT || button == RIGHT) {
@@ -241,7 +289,7 @@ pub(super) fn checked(rt: &Runtime, n: u32) -> Res<i64> {
 }
 
 fn is_tree(rt: &Runtime, n: u32) -> bool {
-    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| c.str() == "javafx.scene.control.TreeView"))
+    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| ["javafx.scene.control.TreeView", "javax.swing.JTree"].contains(&c.str())))
 }
 
 /// The cell of a row, or of a column of it, once it is drawn. It is brought into view.
@@ -256,9 +304,27 @@ fn cell(rt: &Runtime, n: u32, row: i64, column: i64) -> Res<u32> {
     }
 }
 
+/// Clicks an item, or a cell of a table, once it is seen. Those of Swing are only drawn: what is known is where they are in their control.
+fn click_cell(rt: &Runtime, n: u32, row: i64, column: i64, button: [u32; 3], double: bool, shift: i64) -> Res<()> {
+    if !swing(rt) {
+        return click(rt, cell(rt, n, row, column)?, None, button, double, shift);
+    }
+    let area = tell(rt, vec![s("cell"), Val::Obj(n), Val::Int(row), Val::Int(column)])?;
+    let [Val::Float(x), Val::Float(y), Val::Float(w), Val::Float(h)] = area.list() else { return fail("the item is not drawn: the list may be too small") };
+    let within = located(rt, n)?.1;
+    let pixels = |v: f64, scale: f64| (v * scale) as i32;
+    // Not in the middle of a very wide one: its text begins at the left.
+    click(rt, n, Some((pixels(x + (w / 2.0).min(30.0), within.across), pixels(y + h / 2.0, within.down))), button, double, shift)
+}
+
 /// Chooses an item by its text or its position. In a list, with a click in its cell, that is what the program may be waiting for; a list
 /// that has to be unfolded does not need it.
 pub(super) fn choose(rt: &Runtime, n: u32, wanted: &Value, button: [u32; 3], double: bool, shift: i64) -> Res<()> {
+    if let Some(Place::Seen(m)) = native(rt, n) {
+        // Java draws their items, and Windows does not know what they say.
+        let i = Value::Int(awaited_item(rt, Place::Java(n), wanted)? as i64);
+        return seen::choose(rt, m, &i, shift, double);
+    }
     ready(rt, Place::Java(n))?;
     let i = match wanted {
         Value::Str(t) if is_tree(rt, n) => row_of(rt, n, t, None)?,
@@ -269,7 +335,7 @@ pub(super) fn choose(rt: &Runtime, n: u32, wanted: &Value, button: [u32; 3], dou
         settle(rt);
         return Ok(());
     }
-    click(rt, cell(rt, n, i, -1)?, None, button, double, shift)
+    click_cell(rt, n, i, -1, button, double, shift)
 }
 
 /// The row of a tree at the end of `|a|b`; when it is said, unfolding it or folding it.
@@ -327,8 +393,8 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
     let done = |r: Res<()>| r.map(|_| Value::Empty);
     let number = |what: &str| tell(rt, vec![s(what), Val::Obj(n)]).map(to_value);
     Some(match low {
-        "javafullclassname" | "javaclassname" | "javafxobjectname" | "javafxobjecttext" | "javafxobjectindex" => placed(rt, n).map(|(all, i)| match low {
-            "javafxobjectindex" => Value::Int(all[i].index),
+        "javafullclassname" | "javaclassname" | "javafxobjectname" | "javafxobjecttext" | "javafxobjectindex" | "awtcomponentname" | "awtcomponentaccessiblename" | "awtcomponentindex" => placed(rt, n).map(|(all, i)| match low {
+            "javafxobjectindex" | "awtcomponentindex" => Value::Int(all[i].index),
             _ => Value::str(all[i].say(low).unwrap_or_default()),
         }),
         // Its own, whatever that of what contains it: what can really be seen is VisibleOnScreen.
@@ -354,7 +420,7 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
         }),
         "clickcell" | "dblclickcell" | "clickcellr" => done((|| {
             let c = column(&whole_table(rt, n)?.0, &arg(1))?;
-            click(rt, cell(rt, n, int(0), c)?, None, if low == "clickcellr" { RIGHT } else { LEFT }, low == "dblclickcell", int(2))
+            click_cell(rt, n, int(0), c, if low == "clickcellr" { RIGHT } else { LEFT }, low == "dblclickcell", int(2))
         })()),
         "left" | "top" | "width" | "height" | "screenleft" | "screentop" => describe(rt, n).map(|s| Value::Int(match low {
             "left" | "screenleft" => s.x,
@@ -366,7 +432,7 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
         "child" => all(rt, Some(n)).map(|l| children(&l, Some(0)).nth(int(0).max(0) as usize).map_or_else(|| missing(format!("{}.Child({})", me.describe(), int(0))), |i| Value::obj(Control(l[i].number)))),
         // That of a control is the control that contains it, not the container that JavaFX says.
         "parent" if a.is_empty() => placed(rt, n).map(|(all, i)| all[i].parent.map_or(Value::Empty, |p| Value::obj(Control(all[p].number)))),
-        "javafxobject" => child(rt, Some(n), a).map(|p| match p {
+        "javafxobject" | "swingobject" | "awtobject" => child(rt, Some(n), a).map(|p| match p {
             Some(Place::Java(m)) => Value::obj(Control(m)),
             _ => not_yet(Asked::Place(Place::Java(n)), low, a),
         }),
@@ -383,9 +449,14 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
         })()),
         "nativejavafxobject" => Ok(Value::obj(Control(n))),
         "id" => Ok(Value::Int(n.into())),
-        "vclobject" | "uiaobject" | "winformsobject" | "wpfobject" => fail("it is a program with JavaFX: its controls are found with JavaFXObject"),
-        "javafxmenu" => menu(rt, n, true).map(|m| m.map_or(Value::Null, Value::obj)),
-        "javafxpopupmenu" | "popupmenu" => menu(rt, n, false).map(|m| m.map_or(Value::Null, Value::obj)),
+        "vclobject" | "uiaobject" | "winformsobject" | "wpfobject" => fail(if swing(rt) { "it is a program with Swing: its controls are found with SwingObject or AWTObject" } else { "it is a program with JavaFX: its controls are found with JavaFXObject" }),
+        // Only what Windows knows has it.
+        "handle" if swing(rt) && tell(rt, vec![s("describe"), Val::Obj(n)]).is_ok_and(|d| d.list().get(10) == Some(&Val::Bool(true))) => describe(rt, n).map(|s| Value::Int(s.window.0 as i64)),
+        // What a slider has.
+        "wposition" if swing(rt) => property(rt, me, n, "value", a),
+        "wmin" | "wmax" if swing(rt) => property(rt, me, n, if low == "wmin" { "minimum" } else { "maximum" }, a),
+        "javafxmenu" | "swingmenu" => menu(rt, n, true).map(|m| m.map_or(Value::Null, Value::obj)),
+        "javafxpopupmenu" | "swingpopupmenu" | "popupmenu" => menu(rt, n, false).map(|m| m.map_or(Value::Null, Value::obj)),
         _ => return None,
     })
 }
@@ -407,7 +478,7 @@ pub(super) fn menu(rt: &Runtime, n: u32, bar: bool) -> Res<Option<Menu>> {
 
 /// Whether the menu of a control is that of a bar.
 pub(super) fn is_bar(rt: &Runtime, n: u32) -> bool {
-    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| c.str() == "javafx.scene.control.MenuBar"))
+    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| ["javafx.scene.control.MenuBar", "javax.swing.JMenuBar"].contains(&c.str())))
 }
 
 /// A menu of JavaFX or one of its entries, with what TestComplete has in them: `Click`, `Check`, `Count`, `Items`, `Caption`, `SubMenu`…
@@ -456,7 +527,7 @@ impl Menu {
 
 impl Object for Menu {
     fn describe(&self) -> String {
-        "JavaFXMenu".into()
+        "Menu".into()
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -481,7 +552,7 @@ impl Object for Menu {
             "isradiocheck" => truth(4),
             "isseparator" => truth(5),
             "click" | "select" => {
-                rt.action(|| crate::report::Action { text: format!("JavaFXMenu.Click({})", path()), detail: String::new(), mark: None, said: Some(crate::said::menu(&path())) });
+                rt.action(|| crate::report::Action { text: format!("Menu.Click({})", path()), detail: String::new(), mark: None, said: Some(crate::said::menu(&path())) });
                 self.click(rt, &path(), None).inspect(|_| rest(rt))
             }
             "check" => self.click(rt, &path(), Some(a.get(1).map_or(Ok(true), Value::truthy)?)).inspect(|_| rest(rt)),
@@ -515,8 +586,16 @@ pub(super) fn assign(rt: &Runtime, me: &dyn Object, n: u32, name: &str, new: &Va
             }
             return Ok(());
         }
+        "wstate" if swing(rt) || !is(rt, n, Kind::Edit) => {
+            if checked(rt, n)? != new.to_int()? {
+                click(rt, n, None, LEFT, false, 0)?;
+            }
+            return Ok(());
+        }
         _ => {}
     }
+    // As a slider or a counter has them.
+    let name = if swing(rt) && ["wposition", "wvalue"].contains(&name.to_ascii_lowercase().as_str()) { "value" } else { name };
     match tell(rt, vec![s("set"), Val::Obj(n), s(name), given(new)]) {
         Ok(_) => settle(rt),
         Err(Flow::Error(m)) => return fail(format!("{}: {m}", me.describe())),
@@ -532,10 +611,11 @@ pub(super) fn path(rt: &Runtime, n: u32) -> Option<Vec<String>> {
     let mut out = Vec::new();
     while let Some(i) = at {
         let x = &all[i];
-        out.insert(0, if !x.id.is_empty() { format!("JavaFXObject('{}')", x.id) } else {
+        let method = java_method(swing(rt), &x.class);
+        out.insert(0, if !x.id.is_empty() { format!("{method}('{}')", x.id) } else {
             let twins = all.iter().filter(|y| y.parent == x.parent && y.class == x.class && y.text == x.text).count();
             // The end of a line, as TestComplete writes it.
-            format!("JavaFXObject('{}', '{}'{})", x.short(), x.text.replace('\n', "\\n"), if twins > 1 { format!(", {}", x.index) } else { String::new() })
+            format!("{method}('{}', '{}'{})", x.short(), x.text.replace('\n', "\\n"), if twins > 1 || swing(rt) { format!(", {}", x.index) } else { String::new() })
         });
         at = x.parent;
     }
@@ -544,12 +624,15 @@ pub(super) fn path(rt: &Runtime, n: u32) -> Option<Vec<String>> {
 
 /// The same, by what the map says of it.
 pub(super) fn named_in_map(n: &MapNode) -> String {
-    match n.get("JavaFXObjectName").filter(|t| !t.is_empty()) {
-        Some(id) => format!("JavaFXObject('{id}')"),
+    let swing = n.criteria.iter().any(|c| c.0.starts_with("AWTComponent")) || n.get("JavaFullClassName").is_some_and(|c| c.starts_with("java.awt.") || c.starts_with("javax.swing."));
+    let [name, text, index] = words(swing);
+    let method = java_method(swing, n.get("JavaFullClassName").unwrap_or(""));
+    match n.get(name).filter(|t| !t.is_empty()) {
+        Some(id) => format!("{method}('{id}')"),
         None => {
             let class = n.get("JavaClassName").or(n.get("JavaFullClassName").map(short)).unwrap_or("*");
-            let index = n.get("JavaFXObjectIndex").map(|i| format!(", {i}")).unwrap_or_default();
-            format!("JavaFXObject('{class}', '{}'{index})", n.get("JavaFXObjectText").unwrap_or(""))
+            let index = n.get(index).map(|i| format!(", {i}")).unwrap_or_default();
+            format!("{method}('{class}', '{}'{index})", n.get(text).unwrap_or(""))
         }
     }
 }

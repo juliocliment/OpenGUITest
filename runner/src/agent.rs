@@ -104,8 +104,12 @@ pub struct Agent {
     closed: bool,
     /// It is not of Delphi: its controls are seen through the accessibility of Windows.
     pub foreign: bool,
-    /// The agent inside of a program with JavaFX, once it has been needed.
+    /// The agent inside of a program of Java, once it has been needed.
     pub java: Option<crate::jvm::Link>,
+    /// Its windows are of Swing or AWT, and not of JavaFX.
+    pub swing: bool,
+    /// It is not the first one with its name: it was asked for in particular, and its name alone is of the other.
+    pub picked: bool,
     /// What it has to keep away, while it has not been told.
     away: Option<Away>,
 }
@@ -144,7 +148,7 @@ impl Agent {
     }
 
     fn of(process: HANDLE, pid: u32) -> Agent {
-        let mut out = Agent { pipe: None, process, pid, name: String::new(), closed: false, foreign: false, java: None, away: None };
+        let mut out = Agent { pipe: None, process, pid, name: String::new(), closed: false, foreign: false, java: None, swing: false, picked: false, away: None };
         out.name = out.exe().map(|e| crate::process::name_of(&e.to_string_lossy()).to_string()).unwrap_or_default();
         let mut small = windows::core::BOOL(0);
         out.closed = unsafe { IsWow64Process(process, &mut small) }.is_ok() && !small.as_bool();
@@ -251,13 +255,14 @@ impl Agent {
         exchange(self.pipe.as_mut().unwrap(), request)
     }
 
-    /// The same as `ask`, to the agent that a program with JavaFX has inside.
+    /// The same as `ask`, to the agent that a program of Java has inside.
     pub fn ask_java(&mut self, request: Vec<Val>) -> Result<Val, Trouble> {
         if !self.alive() {
             return Err(Trouble::Gone);
         }
         if self.java.is_none() {
             self.java = Some(crate::jvm::Link::open(self.process, self.pid, !self.closed)?);
+            self.swing = crate::java::made(self.pid) == Some(crate::java::Made::Swing);
         }
         let answer = self.java.as_mut().unwrap().ask(request);
         if matches!(answer, Err(Trouble::Gone)) {

@@ -11,12 +11,12 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 
 | Section | ✅ | 🟡 | ❌ | Total | Full | Full or partly | |
 |---|--:|--:|--:|--:|--:|--:|---|
-| Technologies | 3 | 6 | 7 | 16 | **19 %** | 56 % | ██▒▒▒▒░░░░ |
+| Technologies | 3 | 7 | 6 | 16 | **19 %** | 63 % | ██▒▒▒▒░░░░ |
 | Project items | 4 | 3 | 11 | 18 | **22 %** | 39 % | ██▒▒░░░░░░ |
-| Steps: running them | 51 | 3 | 28 | 82 | **62 %** | 66 % | ██████▒░░░ |
-| Steps: creating them in the editor | 52 | 2 | 28 | 82 | **63 %** | 66 % | ██████▒░░░ |
+| Steps: running them | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
+| Steps: creating them in the editor | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Languages | 5 | 0 | 2 | 7 | **71 %** | 71 % | ███████░░░ |
-| Script objects | 8 | 23 | 14 | 45 | **18 %** | 69 % | ██▒▒▒▒▒░░░ |
+| Script objects | 9 | 23 | 13 | 45 | **20 %** | 71 % | ██▒▒▒▒▒░░░ |
 | Everyday work ◦ | 12 | 5 | 5 | 22 | **55 %** | 77 % | ██████▒▒░░ |
 | Exporting results | 4 | 0 | 2 | 6 | **67 %** | 67 % | ███████░░░ |
 | Command line | 17 | 3 | 18 | 38 | **45 %** | 53 % | █████░░░░░ |
@@ -25,7 +25,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 
 In the bars, █ is full support, ▒ is partial and ░ is missing.
 
-The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 80 % of the operations, and the editor creates 81 %.**
+The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 83 % of the operations, and the editor creates 83 %.**
 
 OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests and scripts, and has its deepest support for 32-bit Delphi (VCL) applications.
 It does not support web or mobile testing.
@@ -44,7 +44,7 @@ To find out whether a suite uses unsupported features, `runner check <suite>` re
 | Win32 and Visual C++ | 🟡 | The same. Tested with programs of Windows |
 | Dialogs of Windows | ✅ | Open, save, messages and classic menus |
 | Qt | 🟡 | What its accessibility says. Not tested |
-| Java: AWT, SWT and Swing | ❌ | It only finds out which Java the program uses (`runner java`) |
+| Java: AWT, SWT and Swing | 🟡 | Swing and AWT, from the inside: running tests, inspecting and recording, with the names, the properties and the menus of TestComplete and the methods of Java. Tested with Java 8, 11, 17 and 25, of 32 and 64 bits. SWT, only through UI Automation |
 | JavaFX | ✅ | From the inside, with an agent of its own: running tests, inspecting and recording, with the properties of TestComplete, its menus and the methods of Java. Tested with the JavaFX of Java 8, 11, 17 and 25, of 32 and 64 bits |
 | Visual Basic 6, PowerBuilder, FoxPro, Access, InfoPath, Oracle Forms | 🟡 | What their accessibility says. Not tested |
 | Enterprise Apps: SAP GUI, Salesforce, Dynamics 365 | ❌ | |
@@ -96,7 +96,7 @@ but it can be done with code.
 | Run Script Routine | ✅ | ✅ | |
 | Run Code Snippet | ✅ | ✅ | DelphiScript |
 | Run TestedApp | ✅ | ✅ | |
-| Run Test | ❌ | ❌ | |
+| Run Test | ✅ | ✅ | A test, a routine, a tag or an expression with tags. The first two are created with their own steps |
 | Find Object | ✅ | ✅ | With as many properties as are needed |
 | Image Based Action | ❌ | ❌ | |
 | **Statements** | | | |
@@ -131,7 +131,7 @@ but it can be done with code.
 | Log Message | ✅ | ✅ | Message, event, warning and error |
 | Append Log Folder | ✅ | ✅ | |
 | Pop Log Folder | ✅ | ✅ | |
-| Log Attributes | 🟡 | ✅ | It is done without failing, but the results are shown with their usual letters and colours, and say so |
+| Log Attributes | ✅ | ✅ | The steps of the log take it in `Attrib` |
 | Post Screenshot | ✅ | ✅ | The runner also takes pictures by itself, as `--pictures` says |
 | **Miscellaneous** | | | |
 | Comment | ✅ | ✅ | |
@@ -219,21 +219,21 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqString | ✅ | |
 | aqFile | 🟡 | Without binary files |
 | aqFileSystem | 🟡 | Without network drives |
-| aqObject | 🟡 | Without the lists of members of an object |
+| aqObject | 🟡 | With the lists of properties, methods and fields of the controls and of these objects. Without events or `SaveObjectToFile` |
 | aqEnvironment | 🟡 | Environment variables and version of Windows. Without what changes the computer: time, language, restarting |
 | aqUtils | 🟡 | `Beep`, `Delay`, `IsValidIdent` and `SysErrorMessage` |
 | aqHttp | 🟡 | `CreateRequest`, `CreateGetRequest` and `CreatePostRequest` |
 | aqHttpStatusCode | ✅ | |
 | aqPerformance ◦ | 🟡 | `Start`, `Value` and `Check` |
 | aqTestCase ◦ | ✅ | |
-| Sys | 🟡 | Processes, searching for a process, keys, OLE objects, and the name, the user, the Windows and the load of the computer. Without the clipboard |
-| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links. Without their attributes |
+| Sys | 🟡 | Processes, searching for a process, keys, OLE objects, the clipboard, and the name, the user, the Windows and the load of the computer |
+| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, and `SaveResultsAs`. Without `CallStackSettings`, `CreatePictureConfiguration` or sending it to a bug tracker |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
-| Project | 🟡 | Path, file, name and variables, that can be added and removed |
-| ProjectSuite | 🟡 | Path, file and variables. Without `ConfigPath` or `TestItems` |
-| Runner | 🟡 | `Stop` and `CallMethod` |
-| Options | 🟡 | Only the timeout, to read it or change it during the test |
+| Project | 🟡 | Path, file, name, variables, that can be added and removed, and `TestItems`, without `StopOnException` |
+| ProjectSuite | 🟡 | Path, file, variables and `TestItems` |
+| Runner | 🟡 | `Stop`, `Halt` and `CallMethod` |
+| Options | 🟡 | `Run`: `Timeout` and `Delay` can be changed during the test; the others are read |
 | ADO | 🟡 | Connection, command, query and recordset |
 | DDT | 🟡 | Excel and CSV. Without `ADODriver` |
 | Files | 🟡 | Comparing with a stored one, and any two of them |
@@ -241,7 +241,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | BuiltIn | 🟡 | What is used most. TestComplete calls it obsolete |
 | HISUtils | 🟡 | `StopWatch` and `RegExpr` |
 | JavaClasses | 🟡 | Only reading the text of a PDF with PDFBox |
-| WshShell | 🟡 | Only `SpecialFolders` |
+| WshShell | ✅ | The one of Windows |
 | XML | 🟡 | `Check` of a stored document |
 | OCR | ❌ | |
 | Objects | ❌ | |
@@ -251,7 +251,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | Win32API | ❌ | |
 | DLL | ❌ | |
 | dotNET | ❌ | |
-| WMI | ❌ | |
+| WMI | 🟡 | Only of this computer: `Service`, processes, services and environment variables. Without what it posts to the log, `CreateProcess` or `RestartComputer` |
 | BDE | ❌ | |
 | DbgServices | ❌ | |
 | DebugAgent | ❌ | |
@@ -271,7 +271,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 |---|---|---|
 | Recording a test | 🟡 | Clicking, typing, choosing, dragging, menus, dialogs of Windows and checkpoints. Partly tested |
 | Recording scripts | ❌ | Keyword tests are recorded |
-| Object Browser and Object Spy | ✅ | The inspector: tree, properties, methods, picture, pointing and highlighting |
+| Object Browser and Object Spy | ✅ | The inspector: all the programs that are open, their tree, properties, fields, methods and picture, pointing, highlighting, and mapping a control or what it has inside |
 | Debugging | ✅ | Breakpoints, step by step, call stack, changing values, evaluating and watching, in tests and in scripts |
 | Running from a step | ✅ | To the end, or only some steps. Not inside a loop |
 | Script editor | 🟡 | Colours, errors, routines, who uses them, folding and code completion. Of a control it offers what is usual in its class, and not what a program adds. In the other languages, colours, errors and routines, without completion |

@@ -2003,7 +2003,6 @@ Browse…	Examinar…
 CSV file	Archivo CSV
 Close a program, or ask something about it	Cerrar un programa, o preguntar algo de él
 Colour of the letters	Color de la letra
-Columns: {}	Columnas: {}
 Connection string	Cadena de conexión
 Database query	Consulta a una base de datos
 Database table	Tabla de una base de datos
@@ -2182,3 +2181,57 @@ For the whole project, when it runs with its suite. 0, without it	Para el proyec
 Longest time (minutes)	Tiempo máximo (minutos)
 Choose the file	Elegir el archivo
 Excel (*.xlsx, *.xls)\0*.xlsx;*.xlsm;*.xls\0All\0*.*\0	Excel (*.xlsx, *.xls)\0*.xlsx;*.xlsm;*.xls\0Todos\0*.*\0
+All the programs	Todos los programas
+Everything that is open in this computer. A program is only looked into when it is unfolded	Todo lo que hay abierto en este equipo. En un programa solo se entra al desplegarlo
+Without windows	Sin ventanas
+Also those that show nothing	También los que no muestran nada
+Window	Ventana
+Kind	Tipo
+Stop looking inside	Dejar de mirar dentro
+Look inside	Mirar dentro
+Its windows and its controls, with their properties	Sus ventanas y sus controles, con sus propiedades
+{} is ended right now: what has not been saved in it is lost.	{} se termina ahora mismo: lo que no se haya guardado en él se pierde.
+End it	Terminarlo
+Add to TestedApps	Añadir a TestedApps
+It is already there	Ya está
+The tests will be able to open it by its name	Las pruebas podrán abrirlo por su nombre
+Added to {}. It has to be saved	Añadido a {}. Falta guardar
+Map what it has inside…	Mapear lo que tiene dentro…
+Several of its controls go to the name mapping at once	Varios de sus controles van al mapa de nombres a la vez
+Map what {} has inside	Mapear lo que {} tiene dentro
+Those that are chosen go to the name mapping, with the names that TestComplete would give them.	Los elegidos van al mapa de nombres, con los nombres que les daría TestComplete.
+All¦choose	Todos
+None¦choose	Ninguno
+The others	Los demás
+Map {n}	Mapear {n}
+{}. It has to be saved	{}. Falta guardar
+object added to the name mapping	objeto añadido al mapa de nombres
+objects added to the name mapping	objetos añadidos al mapa de nombres
+Map it	Mapearlo
+Copy its alias	Copiar su alias
+Copy its whole name	Copiar su nombre completo
+The project does not have the variable {n}: it will fail unless the command line gives it	El proyecto no tiene la variable {n}: fallará si no la da la línea de órdenes
+It is too big to be seen here: {} MB	Es demasiado grande para verlo aquí: {} MB
+The picture cannot be read	La imagen no se puede leer
+It is not a text: it is opened with its own program	No es un texto: se abre con su propio programa
+Element	Elemento
+Attribute	Atributo
+Instruction	Instrucción
+Heading	Cabecera
+Tree	Árbol
+It is not a right document: {e}	No es un documento correcto: {e}
+It can be corrected in its text	Se puede corregir en su texto
+Choose a node to see it and change it	Elige un nodo para verlo y cambiarlo
+It cannot be changed so: {e}	No se puede cambiar así: {e}
+Add inside	Añadir dentro
+Add before	Añadir antes
+Add after	Añadir después
+It is empty	Está vacío
+All of them	Todos
+See what it has	Ver lo que tiene
+Do the tests with some tags	Hacer los tests con unas etiquetas
+Do the tests with the tags 	Hacer los tests con las etiquetas 
+It gives a value to something, and TestComplete does not take that in a code snippet of Python: there it has to be an expression	Da un valor a algo, y TestComplete no lo admite en un trozo de código de Python: allí tiene que ser una expresión
+In a code snippet of VBScript, TestComplete only compares with =: it gives no value to anything	En un trozo de código de VBScript, TestComplete solo compara con el =: no da valor a nada
+In TestComplete, ClickButton of a check box of WinForms takes no state: it is its wState that has to be given	En TestComplete, el ClickButton de una casilla de WinForms no admite estado: hay que dar valor a su wState
+First rows	Primeras filas

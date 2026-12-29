@@ -180,10 +180,10 @@ impl Menu {
         // Position of each one among those that are shown.
         let mut way = Vec::new();
         for step in path.split('|').filter(|p| !p.is_empty()) {
-            let mut found = None;
+            let (mut found, place) = (None, menu_position(step));
             for (at, i) in item.items(rt)?.into_iter().enumerate() {
                 let caption = i.caption(rt)?;
-                if matches_pattern(step, &caption) || caption.trim() == step.trim() {
+                if matches_pattern(step, &caption) || caption.trim() == step.trim() || place == Some(at) {
                     found = Some(i);
                     way.push(at);
                     break;

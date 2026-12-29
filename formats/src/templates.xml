@@ -577,6 +577,15 @@
 			<Data Description="Restores the previous indicator text." />
 		</Operation>
 	</Step>
+	<Step Id="run-tags">
+		<Operation Type="{16DC8186-4DEC-41AF-80A0-F8C655838299}">
+			<Data Description="Runs a test from the project." TestName="[Tag Expression]" FullName="Tags - [Tag Expression]" Path="">
+				<Parameters LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}">
+					<Parameter Name="Expression" DefVarType="8" VarType="8" ValueType="6" ValueValue="" />
+				</Parameters>
+			</Data>
+		</Operation>
+	</Step>
 	<Step Id="code">
 		<Operation Type="{DCEB53DA-FEB9-4BC3-93B2-33BCD89569F5}">
 			<Data Description="Executes the specified code snippet." LangId="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" CodeExpression="" />

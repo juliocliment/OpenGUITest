@@ -12,6 +12,8 @@ use windows_sys::Win32::Foundation::POINT;
 
 #[path = "ui_aim.rs"]
 mod aim_ui;
+#[path = "ui_browse.rs"]
+mod browse_ui;
 #[path = "ui_members.rs"]
 mod members_ui;
 #[path = "ui_record.rs"]
@@ -58,6 +60,8 @@ enum Wanted {
 enum Spot {
     /// One of several programs, by its place.
     Program(usize),
+    /// One that nobody is looking into, by its number.
+    Process(u32),
     Control(u64),
     Mapped(usize),
 }
@@ -125,6 +129,8 @@ pub(super) struct Inspecting {
     picture: Option<(u64, egui::TextureHandle)>,
     /// To read again what the program shows, when its windows change.
     changes: Changes,
+    /// All the programs, and not only those of the suite.
+    browser: browse_ui::Browser,
     /// The small window is open.
     pub spy: bool,
     /// To keep pictures: that of the main window.
@@ -484,6 +490,8 @@ impl Studio {
         let known: Vec<String> = links.programs().iter().map(|p| p.1.to_string()).collect();
         let new = |name: &str| !known.iter().any(|k| same_program(k, name));
         match &main {
+            // With all the programs in view, any of them can be chosen.
+            None if self.inspecting.browser.on => {}
             None => self.inspecting.message = Some(t!("The project has no map that says which program is tested").into()),
             Some(program) if new(program) => match runner::processes_of(program)[..] {
                 [] => self.inspecting.message = Some(tf!("{program} is not open: open it, or run the project that opens it"; program = program)),
@@ -963,6 +971,9 @@ impl Studio {
         if live && std::mem::take(&mut self.inspecting.connect) {
             self.connect(ctx);
         }
+        if live {
+            self.follow_programs(ctx);
+        }
         self.follow_aim(ctx);
         self.listen();
         self.insist(ctx);
@@ -1037,6 +1048,7 @@ impl Studio {
                         self.connect(ui.ctx());
                     }
                 }
+                self.all_boxes(ui);
             } else {
                 self.update_button(ui);
                 self.unused_box(ui);
@@ -1046,6 +1058,18 @@ impl Studio {
                 ui.label(RichText::new(m).color(look().warn));
             }
         });
+    }
+
+    /// Whether the programs that are not of the suite are seen too.
+    fn all_boxes(&mut self, ui: &mut Ui) {
+        let b = &mut self.inspecting.browser;
+        if ui.checkbox(&mut b.on, t!("All the programs")).on_hover_text(t!("Everything that is open in this computer. A program is only looked into when it is unfolded")).changed() && b.on {
+            self.inspecting.message = None;
+        }
+        let b = &mut self.inspecting.browser;
+        if b.on {
+            ui.checkbox(&mut b.all, t!("Without windows")).on_hover_text(t!("Also those that show nothing"));
+        }
     }
 
     /// The same objects in the open program and in the map: from one to the other, with the one that is chosen.
@@ -1228,8 +1252,12 @@ impl Studio {
             }
         }
         let programs: Vec<(usize, &str)> = self.inspecting.link.iter().flat_map(|l| l.programs()).collect();
-        if programs.len() < 2 || !words.is_empty() {
+        let browsing = self.inspecting.browser.on;
+        if programs.len() < 2 && !browsing || !words.is_empty() {
             walk(self, &self.inspecting.tree, 0, !words.is_empty(), &fits, &mut out);
+            if browsing {
+                out.extend(self.program_rows(&fits));
+            }
             return out;
         }
         // A branch for each one.
@@ -1246,6 +1274,9 @@ impl Studio {
                 });
                 walk(self, own, 1, false, &fits, &mut out);
             }
+        }
+        if browsing {
+            out.extend(self.program_rows(&fits));
         }
         out
     }
@@ -1268,6 +1299,7 @@ impl Studio {
         let at = rows.iter().position(|r| Some(&r.spot) == self.inspecting.chosen.as_ref());
         let follow = std::mem::take(&mut self.inspecting.follow);
         let (mut fold, mut choose) = (None, None);
+        let live = self.inspecting.live;
         ui.spacing_mut().item_spacing.y = 0.0;
         ScrollArea::vertical().id_salt(("objects", self.inspecting.live)).auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, range| {
             if let Some(at) = at.filter(|_| follow) {
@@ -1281,14 +1313,19 @@ impl Studio {
                     _ => false,
                 };
                 let done = theme::row(ui, Row { depth: r.depth, fold: r.fold, selected, mark: r.mark, icon: r.icon, line: r.line, right: if out { t!("not mapped").into() } else { String::new() }, ..Default::default() });
-                if done.fold_clicked || (done.response.clicked() && matches!(r.spot, Spot::Program(_))) {
+                if live {
+                    done.response.context_menu(|ui| self.row_menu(ui, &r.spot));
+                }
+                if done.fold_clicked {
                     fold = Some(r.spot);
                 } else if done.response.clicked() {
                     choose = Some(r.spot);
                 }
             }
         });
-        if let Some(s) = fold {
+        if let Some(Spot::Process(id)) = fold {
+            self.look_into(&ui.ctx().clone(), id);
+        } else if let Some(s) = fold {
             if !self.inspecting.open.remove(&s) {
                 self.inspecting.open.insert(s);
             }
@@ -1296,14 +1333,21 @@ impl Studio {
         match choose {
             Some(Spot::Mapped(i)) => self.choose_object(i),
             Some(Spot::Control(o)) => self.choose_control(o),
-            Some(Spot::Program(_)) | None => {}
+            Some(Spot::Process(id)) => self.choose_process(id),
+            Some(s @ Spot::Program(_)) => {
+                self.inspecting.chosen = Some(s);
+                self.inspecting.members.clear();
+                self.inspecting.seen = None;
+            }
+            None => {}
         }
     }
 
     fn inspector_object(&mut self, ui: &mut Ui) {
         // Name, class, alias and what is known of it.
         let (title, detail, alias) = match &self.inspecting.chosen {
-            None | Some(Spot::Program(_)) => {
+            Some(Spot::Program(_) | Spot::Process(_)) if self.inspecting.live => return self.program_view(ui),
+            None | Some(Spot::Program(_) | Spot::Process(_)) => {
                 ui.centered_and_justified(|ui| ui.label(RichText::new(t!("Choose an object")).size(16.0).color(look().dim)));
                 return;
             }
@@ -1337,7 +1381,7 @@ impl Studio {
         let alias = match future {
             Some(Ok(a)) => {
                 ui.label(RichText::new(&a).monospace().color(look().dim));
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(t!("It is not in the name mapping: it is added by itself when a step is created with it")).small().color(look().warn));
                     if self.map_place().is_some() && ui.small_button(t!("Add it now")).clicked() {
                         let said = self.map_chosen(&a).map(|_| t!("Added to the name mapping. It has to be saved").to_string());
@@ -1359,13 +1403,14 @@ impl Studio {
             ui.add(egui::Label::new(RichText::new(tf!("It belongs to {p}, and the tested program is {tested}: the inspector only looks at that one. If no test uses it, it has no influence"; p = p, tested = tested)).color(look().dim)).wrap());
         }
         if let Some(a) = &alias {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if foreign.is_none() {
                     self.light_button(ui, Some(a));
                 }
                 self.object_actions(ui, a);
                 if self.inspecting.live {
                     self.table_action(ui, a);
+                    self.children_button(ui);
                 }
             });
             self.object_uses(ui, a);
@@ -1610,6 +1655,10 @@ impl Studio {
     }
     pub(super) fn inspect_for_tests(&mut self, fake: fn() -> std::process::Command) {
         self.inspecting.fake = Some(fake);
+    }
+    /// As if these were the programs that are open.
+    pub(super) fn programs_for_tests(&mut self, list: Vec<openguitest_studio::processes::Listed>) {
+        self.inspecting.browser.list = list;
     }
     pub(super) fn change_for_tests(&mut self, mark: u64) {
         self.inspecting.changes.fake = mark;

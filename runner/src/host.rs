@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi",
 ];
 
 /// `aqHttpStatusCode`.
@@ -54,7 +54,11 @@ pub fn constant(key: &str) -> Option<Value> {
         "sknoshift" => 0, "skshift" => 0x2000, "skctrl" => 0x4000, "skalt" => 0x8000,
         "cbunchecked" => 0, "cbchecked" => 1, "cbgrayed" => 2,
         "lmnone" => 0, "lmmessage" => 1, "lmwarning" => 2, "lmerror" => 3,
-        "adcmdtext" => 1, "pmlowest" => 100, "pmlower" => 200, "pmnormal" => 300, "pmhigher" => 400, "pmhighest" => 500,
+        "adcmdtext" => 1, "lsxml" => 0, "lshtml" => 1, "lsmht" => 2, "lszip" => 3, "lspackedhtml" => 4, "lsjunit" => 5, "lesfull" => 0, "lescurrentproject" => 1, "lescurrenttestitem" => 2,
+        // The usual colours, with red in the lowest byte.
+        "clblack" => 0, "clmaroon" => 0x80, "clgreen" => 0x8000, "clolive" => 0x8080, "clnavy" => 0x80_0000, "clpurple" => 0x80_0080, "clteal" => 0x80_8000, "clgray" | "cldkgray" => 0x80_8080,
+        "clsilver" | "clltgray" => 0xc0_c0c0, "clred" => 0xff, "cllime" => 0xff00, "clyellow" => 0xffff, "clblue" => 0xff_0000, "clfuchsia" => 0xff_00ff, "claqua" => 0xff_ff00, "clwhite" => 0xff_ffff,
+        "pmlowest" => 100, "pmlower" => 200, "pmnormal" => 300, "pmhigher" => 400, "pmhighest" => 500,
         "exceptionmessage" => return None,
         _ => return None,
     };
@@ -345,6 +349,19 @@ impl Object for Global {
             ("aqstring", "listseparator") => *rt.list_separator.borrow_mut() = value.text(),
             ("aqstring", "quotesymbol") => *rt.quote.borrow_mut() = value.text(),
             ("log", "enabled") => rt.log.enabled.set(value.truthy()?),
+            ("sys", "clipboard") => {
+                use crate::clipboard::{Content, write};
+                let what = match &value {
+                    Value::Obj(_) => match crate::pictures::given(rt, &value)? {
+                        Some(p) => Content::Picture(crate::screen::Picture { rgb: p.rgb.clone(), ..*p }),
+                        None => return fail("the clipboard takes a text or a picture"),
+                    },
+                    v => Content::Text(v.text()),
+                };
+                return write(&what).map_err(Flow::Error);
+            }
+            ("wmi", _) => return crate::wmi::assign(name, &value),
+            ("wshshell", _) => return ComObject::create("WScript.Shell")?.assign(rt, name, _args, value),
             _ => return fail(format!("{}.{name} cannot be assigned", self.0)),
         }
         Ok(())
@@ -393,16 +410,18 @@ impl Object for Global {
             },
             "sys" => app::sys(rt, &low, a),
             "project" => match low.as_str() {
-                "path" => Some(Ok(Value::str(format!("{}\\", rt.project.dir.display())))),
+                "path" | "configpath" => Some(Ok(Value::str(format!("{}\\", rt.project.dir.display())))),
                 "filename" => Some(Ok(Value::str(rt.project.dir.join(format!("{}.mds", rt.project.name)).to_string_lossy()))),
                 "variables" => Some(Ok(Value::obj(Variables { suite: false }))),
                 "name" => Some(Ok(Value::str(&rt.project.name))),
+                "testitems" => Some(Ok(Value::obj(crate::plan::Items))),
                 _ => None,
             },
             "projectsuite" => match (low.as_str(), &rt.suite.file) {
                 ("variables", _) => Some(Ok(Value::obj(Variables { suite: true }))),
-                ("path" | "filename", None) => Some(fail("the project is run without its suite: it has no path")),
-                ("path", Some(f)) => Some(Ok(Value::str(format!("{}\\", f.parent().unwrap_or(Path::new("")).display())))),
+                ("testitems", _) => Some(Ok(Value::obj(crate::plan::Projects))),
+                ("path" | "configpath" | "filename", None) => Some(fail("the project is run without its suite: it has no path")),
+                ("path" | "configpath", Some(f)) => Some(Ok(Value::str(format!("{}\\", f.parent().unwrap_or(Path::new("")).display())))),
                 ("filename", Some(f)) => Some(Ok(Value::str(f.to_string_lossy()))),
                 _ => None,
             },
@@ -419,6 +438,12 @@ impl Object for Global {
             },
             "runner" => match low.as_str() {
                 "stop" => Some(Err(Flow::Stop { all: !arg(a, 0).truthy().unwrap_or(false) })),
+                // It ends as `Stop`, with an error that says why.
+                "halt" => {
+                    let why = arg(a, 0).text();
+                    rt.log.add(Level::Error, if why.is_empty() { "Script (Test) was interrupted".into() } else { why }, "");
+                    Some(Err(Flow::Stop { all: true }))
+                }
                 "callmethod" => Some(call_method(rt, a).map(|r| r.0)),
                 _ => None,
             },
@@ -426,17 +451,23 @@ impl Object for Global {
             "pdf" if low == "converttotext" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.text()))),
             "pdf" if low == "gettextcontent" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.given()))),
             "ddt" => crate::data::ddt(rt, &low, a),
-            "options" => Some(Ok(Value::obj(Options))),
+            "options" => (low == "run").then(|| Ok(Value::obj(Options))),
             "hisutils" => match low.as_str() {
                 "stopwatch" => Some(Ok(Value::obj(StopWatch(Cell::new(None))))),
                 "regexpr" => Some(Ok(Value::obj(RegExpr(Default::default())))),
                 _ => None,
             },
-            "wshshell" => (low == "specialfolders").then(|| special_folder(rt, &text(a, 0))),
+            "wshshell" if low == "specialfolders" && !a.is_empty() => Some(special_folder(rt, &text(a, 0))),
+            // All the rest is the one of Windows.
+            "wshshell" => {
+                app::finish(rt);
+                Some(ComObject::create("WScript.Shell").and_then(|s| s.invoke(rt, name, a)))
+            }
             "tables" => crate::keyword::table_object(rt, name),
             "files" => crate::keyword::files(rt, name, a),
             "xml" => crate::keyword::xmls(rt, name),
             "regions" if low == "compare" => Some(crate::pictures::compare(rt, a)),
+            "wmi" => crate::wmi::call(rt, &low, a),
             "utils" => crate::pictures::utils(&low),
             "regions" if low == "createregioninfo" => Some((|| {
                 let Value::Obj(of) = arg(a, 0) else { return fail("CreateRegionInfo needs a control") };
@@ -449,7 +480,27 @@ impl Object for Global {
     }
 }
 
-fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
+/// What a message says of how it is seen and of where it goes: its priority and its attributes from an argument on, and its folder in another one.
+pub fn dress(rt: &Runtime, a: &[Value], from: usize, folder: usize) -> Res<()> {
+    let mut look = match a.get(from + 1) {
+        Some(Value::Obj(o)) => o.as_any().downcast_ref::<crate::events::Style>().map(|s| s.0.get()).unwrap_or_default(),
+        _ => Default::default(),
+    };
+    let number = |i: usize| a.get(i).filter(|v| !matches!(v, Value::Empty | Value::Null)).map(Value::to_int).transpose();
+    look.priority = number(from)?.unwrap_or(300);
+    let folder = number(folder)?.and_then(|n| usize::try_from(n).ok());
+    rt.log.dress.set((look != Default::default() || folder.is_some()).then_some((look, folder)));
+    Ok(())
+}
+
+pub fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
+    let done = written(rt, name, a);
+    // Nobody may have taken it.
+    rt.log.dress.take();
+    done
+}
+
+fn written(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     let level = match name {
         "message" => Level::Message,
         "event" => Level::Event,
@@ -457,35 +508,109 @@ fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
         "error" => Level::Error,
         "checkpoint" => Level::Checkpoint,
         "picture" => {
-            return Some(match app::log_picture(rt, &arg(a, 0), text(a, 1), text(a, 2)) {
+            return Some(dress(rt, a, 3, 5).and_then(|_| match app::log_picture(rt, &arg(a, 0), text(a, 1), text(a, 2)) {
                 // The script goes on: it was only to be looked at.
                 Err(Flow::Error(m)) => {
                     rt.note(Level::Error, format!("the picture '{}' could not be kept: {m}", text(a, 1)), "");
                     Ok(Value::str(""))
                 }
                 r => r,
-            });
+            }));
         }
         "file" => {
-            return Some(rt.note_file(&text(a, 0), text(a, 1), text(a, 2)).map(Value::str).map_err(|e| Flow::Error(format!("the file '{}' could not be kept: {e}", text(a, 0)))));
+            return Some(dress(rt, a, 3, 5).and_then(|_| rt.note_file(&text(a, 0), text(a, 1), text(a, 2)).map(Value::str).map_err(|e| Flow::Error(format!("the file '{}' could not be kept: {e}", text(a, 0))))));
         }
         "link" => {
-            rt.note_link(&text(a, 0), text(a, 1), text(a, 2));
-            return Some(Ok(Value::Empty));
+            return Some(dress(rt, a, 3, 5).map(|_| {
+                rt.note_link(&text(a, 0), text(a, 1), text(a, 2));
+                Value::Empty
+            }));
         }
-        "appendfolder" | "createfolder" => {
-            rt.open_folder(&text(a, 0));
-            return Some(Ok(Value::Int(0)));
+        "appendfolder" => return Some(dress(rt, a, 2, 4).map(|_| Value::Int(rt.open_folder(&text(a, 0), &text(a, 1))))),
+        // What is written goes in it only when it is chosen.
+        "createfolder" => return Some(dress(rt, a, 2, 4).map(|_| Value::Int(rt.new_folder(&text(a, 0), &text(a, 1))))),
+        "pushlogfolder" => {
+            return Some(arg(a, 0).to_int().map(|n| {
+                rt.log.enter_folder(usize::try_from(n).ok());
+                Value::Empty
+            }));
         }
         "poplogfolder" => {
             rt.close_folder();
             return Some(Ok(Value::Empty));
         }
         "enabled" => return Some(Ok(Value::Bool(rt.log.enabled.get()))),
-        _ => return None,
+        "createnewattributes" => return Some(Ok(Value::obj(crate::events::Style::default()))),
+        "lockevents" | "unlockevents" => {
+            let keep = if name == "unlockevents" { Ok(None) } else { a.first().map_or(Ok(20), Value::to_int).map(|n| Some(n.max(0) as usize)) };
+            return Some(keep.map(|n| {
+                rt.log.lock_events(n);
+                Value::Empty
+            }));
+        }
+        "path" => {
+            let own = rt.log.keeper.borrow().as_ref().map(|k| k.folder().to_path_buf()).or_else(|| Some(rt.log.place_of(Path::new("x"))?.1.parent()?.parent()?.to_path_buf()));
+            return Some(own.map_or_else(|| fail("this run keeps no log"), |f| Ok(Value::str(format!("{}\\", f.display())))));
+        }
+        "saveresultsas" => {
+            return Some((|| {
+                let to = writable(rt, &text(a, 0))?;
+                let title = rt.suite.file.as_ref().and_then(|f| f.file_stem()).map_or_else(|| rt.project.name.clone(), |n| n.to_string_lossy().into_owned());
+                let (format, scope) = (a.get(1).map_or(Ok(0), Value::to_int)?, a.get(3).map_or(Ok(0), Value::to_int)?);
+                Ok(Value::Bool(match crate::report::save_as(&rt.log, &title, &to, format, scope == 2) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        rt.log.add(Level::Error, format!("the log could not be saved in '{}': {e}", to.display()), "");
+                        false
+                    }
+                }))
+            })());
+        }
+        _ => return counted(rt, name, a),
     };
+    if let Err(e) = dress(rt, a, 2, 5) {
+        return Some(Err(e));
+    }
+    // A picture goes with the message.
+    if let Some(p) = a.get(4).filter(|p| matches!(p, Value::Obj(_)) || !p.text().is_empty()) {
+        let dress = rt.log.dress.take();
+        return Some(crate::pictures::given(rt, p).map(|p| {
+            rt.log.dress.set(dress);
+            match p {
+                Some(p) => drop(rt.note_with(level, text(a, 0), text(a, 1), &p)),
+                None => rt.note(level, text(a, 0), text(a, 1)),
+            }
+            Value::Empty
+        }));
+    }
     rt.note(level, text(a, 0), text(a, 1));
     Some(Ok(Value::Empty))
+}
+
+/// `Log.ErrCount`, `Log.FolderErrCount(folder)`…: how many there are in the test, or in one of its folders.
+fn counted(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
+    use crate::report::{Entry, Link};
+    let (inside, kind) = match name.strip_prefix("folder") {
+        Some("count") | None => (false, name),
+        Some(kind) => (true, kind),
+    };
+    let (file, link) = (|e: &Entry| matches!(e.link, Some(Link::File(_))), |e: &Entry| matches!(e.link, Some(Link::To(_))));
+    let of = |level: Level| move |e: &Entry| e.level == level && e.link.is_none() && !e.drawn;
+    let wanted: Box<dyn Fn(&Entry) -> bool> = match kind {
+        "msgcount" => Box::new(of(Level::Message)),
+        "evncount" => Box::new(of(Level::Event)),
+        "wrncount" => Box::new(of(Level::Warning)),
+        "errcount" => Box::new(of(Level::Error)),
+        "checkpointcount" => Box::new(of(Level::Checkpoint)),
+        "imgcount" => Box::new(|e| e.drawn),
+        "filecount" if !inside => Box::new(file),
+        "linkcount" if !inside => Box::new(link),
+        "fileandlinkcount" if inside => Box::new(move |e| file(e) || link(e)),
+        "foldercount" => Box::new(of(Level::Folder)),
+        _ => return None,
+    };
+    let folder = if inside { arg(a, 0).to_int().map(Some) } else { a.first().map(Value::to_int).transpose() };
+    Some(folder.map(|f| Value::Int(rt.log.how_many(f.filter(|n| inside || *n >= 0), wanted) as i64)))
 }
 
 fn replace(s: &str, from: &str, to: &str, flags: &Value) -> String {
@@ -515,14 +640,14 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
                 let (x, y) = if case(2)? { (s.clone(), text(a, 1)) } else { (s.to_lowercase(), text(a, 1).to_lowercase()) };
                 Value::Int(x.cmp(&y) as i64)
             }
-            "trim" => match int(1, 2)? {
-                0 => Value::str(s.trim_start()),
-                1 => Value::str(s.trim_end()),
+            "trim" => match int(1, 3)? {
+                1 => Value::str(s.trim_start()),
+                2 => Value::str(s.trim_end()),
                 _ => Value::str(s.trim()),
             },
-            "stleading" => Value::Int(0),
-            "sttrailing" => Value::Int(1),
-            "stall" => Value::Int(2),
+            "stleading" => Value::Int(1),
+            "sttrailing" => Value::Int(2),
+            "stall" => Value::Int(3),
             "substring" => slice(&s, int(1, 0)?, int(2, i64::MAX)?)?,
             "remove" => {
                 let (from, count) = (int(1, 0)?.max(0) as usize, int(2, 0)?.max(0) as usize);
@@ -714,7 +839,9 @@ fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     let ok = check_condition(code, &actual, &expected, a.get(3).map_or(Ok(true), |v| v.truthy())?)?;
     let level = [Level::Message, Level::Message, Level::Warning, Level::Error].get(a.get(4).map_or(Ok(2), Value::to_int)? as usize).copied().unwrap_or(Level::Warning);
     if ok {
-        rt.log.as_testcomplete(|| crate::said::equal(code, &actual, &expected));
+        use openguitest_formats::languages::Language;
+        let small = || rt.project.units.values().filter_map(|u| u.foreign.as_ref()).any(|f| matches!(f.language, Language::JavaScript | Language::JScript));
+        rt.log.as_testcomplete(|| crate::said::equal(code, &actual, &expected, small()));
         report_check(rt, ok, "value", code, &actual, &expected, Level::Message);
     } else {
         rt.note(level, format!("value is {actual:?} and should be {} {expected:?}", condition_name(code)), "");
@@ -977,28 +1104,51 @@ impl Object for RegExpr {
     }
 }
 
-/// `Options.Run.Timeout` is the longest wait for a control, in milliseconds. Other options are
-/// accepted without effect.
+/// `Options.Run`. `Timeout` is the longest wait for a control, and `Delay`, the pause after each action, in milliseconds. The others are kept, and
+/// change nothing.
 struct Options;
+
+/// Those that TestComplete has, with what they are in a new project.
+const RUN: [(&str, Value); 9] = [
+    ("casesensitive", Value::Bool(false)), ("clickonbutton", Value::Bool(true)), ("errordialog", Value::Bool(true)), ("ignoreoverwindow", Value::Bool(false)), ("pressenter", Value::Bool(true)),
+    ("pressesc", Value::Bool(true)), ("sendwmclose", Value::Bool(true)), ("stoponunexpwindow", Value::Bool(false)), ("objectsearchstrategy", Value::Empty),
+];
 
 impl Object for Options {
     fn describe(&self) -> String {
-        "Options".into()
+        "Options.Run".into()
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
     fn invoke(&self, rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
-        if name.eq_ignore_ascii_case("timeout") {
-            return Ok(Value::Int(rt.config.auto_wait.get().as_millis() as i64));
+        let low = name.to_ascii_lowercase();
+        if let Some(v) = rt.options.borrow().get(&low) {
+            return Ok(v.clone());
         }
-        Ok(Value::obj(Options))
+        let playback = rt.config.playback.unwrap_or_default();
+        Ok(match low.as_str() {
+            "timeout" => Value::Int(rt.config.auto_wait.get().as_millis() as i64),
+            "delay" => Value::Int(playback.delay.as_millis() as i64),
+            "ignoreoverwindow" => Value::Bool(playback.ignore_overlapping),
+            "stoponunexpwindow" => Value::Bool(playback.stop_unexpected),
+            "objectsearchstrategy" => Value::str("Breadth-first"),
+            _ => return RUN.iter().find(|r| r.0 == low).map(|r| r.1.clone()).ok_or_else(|| Flow::Error(format!("Options.Run has no '{name}'"))),
+        })
     }
     fn assign(&self, rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
-        if name.eq_ignore_ascii_case("timeout") {
-            rt.config.auto_wait.set(Duration::from_millis(value.to_int()?.max(0) as u64));
-        } else {
-            rt.log.add(Level::Warning, format!("Options.{name} := {value:?} is ignored"), "");
+        let low = name.to_ascii_lowercase();
+        match low.as_str() {
+            "timeout" => rt.config.auto_wait.set(Duration::from_millis(value.to_int()?.max(0) as u64)),
+            "delay" => {
+                value.to_int()?;
+                rt.options.borrow_mut().insert(low, value);
+            }
+            _ if RUN.iter().any(|r| r.0 == low) => {
+                rt.log.add(Level::Warning, format!("Options.Run.{name} := {value:?} is ignored"), "");
+                rt.options.borrow_mut().insert(low, value);
+            }
+            _ => return fail(format!("Options.Run has no '{name}'")),
         }
         Ok(())
     }

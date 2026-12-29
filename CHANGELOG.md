@@ -15,6 +15,20 @@ What is new for who uses OpenGUITest.
 - **Browse…** in the steps that work with a file.
 - **The longest times of the plan are changed in Studio**: those of an entry, a group or a project. The runner also follows that of a group.
 - **The log can be exported as `.mht`**, a single file with its pictures.
+- **Programs of Java with Swing and AWT**, from the inside, as those with JavaFX: running tests, inspecting and recording, with the names of TestComplete (`SwingObject`, `AWTObject`, `SwingMenu`).
+- **`Log` in the scripts has nearly all that it has in TestComplete**: colours, letters and priority of a message (`CreateNewAttributes`), a picture or a folder for it, `CreateFolder`, `PushLogFolder`, how many errors there are (`ErrCount`, `FolderErrCount`…), `LockEvents`, `Path` and `SaveResultsAs`. They are seen in the report and in the log of TestComplete.
+- In the log of TestComplete, the checkpoints of tables and of Excel have its priority, and changing a property is not said.
+- The window of a variable with data shows the first rows of its file.
+- Giving another name to a label changes it also in the steps that jump to it.
+- Studio warns of what works here and not in TestComplete: giving values in a code snippet of Python or VBScript, and `ClickButton` with a state in a check box of WinForms.
+- **The step Run Test with tags**, one of them or an expression, `@fast and not @web`.
+- **Scripts can ask for the plan and for the computer**: `Project.TestItems`, `ProjectSuite.TestItems` and `WMI`. `Runner.Halt` ends the run with an error.
+- **Two copies of the same program can be used**: `Sys.Process('App', 2)` is the one that was opened later, and what `TestedApps.App.Run` gives is the one that it has just opened.
+- The steps of the log follow their priority, their picture, their folder and their `Attrib`, that the step **Log Attributes** makes.
+- **`Sys.Clipboard`**, with a text or a picture, all of `WshShell`, `Options.Run.Delay`, and `aqObject.GetProperties`, `GetMethods` and `GetFields`.
+- `aqString.stLeading`, `stTrailing` and `stAll` are 1, 2 and 3, as in TestComplete, and not 0, 1 and 2.
+- `Log.CreateFolder` makes the folder, and what comes next only goes in it after `Log.PushLogFolder`, as in TestComplete. `Log.AppendFolder` does both.
+- An entry of a menu of Windows or of Delphi can be chosen by its position, `[0]|[2]`.
 - **More of TestComplete in the runner:** `/ExportSummary` and `/NoSummary`, the steps **Push Indicator Text** and **Pop Indicator Text**, that Studio also creates, and the script objects `Indicator`, whose text is seen in the status window, `aqHttpStatusCode`, and what `Sys` says of the computer.
 - Changing a value to code works in the projects of VBScript, JavaScript, JScript and Python: Studio read it as DelphiScript.
 - **The controls of WinForms and WPF go to the name mapping with the names of TestComplete** (`WinFormsControlName`, `WPFControlName`), and it finds them there. Maps made before still work here.
@@ -22,9 +36,13 @@ What is new for who uses OpenGUITest.
 - What is chosen in a menu is recorded in the language of the project.
 - **The log in the format of TestComplete is closer to its own**: the groups of the plan are in its tree, a called test and a group of steps do not open a folder, closing a program is said, and `CompareProperty` and the errors of a code snippet are said with its sentences.
 - **Studio says when there is a later version**, in a window with what is new in it, that can be told not to come again, and at the bottom on the right, with a link to its page. It asks GitHub when it is opened, once a day at most, and `updates=no` turns it off. **Help** → **Check for updates** asks at any time, and shows what is new. One of `develop` only looks for those of `develop`. The runner never asks.
+- **The inspector shows all the programs that are open**, as the Object Browser of TestComplete, with **All the programs**. One is looked into when it is unfolded, and from there it goes to `TestedApps`, comes to the front or is ended. **Map what it has inside…** takes several controls to the name mapping at once, and the other button of the mouse has it all in each row.
+- **What a stored file has is seen in Studio**: an XML by its nodes, that can be changed, added and removed, or as a text; Excel and CSV as tables; pictures and texts.
+- `Problems` says which variables of the project the code uses and do not exist.
 - When a run made from Studio ends, its log opens by itself.
 - **Studio is several times faster without a graphics card**, as in some virtual machines.
 - The logs and the reports say the version of the runner that made them.
+- **Paths without their drive begin where they do in TestComplete**: in the scripts and the steps, in the folder of the project; in a variable with data, in that of its test; and in `TestedApps`, in that of its list or that of the project. Studio writes them so when the file is in the project, so a suite can be taken to another folder.
 - The logs of a suite whose folder has another name are seen.
 - The versions of `develop` are numbered on their way to the next one: `0.2.1-dev.3.1a2b3c4` goes before `0.2.1`. An editor of a version `-dev` from before this change does not see the new ones of `develop`, only the releases.
 

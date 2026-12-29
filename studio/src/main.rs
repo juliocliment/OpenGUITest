@@ -116,6 +116,10 @@ fn main() {
                 studio.open_spy();
             }
         }
+        // The same, with all the programs: `javaw/save` looks into one of them.
+        if let Ok(what) = std::env::var("OPENGUITEST_STUDIO_BROWSE") {
+            studio.browse(&what);
+        }
         studio
     };
     if let Err(e) = graphics::run(&graphics, options, start) {

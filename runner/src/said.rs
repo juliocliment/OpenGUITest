@@ -108,8 +108,12 @@ pub fn property(name: &str, code: i64, expected: &Value, case: bool) -> Option<S
     Some(format!("The property checkpoint passed: {name} {how}{case} {}.", value(expected)))
 }
 
-/// Two values that are equal, for `CompareProperty`. Nothing for the other comparisons, nor for true and false, that each language writes in its way.
-pub fn equal(code: i64, actual: &Value, expected: &Value) -> Option<String> {
+/// Two values that are equal, for `CompareProperty`. Nothing for the other comparisons. True and false are written by each language in its way: `small` is that of JavaScript, and
+/// that of the others is not known.
+pub fn equal(code: i64, actual: &Value, expected: &Value, small: bool) -> Option<String> {
+    if let (0, Value::Bool(a), Value::Bool(b), true) = (code, actual, expected, small) {
+        return Some(format!("The property value \"{a}\" equals \"{b}\"."));
+    }
     (code == 0 && !matches!(actual, Value::Bool(_))).then(|| format!("The property value \"{}\" equals \"{}\".", actual.text(), expected.text()))
 }
 
@@ -125,9 +129,10 @@ mod tests {
 
     #[test]
     fn two_values_that_are_equal() {
-        assert_eq!(equal(0, &Value::str("ABC"), &Value::str("ABC")).unwrap(), "The property value \"ABC\" equals \"ABC\".");
-        assert_eq!(equal(0, &Value::Int(160), &Value::Int(160)).unwrap(), "The property value \"160\" equals \"160\".");
-        assert_eq!((equal(1, &Value::Int(1), &Value::Int(2)), equal(0, &Value::Bool(true), &Value::Bool(true))), (None, None));
+        assert_eq!(equal(0, &Value::str("ABC"), &Value::str("ABC"), false).unwrap(), "The property value \"ABC\" equals \"ABC\".");
+        assert_eq!(equal(0, &Value::Int(160), &Value::Int(160), true).unwrap(), "The property value \"160\" equals \"160\".");
+        assert_eq!((equal(1, &Value::Int(1), &Value::Int(2), true), equal(0, &Value::Bool(true), &Value::Bool(true), false)), (None, None));
+        assert_eq!(equal(0, &Value::Bool(true), &Value::Bool(true), true).unwrap(), "The property value \"true\" equals \"true\".");
     }
 
     /// All of them, as they are in logs of TestComplete.

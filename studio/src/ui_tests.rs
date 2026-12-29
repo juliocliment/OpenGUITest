@@ -1875,6 +1875,42 @@ while ($null -ne ($l = [Console]::In.ReadLine())) {
     c
 }
 
+#[test]
+fn all_the_programs_are_browsed_and_several_controls_mapped() {
+    use openguitest_studio::processes::Listed;
+    let mut s = Screen::new("browse");
+    s.app.inspect_for_tests(fake_inspector);
+    s.click("First");
+    s.click("Inspector");
+    s.frame(vec![]);
+    wait_for(&mut s, "FormA   TFormA");
+    assert!(!s.sees("Sin ventanas"));
+    let own = std::process::id();
+    let one = |id: u32, name: &str, title: &str| Listed { id, name: name.into(), title: title.into(), seen: !title.is_empty() };
+    s.app.programs_for_tests(vec![one(7, "notes.exe", "Shopping"), one(own, "itself.exe", "The editor"), one(9, "service.exe", "")]);
+    s.click("Todos los programas");
+    s.frame(vec![]);
+    // The one of the suite goes first, with what it has. The editor does not look at itself.
+    assert!(s.sees("notes   7   Shopping") && s.sees("FormA   TFormA") && !s.sees("service") && !s.sees("itself"), "{:?}", s.texts);
+    s.click("Sin ventanas");
+    assert!(s.sees("service   9"));
+    s.click("notes   7   Shopping");
+    // Nobody has that number.
+    assert!(s.sees("ese programa ya no está"), "{:?}", s.texts);
+
+    // What is inside a control goes to the map, but for what is already there.
+    s.app.point_for_tests(1, 1);
+    wait_for(&mut s, "Caption");
+    let at = s.texts.iter().find(|t| t.0.starts_with("Panel1   TPanel")).unwrap().1.center();
+    s.click_at(at);
+    s.frame(vec![]);
+    s.click("Mapear lo que tiene dentro…");
+    s.frame(vec![]);
+    assert!(s.sees("Mapear lo que Panel1 tiene dentro") && s.sees("Aliases.APP.FormA.Accept") && s.sees("Mapear 0"), "{:?}", s.texts);
+    s.click("Cancelar");
+    assert!(!s.sees("Mapear lo que Panel1 tiene dentro"));
+}
+
 /// Below 500 there is nothing; at the left, a button that the map has; at the right, one that it does not have.
 fn fake_to_aim() -> std::process::Command {
     let mut c = fake_inspector();
@@ -4142,6 +4178,11 @@ fn the_variables_of_a_suite_have_their_tab() {
     // One that nobody makes is said, and one that some code adds is not.
     s.app.session.set_script(&tools, "procedure A;\nbegin\n  ProjectSuite.Variables.AddVariable('Made', 'String');\n  Log.Message(ProjectSuite.Variables.Lost + ProjectSuite.Variables.Made + ProjectSuite.Variables.Shared);\nend;\n").unwrap();
     assert_eq!(told(&s), 1);
+    // The same with those of the project.
+    s.app.session.set_script(&tools, "procedure A;\nbegin\n  Project.Variables.AddVariable('Made', 'String');\n  Log.Message(Project.Variables.Lost + Project.Variables.Made);\nend;\n").unwrap();
+    let own: Vec<String> = s.app.session.troubles().iter().flat_map(|x| &x.troubles).map(|t| t.text.clone()).filter(|t| t.contains("El proyecto no tiene la variable")).collect();
+    assert_eq!(own, ["El proyecto no tiene la variable Lost: fallará si no la da la línea de órdenes"]);
+    s.app.session.undo();
     // With another suite that has the same project, its name stays.
     std::fs::create_dir_all(s.dir.join("S2")).unwrap();
     std::fs::write(s.dir.join("S2/S2.pjs"), FILES[0].1).unwrap();
@@ -4589,6 +4630,10 @@ fn loops_on_data_and_jumps_are_made() {
     let csv = s.dir.join("people list.csv");
     std::fs::write(&csv, "Name;Age\nAna;3\n").unwrap();
     assert_eq!(s.app.session.add_csv(&test, &csv).unwrap(), "people_list");
+    // It is out of the project: with its whole path. Those inside, from the file that has the variable.
+    let written = |s: &Screen, f: &Path| s.app.session.data_path(&test, f);
+    assert_eq!(written(&s, &csv), csv.display().to_string());
+    assert_eq!(written(&s, &s.dir.join("P/Data/a.csv")), if test.parent() == Some(&s.dir.join("P")) { r"Data\a.csv" } else { r"..\Data\a.csv" });
     assert!(add(&mut s, "data-loop").is_none() && add(&mut s, "label").is_none() && add(&mut s, "go-to").is_none());
     // Those after the loop go inside of it, that is empty.
     let kinds = |s: &Screen| {
@@ -4604,17 +4649,43 @@ fn loops_on_data_and_jumps_are_made() {
     s.app.session.save_all().map_err(|_| "not saved").unwrap();
     let text = std::fs::read_to_string(&test).unwrap();
     assert!(text.contains(r#"<DefValue Kind="{CE6E0605-AE4F-45D5-8174-7C99555F214B}">"#) && text.contains(r#"UseOLEDB="False" Delimiters=";" UniteDelimiters="False" HasColumnNames="True" TextQualifier="&quot;" />"#), "{text}");
-    // A label that is no longer there is missed.
+    // A label with another name takes its jumps with it, all in a step.
+    let place_of = |s: &Screen, wanted: fn(&Kind) -> bool| {
+        let t = s.app.session.test(&test).unwrap();
+        (0..t.steps.len()).flat_map(|i| std::iter::once(vec![i]).chain((0..t.steps[i].children.len()).map(move |j| vec![i, j]))).find(|p| wanted(&t.step(p).unwrap().kind)).unwrap()
+    };
+    let label = place_of(&s, |k| matches!(k, Kind::Label(_)));
+    s.app.session.set(&Place::Step(test.clone(), label, 0), "Again").unwrap();
+    assert!(kinds(&s).contains(&Kind::Label("Again".into())) && kinds(&s).contains(&Kind::GoTo("Again".into())), "{:?}", kinds(&s));
+    s.app.session.undo();
+    assert!(kinds(&s).contains(&Kind::GoTo("Label1".into())));
+    // A jump to one that is not there is missed.
     let place = |s: &Screen, wanted: fn(&Kind) -> bool| {
         let t = s.app.session.test(&test).unwrap();
         (0..t.steps.len()).flat_map(|i| std::iter::once(vec![i]).chain((0..t.steps[i].children.len()).map(move |j| vec![i, j]))).find(|p| wanted(&t.step(p).unwrap().kind)).unwrap()
     };
-    let label = place(&s, |k| matches!(k, Kind::Label(_)));
-    s.app.session.set(&Place::Step(test.clone(), label, 0), "Other").unwrap();
     let jump = place(&s, |k| matches!(k, Kind::GoTo(_)));
+    s.app.session.set(&Place::Step(test.clone(), jump.clone(), 0), "Label9").unwrap();
     let project = &s.app.session.suite.as_ref().unwrap().projects[0];
     let found = openguitest_studio::health::of_step(project, None, s.app.session.test(&test).unwrap(), &jump);
-    assert!(found.iter().any(|f| f.1.contains("Label1")), "{found:?}");
+    assert!(found.iter().any(|f| f.1.contains("Label9")), "{found:?}");
+}
+
+/// What works here and not in TestComplete.
+#[test]
+fn code_that_testcomplete_does_not_take_is_said() {
+    let mut s = Screen::new("only here");
+    s.click("First");
+    let file = s.dir.join(FILES[3].0);
+    let mut told = |lang: &str, code: &str| {
+        s.app.session.insert_steps(&file, &[], 0, &format!("<Operation Type=\"{{DCEB53DA-FEB9-4BC3-93B2-33BCD89569F5}}\"><Data LangId=\"{lang}\" CodeExpression=\"{code}\" /></Operation>")).unwrap();
+        let project = &s.app.session.suite.as_ref().unwrap().projects[0];
+        let found = openguitest_studio::health::of_step(project, None, s.app.session.test(&file).unwrap(), &[0]).iter().filter(|f| f.1.contains("TestComplete")).count();
+        s.app.session.undo();
+        found
+    };
+    const PYTHON: &str = "{7D0FC31C-B0A7-4F4F-B5AF-1F16370169CB}";
+    assert_eq!((told(PYTHON, "x = 1"), told(PYTHON, "f(1)"), told("{897793E3-73F3-4895-A956-3D41D3A24A45}", "x = 1"), told("{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}", "x := 1;")), (1, 0, 1, 0));
 }
 
 /// The four places where the rows of a variable can come from, a column as a value, and the steps that look for something, take pictures and catch.
@@ -4652,10 +4723,19 @@ fn data_are_asked_for_and_their_columns_are_chosen() {
     ] {
         assert!(text(&mut s).contains(part), "{part}\n{}", text(&mut s));
     }
+    // The rows of a file are seen.
+    let rows = s.app.session.declared(&test, true).unwrap().iter().position(|d| d.data.as_ref().is_some_and(|d| d.file.ends_with("csv"))).unwrap();
+    let data = s.app.session.declared(&test, true).unwrap()[rows].data.clone().unwrap();
+    s.app.asking_data = Some(data_ui::AskingData::new(&test, Some(rows), Some(&data)));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Primeras filas") && s.sees("Full age") && s.sees("Ana"), "{:?}", s.texts);
+    s.click("Cancelar");
     // One is changed for another place, and what was there is shown first.
     let query = s.app.session.declared(&test, true).unwrap().iter().position(|d| d.field.name == "Query").unwrap();
     let data = s.app.session.declared(&test, true).unwrap()[query].data.clone().unwrap();
     s.app.asking_data = Some(data_ui::AskingData::new(&test, Some(query), Some(&data)));
+    s.frame(vec![]);
     s.frame(vec![]);
     s.click("Tabla de una base de datos");
     assert!(s.sees("Tabla o vista"));
@@ -5973,6 +6053,61 @@ fn the_files_are_in_the_tree() {
     let row = s.texts.iter().find(|(x, r)| x.trim_end_matches([' ', '●']) == "doc" && r.left() < 300.0).unwrap().1;
     s.click_at(row.center());
     assert!(s.app.chosen == Some(Chosen::Extra(0, xml)) && s.app.stored_at == Some((0, xml, 0)));
+}
+
+#[test]
+fn what_a_document_has_is_seen_and_changed() {
+    let mut s = Screen::new("document");
+    std::fs::write(s.dir.join("doc.xml"), "<?xml version=\"1.0\"?>\n<catalog>\n  <item code=\"P1\"><name>Pencil</name></item>\n</catalog>").unwrap();
+    std::fs::write(s.dir.join("people.csv"), "Name,Age\nAna,31\nLeo,8\n").unwrap();
+    std::fs::write(s.dir.join("note.txt"), "two\nlines").unwrap();
+    s.app.session.add_xml(0, &s.dir.join("doc.xml")).unwrap();
+    for n in ["people.csv", "note.txt"] {
+        s.app.session.add_file(0, &s.dir.join(n)).unwrap();
+    }
+    let at = |s: &Screen, kind: suite::ExtraKind| s.app.projects()[0].extras.iter().position(|x| x.kind == kind).unwrap();
+    let (files, xml) = (at(&s, suite::ExtraKind::Files), at(&s, suite::ExtraKind::Xml));
+    let see = |s: &mut Screen, e: usize, i: usize| {
+        s.app.choose(Chosen::Extra(0, e));
+        s.app.see_stored(0, e, i);
+        s.frame(vec![]);
+        s.frame(vec![]);
+    };
+    see(&mut s, xml, 0);
+    assert!(s.sees("catalog") && s.sees("code = P1") && s.sees("name   Pencil") && s.sees("En cualquier orden"), "{:?}", s.texts);
+    let file = openguitest_studio::xmls::document(s.app.projects()[0].extras[xml].entries[0].file.as_ref().unwrap());
+    let now = |s: &Screen| s.app.session.script_text(&file).unwrap();
+    // A value, a new node that is chosen at once, and out with it.
+    s.click("name   Pencil");
+    s.write("Pencil", "Pen & ink");
+    s.key(Key::Tab, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(now(&s).contains("<name>Pen &amp; ink</name>") && s.app.session.is_modified(&file), "{:?}", s.app.message);
+    s.click("Añadir después");
+    s.frame(vec![]);
+    s.click("Elemento");
+    s.frame(vec![]);
+    assert!(now(&s).contains("</name><element></element></item>"), "{}", now(&s));
+    s.write("element", "price");
+    s.key(Key::Tab, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(now(&s).contains("<price></price>") && s.sees("price"));
+    s.click("Eliminar");
+    assert!(!now(&s).contains("price"));
+    s.app.session.undo();
+    assert!(now(&s).contains("price"));
+    s.frame(vec![]);
+    s.click("Texto");
+    s.frame(vec![]);
+    assert!(s.sees("<price></price>") && s.app.session.save(&file, false).is_ok());
+
+    see(&mut s, files, 0);
+    assert!(s.sees("Ana") && s.sees("31") && s.sees("Age") && s.sees("Tabla"), "{:?}", s.texts);
+    see(&mut s, files, 1);
+    assert!(s.sees("two\nlines") && !s.sees("Ana"));
+    s.click("Todos");
+    s.frame(vec![]);
+    assert!(s.sees("Añadir un archivo…") && !s.sees("two\nlines"), "{:?}", s.texts);
 }
 
 /// Those of an entry, of a group and of a project in its suite. They are numbers.

@@ -33,6 +33,8 @@ const OWN: &[&str] = &["$at", "$stops", "$in", "$out", "$code", "$put", "$bad", 
 pub const CONSTANTS: &[&str] = &[
     "cmpEqual", "cmpNotEqual", "cmpGreater", "cmpLess", "cmpGreaterOrEqual", "cmpLessOrEqual", "cmpContains", "cmpNotContains", "cmpMatches", "cmpNotMatches", "skNoShift",
     "skShift", "skCtrl", "skAlt", "cbUnchecked", "cbChecked", "cbGrayed", "lmNone", "lmMessage", "lmWarning", "lmError", "pmLowest", "pmLower", "pmNormal", "pmHigher", "pmHighest",
+    "clAqua", "clBlack", "clBlue", "clDkGray", "clFuchsia", "clGray", "clGreen", "clLime", "clLtGray", "clMaroon", "clNavy", "clOlive", "clPurple", "clRed", "clSilver", "clTeal", "clWhite", "clYellow",
+    "lesCurrentProject", "lesCurrentTestItem", "lesFull", "lsHTML", "lsJUnit", "lsMHT", "lsPackedHTML", "lsXML", "lsZip",
 ];
 /// Besides those that the editor knows.
 const OTHERS: &[&str] = &["Xml"];

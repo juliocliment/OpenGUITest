@@ -358,12 +358,15 @@ impl Session {
                 _ => {}
             }
         }
-        let edits = field.set(value)?;
+        let mut edits = field.set(value)?;
         let file = self.file_of(place).ok_or(t!("that file is no longer there"))?;
         if !self.files.contains_key(&file_id(&file)) {
             // The positions are those of when the suite was opened, and it may have changed since then.
             self.open_list(&file)?;
             return self.set(place, value);
+        }
+        if let Place::Step(_, path, _) = place {
+            edits.extend(self.jumps_to(&file, path, value)?);
         }
         if let Place::AppPath(_, i) = place {
             let app = self.programs(&file).and_then(|l| l.get(*i)).ok_or(t!("that program is no longer there"))?;
@@ -377,6 +380,23 @@ impl Session {
             return self.apply(vec![(file, edits)]);
         }
         self.apply(vec![(file, edits)])
+    }
+
+    /// The steps that jump to a label, when it is a label that gets another name. With two that are called the same, they stay with the other one.
+    fn jumps_to(&self, file: &Path, path: &[usize], new: &str) -> Result<Vec<Edit>, String> {
+        let Some(test) = self.test(file) else { return Ok(vec![]) };
+        let Some(Kind::Label(old)) = test.step(path).map(|s| &s.kind) else { return Ok(vec![]) };
+        let is = |n: &str| n.trim().eq_ignore_ascii_case(old.trim());
+        let (mut same, mut jumps) = (0, vec![]);
+        test.visit(&mut |s| match &s.kind {
+            Kind::Label(l) if is(l) => same += 1,
+            Kind::GoTo(l) if is(l) => jumps.extend(s.fields.iter().find(|f| f.name == "LabelName").cloned()),
+            _ => {}
+        });
+        if same > 1 {
+            return Ok(vec![]);
+        }
+        Ok(jumps.iter().map(|f| f.set(new)).collect::<Result<Vec<_>, _>>()?.concat())
     }
 
     /// Opens a suite, a project or a list of tests to change it. Tests are open since they are shown.
@@ -543,7 +563,14 @@ impl Session {
         // The one that is more times in the names of the columns.
         let separator = [',', ';', '\t'].into_iter().max_by_key(|s| (head.matches(*s).count(), *s == ',')).unwrap_or(',');
         let own = Csv { separators: separator.to_string(), united: false, quote: Some('"'), header: true };
-        self.add_data(file, &Data { file: csv.display().to_string(), from: Origin::Csv(own), more: vec![] })
+        let csv = self.data_path(file, csv);
+        self.add_data(file, &Data { file: csv, from: Origin::Csv(own), more: vec![] })
+    }
+
+    /// A file of data as it is written: from the one that has the variable when both are of the same project, so that they can be taken to another place.
+    pub fn data_path(&self, own: &Path, data: &Path) -> String {
+        let home = self.suite.iter().flat_map(|s| &s.projects).find(|p| [&p.path].into_iter().chain(p.keywords.iter().map(|k| &k.path)).any(|f| file_id(f) == file_id(own))).and_then(|p| p.path.parent());
+        if home.is_some_and(|h| data.starts_with(h)) { lists::relative(own, data) } else { data.display().to_string() }
     }
 
     /// A variable with the rows of a file or of a database, called as the file, the sheet or the table. Returns its name.
@@ -1216,7 +1243,7 @@ impl Session {
         let key = new_id();
         let mut doc = Doc::create(&list);
         doc.apply(vec![Edit { range: 0..0, text: crate::create::programs(&key) }])?;
-        let (exe, folder) = apps::written(program, None);
+        let (exe, folder) = apps::written_near(&list, own.parent().unwrap_or(&own), program, None);
         let edits = apps::add(&doc, &self.free_name(&list, &stem(program)), &exe, &folder, &new_id())?;
         doc.apply(edits)?;
         self.open_list(&own)?;
@@ -1303,7 +1330,9 @@ impl Session {
     pub fn add_program(&mut self, file: &Path, program: &Path) -> Result<(), String> {
         let name = self.free_name(file, &stem(program));
         let used = self.programs(file).and_then(|l| apps::used_variable(l.iter().map(|e| e.fields[apps::FOLDER].value.as_str())));
-        let (exe, folder) = apps::written(program, used.as_ref().map(|(v, f)| (v.as_str(), f.as_path())));
+        let used = used.as_ref().map(|(v, f)| (v.as_str(), f.as_path()));
+        let home = self.suite.iter().flat_map(|s| &s.projects).find(|p| p.extras.iter().any(|x| suite::file_id(&x.path) == suite::file_id(file))).and_then(|p| p.path.parent()).map(Path::to_path_buf);
+        let (exe, folder) = home.map_or_else(|| apps::written(program, used), |h| apps::written_near(file, &h, program, used));
         self.edit_programs(file, |d| apps::add(d, &name, &exe, &folder, &new_id()))
     }
 

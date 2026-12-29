@@ -163,7 +163,7 @@ impl Checker<'_> {
                 Kind::For { from, to, step, .. } => [from, to, step].iter().for_each(|a| self.arg(a, test, vars)),
                 Kind::SetVariable { value, .. } => self.arg(value, test, vars),
                 Kind::DataLoop { rows, .. } => self.arg(rows, test, vars),
-                Kind::CheckProperty(a) | Kind::CompareProperty(a) | Kind::Message(_, a) | Kind::PushFolder(a) | Kind::Delay(a)
+                Kind::CheckProperty(a) | Kind::CompareProperty(a) | Kind::Message(_, a) | Kind::Tagged(_, a) | Kind::PushFolder(a) | Kind::Delay(a)
                 | Kind::Stop(a) | Kind::Return(a) => args.extend(a),
                 Kind::CheckTable(t) if !self.p.tables.contains_key(&t.to_lowercase()) => self.problem(format!("{}: the table {t} is missing (used by {test})", self.p.name)),
                 Kind::CheckPicture(t, a) | Kind::CheckFile(t, a) => {

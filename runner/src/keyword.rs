@@ -421,6 +421,7 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         Kind::Screenshot(args) => {
             let text = |n: &str| named(rt, args, n).map(|v| v.text());
             let (message, details) = (text("MessageText")?, text("Details")?);
+            crate::host::dress(rt, &[named(rt, args, "Priority")?, named(rt, args, "Attrib")?, named(rt, args, "FolderId")?], 0, 2)?;
             // It leaves the path of the picture. Without it, the test goes on.
             let last = match named(rt, args, "Picture").and_then(|p| app::log_picture(rt, &p, message.clone(), details)) {
                 Err(Flow::Error(m)) => {
@@ -429,11 +430,14 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
                 }
                 r => r?,
             };
+            rt.log.dress.take();
             frame(rt, |f| f.last = last);
         }
-        Kind::LogAttributes => {
-            rt.log.add(Level::Message, "Log Attributes: the results are shown here with their usual letters and colours", "");
-            frame(rt, |f| f.last = Value::Empty);
+        // It changes nothing by itself: the steps of the log take it in `Attrib`.
+        Kind::LogAttributes(own) => {
+            let made = Rc::new(crate::events::Style::default());
+            own.iter().try_for_each(|(name, v)| made.assign(rt, name, &[], v.clone()))?;
+            frame(rt, |f| f.last = Value::Obj(made));
         }
         Kind::Script { unit, routine, args } => {
             let r = rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist")))?;
@@ -455,6 +459,27 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             rt.log.pop_folder();
             let v = v?;
             frame(rt, |f| f.last = v);
+        }
+        Kind::Tagged(tag, args) => {
+            let text = if tag.is_empty() { named(rt, args, "Expression")?.text() } else { tag.clone() };
+            let wanted = openguitest_formats::tags::Wanted::read(&text).map_err(Flow::Error)?;
+            let all: Vec<&str> = rt.project.loose.iter().filter(|l| !text.trim().is_empty() && wanted.fits(&l.tags)).map(|l| l.path.as_str()).collect();
+            if all.is_empty() {
+                return fail(format!("no test nor routine has the tags '{text}'"));
+            }
+            // Each one with its parameters at their defaults. They give nothing back.
+            for path in all {
+                rt.over()?;
+                let parts: Vec<&str> = path.split('|').collect();
+                rt.log.push_own(parts[parts.len() - 1]);
+                let done = match parts[..] {
+                    [_, unit, routine] => rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist"))).and_then(|r| rt.call(&r, vec![])),
+                    _ => run(rt, parts[parts.len() - 1], vec![]),
+                };
+                rt.log.pop_folder();
+                done?;
+            }
+            frame(rt, |f| f.last = Value::Empty);
         }
         Kind::While(c) => {
             while holds(rt, c)? {
@@ -541,16 +566,13 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             frame(rt, |f| f.last = Value::Bool(ok));
         }
         Kind::Message(kind, args) => {
-            let level = [Level::Message, Level::Error, Level::Warning, Level::Event].get(*kind as usize).copied().unwrap_or(Level::Message);
-            let v = values(rt, args)?;
-            rt.note(level, v.first().map(|v| v.text()).unwrap_or_default(), v.get(1).map(|v| v.text()).unwrap_or_default());
+            let name = ["message", "error", "warning", "event"].get(*kind as usize).copied().unwrap_or("message");
+            crate::host::log(rt, name, &values(rt, args)?).transpose()?;
             frame(rt, |f| f.last = Value::Empty);
         }
         Kind::PushFolder(args) => {
-            // Its number, as the one that `Log.CreateFolder` gives.
-            let at = rt.log.results.borrow().last().map_or(0, |r| r.entries.len());
-            rt.open_folder(&values(rt, args)?.first().map(|v| v.text()).unwrap_or_default());
-            frame(rt, |f| f.last = Value::Int(at as i64));
+            let id = crate::host::log(rt, "appendfolder", &values(rt, args)?).transpose()?;
+            frame(rt, |f| f.last = id.unwrap_or(Value::Empty));
         }
         Kind::PopFolder => {
             rt.close_folder();
@@ -624,6 +646,7 @@ fn check_table(rt: &Runtime, name: &str) -> Res<bool> {
     let differences = table_differences(&t, &actual);
     if differences.is_empty() {
         rt.log.as_testcomplete(|| Some(crate::said::stored("table", name, true)));
+        rt.log.highest();
         rt.note(Level::Checkpoint, format!("table {name}: right"), "");
     } else {
         let text = format!("table {name}: it is not the same: {}", differences.iter().take(10).cloned().collect::<Vec<_>>().join("; "));

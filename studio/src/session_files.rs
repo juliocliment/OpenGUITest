@@ -97,7 +97,7 @@ impl Session {
         let of = |project: &Project| -> Vec<(String, PathBuf)> {
             project.extras.iter().filter(|x| x.kind == suite::ExtraKind::Apps).flat_map(|x| x.entries.iter().map(move |e| (x, e))).map(|(x, e)| {
                 let field = |i: usize| e.fields.get(i).map_or("", |f| f.value.as_str());
-                (e.name.clone(), crate::apps::located(&x.path, field(crate::apps::FOLDER), field(crate::apps::PROGRAM), None))
+                (e.name.clone(), crate::apps::located(&x.path, project.path.parent(), field(crate::apps::FOLDER), field(crate::apps::PROGRAM), None))
             }).collect()
         };
         let (Some(suite), Ok(own)) = (&self.suite, self.project(p)) else { return vec![] };

@@ -76,6 +76,9 @@ pub fn sys(name: &str) -> Option<Value> {
             Value::str(domain.unwrap_or_else(|| "WORKGROUP".into()))
         }
         "osinfo" => Value::obj(Os),
+        "id" => Value::Int(-1),
+        "cpu" => Value::str(registry(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default().trim()),
+        "cpucount" => Value::Int(std::thread::available_parallelism().map_or(1, |n| n.get() as i64)),
         "cpuusage" => Value::Int(busy()),
         "memusage" => Value::Int(memory()),
         "name" | "fullname" => Value::str("Sys"),

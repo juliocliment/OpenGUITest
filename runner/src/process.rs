@@ -46,14 +46,43 @@ pub fn all() -> Vec<(u32, String)> {
 }
 
 pub fn find(name: &str) -> Option<u32> {
-    let name = name_of(name);
-    all().into_iter().find(|(_, n)| n.eq_ignore_ascii_case(name)).map(|(pid, _)| pid)
+    alike(name).first().copied()
 }
 
-/// The first one of that name that has the windows of JavaFX.
-pub fn with_javafx(name: &str) -> Option<u32> {
+/// Those with a name, the first one that was opened before.
+fn alike(name: &str) -> Vec<u32> {
     let name = name_of(name);
-    all().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|p| p.0).find(|p| crate::java::of(*p).is_some_and(|j| j.windows.contains(&"JavaFX")))
+    let mut out: Vec<(u64, u32)> = all().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|(pid, _)| (begun(pid), pid)).collect();
+    // One that Windows does not let be looked at stays in its place.
+    out.sort_by_key(|p| p.0);
+    out.into_iter().map(|p| p.1).collect()
+}
+
+/// When it was opened, as Windows counts it, or 0.
+fn begun(pid: u32) -> u64 {
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0 };
+        let h = Handle(h);
+        let mut t = [Default::default(); 4];
+        let [begun, ended, kernel, user] = &mut t;
+        if GetProcessTimes(h.0, begun, ended, kernel, user).is_err() { 0 } else { u64::from(t[0].dwHighDateTime) << 32 | u64::from(t[0].dwLowDateTime) }
+    }
+}
+
+/// One of those with a name, from 1.
+pub fn nth(name: &str, index: usize) -> Option<u32> {
+    alike(name).get(index.max(1) - 1).copied()
+}
+
+/// Which one it is among those with its name, from 1.
+pub fn position(pid: u32) -> usize {
+    let name = all().into_iter().find(|p| p.0 == pid).map(|p| p.1).unwrap_or_default();
+    alike(&name).iter().position(|p| *p == pid).map_or(1, |i| i + 1)
+}
+
+/// The first one of that name that has windows of Java that can be seen from the inside.
+pub fn with_java(name: &str) -> Option<u32> {
+    alike(name).into_iter().find(|p| crate::java::seen_inside(*p))
 }
 
 /// Whether it ends in that time. One that cannot be opened is no longer there, unless the list says so.

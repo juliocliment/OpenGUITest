@@ -31,13 +31,15 @@ What its documentation does not say, or says in another way, and was seen in Tes
   exception that ends the test, unless a `Try` catches it: *No child objects of "…" were found using the specified criteria.*, with each property and its value in the remarks.
 - **Process Action** on a process that is not there is an error, and the test goes on. A property that a process does not have ends the test. `Priority` is the number of Windows (32, normal), `MemUsage` is in kB, `ProcessType` is `x86` or `x64`, and `FileVersionInfo` is an object whose text is the version.
 - **Post Screenshot** leaves the path of the picture. When what it takes does not exist, it is an error and the test goes on.
-- **Log Attributes** leaves nothing, and nothing of it was found in the files of the log: neither the colours nor the letters, nor in the messages of the next test.
+- **Log Attributes** changes nothing by itself: it gives an object, as `Log.CreateNewAttributes`, that the steps of the log take in `Attrib`, as their last result or from a variable.
 - **Compare Files:** when they are the same, it is a message and not a checkpoint. `HashValue` is not a number of bytes: it is one that TestComplete calculates from the difference, and says in the warning. It is not known how. *Here, with a `HashValue`, two different files are always different.*
 - **Load from File** believes the encoding of the step: a file in UTF-8 that is read as ANSI comes out broken.
 - **Save to File** puts its mark at the beginning in UTF-8 and in Unicode. As binary it only accepts what was read as binary. *Here it accepts a text.*
 - **Send Request:** in the status code, 0 is any from 200 to 206, -1 does not check it, and another number is only that one.
 - **Excel - Write Value** makes the file and the sheet when they are not there. A text that looks like a number is written as a text, and `True` as `-1`. *Here, as a boolean.* The name of the sheet has to be there, and its case counts.
 - **Performance - Group Check** is in the log as a counter of its own, `GroupCounter1`.
+
+**`Run Test`** is of the type `16DC8186`, with what it runs in `TestName`, `FullName` and `Path`: `Main`, `Script\Helpers - Main` and `Script|Helpers` for a routine; `X`, `KeywordTests - X` and `KeywordTests|X` for a test; `@fast`, `Tags - @fast` and nothing for a tag; and `[Tag Expression]`, `Tags - [Tag Expression]` and nothing for an expression, that is in its parameter `Expression`. *The order in which it runs those of a tag, and what it writes in the log, have not been seen.*
 
 ## XML Checkpoint
 
@@ -57,6 +59,14 @@ Measured with files of Jet. The numbers of Excel are always decimals (type 5), a
 
 A file or a table that is not there is an exception when the loop begins: *Unable to connect to the data source.* TestComplete of 64 bits needs the provider of Office of 64 bits also for Excel; that of 32 bits reads `.xls` and `.mdb` with what Windows has. *Here Excel files are
 read without any provider, and those of databases have to be of 64 bits.*
+
+## Paths without their drive
+
+Measured on 29 December 2026.
+
+- **In the scripts and the steps**, from the folder of the project: it is the current folder of the process.
+- **In a variable with the rows of a file**, from the folder of the file that has the variable: `..\Data\people.csv` for a keyword test. From the project it is not found.
+- **In `TestedApps`**, from the folder of the list or, if the program is not there, from that of the project.
 
 ## Scripts
 
@@ -80,6 +90,8 @@ Measured on 28 December 2026 with a suite that has the same questions in JavaScr
 - With more or fewer parameters than a method has, it is an error. *Here those that are left over are not looked at, and those that are missing are empty.*
 - `Aliases`, `NameMapping`, `KeywordTests`, `Files`, `Regions` and `XML` are only there when the project has that item. *Here, always.*
 - The error of a script says its kind, unless it is of an object of TestComplete: `TypeError: Cannot read property 'y' of null`. *Here the words are those of the engine of Windows.*
+- **Two copies of the same program:** `Sys.Process("x")` is the one that was opened before, with the index 1, and `Sys.Process("x", 2)` the other one. When the first one ends, the second one gets the index 1.
+- **`WaitProperty` on what does not exist:** on an object that a `Wait…` gave, it is `False` at once; called directly, the object is waited for as always, and then it is `False`.
 
 **Objects that do not exist**, in the five languages. The looking lasts as long as the longest wait of the project; using what was not found takes half a second more.
 
@@ -138,6 +150,32 @@ Measured on 28 December 2026 with `runner/sample/FxSample.java`, Java 25 and Jav
 - With the screen at 150 %, it mixes the pixels of the window with the units of JavaFX: the positions are wrong and `VisibleOnScreen` is always false. *Here they are right.*
 - **Menus:** a `MenuBar` has `JavaFXMenu`, and any control `JavaFXPopupMenu`, that is null when it has none, also in a `MenuButton` (*here, its own*). Both have `Count`, `Items`, `Click`, `Check`, `Select` and `Close`; each item, `Caption`, `Id`, `Position`, `Enabled`, `Checked`, `SubMenu`, `IsRadioCheck` and `IsSeparator`. The caption has its `_`, and without it the item is not found. A separator says that it is not one (*here, that it is*). An item that is disabled, or that is not there, is an error.
 - A property as `text` gives the object of the property, not its value. *Here, its value.* `wText` and `wItemCount` are only in the controls that have them; *here a label has `wText` too.*
+
+## The log and other objects of the scripts
+
+Measured on 29 December 2026.
+
+- **The number of a folder** that `CreateFolder` and `AppendFolder` give is its position among all that has been written in the test. One that is not there is as if none was said. `PopLogFolder` too many times does nothing.
+- **`CreateFolder` does not open the folder**: what comes next goes in it after `PushLogFolder`, or with its number as the last argument.
+- **In the file**, the letters are a sum, `style`: bold 1, italic 2, underlined 4, struck out 8; and `bkcolor` and `color` are only there when they are changed. Without changes, `BackColor` is -16777211 and `FontColor` -16777208.
+- **`LockEvents(2)`**: the last two events come out before the next error or warning, and are not counted in `EvnCount`. *Here they are.*
+- `ImgCount` only counts those of `Log.Picture`; a picture given to `Log.Message` is of the message. `FolderCount` is a method.
+- `SaveResultsAs` is false, and writes an error, when the folder is not there. *Here it is made.*
+- `aqString.stLeading`, `stTrailing` and `stAll` are 1, 2 and 3.
+- `Options.Run` has `CaseSensitive`, `ClickOnButton`, `Delay`, `ErrorDialog`, `IgnoreOverWindow`, `ObjectSearchStrategy`, `PressEnter`, `PressEsc`, `SendWMClose`, `StopOnUnexpWindow` and `Timeout`; `Options` has nothing else.
+- `WshShell` is the `WScript.Shell` of Windows. There is no `WshNetwork`.
+
+## Swing and AWT
+
+Measured on 29 December 2026 with `runner/sample/SwingSample.java` and Java 17.
+
+- **The tree** has all the components, containers too: `SwingObject("MainFrame").SwingObject("JRootPane", "", 0).SwingObject("null.layeredPane")` and the content. The first one is the last that was added. Those of `java.awt` are `AWTObject`, and so is `CellRendererPane`.
+- **The name** is `SwingObject("save")`, by `AWTComponentName`, or `SwingObject("JButton", "Add", 2)`: class, `AWTComponentAccessibleName` and `AWTComponentIndex`, **always with the index**, from 0. That is counted among those of the same class before it, whatever their text.
+- **In the map**, each one by its `AWTComponentName`; without it, by `JavaFullClassName`, `AWTComponentAccessibleName` and `AWTComponentIndex`. Its name there is that of its class without the `J`: `Button`, `RootPane`. *Studio does the same, with the position only when there is another one with that text.*
+- A frame and what Windows draws of AWT have `Handle`, `WndClass` and `WndCaption` too.
+- **`Visible`** is false in the page of a tab that is not seen, and true in what is inside of it.
+- **What each one has:** `wText`, `SetText` and `wSelection…` in a text; `wItemCount`, `wItemList`, with `|` between them, `wSelectedItem` and `ClickItem` in a list and a box; `wState` in a `JCheckBox` and a `JToggleButton`, but `wChecked` in a `JRadioButton`; `wPosition`, `wMin` and `wMax` in a `JSlider`, `wValue` in a `JSpinner`, `wItems` in a `JTree`. A label has nothing: its text is `AWTComponentAccessibleName`.
+- **Menus:** `SwingMenu` in a `JMenuBar`, and `SwingPopupMenu` in all.
 
 ## WinForms and WPF
 

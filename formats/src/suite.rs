@@ -126,6 +126,7 @@ pub struct TestItem {
     pub enabled: Option<Field>,
     /// What to do when it fails, as a position in the choices of «On error» of its project; 3 is what the project says.
     pub on_error: Option<u32>,
+    pub description: String,
     pub parameters: Vec<Field>,
     pub children: Vec<TestItem>,
 }
@@ -410,6 +411,7 @@ fn test_items(parent: Node, offset: usize) -> Vec<TestItem> {
             label: Field::attribute(n, offset, "name", "name", Format::Text),
             enabled: Field::attribute(n, offset, "enabled", "enabled", Format::Bool),
             on_error: n.attribute("stopOnError").and_then(|v| v.parse().ok()).filter(|v| *v < 3),
+            description: n.attribute("description").unwrap_or("").into(),
             parameters: parameters.filter_map(|p| Field::planned(p, offset)).collect(),
             children: test_items(n, offset),
         }

@@ -95,6 +95,26 @@ pub fn of(programs: &[PathBuf], before: &[Vec<Process>]) -> Vec<Vec<Process>> {
     }).collect()
 }
 
+/// One of a list of all that are open: only what is seen at once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    pub id: u32,
+    pub name: String,
+    /// That of its biggest window.
+    pub title: String,
+    /// It has some window in view.
+    pub seen: bool,
+}
+
+/// All those of the session of the user, by their name, those with a window first.
+pub fn list() -> Vec<Listed> {
+    let (seen, mut windows) = (with_windows(), windows_of_all());
+    windows.sort_by_key(|w| std::cmp::Reverse(w.area));
+    let mut out: Vec<Listed> = all().into_iter().map(|(id, name, _)| Listed { id, name, title: windows.iter().find(|w| w.process == id).map(|w| w.title.clone()).unwrap_or_default(), seen: seen.contains(&id) }).collect();
+    out.sort_by_key(|p| (!p.seen, p.name.to_lowercase(), p.id));
+    out
+}
+
 /// One that is open, by its number.
 pub fn by_id(id: u32) -> Option<Process> {
     let (id, name, threads) = all().into_iter().find(|p| p.0 == id)?;
@@ -324,6 +344,15 @@ fn windows_of_all() -> Vec<Window> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_of_them_are_listed() {
+        let own = std::process::id();
+        let all = list();
+        assert_eq!(all.iter().filter(|p| p.id == own).count(), 1);
+        // Those that show something, before.
+        assert!(all.windows(2).all(|p| p[0].seen || !p[1].seen));
+    }
 
     #[test]
     fn a_program_that_is_open_is_found() {

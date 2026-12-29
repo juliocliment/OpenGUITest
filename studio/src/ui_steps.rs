@@ -91,6 +91,7 @@ pub(super) fn kind_look(id: &str) -> (&'static str, Color32) {
         "close-process" => (icon::STOP, color(Category::Action)),
         "run-app" => (icon::PLAY, color(Category::Action)),
         "test" => (icon::TEST, color(Category::Call)),
+        "run-tags" => (icon::TEST, color(Category::Call)),
         "routine" | "code" => (icon::CODE, color(Category::Call)),
         "check-property" | "compare" => (icon::DONE, color(Category::Check)),
         "check-table" => (icon::TABLE, color(Category::Check)),

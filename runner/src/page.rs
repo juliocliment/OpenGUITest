@@ -5,7 +5,7 @@
 //! follows what is in a file apart, and for the same reason nothing has a style of its own.
 
 use crate::dates;
-use crate::report::{Entry, Level, Link, TestResult, address, esc, steps};
+use crate::report::{Entry, Level, Link, Look, TestResult, address, esc, steps};
 use std::fmt::Write;
 
 const STYLE: &str = include_str!("report.css");
@@ -185,6 +185,29 @@ pub fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, a
     out + "</div></div></body></html>\n"
 }
 
+/// The colours and the letters that a script has given to a message.
+fn look(l: &Look) -> String {
+    let colour = |c: i64| format!("#{:02x}{:02x}{:02x}", c & 0xff, c >> 8 & 0xff, c >> 16 & 0xff);
+    let lines: Vec<&str> = [(4, "underline"), (8, "line-through")].iter().filter(|s| l.style & s.0 != 0).map(|s| s.1).collect();
+    let all: Vec<String> = [
+        l.back.map(|c| format!("background:{}", colour(c))), l.font.map(|c| format!("color:{}", colour(c))),
+        (l.style & 1 != 0).then(|| "font-weight:bold".into()), (l.style & 2 != 0).then(|| "font-style:italic".into()), (!lines.is_empty()).then(|| format!("text-decoration:{}", lines.join(" "))),
+    ].into_iter().flatten().collect();
+    if all.is_empty() { String::new() } else { format!(" style=\"{}\"", all.join(";")) }
+}
+
+/// Nothing for the usual one.
+fn priority(n: i64) -> String {
+    let (name, mark) = match n {
+        300 => return String::new(),
+        ..=100 => ("Lowest", "▼▼"),
+        101..300 => ("Lower", "▼"),
+        301..500 => ("Higher", "▲"),
+        _ => ("Highest", "▲▲"),
+    };
+    format!("<span class=\"p\" title=\"Priority: {name}\">{mark}</span>")
+}
+
 fn rows(r: &TestResult, out: &mut String) {
     // The folders that are open, by how deep they are.
     let mut open: Vec<usize> = Vec::new();
@@ -194,9 +217,9 @@ fn rows(r: &TestResult, out: &mut String) {
             open.pop();
             *out += "</div></details>";
         }
-        let line = |mark: &str| format!("<div class=\"r {:?} {mark}\"><span class=\"m\">{}<span>{}{}</span></span><span class=\"t\">{}</span><span class=\"t\">{:.2}</span></div>", e.level, icon(match e.level {
+        let line = |mark: &str| format!("<div class=\"r {:?} {mark}\"><span class=\"m\">{}<span{}>{}{}</span>{}</span><span class=\"t\">{}</span><span class=\"t\">{:.2}</span></div>", e.level, icon(match e.level {
             Level::Error => "bad", Level::Warning => "warned", Level::Checkpoint => "good", Level::Event => "event", Level::Folder => "folder", _ => "message",
-        }), esc(&e.text), if e.picture.is_some() { format!(" {}", icon("picture")) } else { String::new() }, dates::format(r.begun + e.at / 86400.0, "%H:%M:%S"), (e.at - last).max(0.0));
+        }), look(&e.look), esc(&e.text), if e.picture.is_some() { format!(" {}", icon("picture")) } else { String::new() }, priority(e.look.priority), dates::format(r.begun + e.at / 86400.0, "%H:%M:%S"), (e.at - last).max(0.0));
         let inside = r.entries.get(i + 1).is_some_and(|n| n.depth > e.depth);
         let more = more(e, &mut seen);
         if inside {
@@ -247,7 +270,7 @@ mod tests {
     use super::*;
 
     fn entry(level: Level, text: &str, depth: usize, at: f64) -> Entry {
-        Entry { level, text: text.into(), said: None, detail: String::new(), depth, at, steps: vec![], picture: None, mark: None, table: None, link: None }
+        Entry { level, text: text.into(), said: None, detail: String::new(), depth, at, steps: vec![], picture: None, mark: None, table: None, link: None, id: 0, look: Default::default(), drawn: false }
     }
 
     #[test]

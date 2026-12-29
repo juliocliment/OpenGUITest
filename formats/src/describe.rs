@@ -28,7 +28,7 @@ pub fn category(kind: &Kind) -> Category {
     match kind {
         Kind::Action { .. } | Kind::Menu | Kind::RunApp(_) | Kind::Process { .. } | Kind::FindObject { .. } => Category::Action,
         Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) | Kind::CompareFiles | Kind::ComparePictures | Kind::CounterCheck => Category::Check,
-        Kind::Script { .. } | Kind::Keyword(_) | Kind::Code => Category::Call,
+        Kind::Script { .. } | Kind::Keyword(_) | Kind::Tagged(_) | Kind::Code => Category::Call,
         Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::DataLoop(_) | Kind::Label(_) | Kind::GoTo(_) | Kind::GroupTime | Kind::Stop | Kind::Return | Kind::Try | Kind::Catch | Kind::Finally => Category::Flow,
         Kind::Comment | Kind::Group | Kind::Message(_) | Kind::PushFolder | Kind::PopFolder | Kind::Screenshot | Kind::LogAttributes | Kind::PushIndicator | Kind::PopIndicator | Kind::Unknown(_) => Category::Note,
         Kind::SetVariable(_) | Kind::Delay | Kind::Load | Kind::PdfText | Kind::Save | Kind::Request | Kind::CounterStart | Kind::CounterValue | Kind::ExcelRead | Kind::ExcelWrite | Kind::ExcelRow => Category::Data,
@@ -404,6 +404,11 @@ pub fn step(s: &Step) -> Vec<Part> {
         Kind::Menu => vec![text(t!("Choose ")), arguments(s).first().map_or_else(|| text("…"), |f| value(f)), text(t!(" in the popup menu of ")), object(s)],
         Kind::Script { unit, routine } => call(vec![text(t!("Run ")), Part::Code(format!("{unit}.{routine}"))]),
         Kind::Keyword(test) => call(vec![text(t!("Do the test ")), Part::Code(test.clone())]),
+        Kind::Tagged(tag) => {
+            let mut out = vec![text(t!("Do the tests with the tags "))];
+            if tag.is_empty() { out.extend(coded_field(s, "Expression")) } else { out.push(Part::Code(tag.clone())) }
+            out
+        }
         Kind::If | Kind::While => {
             let mut out = vec![text(if s.kind == Kind::If { "If " } else { "While " })];
             match &s.cond {
@@ -569,6 +574,7 @@ pub fn columns(s: &Step) -> Columns {
         Kind::Menu => of(vec![object(s)], "PopupMenu", values()),
         Kind::Script { unit, routine } => of(name(&format!("{unit}.{routine}")), "Run Script Routine", values()),
         Kind::Keyword(test) => of(name(test), "Run Keyword Test", values()),
+        Kind::Tagged(tag) => of(name(if tag.is_empty() { "[Tag Expression]" } else { tag }), "Run Test", values()),
         Kind::If | Kind::While => {
             let said = s.cond.as_ref().map_or_else(|| word("…"), |c| condition(s, c, false));
             of(word(if s.kind == Kind::If { "If" } else { "While" }), "", said)

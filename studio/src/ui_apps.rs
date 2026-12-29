@@ -132,11 +132,12 @@ impl Studio {
 
     /// The programs at the left and, at the right, the values of the chosen one.
     pub(super) fn apps_view(&mut self, ui: &mut Ui, p: usize, e: usize) {
-        let Some(extra) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)?.extras.get(e)) else { return };
+        let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
+        let Some(extra) = project.extras.get(e) else { return };
         let file = extra.path.clone();
         let programs: Vec<(String, String, PathBuf)> = extra.entries.iter().map(|x| {
             let path = x.whole.as_ref().map(|w| w.value.clone()).unwrap_or_default();
-            (x.name.clone(), path, apps::located(&file, &x.fields[apps::FOLDER].value, &x.fields[apps::PROGRAM].value, None))
+            (x.name.clone(), path, apps::located(&file, project.path.parent(), &x.fields[apps::FOLDER].value, &x.fields[apps::PROGRAM].value, None))
         }).collect();
         let locked = self.session.locked(&file);
         let modified = self.session.is_modified(&file);

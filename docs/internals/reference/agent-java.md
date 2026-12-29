@@ -1,12 +1,12 @@
 # Reference: agent-java
 
-`agent.jar`: what is loaded in the programs with JavaFX. All of it is in a class, that offers nothing to the others: here is what it has inside, by its parts.
+`agent.jar`: what is loaded in the programs of Java. `Agent` has all of JavaFX and what is common, and `Swing`, the rest: here is what each one has inside, by its parts.
 
 Made from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand.
 
 ## Agent.java
 
-What the runner loads inside of a program with JavaFX, to see its controls and use them. It connects to the pipe that it is given, answers what comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves. It is compiled for Java 8 and only names the classes of JavaFX by reflection: from Java 11 they are not in Java itself.
+What the runner loads inside of a program with JavaFX, to see its controls and use them. It connects to the pipe that it is given, answers what comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves. Those of Swing and AWT are in `Swing`. It is compiled for Java 8 and only names the classes of JavaFX by reflection: from Java 11 they are not in Java itself.
 
 - `void agentmain(String pipe, Instrumentation i)`
 - `void serve(String pipe)`
@@ -16,8 +16,11 @@ What the runner loads inside of a program with JavaFX, to see its controls and u
 **In the thread of JavaFX**
 
 - `List<?> attend(List<?> request) throws Exception`
+- `boolean loaded(String name)`
 - `boolean opened() throws Exception`: Looks for JavaFX among what the program has loaded: asking for it by its name would start what it does not use.
+- `void open(Class<?> of, String... names) throws Exception`: From Java 9, what says the window of Windows of each control is closed to others: these packages of the module of a class are opened to this one.
 - `Object answer(List<?> q) throws Exception`
+- `Object common(String what, Object o, List<?> q) throws Exception`: What is asked in the same way to any object.
 
 **The objects, by their number**
 
@@ -97,3 +100,55 @@ What the runner loads inside of a program with JavaFX, to see its controls and u
 
 - `Object read(ByteBuffer b)`
 - `class Writer`
+
+## Swing.java
+
+- `Object answer(List<?> q) throws Exception`
+- `void later(Runnable r)`
+
+**The tree**
+
+- `List<Object> all(Component from)`: As that of JavaFX: here all that there is in a window is a component.
+- `void put(Component c, int parent, Map<String, Integer> count, List<Object> out)`
+- `List<Object> look() throws Exception`
+- `Object focused()`
+- `String name(Component c)`
+- `boolean own(Component c)`
+- `String said(Component c)`: What it says of itself to who cannot see it: its text or its title.
+- `boolean heavy(Component c)`: Whether Windows draws it: a button or a list of AWT.
+- `List<?> describe(Component c) throws Exception`
+- `boolean blocked(Window w)`: Whether a window waits for another one that is open.
+- `long handle(Component c) throws Exception`
+
+**The mouse and the keyboard**
+
+- `Object mouse(Component c, List<?> q)`: Goes in by the window, that finds which control is there, as what comes from Windows.
+- `Object press(Component c, boolean right)`: The buttons of AWT look at where the real mouse is before they act: here they are told that they were pressed, as they do themselves afterwards.
+- `int held(int keys)`
+- `void send(Component w, int what, int keys, int x, int y, int times, boolean menu, int button)`
+- `Object key(Component c, int code, String text, int given)`: A key for who has the focus in the window of a control, although another program has that of Windows: `text` is what it writes, if it does.
+
+**What each kind of control has**
+
+- `String string(Object o)`
+- `String text(Component c)`
+- `Object write(Component c, String text)`
+- `Long state(Component c)`
+- `List<Object> items(Component c)`
+- `String drawn(ListCellRenderer r, JList l, Object item, int i)`: What is seen of an item: who draws it may write something else.
+- `String shown(JTree t, Object node)`
+- `Long chosen(Component c)`
+- `Object item(Component c)`
+- `Object select(Component c, int i)`
+- `Object cell(Component c, int row, int column)`: Where an item or a cell is in its control, once it is brought into view: left, top, width and height.
+- `Object row(Component c, List<?> path, Boolean open)`
+- `List<?> table(Component c)`
+
+**The menus**
+
+- `Object menu(Component c, boolean bar)`
+- `Object menuOf(Component c)`: For the recording: of whom is the menu of an entry that is seen, whether it is a bar, how it is reached and whether it unfolds more.
+- `List<Component> entries(Component menu)`
+- `String caption(Component c)`
+- `List<Object> menuItems(Component menu)`
+- `Object menuClick(Component menu, List<?> path, Object state) throws Exception`

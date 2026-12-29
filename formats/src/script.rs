@@ -207,6 +207,8 @@ const KNOWN: &str = "exceptionmessage delay mkset inttostr vartostr floattostr d
     vararraycreate vararrayhighbound vararraylowbound vararrayof stringreplace result varnull varempty varinteger varsingle vardouble vardate \
     varolestr varboolean varvariant cmpequal cmpnotequal cmpgreater cmpless cmpgreaterorequal cmplessorequal cmpcontains cmpnotcontains \
     cmpmatches cmpnotmatches cmpstartswith cmpendswith sknoshift skshift skctrl skalt cbunchecked cbchecked cbgrayed adcmdtext \
+    claqua clblack clblue cldkgray clfuchsia clgray clgreen cllime clltgray clmaroon clnavy clolive clpurple clred clsilver clteal clwhite clyellow \
+    lescurrentproject lescurrenttestitem lesfull lshtml lsjunit lsmht lspackedhtml lsxml lszip \
     pmlowest pmlower pmnormal pmhigher pmhighest vk_return vk_tab vk_escape mbyes mbno mbok mbcancel mtconfirmation mtinformation mtwarning mterror \
     aliases sys log aqstring aqconvert aqdatetime aqfile aqfilesystem aqobject aqperformance aqenvironment aqhttp aqutils ado bdeado win32api options \
     runner project projectsuite keywordtests testedapps namemapping regions tables files ddt javaclasses pdf dll storages xml dbtables indicator \

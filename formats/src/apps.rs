@@ -160,9 +160,27 @@ pub fn placed(list: &Path, folder: &str, root: Root) -> String {
     crate::suite::resolve(list, &whole).display().to_string()
 }
 
-/// The program that a folder and a file name mean, in the list of a file.
-pub fn located(list: &Path, folder: &str, program: &str, root: Root) -> PathBuf {
-    Path::new(&placed(list, folder, root)).join(expanded(program, root))
+/// The program that a folder and a file name mean, in the list of a file. As TestComplete does, one that is not there is looked for from the folder of
+/// the project, `home`.
+pub fn located(list: &Path, home: Option<&Path>, folder: &str, program: &str, root: Root) -> PathBuf {
+    let program = expanded(program, root);
+    let first = Path::new(&placed(list, folder, root)).join(&program);
+    let second = home.map(|h| Path::new(&placed(&h.join("x"), folder, root)).join(&program));
+    match second {
+        Some(s) if s != first && !first.is_file() && s.is_file() => s,
+        _ => first,
+    }
+}
+
+/// The same as `written`, but from the list when the program is in the folder of the project: it can be taken to another place.
+pub fn written_near(list: &Path, home: &Path, program: &Path, root: Root) -> (String, String) {
+    let (file, folder) = written(program, root);
+    let inside = |p: &Path| p.ancestors().skip(1).any(|a| a.as_os_str().eq_ignore_ascii_case(home.as_os_str()));
+    if folder.starts_with('%') || !inside(program) {
+        return (file, folder);
+    }
+    let way = crate::lists::relative(list, program.parent().unwrap_or(home));
+    (file, format!("{}\\", if way.is_empty() { "." } else { &way }))
 }
 
 #[cfg(test)]
@@ -176,10 +194,23 @@ mod tests {
         assert_eq!(written(Path::new(r"D:\Repository\a.bat"), Some(root)).1, r"D:\Repository\");
         assert_eq!(written(Path::new(r"C:\a.bat"), None), ("a.bat".into(), r"C:\".into()));
         let list = Path::new(r"C:\p\TestedApps\TestedApps.tcTAs");
-        assert_eq!(located(list, r"%home%\App\", "App.exe", Some(root)), Path::new(r"D:\Repo\App\App.exe"));
-        assert_eq!(located(list, r"..\..\bin\", "App.exe", None), Path::new(r"C:\bin\App.exe"));
+        assert_eq!(located(list, None, r"%home%\App\", "App.exe", Some(root)), Path::new(r"D:\Repo\App\App.exe"));
+        assert_eq!(located(list, None, r"..\..\bin\", "App.exe", None), Path::new(r"C:\bin\App.exe"));
         // Windows looks for it.
-        assert_eq!(located(list, "", "notepad.exe", None), Path::new("notepad.exe"));
+        assert_eq!(located(list, None, "", "notepad.exe", None), Path::new("notepad.exe"));
+        // Inside of the project, from the list; what is not there is looked for from the project.
+        assert_eq!(written_near(list, Path::new(r"C:\P"), Path::new(r"C:\p\Bin\a.exe"), None), ("a.exe".into(), r"..\Bin\".into()));
+        assert_eq!(written_near(list, Path::new(r"C:\p"), Path::new(r"C:\other\a.exe"), None).1, r"C:\other\");
+        assert_eq!(written_near(list, Path::new(r"C:\p"), Path::new(r"C:\p\TestedApps\a.exe"), None).1, r".\");
+        let home = std::env::temp_dir().join(format!("openguitest-apps-{}", std::process::id()));
+        std::fs::create_dir_all(home.join("Bin")).unwrap();
+        std::fs::write(home.join("Bin/a.exe"), "").unwrap();
+        let list = home.join("TestedApps").join("TestedApps.tcTAs");
+        for folder in [r"..\Bin\", r"Bin\"] {
+            assert!(located(&list, Some(&home), folder, "a.exe", None).is_file(), "{folder}");
+        }
+        assert_eq!(located(&list, Some(&home), r"Bin\", "none.exe", None), home.join(r"TestedApps\Bin\none.exe"));
+        std::fs::remove_dir_all(home).unwrap();
         assert_eq!(expanded("100% %NoSuchThing% x", None), "100% %NoSuchThing% x");
         let used = used_variable(["C:\\a", "%NoSuchThing%\\a", "%SystemRoot%\\b"].into_iter()).unwrap();
         assert_eq!((used.0.as_str(), used.1.is_dir()), ("SystemRoot", true));

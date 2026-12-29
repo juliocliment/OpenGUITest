@@ -226,7 +226,9 @@ their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with 
   first one is added with the **+** of the project, in **Region**.
 - **Files (`Files`):** those that others are compared with, in the step "File Checkpoint" or with `Files.X.Check`. They are added, by copying them next to the others, named, also in the steps, and removed from the list when nobody uses them; the
   file stays. The **+** of the project adds them too, in **File**.
-- Each one is also in the tree, below `Files`, `Regions` or `XML`, inside of `Stores`, and leads to its own.
+- Each one is also in the tree, below `Files`, `Regions` or `XML`, inside of `Stores`, and leads to its own, with what it has inside. **All of them** goes back to the list.
+- **What is inside:** an XML is seen as a tree, with its elements, attributes, texts and comments, or as a text; the sheets of an Excel and a CSV, as tables; and pictures and texts, as they are. A node of the tree is chosen to change its name or
+  its value, to add others inside, before or after it, or to remove it. The texts are written in their box. It can all be undone, and is saved with the rest.
 - **Text of a PDF:** the step "PDF Checkpoint" asks for a PDF whose text is right, and leaves it in `Files`, without the PDF; also **Add the text of a PDF…**. There, each part of the text has a box: without its mark it may be another one, as a date or a number. What is compared is each text and its place.
 - **XML documents (`XML`):** the same, for the step "XML Checkpoint" or `XML.X.Check`. Each one says how it is compared: in any order, without attributes, without prefixes… They cannot be given another name.
 - **Changes from outside:** if another program changes a file of the suite, such as TestComplete or Git, it is read again in a few seconds and it is said at the bottom. If it has unsaved changes in Studio, it asks first: read it again, and
@@ -258,6 +260,10 @@ programs of the suite that are open and can be read, each one in a branch; it sa
 
 At the top, one view is changed for the other without losing the chosen object. The map is also opened from the tree, and the inspector, with the button at the top. The steps added from them go to the test that was being seen before; its name
 is next to the button and leads to it.
+
+**All the programs**, at the top of the inspector, adds those that are open in the computer, as the Object Browser of TestComplete; with **Without windows**, also those that show nothing. Nothing is done to a program until it is unfolded: then its windows and its controls
+are read, as those of the tested one. Choosing it says what is known of its process, and there it is brought to the front, added to `TestedApps` or ended. **Map what it has inside…**, in a control with others inside, asks which ones go to the name mapping. The other button
+of the mouse, on a row, has the same and copies its names.
 
 - **Name mapping**: the objects that the tests know, how each one is recognised and in which steps it is used. It does not need the application. **View**, next to the object of a step, leads directly to its own.
 - **Open application**: the controls on the screen with their properties, values and methods. To choose one, drag the target to it and release, or press **Point**, move the mouse over it and press `Ctrl`:

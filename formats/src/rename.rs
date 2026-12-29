@@ -85,9 +85,9 @@ pub fn suite_variable_in_code(code: &str, old: &str, new: &str) -> Option<String
     variable_of("ProjectSuite", code, old, new)
 }
 
-/// The variables of the suite that a code takes for granted, with their places, and those that it makes.
-pub fn suite_variables_of(code: &str) -> (Vec<(usize, String)>, Vec<String>) {
-    let (made, used): (Vec<Said>, Vec<Said>) = suite_like("ProjectSuite", code).into_iter().partition(|s| s.by.as_deref() == Some("addvariable"));
+/// The variables of the suite, or of the project, that a code takes for granted, with their places, and those that it makes.
+pub fn variables_of(suite: bool, code: &str) -> (Vec<(usize, String)>, Vec<String>) {
+    let (made, used): (Vec<Said>, Vec<Said>) = suite_like(if suite { "ProjectSuite" } else { "Project" }, code).into_iter().partition(|s| s.by.as_deref() == Some("addvariable"));
     // Asking whether it exists says that it may not.
     (used.into_iter().filter(|s| s.by.as_deref() != Some("variableexists")).map(|s| (s.at.start, s.name)).collect(), made.into_iter().map(|s| s.name).collect())
 }
@@ -203,8 +203,9 @@ mod tests {
         assert_eq!(suite("x := ProjectSuite.Variables.old + 1; ProjectSuite.Variables.VariableByName('Old') := 'Old'").unwrap(), "x := ProjectSuite.Variables.New + 1; ProjectSuite.Variables.VariableByName('New') := 'Old'");
         assert!(["Project.Variables.Old", "ProjectSuite.Variables.Older // ProjectSuite.Variables.Old", "ProjectSuite.Variables", "x.ProjectSuite.Variables.Old", "ProjectSuite.Variables.VariableByName('Old' + x)"].iter().all(|c| suite(c).is_none()));
         assert_eq!(variable_in_code("Project.Variables.VariableByName('old')", "Old", "New").unwrap(), "Project.Variables.VariableByName('New')");
-        let (used, made) = suite_variables_of("ProjectSuite.Variables.A; ProjectSuite.Variables.AddVariable('B', 'String'); ProjectSuite.Variables.VariableExists('C'); ProjectSuite.Variables.RemoveVariable('D')");
+        let (used, made) = variables_of(true, "ProjectSuite.Variables.A; ProjectSuite.Variables.AddVariable('B', 'String'); ProjectSuite.Variables.VariableExists('C'); ProjectSuite.Variables.RemoveVariable('D')");
         assert_eq!((used.iter().map(|u| u.1.as_str()).collect::<Vec<_>>(), made), (vec!["A", "D"], vec!["B".to_string()]));
+        assert_eq!(variables_of(false, "x = Project.Variables.A + ProjectSuite.Variables.B").0, [(22, "A".to_string())]);
         assert_eq!(in_code("Tables.Old.Check() + Files.Old", ListKind::Tables, "Old", "New").unwrap(), "Tables.New.Check() + Files.Old");
     }
 }

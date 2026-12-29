@@ -71,14 +71,14 @@ impl Studio {
     }
 
     /// `Sys.Process('App').VCLObject('Form').VCLObject('Button')`, when all of them have a name.
-    fn full_name(&self, object: u64) -> Option<String> {
+    pub(super) fn full_name(&self, object: u64) -> Option<String> {
         let f = find(&self.inspecting.tree, object)?;
         let program = self.program_at(object).or(self.tested_program())?;
         let program = program.strip_suffix(".exe").unwrap_or(&program);
         let outside = f.control.mapped.is_some();
         let own = |n: &str, class: &str| mapping::Control { class: class.into(), name: n.into() };
         let one = |(n, class): (&&str, &&str)| if let Some(net) = own(n, class).in_net() { Some(format!(".{net}")) } else { match own(n, class).plain_class().strip_prefix("Window:") {
-            None if class.starts_with("JavaFX:") => own(n, class).in_javafx().map(|j| format!(".{j}")),
+            None if own(n, class).in_java().is_some() => own(n, class).in_java().map(|j| format!(".{j}")),
             Some(class) => Some(format!(".Window('{class}', '{n}')")),
             // Those without a name are left out of what is written, except in Delphi, where there would be no way to get to it.
             None if n.is_empty() => outside.then(String::new),
@@ -111,7 +111,7 @@ impl Studio {
                 // The nearest class first, as they come.
                 (true, MemberKind::Method) if all => tf!("Methods of {}", m.class),
                 (false, _) if added && m.is_added_value() => t!("Values for the tests").into(),
-                (false, MemberKind::Property) if all || BASIC.contains(&m.name.as_str()) => t!("Properties").into(),
+                (false, MemberKind::Property) if all || BASIC.iter().any(|b| b.eq_ignore_ascii_case(&m.name)) => t!("Properties").into(),
                 (false, MemberKind::Field) if all => t!("Fields").into(),
                 (false, MemberKind::Indexed) if all => t!("Properties with an index").into(),
                 _ => continue,

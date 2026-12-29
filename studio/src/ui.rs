@@ -75,6 +75,8 @@ mod data_ui;
 mod guide_ui;
 #[path = "ui_run.rs"]
 mod run_ui;
+#[path = "ui_document.rs"]
+mod document_ui;
 #[path = "ui_script.rs"]
 mod script_ui;
 #[path = "ui_search.rs"]
@@ -422,7 +424,7 @@ fn step_icon(kind: &Kind) -> &'static str {
         }
         Kind::Menu => icon::LIST,
         Kind::Script { .. } | Kind::Code => icon::CODE,
-        Kind::Keyword(_) => icon::TEST,
+        Kind::Keyword(_) | Kind::Tagged(_) => icon::TEST,
         Kind::If | Kind::IfObject(_) | Kind::Else => icon::QUESTION,
         Kind::While | Kind::For | Kind::DataLoop(_) => icon::REPEAT,
         Kind::Label(_) => icon::TAG,
@@ -1186,6 +1188,7 @@ impl Studio {
         self.remove_window(&ctx);
         self.erase_window(&ctx);
         self.clean_window(&ctx);
+        self.children_window(&ctx);
         // At the end, when the box that had the focus has already given its value.
         if std::mem::take(&mut self.save) {
             self.save_all(None);
@@ -2682,11 +2685,15 @@ impl Studio {
                     }
                 }
             }
-            "files" | "xml" => {
-                let kind = if name == "xml" { suite::ExtraKind::Xml } else { suite::ExtraKind::Files };
+            // With a number, that one with what it has: `xml 0`.
+            _ if name.starts_with("files") || name.starts_with("xml") => {
+                let kind = if name.starts_with("xml") { suite::ExtraKind::Xml } else { suite::ExtraKind::Files };
                 let found = self.projects().iter().enumerate().find_map(|(p, x)| Some((p, x.extras.iter().position(|e| e.kind == kind)?)));
                 if let Some((p, e)) = found {
                     self.choose(Chosen::Extra(p, e));
+                    if let Some(i) = name.split(' ').nth(1).and_then(|n| n.parse().ok()) {
+                        self.see_stored(p, e, i);
+                    }
                 }
             }
             "table" => self.change_list(&Node::Project(0), lists_ui::Change::NewPart(ListKind::Tables)),

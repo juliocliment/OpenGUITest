@@ -185,6 +185,11 @@ pub(super) fn close_menu(rt: &Runtime) {
     }
 }
 
+/// `[2]`: the item of a menu by its position, from 0, that is how one without a text is chosen.
+pub(super) fn menu_position(step: &str) -> Option<usize> {
+    step.trim().strip_prefix('[')?.strip_suffix(']')?.parse().ok()
+}
+
 /// The menu that a window has under its title, when it is of Windows.
 pub(super) struct Bar(pub isize);
 
@@ -200,7 +205,8 @@ impl Bar {
                 String::from_utf16_lossy(&text[..n]).split('\t').next().unwrap_or("").replace('&', "")
             }).collect::<Vec<_>>();
             // Some programs put the state of their entries when their menu opens.
-            let i = texts(menu).iter().position(|t| t.trim() == step.trim() || matches_pattern(step, t)).ok_or_else(|| Flow::Error(format!("the menu has no '{step}' (in '{path}')")))? as i32;
+            let texts = texts(menu);
+            let i = texts.iter().position(|t| t.trim() == step.trim() || matches_pattern(step, t)).or_else(|| menu_position(step).filter(|i| *i < texts.len())).ok_or_else(|| Flow::Error(format!("the menu has no '{step}' (in '{path}')")))? as i32;
             let inside = unsafe { GetSubMenu(menu, i) };
             if n + 1 < steps.len() {
                 if inside.is_invalid() {

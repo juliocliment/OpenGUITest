@@ -154,6 +154,7 @@ fn check(rt: &Runtime, name: &str, path: &str) -> Res<Value> {
     let found = workbook::differences(&read(stored)?, &read(&host::readable(rt, path))?);
     if found.is_empty() {
         rt.log.as_testcomplete(|| Some(format!("Excel checkpoint \"{name}\" passed.")));
+        rt.log.highest();
         rt.note(Level::Checkpoint, format!("Excel {name}: right"), "");
         return Ok(Value::Bool(true));
     }

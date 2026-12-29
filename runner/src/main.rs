@@ -6,6 +6,7 @@ mod api;
 mod app;
 mod aq;
 mod chakra;
+mod clipboard;
 mod check;
 mod com;
 mod compat;
@@ -25,11 +26,13 @@ mod java;
 mod jvm;
 mod keyword;
 mod limit;
+mod listed;
 mod overlay;
 mod machine;
 mod page;
 mod pictures;
 mod pdf;
+mod plan;
 mod process;
 mod python;
 mod project;
@@ -49,6 +52,7 @@ mod said;
 mod turn;
 mod uia;
 mod value;
+mod wmi;
 
 use openguitest_formats::syntax;
 use project::{Project, SuiteItem, Target, load_suite};
@@ -289,6 +293,11 @@ fn options(args: &[String]) -> Result<Options, String> {
                 None => suite_around(f, &std::env::current_dir().map_err(|e| e.to_string())?)?,
             };
         }
+    }
+    // The current folder is going to be that of each project.
+    let here = o.files.iter_mut().chain(&mut o.export).chain(&mut o.summary).chain(o.results.iter_mut()).chain(o.work.iter_mut());
+    for f in here {
+        *f = std::path::absolute(&f).map_err(|e| format!("{}: {e}", f.display()))?;
     }
     Ok(o)
 }
@@ -542,6 +551,7 @@ fn attached(pid: Option<&String>, project: Project, quiet: bool) -> Result<Runti
     let settings = settings::Settings::load()?;
     let pid = pid.ok_or("the process number of the application is missing")?.parse().map_err(|_| "invalid process number")?;
     let agent = agent::Agent::attach(pid)?;
+    let _ = std::env::set_current_dir(&project.dir);
     let config = Config { auto_wait: Cell::new(Duration::from_secs(5)), playback: None, settings };
     let rt = Runtime::new(project, config, Log::new(quiet));
     *rt.agent.borrow_mut() = Some(agent);
@@ -756,6 +766,8 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
         let name = project.name.clone();
         let wait = o.wait.or(project.wait).unwrap_or(settings.wait);
         let config = Config { auto_wait: Cell::new(wait), playback, settings: settings.clone() };
+        // As in TestComplete, what a script or a step says without its drive begins there.
+        let _ = std::env::set_current_dir(&project.dir);
         let mut rt = Runtime::new(project, config, log);
         rt.suite = shared[&of].clone();
         o.variables.iter().try_for_each(|(n, v)| project::put_variable(&mut rt.variables.borrow_mut(), n, v))?;
@@ -801,7 +813,8 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             let on_error = settings.on_error.or(playback.map(|p| item.on_error.unwrap_or(p.on_error))).unwrap_or_default();
             // In TestComplete, what stops the project stops the test too.
             rt.log.stops.set(matches!(on_error, settings::OnError::Test | settings::OnError::Suite) || on_error == settings::OnError::Project && settings.on_error.is_none() && follow);
-            for _ in 0..item.count.max(1) {
+            for time in 1..=item.count.max(1) {
+                *rt.now.borrow_mut() = plan::place(&rt.project.items, item).map(|path| plan::Now { path, time: time.into() });
                 println!("\n── {name} · {test}");
                 // Saved test by test: a run that is cut keeps what it did.
                 let _ = rt.log.save(results, &suite);

@@ -97,6 +97,8 @@ pub enum Kind {
     Plain(keyword::Kind, Vec<Named>),
     GroupTime(Vec<Named>),
     Message(u8, Vec<Named>),
+    /// What has a tag, or fits an expression.
+    Tagged(String, Vec<Named>),
     PushFolder(Vec<Named>),
     PopFolder,
     Delay(Vec<Named>),
@@ -108,7 +110,8 @@ pub enum Kind {
     /// What is looked for inside an object, by the values of its properties, and what is done with it.
     FindObject { object: Rc<Expr>, wanted: Vec<(String, String)>, action: String, args: Vec<Named> },
     Screenshot(Vec<Named>),
-    LogAttributes,
+    /// Its values, by the names of the properties of `LogAttributes`.
+    LogAttributes(Vec<(String, Value)>),
     Try,
     /// What it leaves as the last result: 0, a code; 1, what has happened, and 2, both.
     Catch(u8),
@@ -145,6 +148,7 @@ pub struct TestItem {
     pub timeout: u64,
     /// Its own «On error», when it is not that of the project.
     pub on_error: Option<OnError>,
+    pub description: String,
     pub moniker: String,
     /// Values, or variables of the project or of the suite.
     pub params: Vec<(String, Arg)>,
@@ -352,6 +356,7 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::Action { method, .. } => Kind::Action { object: object()?, method: method.clone(), args: args()?, menu: false },
         keyword::Kind::Menu => Kind::Action { object: object()?, method: "Click".into(), args: args()?, menu: true },
         keyword::Kind::Script { unit, routine } => Kind::Script { unit: unit.clone(), routine: routine.clone(), args: args()? },
+        keyword::Kind::Tagged(tag) => Kind::Tagged(tag.clone(), args()?),
         keyword::Kind::Keyword(test) => Kind::Keyword { test: test.clone(), args: args()? },
         keyword::Kind::If => Kind::If(root()?),
         keyword::Kind::While => Kind::While(root()?),
@@ -409,7 +414,12 @@ fn operation(s: &Step) -> P<Op> {
             object: object()?, wanted: s.fields.iter().filter_map(|f| Some((f.name.strip_prefix(keyword::WHERE)?.to_string(), f.value.clone()))).collect(), action: action.clone(), args: args()?,
         },
         keyword::Kind::Screenshot => Kind::Screenshot(args()?),
-        keyword::Kind::LogAttributes => Kind::LogAttributes,
+        keyword::Kind::LogAttributes => Kind::LogAttributes(s.fields.iter().filter_map(|f| match f.name.as_str() {
+            // The colours that it has when nobody touches them are written too.
+            "FontColor" | "BackColor" => f.value.parse().ok().map(|n| (f.name.clone(), Value::Int(n))),
+            "Bold" | "Italic" | "Underline" | "StrikeOut" => Some((f.name.clone(), Value::Bool(f.value.eq_ignore_ascii_case("true")))),
+            _ => None,
+        }).collect()),
         keyword::Kind::Finally => Kind::Finally,
         keyword::Kind::PushIndicator => Kind::Indicator(Some(args()?)),
         keyword::Kind::PopIndicator => Kind::Indicator(None),
@@ -425,14 +435,16 @@ pub struct Suite {
     pub file: Option<PathBuf>,
     /// As the suite declares them.
     pub declared: Vec<(String, Value)>,
+    /// Its projects, also those that do not run.
+    pub plan: Vec<SuiteItem>,
     pub variables: std::cell::RefCell<HashMap<String, Value>>,
 }
 
 impl Suite {
     pub fn load(path: &Path) -> P<Suite> {
-        let list = declared(&suite::variables(&Doc::open(path)?));
+        let list = declared(&suite::variables(&Doc::open(path)?), path);
         let now: HashMap<_, _> = list.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
-        Ok(Suite { file: Some(path.into()), declared: list, variables: now.into() })
+        Ok(Suite { file: Some(path.into()), declared: list, plan: load_suite(path)?, variables: now.into() })
     }
 }
 
@@ -466,11 +478,21 @@ pub fn put_variable(all: &mut HashMap<String, Value>, name: &str, text: &str) ->
     Ok(())
 }
 
-/// Names and initial values.
-fn declared(list: &[Declared]) -> Vec<(String, Value)> {
+/// The file of some data. One that does not say its drive begins in the folder of the file that has the variable, `own`, and not in that of the project.
+fn data(from: &keyword::Data, own: &Path) -> Value {
+    let mut from = from.clone();
+    let file = crate::settings::expanded(&from.file);
+    if !from.file.is_empty() && !file.is_absolute() {
+        from.file = own.with_file_name("").join(file).components().collect::<std::path::PathBuf>().display().to_string();
+    }
+    Value::obj(crate::data::DataVariable::new(from))
+}
+
+/// Names and initial values of those that a file has.
+fn declared(list: &[Declared], own: &Path) -> Vec<(String, Value)> {
     list.iter().map(|d| {
         let name = &d.name.value;
-        (name.clone(), if d.secret { crate::secret::Password::declared(name, d.field.value.clone()) } else if let Some(from) = &d.data { Value::obj(crate::data::DataVariable::new(from.clone())) } else if d.kind == "Table" { Value::obj(crate::data::TableVariable::default()) } else { literal(&d.field) })
+        (name.clone(), if d.secret { crate::secret::Password::declared(name, d.field.value.clone()) } else if let Some(from) = &d.data { data(from, own) } else if d.kind == "Table" { Value::obj(crate::data::TableVariable::default()) } else { literal(&d.field) })
     }).collect()
 }
 
@@ -478,14 +500,22 @@ pub fn load_keyword(name: &str, path: &Path) -> P<KeywordTest> {
     let read = || {
         let t = keyword::KeywordTest::read(&Doc::open(path)?)?;
         let ops = t.steps.iter().map(operation).collect::<P<_>>()?;
-        Ok(KeywordTest { name: name.into(), tags: t.tags, params: declared(&t.parameters), variables: declared(&t.variables), ops })
+        Ok(KeywordTest { name: name.into(), tags: t.tags, params: declared(&t.parameters, path), variables: declared(&t.variables, path), ops })
     };
     read().map_err(|e: String| format!("{}: {e}", path.display()))
 }
 
+/// The folder of a program. Without one, Windows looks for it.
+fn folder_of(list: &Path, project: &Path, folder: &str, program: &str) -> String {
+    if folder.is_empty() {
+        return String::new();
+    }
+    apps::located(list, project.parent(), folder, program, None).parent().map_or(String::new(), |f| f.display().to_string())
+}
+
 fn test_item(i: &suite::TestItem) -> TestItem {
     TestItem {
-        name: i.name.clone(), enabled: i.is_enabled(), group: i.group, count: i.count, case: i.case, timeout: i.timeout, on_error: i.on_error.and_then(on_error), moniker: i.moniker.clone(),
+        name: i.name.clone(), enabled: i.is_enabled(), group: i.group, count: i.count, case: i.case, timeout: i.timeout, on_error: i.on_error.and_then(on_error), description: i.description.clone(), moniker: i.moniker.clone(),
         params: i.parameters.iter().map(|f| (f.name.clone(), arg(f).unwrap_or(Arg::Missing))).collect(), children: i.children.iter().map(test_item).collect(),
     }
 }
@@ -521,10 +551,10 @@ impl Project {
         let read = suite::Project::load(path, true);
         let mut p = Project {
             name: read.name, dir: path.parent().unwrap_or(Path::new("")).into(), items: read.items.iter().map(test_item).collect(),
-            variables: declared(&read.variables), key, wait, playback, problems: read.problems, ..Project::empty()
+            variables: declared(&read.variables, path), key, wait, playback, problems: read.problems, ..Project::empty()
         };
         let loose = |path: String, name: String, moniker: String, tags, needs| Loose {
-            path, tags, needs, item: TestItem { name, enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, moniker, params: vec![], children: vec![] },
+            path, tags, needs, item: TestItem { name, enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, description: String::new(), moniker, params: vec![], children: vec![] },
         };
         p.loose = read.keywords.iter().map(|l| loose(format!("KeywordTests|{}", l.name), l.name.clone(), format!("KDT\\{}", l.key), vec![], None)).collect();
         for l in &read.scripts {
@@ -574,7 +604,7 @@ impl Project {
             for e in extra.entries {
                 let value = |i: usize| e.fields.get(i).map(|f| f.value.clone()).unwrap_or_default();
                 match extra.kind {
-                    ExtraKind::Apps => p.apps.push(TestedApp { name: e.name.clone(), file: value(apps::PROGRAM), folder: apps::placed(&extra.path, &value(apps::FOLDER), None), parameters: value(apps::PARAMETERS), work: apps::placed(&extra.path, &value(apps::WORK_FOLDER), None) }),
+                    ExtraKind::Apps => p.apps.push(TestedApp { name: e.name.clone(), file: value(apps::PROGRAM), folder: folder_of(&extra.path, path, &value(apps::FOLDER), &value(apps::PROGRAM)), parameters: value(apps::PARAMETERS), work: apps::placed(&extra.path, &value(apps::WORK_FOLDER), None) }),
                     ExtraKind::Regions | ExtraKind::Files => p.pictures.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Events => {}
@@ -668,5 +698,22 @@ mod playback_tests {
         let chosen = all.1.chosen();
         assert_eq!((chosen.stop_unexpected, chosen.window_ends_run, chosen.ignore_unexpected, chosen.delay), (false, false, false, all.1.delay), "what to do after an error was chosen");
         assert_eq!([0, 2].map(|n| of(&list(n)).1.on_error), [OnError::Continue, OnError::Test]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As TestComplete: from the folder of the file that has the variable.
+    #[test]
+    fn data_begin_where_their_variable_is() {
+        let from = |file: &str| keyword::Data { file: file.into(), from: keyword::Origin::Unknown, more: vec![] };
+        let said = |file: &str| match data(&from(file), Path::new(r"C:\p\KeywordTests\T.tcKDTest")) {
+            Value::Obj(o) => o.describe(),
+            _ => unreachable!(),
+        };
+        assert!(said(r"..\Data\a.csv").contains(r"C:\p\KeywordTests\..\Data\a.csv") && said("a.csv").contains(r"C:\p\KeywordTests\a.csv") && said(r"D:\a.csv").contains(r"D:\a.csv"));
+        assert_eq!(folder_of(Path::new(r"C:\p\TestedApps\a.tcTAs"), Path::new(r"C:\p\p.mds"), "", "calc.exe"), "");
     }
 }

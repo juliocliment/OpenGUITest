@@ -43,7 +43,7 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `575D0372`, `CAAA7522` | On-Screen Action | `6F20B0D8` | Set Variable Value |
 | `CE294ABA` | Menu Action | `6A1B4CEE` | Delay |
 | `206B0810` | Run Script Routine | `DCEB53DA` | Run Code Snippet |
-| `E8089E1C`, `16DC8186` | Run Keyword Test | `BFB3C418` | Log Message, and its variants |
+| `E8089E1C`, `16DC8186` | Run Keyword Test, Run Test | `BFB3C418` | Log Message, and its variants |
 | `66F32D5F` | Run TestedApp | `28D3E73B`, `56B7409E` | Append and Pop Log Folder |
 | `180A2D9C` | Process Action | `7A60DEB5`, `1CF89744` | Load from File, Save to File |
 | `EEDC9229`, `A41774FA`, `92F2155F` | If, If Object, Else | `4D7C45F6` | Send Request |

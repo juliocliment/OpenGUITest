@@ -147,7 +147,9 @@ each direction. Questions are numbered and nobody waits for the answers here.
 
 **`Links`**
 
-- `fn add(&mut self, name: &str, process: u32, inspector: Inspector, outside: bool)`
+- `fn add(&mut self, name: &str, process: u32, inspector: Inspector, outside: bool) -> usize`: Its place.
+- `fn process_at(&self, place: usize) -> Option<u32>`: The number of its process, when it is known.
+- `fn leave(&mut self, place: usize)`: Lets go of one of them. The others keep their places.
 - `fn programs(&self) -> Vec<(usize, &str)>`: Those that are still there: their place and their name.
 - `fn processes(&self) -> Vec<u32>`
 - `fn is_outside(&self, object: u64) -> bool`: Whether an object is of a program of which only the outside is seen.
@@ -238,6 +240,8 @@ What Windows knows of the programs that are open. Nothing is asked to them, so i
 - `fn can_be_known(program: &Path) -> bool`: Whether it can be known if a program is open: a `.bat` is run by another one.
 - `fn can_be_read(p: &Process) -> bool`: Whether the runner can look inside a program that is open: one of Delphi, of 32 bits. It is known without touching it.
 - `fn of(programs: &[PathBuf], before: &[Vec<Process>]) -> Vec<Vec<Process>>`: The processes of each program, that are looked for by their name in the session of the user. `before` is the last answer.
+- `struct Listed`: One of a list of all that are open: only what is seen at once.
+- `fn list() -> Vec<Listed>`: All those of the session of the user, by their name, those with a window first.
 - `fn by_id(id: u32) -> Option<Process>`: One that is open, by its number.
 - `fn parameters(command: &str) -> &str`: What goes behind the program in the order with which it was opened.
 - `fn stop(id: u32, started: Option<SystemTime>) -> Result<(), String>`: Ends a process at once, without letting it save anything, and waits until it has gone. Not another one that has its number now.
@@ -361,6 +365,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn remove_comparison(&mut self, file: &Path, path: &[usize], index: usize) -> Result<(), String>`
 - `fn add_variable(&mut self, file: &Path, name: &str, kind: Type) -> Result<(), String>`
 - `fn add_csv(&mut self, file: &Path, csv: &Path) -> Result<String, String>`: A variable that goes through the rows of a CSV file. Its name.
+- `fn data_path(&self, own: &Path, data: &Path) -> String`: A file of data as it is written: from the one that has the variable when both are of the same project, so that they can be taken to another place.
 - `fn add_data(&mut self, file: &Path, data: &Data) -> Result<String, String>`: A variable with the rows of a file or of a database, called as the file, the sheet or the table. Returns its name.
 - `fn set_data(&mut self, file: &Path, index: usize, data: &Data) -> Result<(), String>`: Another place for the rows of one of the variables.
 - `fn set_process_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: Something else for a step on a process: another method, or a property.
@@ -857,6 +862,7 @@ Pointing at the controls of the open program: choosing one by dragging the targe
 - `fn light(&mut self, ctx: &egui::Context, project: usize, code: &str, what: Seek)`: Looks for an object in the open program: by the map or, when it is not there, by its name.
 - `fn find_light(&mut self)`: The controls have come: where the one that is looked for is.
 - `fn ask_where(&mut self, object: u64)`
+- `fn light_control(&mut self, object: u64)`: Points at a control of the inspector.
 - `fn light_button(&mut self, ui: &mut Ui, alias: Option<&str>)`
 - `fn light_found(&mut self, v: &serde_json::Value)`: Where it is, at last.
 - `fn pointed_for_tests(&self) -> &[Option<Area>]`
@@ -900,6 +906,27 @@ The bar below the menus: what is open, saving, what is going to run or how it go
 - `fn show_project(&mut self, file: &Path)`
 - `fn which_suite(&mut self, ctx: &egui::Context)`: Asks from which suite a project is opened.
 - `fn target(&mut self) -> Option<Chosen>`: What the button runs: the last suite, project or test that was opened. A script, a table or an auxiliary test do not run by themselves: what was there before stays, and it is usually what uses them.
+
+## ui_browse.rs
+
+The object browser: the inspector with all the programs that are open, and not only those of the suite. A program is only looked into when it is
+unfolded. From here a process goes to `TestedApps`, or is ended, and what a control has inside goes to the name mapping, all at once.
+
+- `struct Browser`
+
+**`Studio`**
+
+- `fn browse(&mut self, what: &str)`: For the captures: all the programs, inside of one of them and with one of its controls.
+- `fn follow_programs(&mut self, ctx: &egui::Context)`: Every frame, while they are seen.
+- `fn program_rows(&self, fits: &dyn Fn(&str) -> bool) -> Vec<InspectRow>`: Those that nobody is looking into, as rows of the tree.
+- `fn choose_process(&mut self, id: u32)`
+- `fn look_into(&mut self, ctx: &egui::Context, id: u32)`: Begins to look into a program, whatever it is.
+- `fn program_view(&mut self, ui: &mut Ui)`: What is known of the chosen program, and what can be done with it.
+- `fn children_button(&mut self, ui: &mut Ui)`: The button of a control that has others inside.
+- `fn ask_children(&mut self, object: u64)`
+- `fn children_window(&mut self, ctx: &egui::Context)`: Which ones go to the map.
+- `fn map_children(&mut self, objects: &[u64])`
+- `fn row_menu(&mut self, ui: &mut Ui, spot: &Spot)`: What can be done with a row, with the other button of the mouse.
 
 ## ui_columns.rs
 
@@ -1023,6 +1050,18 @@ The files of the suite are looked at now and then, in case another program chang
 **`Studio`**
 
 - `fn follow_disk(&mut self, ctx: &egui::Context)`: Every frame.
+
+## ui_document.rs
+
+What a stored file has inside: an XML by its nodes and as a text, the cells of a book or of a CSV, a picture, or a text. The XML and the texts are
+changed here.
+
+- `struct Seen`
+
+**`Studio`**
+
+- `fn commit_document(&mut self) -> bool`: Takes what has been typed in the text of a document.
+- `fn document_view(&mut self, ui: &mut Ui, file: &Path)`
 
 ## ui_drawers.rs
 
@@ -1159,6 +1198,7 @@ controls with their properties and methods.
 - `fn choose_by_name_in_tests(&mut self, place: usize, name: &str) -> bool`: The first one with that name in one of the programs.
 - `fn second_for_tests(&mut self, name: &str, fake: fn() -> std::process::Command)`
 - `fn inspect_for_tests(&mut self, fake: fn() -> std::process::Command)`
+- `fn programs_for_tests(&mut self, list: Vec<openguitest_studio::processes::Listed>)`: As if these were the programs that are open.
 - `fn change_for_tests(&mut self, mark: u64)`
 - `fn point_for_tests(&mut self, x: i32, y: i32)`
 - `fn keep_for_tests(&mut self, x: i32, y: i32)`
@@ -1284,6 +1324,7 @@ always seen, to be used next to the program.
 
 - `fn pointing_buttons(&mut self, ui: &mut Ui) -> bool`: The two ways of choosing a control with the mouse. Whether it is being done with the second one.
 - `fn picture_read(&mut self, object: u64, v: &serde_json::Value)`
+- `fn full_name(&self, object: u64) -> Option<String>`: `Sys.Process('App').VCLObject('Form').VCLObject('Button')`, when all of them have a name.
 - `fn object_members(&mut self, ui: &mut Ui, alias: Option<&str>)`: Its properties, or its methods.
 - `fn spy_window(&mut self, ctx: &egui::Context)`: The small window: the chosen control, over everything else.
 - `fn spying(&self) -> bool`
