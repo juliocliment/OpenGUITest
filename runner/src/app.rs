@@ -1156,8 +1156,7 @@ impl Alias {
         }
         let inside = at.map(|p| describe(rt, p).map(|s| s.window)).transpose()?;
         // A window inside of a control: all of it is looked for in the same way.
-        let first = nodes.iter().position(|n| n.accessible().is_some());
-        if first.is_some_and(|f| nodes[f..].iter().any(|n| n.accessible().is_none() && n.get("WndClass").is_some())) {
+        if window_in_control(nodes) {
             let known: Vec<&MapNode> = nodes[cut..].iter().copied().filter(|n| n.accessible().is_some() || n.get("WndClass").is_some()).collect();
             return seen::find(rt, inside, &known);
         }
@@ -1184,6 +1183,13 @@ impl Alias {
         let Val::Obj(owner) = ask(rt, vec![s("control"), Val::Int(h.0 as i64)])? else { return Ok(None) };
         search(rt, Some(Place::Delphi(owner)), nodes[drawn..].iter().map(|n| step(n)).collect())
     }
+}
+
+/// Whether the map has a window inside of a control that is seen through the accessibility. The panels that Windows draws in its own dialogs, as the one of a
+/// `TaskDialog`, do not count: its buttons are windows of the dialog, and are found by their classes.
+fn window_in_control(nodes: &[&MapNode]) -> bool {
+    let first = nodes.iter().position(|n| n.accessible().is_some() && n.get("FrameworkId") != Some("DirectUI"));
+    first.is_some_and(|f| nodes[f..].iter().any(|n| n.accessible().is_none() && n.get("WndClass").is_some()))
 }
 
 /// A window that has been found. In a program that is not of Delphi it is one more of its controls.
@@ -2808,6 +2814,24 @@ pub fn tree(agent: &mut Agent, hidden: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The button of a dialog that Windows draws is found by the classes of its windows, and what is inside of a control of WPF, all together.
+    #[test]
+    fn dialogs_of_windows_are_not_controls() {
+        let level = |properties: &[(&str, &str)]| {
+            let inside: String = properties.iter().map(|(k, v)| format!("<Property Name=\"{k}\"><Value Value=\"{v}\" /></Property>")).collect();
+            format!("<Child Name=\"x\" Key=\"{{{}}}\"><Properties>{inside}</Properties><Children>", properties[0].1)
+        };
+        let window_in = |levels: &[&[(&str, &str)]]| {
+            let text = format!("<Root><Nodes Name=\"NameMapping\" Key=\"{{0}}\"><Children>{}{}</Children></Nodes><LogicalNodes Name=\"Aliases\" Owner=\"{{0}}\"><Children /></LogicalNodes></Root>", levels.iter().map(|l| level(l)).collect::<String>(), "</Children></Child>".repeat(levels.len()));
+            let doc = roxmltree::Document::parse(&text).unwrap();
+            let map = openguitest_formats::names::NameMap::load(doc.root_element()).unwrap();
+            window_in_control(&map.nodes.iter().filter(|n| !n.criteria.is_empty()).collect::<Vec<_>>())
+        };
+        let (dialog, notify, button) = ([("WndClass", "#32770")], [("WndClass", "CtrlNotifySink")], [("WndClass", "Button")]);
+        assert!(!window_in(&[&dialog, &[("FrameworkId", "DirectUI"), ("ObjectIdentifier", "Title")], &notify, &button]));
+        assert!(window_in(&[&dialog, &[("WPFControlName", "Host")], &button]) && !window_in(&[&dialog, &button]));
+    }
 
     /// `not` of Delphi leaves -1 as true, as in the programs that a test uses; 1, it does not.
     #[test]

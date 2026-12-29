@@ -61,13 +61,16 @@ fn asked(s: &Seen, scope: TreeScope) -> windows::core::Result<IUIAutomationCache
 
 /// A control, or all the windows of the program, with all that they have inside.
 fn whole(s: &Seen, from: Option<&Element>) -> windows::core::Result<Vec<Element>> {
-    let asked = asked(s, TreeScope_Subtree)?;
+    read(s, from, &asked(s, TreeScope_Subtree)?)
+}
+
+fn read(s: &Seen, from: Option<&Element>, asked: &IUIAutomationCacheRequest) -> windows::core::Result<Vec<Element>> {
     let roots = match from {
         Some(e) => vec![e.clone()],
         None => s.windows()?,
     };
     // One that closes meanwhile is no longer there.
-    Ok(roots.iter().filter_map(|r| unsafe { r.BuildUpdatedCache(&asked) }.ok()).collect())
+    Ok(roots.iter().filter_map(|r| unsafe { r.BuildUpdatedCache(asked) }.ok()).collect())
 }
 
 /// Those directly inside one of `whole`.
@@ -148,10 +151,18 @@ pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Re
             },
             None => None,
         };
-        let read = whole(s, from.as_ref()).unwrap_or_default();
-        // The window may be in the map in this way too, besides by its class.
-        let within: Vec<Element> = if from.is_some() { read.iter().flat_map(below).collect() } else { read.clone() };
-        Ok(follow(&within, chain).or_else(|| if from.is_some() { follow(&read, chain) } else { None }))
+        let among = |read: Vec<Element>| {
+            // The window may be in the map in this way too, besides by its class.
+            let within: Vec<Element> = if from.is_some() { read.iter().flat_map(below).collect() } else { read.clone() };
+            follow(&within, chain).or_else(|| if from.is_some() { follow(&read, chain) } else { None })
+        };
+        let found = among(whole(s, from.as_ref()).unwrap_or_default());
+        // The panel of a dialog that Windows draws, that is of its `TaskDialog`, is only there when nothing is left out.
+        if found.is_some() || from.is_none() || chain[0].get("FrameworkId") != Some("DirectUI") {
+            return Ok(found);
+        }
+        let all = asked(s, TreeScope_Subtree).and_then(|a| unsafe { a.SetTreeFilter(&s.ui.RawViewCondition()?) }.map(|_| a)).and_then(|a| read(s, from.as_ref(), &a));
+        Ok(among(all.unwrap_or_default()))
     })?;
     found.map(|e| place(rt, &e)).transpose()
 }

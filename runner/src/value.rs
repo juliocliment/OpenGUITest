@@ -176,6 +176,13 @@ impl fmt::Debug for Value {
 fn format_float(f: f64) -> String {
     // Fifteen figures, as TestComplete: more would show the noise of the last ones.
     let round: f64 = format!("{f:.14e}").parse().unwrap_or(f);
+    // Those that are very big or very small go with their exponent: `1E+20`.
+    if round != 0.0 && round.is_finite() && !(1e-5..1e15).contains(&round.abs()) {
+        let said = format!("{round:e}");
+        let (number, power) = said.split_once('e').unwrap_or((&said, "0"));
+        let (sign, power) = power.strip_prefix('-').map_or(('+', power), |p| ('-', p));
+        return format!("{}E{sign}{power:0>2}", number.replace('.', ","));
+    }
     round.to_string().replace('.', ",")
 }
 

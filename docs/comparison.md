@@ -119,7 +119,7 @@ but it can be done with code.
 | Region Checkpoint | ✅ | ✅ | |
 | Compare Properties | ✅ | ✅ | |
 | File Checkpoint | ✅ | ✅ | |
-| Compare Files | ✅ | ✅ | Without calculating `HashValue`, the difference that is allowed |
+| Compare Files | ✅ | ✅ | |
 | Compare Pictures | ✅ | ✅ | Files `.png`, controls and those of `Regions` |
 | Database Table Checkpoint | ❌ | ❌ | |
 | XML Checkpoint | ✅ | ✅ | |
@@ -226,13 +226,13 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqHttpStatusCode | ✅ | |
 | aqPerformance ◦ | 🟡 | `Start`, `Value` and `Check` |
 | aqTestCase ◦ | ✅ | |
-| Sys | 🟡 | Processes, searching for a process, keys, OLE objects, the clipboard, and the name, the user, the Windows and the load of the computer |
-| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, and `SaveResultsAs`. Without `CallStackSettings`, `CreatePictureConfiguration` or sending it to a bug tracker |
+| Sys | 🟡 | Processes, highlighting an object, searching for a process, keys, OLE objects, the clipboard, and the name, the user, the Windows and the load of the computer |
+| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, and `SaveResultsAs`. `CallStackSettings` is only remembered. Without `CreatePictureConfiguration` or sending it to a bug tracker |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
-| Project | 🟡 | Path, file, name, variables, that can be added and removed, and `TestItems`, without `StopOnException` |
+| Project | 🟡 | Path, file, name, variables, that can be added and removed, and `TestItems` |
 | ProjectSuite | 🟡 | Path, file, variables and `TestItems` |
-| Runner | 🟡 | `Stop`, `Halt` and `CallMethod` |
+| Runner | 🟡 | `Stop`, `Halt` and `CallMethod`. `CallObjectMethodAsync` and `SetObjectPropertyAsync` wait for what they call, except for what a click opens |
 | Options | 🟡 | `Run`: `Timeout` and `Delay` can be changed during the test; the others are read |
 | ADO | 🟡 | Connection, command, query and recordset |
 | DDT | 🟡 | Excel and CSV. Without `ADODriver` |

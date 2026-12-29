@@ -10,6 +10,20 @@ use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTAT
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN};
 
+/// Whether somebody has to sign in before this session of Windows can be used: it is locked. When Windows does not say it, it is not.
+pub fn locked() -> bool {
+    use windows::Win32::System::RemoteDesktop::{WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx};
+    let (mut said, mut size) = (windows::core::PWSTR::null(), 0);
+    if unsafe { WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut said, &mut size) }.is_err() || said.is_null() {
+        return false;
+    }
+    let about = said.0.cast::<WTSINFOEXW>();
+    // 0, locked; 1, not.
+    let is = size as usize >= std::mem::size_of::<WTSINFOEXW>() && unsafe { (*about).Level == 1 && (*about).Data.WTSInfoExLevel1.SessionFlags == 0 };
+    unsafe { WTSFreeMemory(said.0.cast()) };
+    is
+}
+
 fn times() -> Option<(u64, u64)> {
     let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
     unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)) }.ok()?;

@@ -106,34 +106,24 @@ pub fn parse(text: &str) -> Option<f64> {
     }
     let year = if y < 100 { y + 2000 } else { y };
     let at = |i: usize| n.get(i).copied().unwrap_or(0);
-    Some(encode(Parts { year, month: m, day: d, hour: at(3), minute: at(4), second: at(5) }))
+    let p = Parts { year, month: m, day: d, hour: at(3), minute: at(4), second: at(5) };
+    // The 31st of April is not a day.
+    let again = decode(encode(Parts { hour: 0, minute: 0, second: 0, ..p }));
+    Some(encode(p)).filter(|_| (again.month, again.day) == (m, d))
 }
 
-/// strftime-like patterns of `aqConvert.DateTimeToFormatStr`.
-pub fn format(date: f64, pattern: &str) -> String {
-    let p = decode(date);
-    let mut out = String::new();
-    let mut it = pattern.chars();
-    while let Some(c) = it.next() {
-        if c != '%' {
-            out.push(c);
-            continue;
-        }
-        match it.next() {
-            Some('d') => out += &format!("{:02}", p.day),
-            Some('m') => out += &format!("{:02}", p.month),
-            Some('Y') => out += &format!("{:04}", p.year),
-            Some('y') => out += &format!("{:02}", p.year % 100),
-            Some('H') => out += &format!("{:02}", p.hour),
-            Some('I') => out += &format!("{:02}", (p.hour + 11) % 12 + 1),
-            Some('M') => out += &format!("{:02}", p.minute),
-            Some('S') => out += &format!("{:02}", p.second),
-            Some('%') => out.push('%'),
-            Some(other) => { out.push('%'); out.push(other); }
-            None => out.push('%'),
-        }
-    }
-    out
+/// The name that Windows gives to the time of a day in this computer, of winter or of summer.
+pub fn zone(date: f64) -> String {
+    use windows::Win32::Foundation::SYSTEMTIME;
+    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION, TzSpecificLocalTimeToSystemTime};
+    let (p, mut zone, mut universal) = (decode(date), TIME_ZONE_INFORMATION::default(), SYSTEMTIME::default());
+    let here = SYSTEMTIME { wYear: p.year as u16, wMonth: p.month as u16, wDay: p.day as u16, wHour: p.hour as u16, wMinute: p.minute as u16, wSecond: p.second as u16, ..Default::default() };
+    let _ = unsafe { GetTimeZoneInformation(&mut zone) };
+    let _ = unsafe { TzSpecificLocalTimeToSystemTime(None, &here, &mut universal) };
+    let u = encode(Parts { year: universal.wYear.into(), month: universal.wMonth.into(), day: universal.wDay.into(), hour: universal.wHour.into(), minute: universal.wMinute.into(), second: universal.wSecond.into() });
+    let summer = ((u - encode(p)) * 1440.0).round() as i32 != zone.Bias + zone.StandardBias;
+    let name = if summer { &zone.DaylightName } else { &zone.StandardName };
+    String::from_utf16_lossy(name).trim_end_matches('\0').to_string()
 }
 
 #[cfg(test)]
@@ -145,7 +135,6 @@ mod tests {
         let d = parse("24/12/2026 08:13:27").unwrap();
         assert_eq!(d.floor(), 46380.0);
         assert_eq!(format_default(d), "24/12/2026 8:13:27");
-        assert_eq!(format(d, "%Y-%m-%d %H:%M"), "2026-12-24 08:13");
         assert_eq!(format_default(add_months(parse("31/01/2024").unwrap(), 1)), "29/02/2024");
     }
 }

@@ -242,12 +242,13 @@ fn duration(ms: &str) -> String {
 }
 
 /// Codes of `cmpEqual`, `cmpNotEqual`..., for the checks of a property (`Condition`).
-pub const OPERATORS: [&str; 8] = [
+pub const OPERATORS: [&str; 16] = [
     n!("is equal to"), n!("is different from"), n!("is greater than"), n!("is less than"), n!("is greater than or equal to"), n!("is less than or equal to"), n!("contains"), n!("does not contain"),
+    n!("starts with"), n!("does not start with"), n!("ends with"), n!("does not end with"), n!("matches the pattern"), n!("does not match the pattern"), n!("is in the text"), n!("is not in the text"),
 ];
 
 /// The same ones, as they are written.
-const CHECK_SIGNS: [&str; 8] = ["=", "<>", ">", "<", ">=", "<=", "contains", "not contains"];
+const CHECK_SIGNS: [&str; 16] = ["=", "<>", ">", "<", ">=", "<=", "contains", "not contains", "starts with", "not starts with", "ends with", "not ends with", "matches", "not matches", "in", "not in"];
 const SIGNS: [&str; 6] = ["=", "<>", ">", ">=", "<", "<="];
 
 fn sign(names: &[&str], code: &str) -> String {

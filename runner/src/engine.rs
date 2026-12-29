@@ -31,7 +31,7 @@ pub const FUNCTIONS: &[&str] = &[
 /// What our own code asks for, besides: where it is, with `--debug`; whether two objects are the same one; and one of Windows by its name.
 const OWN: &[&str] = &["$at", "$stops", "$in", "$out", "$code", "$put", "$bad", "$same", "$com"];
 pub const CONSTANTS: &[&str] = &[
-    "cmpEqual", "cmpNotEqual", "cmpGreater", "cmpLess", "cmpGreaterOrEqual", "cmpLessOrEqual", "cmpContains", "cmpNotContains", "cmpMatches", "cmpNotMatches", "skNoShift",
+    "cmpEqual", "cmpNotEqual", "cmpGreater", "cmpLess", "cmpGreaterOrEqual", "cmpLessOrEqual", "cmpContains", "cmpNotContains", "cmpStartsWith", "cmpNotStartsWith", "cmpEndsWith", "cmpNotEndsWith", "cmpMatches", "cmpNotMatches", "cmpIn", "cmpNotIn", "skNoShift",
     "skShift", "skCtrl", "skAlt", "cbUnchecked", "cbChecked", "cbGrayed", "lmNone", "lmMessage", "lmWarning", "lmError", "pmLowest", "pmLower", "pmNormal", "pmHigher", "pmHighest",
     "clAqua", "clBlack", "clBlue", "clDkGray", "clFuchsia", "clGray", "clGreen", "clLime", "clLtGray", "clMaroon", "clNavy", "clOlive", "clPurple", "clRed", "clSilver", "clTeal", "clWhite", "clYellow",
     "lesCurrentProject", "lesCurrentTestItem", "lesFull", "lsHTML", "lsJUnit", "lsMHT", "lsPackedHTML", "lsXML", "lsZip",

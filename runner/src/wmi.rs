@@ -32,11 +32,8 @@ fn quoted(text: &str) -> String {
 }
 
 /// That of a service, by the name that Windows shows.
-fn state(rt: &Runtime, name: &str) -> Res<String> {
-    match first(rt, &format!("SELECT State FROM Win32_Service WHERE DisplayName = {}", quoted(name)), "State")? {
-        Some(s) => Ok(s.text()),
-        None => fail(format!("there is no service called '{name}'")),
-    }
+fn state(rt: &Runtime, name: &str) -> Res<Option<String>> {
+    first(rt, &format!("SELECT State FROM Win32_Service WHERE DisplayName = {}", quoted(name)), "State").map(|s| s.map(|s| s.text()))
 }
 
 /// Until it is so, or its time is over. Whether it came to be.
@@ -71,12 +68,20 @@ pub fn call(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
         "computername" => Ok(Value::str(".")),
         "service" => service().map(Value::Obj),
         "processexists" => runs(rt, &text(0)).map(Value::Bool),
-        "getservicestate" => state(rt, &text(0)).map(Value::str),
-        // That of the system goes before that of the user.
+        "getservicestate" => state(rt, &text(0)).map(|s| Value::str(s.unwrap_or_default())),
+        // Those of the system.
         "getenvironmentvariable" => first(rt, &format!("SELECT VariableValue FROM Win32_Environment WHERE SystemVariable = TRUE AND Name = {}", quoted(&text(0))), "VariableValue")
-            .map(|v| Value::str(v.map_or_else(|| std::env::var(text(0)).unwrap_or_default(), |v| v.text()))),
-        "waitforprocessexit" => missed(wait(rt, &arg(a, 1), || runs(rt, &text(0)).map(|r| !r)), format!("the process {} is still open", text(0))),
-        "waitforservicestate" => missed(wait(rt, &arg(a, 2), || Ok(state(rt, &text(0))?.eq_ignore_ascii_case(&text(1)))), format!("the service {} has not come to be '{}'", text(0), text(1))),
+            .map(|v| Value::str(v.map(|v| v.text()).unwrap_or_default())),
+        "waitforprocessexit" => missed(wait(rt, &arg(a, 1), || runs(rt, &text(0)).map(|r| !r)), format!("The \"{}\" process has not closed during the timeout period.", text(0))),
+        "maxeventcount" => Ok(Value::Int(50)),
+        "waitforservicestate" => missed(match state(rt, &text(0)) {
+            Ok(None) => {
+                rt.log.add(Level::Error, format!("The \"{}\" service is not registered.", text(0)), "");
+                return Some(Ok(Value::Empty));
+            }
+            Err(e) => Err(e),
+            Ok(_) => wait(rt, &arg(a, 2), || Ok(state(rt, &text(0))?.is_some_and(|s| s.eq_ignore_ascii_case(&text(1))))),
+        }, format!("the service {} has not come to be '{}'", text(0), text(1))),
         _ => return None,
     })
 }

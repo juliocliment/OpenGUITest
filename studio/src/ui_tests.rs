@@ -4686,6 +4686,18 @@ fn code_that_testcomplete_does_not_take_is_said() {
     };
     const PYTHON: &str = "{7D0FC31C-B0A7-4F4F-B5AF-1F16370169CB}";
     assert_eq!((told(PYTHON, "x = 1"), told(PYTHON, "f(1)"), told("{897793E3-73F3-4895-A956-3D41D3A24A45}", "x = 1"), told("{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}", "x := 1;")), (1, 0, 1, 0));
+    // And one by tags, that without them runs everything.
+    s.app.step = Some(vec![0]);
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("run-tags"));
+    s.frame(vec![]);
+    let step = s.app.step.clone().unwrap();
+    let place = Place::Step(file.clone(), step.clone(), s.app.session.test(&file).unwrap().step(&step).unwrap().fields.iter().position(|f| f.name == "Expression").unwrap());
+    let mut told = |text: &str| {
+        s.app.session.set(&place, text).unwrap();
+        let project = &s.app.session.suite.as_ref().unwrap().projects[0];
+        openguitest_studio::health::of_step(project, None, s.app.session.test(&file).unwrap(), &step).into_iter().map(|f| f.1).collect::<Vec<_>>()
+    };
+    assert!(told("@fast and not @web").is_empty() && told("@fast and").len() == 1 && told("").iter().any(|t| t.contains("todos los tests")));
 }
 
 /// The four places where the rows of a variable can come from, a column as a value, and the steps that look for something, take pictures and catch.

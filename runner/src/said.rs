@@ -97,24 +97,34 @@ fn value(v: &Value) -> String {
     }
 }
 
-/// A property that is as it had to be. `code` is the one of the comparison. Nothing for those that have not been seen.
-pub fn property(name: &str, code: i64, expected: &Value, case: bool) -> Option<String> {
-    let how = match code {
-        0 => "equals", 1 => "does not equal", 2 => "is greater than", 3 => "is less than", 4 => "is greater than or equal to", 5 => "is less than or equal to",
-        6 => "contains the substring", 7 => "does not contain the substring",
-        _ => return None,
-    };
-    let case = if !expected.is_text() || matches!(code, 2..=5) { "" } else if case { " (case-sensitive)" } else { " (case-insensitive)" };
-    Some(format!("The property checkpoint passed: {name} {how}{case} {}.", value(expected)))
+/// What a comparison says, by its code: each one is followed by the opposite of it, but for those of order.
+const RELATIONS: [&str; 16] = [
+    "equals", "does not equal", "is greater than", "is less than", "is greater than or equal to", "is less than or equal to", "contains the substring", "does not contain the substring", "starts with the substring",
+    "does not start with the substring", "ends with the substring", "does not end with the substring", "matches the pattern", "does not match the pattern", "is a substring of", "is not a substring of",
+];
+
+/// How two values are, when a comparison has been met or not: 1 is not greater than 2, so it «is less than or equal to».
+fn relation(code: i64, ok: bool) -> Option<&'static str> {
+    let code = usize::try_from(code).ok()?;
+    RELATIONS.get(match code { _ if ok => code, 2 | 5 => 7 - code, 3 | 4 => 7 - code, _ => code ^ 1 }).copied()
 }
 
-/// Two values that are equal, for `CompareProperty`. Nothing for the other comparisons. True and false are written by each language in its way: `small` is that of JavaScript, and
-/// that of the others is not known.
-pub fn equal(code: i64, actual: &Value, expected: &Value, small: bool) -> Option<String> {
-    if let (0, Value::Bool(a), Value::Bool(b), true) = (code, actual, expected, small) {
-        return Some(format!("The property value \"{a}\" equals \"{b}\"."));
-    }
-    (code == 0 && !matches!(actual, Value::Bool(_))).then(|| format!("The property value \"{}\" equals \"{}\".", actual.text(), expected.text()))
+/// A property that has been checked. `code` is the one of the comparison.
+pub fn property(name: &str, code: i64, expected: &Value, case: bool, ok: bool) -> Option<String> {
+    let how = relation(code, ok)?;
+    let case = if !expected.is_text() || matches!(code, 2..=5) { "" } else if case { " (case-sensitive)" } else { " (case-insensitive)" };
+    let said = format!("{name} {how}{case} {}", value(expected));
+    Some(if ok { format!("The property checkpoint passed: {said}.") } else { format!("The property checkpoint failed, because {said}. See Details for additional information.") })
+}
+
+/// Two values that `CompareProperty` has compared. True and false are written as each language does: in small letters, `small`, but for VBScript and Python.
+pub fn compared(code: i64, actual: &Value, expected: &Value, ok: bool, small: bool) -> Option<String> {
+    let of = |v: &Value| match v {
+        Value::Bool(b) if small => b.to_string(),
+        Value::Bool(b) => if *b { "True" } else { "False" }.into(),
+        v => v.text(),
+    };
+    Some(format!("The property value \"{}\" {} \"{}\".", of(actual), relation(code, ok)?, of(expected)))
 }
 
 #[cfg(test)]
@@ -128,11 +138,17 @@ mod tests {
     }
 
     #[test]
-    fn two_values_that_are_equal() {
-        assert_eq!(equal(0, &Value::str("ABC"), &Value::str("ABC"), false).unwrap(), "The property value \"ABC\" equals \"ABC\".");
-        assert_eq!(equal(0, &Value::Int(160), &Value::Int(160), true).unwrap(), "The property value \"160\" equals \"160\".");
-        assert_eq!((equal(1, &Value::Int(1), &Value::Int(2), true), equal(0, &Value::Bool(true), &Value::Bool(true), false)), (None, None));
-        assert_eq!(equal(0, &Value::Bool(true), &Value::Bool(true), true).unwrap(), "The property value \"true\" equals \"true\".");
+    fn two_values_that_are_compared() {
+        let of = |code, a: Value, b: Value, ok| compared(code, &a, &b, ok, true).unwrap();
+        assert_eq!(of(0, Value::str("ABC"), Value::str("ABC"), true), "The property value \"ABC\" equals \"ABC\".");
+        assert_eq!(of(2, Value::Int(1), Value::Int(2), false), "The property value \"1\" is less than or equal to \"2\".");
+        assert_eq!(of(3, Value::Int(2), Value::Int(1), false), "The property value \"2\" is greater than or equal to \"1\".");
+        assert_eq!((of(4, Value::Int(1), Value::Int(2), false), of(5, Value::Int(3), Value::Int(2), false)), ("The property value \"1\" is less than \"2\".".into(), "The property value \"3\" is greater than \"2\".".into()));
+        assert_eq!(of(15, Value::str("a"), Value::str("a,b"), false), "The property value \"a\" is a substring of \"a,b\".");
+        let yes = |small| compared(0, &Value::Bool(true), &Value::Bool(true), true, small).unwrap();
+        assert_eq!((yes(true), yes(false)), ("The property value \"true\" equals \"true\".".into(), "The property value \"True\" equals \"True\".".into()));
+        assert_eq!(property("Name", 8, &Value::str("zz"), true, false).unwrap(), "The property checkpoint failed, because Name does not start with the substring (case-sensitive) \"zz\". See Details for additional information.");
+        assert!(compared(16, &Value::Int(1), &Value::Int(1), true, true).is_none());
     }
 
     /// All of them, as they are in logs of TestComplete.
@@ -161,7 +177,7 @@ mod tests {
             (closed("Main"), "The 'Main' window was closed."),
             (request("PUT", "http://x", None), "Sending the 'PUT' request to 'http://x'."),
             (request("PUT", "http://x", Some(200)), "The 'PUT' request to 'http://x' was sent with the status code 200."),
-            (property("wItemList", 0, &text("0\r\n1\r\n2"), true).unwrap(), "The property checkpoint passed: wItemList equals (case-sensitive) \"0↵1↵2\"."),
+            (property("wItemList", 0, &text("0\r\n1\r\n2"), true, true).unwrap(), "The property checkpoint passed: wItemList equals (case-sensitive) \"0↵1↵2\"."),
             (menu("File|Open"), "The menu item 'File|Open' was clicked."),
             (tab_is_there("One"), "The tab control page 'One' is already selected."),
             (started(r"C:\a.exe", "b.ini"), "The application \"C:\\a.exe b.ini\" started."),
@@ -169,18 +185,18 @@ mod tests {
             (disabled("Go"), "The button 'Go' is disabled."),
             (stored("table", "T", true), "The table checkpoint \"T\" passed."),
             (stored("region", "R", false), "The region checkpoint \"R\" failed. See Details for additional information."),
-            (property("Enabled", 0, &Value::Bool(true), true).unwrap(), "The property checkpoint passed: Enabled equals true."),
-            (property("Enabled", 1, &Value::Bool(true), true).unwrap(), "The property checkpoint passed: Enabled does not equal true."),
-            (property("RowCount", 0, &Value::Int(1), true).unwrap(), "The property checkpoint passed: RowCount equals 1."),
-            (property("wRowCount", 4, &Value::Int(1), true).unwrap(), "The property checkpoint passed: wRowCount is greater than or equal to 1."),
-            (property("wText", 0, &text("456"), true).unwrap(), "The property checkpoint passed: wText equals (case-sensitive) \"456\"."),
-            (property("Text", 0, &text("A"), false).unwrap(), "The property checkpoint passed: Text equals (case-insensitive) \"A\"."),
-            (property("wItemList", 7, &text("A"), true).unwrap(), "The property checkpoint passed: wItemList does not contain the substring (case-sensitive) \"A\"."),
+            (property("Enabled", 0, &Value::Bool(true), true, true).unwrap(), "The property checkpoint passed: Enabled equals true."),
+            (property("Enabled", 1, &Value::Bool(true), true, true).unwrap(), "The property checkpoint passed: Enabled does not equal true."),
+            (property("RowCount", 0, &Value::Int(1), true, true).unwrap(), "The property checkpoint passed: RowCount equals 1."),
+            (property("wRowCount", 4, &Value::Int(1), true, true).unwrap(), "The property checkpoint passed: wRowCount is greater than or equal to 1."),
+            (property("wText", 0, &text("456"), true, true).unwrap(), "The property checkpoint passed: wText equals (case-sensitive) \"456\"."),
+            (property("Text", 0, &text("A"), false, true).unwrap(), "The property checkpoint passed: Text equals (case-insensitive) \"A\"."),
+            (property("wItemList", 7, &text("A"), true, true).unwrap(), "The property checkpoint passed: wItemList does not contain the substring (case-sensitive) \"A\"."),
         ] {
             assert_eq!(ours, theirs);
         }
-        let long = property("X", 0, &text(&"a".repeat(46)), true).unwrap();
+        let long = property("X", 0, &text(&"a".repeat(46)), true, true).unwrap();
         assert!(long.ends_with(&format!("\"{}...\".", "a".repeat(45))));
-        assert!(action("form", "close", &[], "").is_none() && property("X", 8, &text("a*"), true).is_none());
+        assert!(action("form", "close", &[], "").is_none() && property("X", 16, &text("a*"), true, true).is_none());
     }
 }

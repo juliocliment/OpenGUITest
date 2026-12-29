@@ -1,7 +1,8 @@
 // A program that is not of Delphi, for the tests of the runner: the same window made with WinForms or with WPF. sample.ps1 compiles it.
-//   openguitest-sample.exe forms|wpf|classic      classic: as forms, with a menu of those that Windows draws
+//   openguitest-sample.exe forms|wpf|classic|task      classic: as forms, with a menu of those that Windows draws; task: only a dialog of Windows, that ends with 1 with its OK
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Windows;
 using WF = System.Windows.Forms;
 using WC = System.Windows.Controls;
@@ -11,7 +12,25 @@ static class Sample {
 
     [STAThread]
     static void Main(string[] args) {
+        if (args.Length > 0 && args[0] == "task") { Environment.ExitCode = Task(); return; }
         if (args.Length > 0 && args[0] == "wpf") Wpf(); else Forms(args.Length > 0 && args[0] == "classic");
+    }
+
+    // A TaskDialog needs the version 6 of the controls of Windows, that a program without a manifest only has with the one of another: that of shell32.dll.
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct ActCtx { public int size; public uint flags; public string source; public ushort processor, language; public string directory; public IntPtr resource; public string application; public IntPtr module; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateActCtx(ref ActCtx context);
+    [DllImport("kernel32.dll")] static extern bool ActivateActCtx(IntPtr context, out IntPtr cookie);
+    [DllImport("comctl32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+    static extern void TaskDialog(IntPtr owner, IntPtr module, string title, string main, string content, int buttons, IntPtr icon, out int button);
+
+    static int Task() {
+        IntPtr cookie; int button;
+        var context = new ActCtx { flags = 8, source = Environment.SystemDirectory + "\\shell32.dll", resource = new IntPtr(124) };
+        context.size = Marshal.SizeOf(context);
+        ActivateActCtx(CreateActCtx(ref context), out cookie);
+        TaskDialog(IntPtr.Zero, IntPtr.Zero, "Sample (Task)", null, "Something has gone wrong", 1, IntPtr.Zero, out button);
+        return button;
     }
 
     static void Forms(bool classic) {

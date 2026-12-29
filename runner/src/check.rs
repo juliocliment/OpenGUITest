@@ -342,6 +342,10 @@ impl Checker<'_> {
             "exceptionmessage", "delay", "mkset", "inttostr", "vartostr", "vartype", "floattostr", "datetimetostr", "strtoint", "vartoint", "strtofloat",
             "strtodatetime", "strtodate", "trim", "lowercase", "uppercase", "length", "copy", "pos", "sametext", "quotedstr",
             "getenvironmentvariable", "now", "date", "inc", "dec", "random", "randomize",
+            "ansilowercase", "ansiuppercase", "directoryexists", "fileexists", "abs", "trunc", "int", "frac", "sqrt", "ord", "strtointdef", "stringreplace", "encodedate", "dayofweek", "format", "formatdatetime",
+            "extractfilename", "extractfilepath", "extractfiledir", "extractfiledrive", "extractfileext", "changefileext", "rfreplaceall", "rfignorecase",
+            "insert", "delete", "vararrayhighbound", "vararraylowbound", "comparestr", "ansicomparetext", "ansisametext", "trimleft", "trimright", "succ", "pred", "sqr", "exp", "ln", "sin", "cos", "arctan", "pi", "isleapyear", "incmonth", "encodetime", "strtoint64", "strtocurr", "currtostr",
+            "formatfloat", "floattostrf", "ffgeneral", "ffexponent", "fffixed", "ffnumber", "ffcurrency", "lastdelimiter", "includetrailingbackslash", "excludetrailingbackslash", "expandfilename",
         ];
         let known = self.names.contains(&key) || functions.contains(&key.as_str()) || host::GLOBALS.contains(&key.as_str())
             || host::constant(&key).is_some() || self.p.units.contains_key(&key)

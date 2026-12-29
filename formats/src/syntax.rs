@@ -181,9 +181,18 @@ fn lex(src: &str) -> Result<Vec<(Tok, u32)>, String> {
             while at(i).is_ascii_digit() {
                 i += 1;
             }
-            let float = at(i) == '.' && at(i + 1).is_ascii_digit();
+            let mut float = at(i) == '.' && at(i + 1).is_ascii_digit();
             if float {
                 i += 1;
+                while at(i).is_ascii_digit() {
+                    i += 1;
+                }
+            }
+            // `1e20`, `2.5E-3`.
+            let sign = usize::from(matches!(at(i + 1), '+' | '-'));
+            if matches!(at(i), 'e' | 'E') && at(i + 1 + sign).is_ascii_digit() {
+                float = true;
+                i += 1 + sign;
                 while at(i).is_ascii_digit() {
                     i += 1;
                 }

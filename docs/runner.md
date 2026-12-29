@@ -66,7 +66,8 @@ start with the session locked. By default (`direct`), clicks and keys are sent t
 message and a warning is left.
 
 **Sleeping and locking:** during a run the computer does not go to sleep or turn off the screen, so it is not locked for being idle either. No setting of Windows is changed, and everything goes back to normal at the end. It does
-not prevent anybody from locking it with `Win+L`, and maybe not a policy of your organisation either.
+not prevent anybody from locking it with `Win+L`, and maybe not a policy of your organisation either. When the session is locked, each test says so in the log with a warning,
+before its first error if it happens in the middle, and there is a message when somebody signs in.
 
 **Status window**: it appears at the top right. It turns red with the first error of the test in progress, and says how many there are. With Ctrl pressed it can be dragged, and it stays there for the next times; Ctrl and a double
 click return it to its place. `--window` chooses a corner (`top-right`, `top-left`, `bottom-right`, `bottom-left`), a point (`x,y`) or `no`.
@@ -172,7 +173,7 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
   provider; databases, through ADO, with the connection string of the variable and a provider of 64 bits that is installed. The first and the last row are counted from 1. In code, a column is `KeywordTests.Test.Variables.Name.Value("Column")`. The file is read again when the loop begins.
 - **Go to Label** goes to any label of the test, also inside of a loop or of a condition: what is left of those steps is done once, and the test goes on after them. It leaves a `Try` without its `Finally`, as in TestComplete.
 - **Load from File** and **Save to File** use the encoding that the step says: a file in UTF-8 that is read as ANSI comes out broken. The folder has to exist.
-- **Compare Files** and `Files.Compare` accept paths, or names of `Files`. A difference is a warning, unless the step says another thing, and a file that is missing is an error. The `HashValue` of TestComplete is not calculated: with one, two different files are always different.
+- **Compare Files** and `Files.Compare` accept paths, or names of `Files`. A difference is a warning, unless the step says another thing, and a file that is missing is an error. Its `HashValue` is the one of TestComplete, that the warning says: with it, that difference is allowed.
 - **Send Request** leaves the answer as the last result, with `StatusCode`, `StatusText`, `Text`, `AllHeaders`, `GetHeader` and `SaveToFile`; "Save to File" writes its text. In the status code, 0 accepts those from 200 to 206, -1 any, and another number only that one.
 - **Excel - Write Value**, **Excel - Add Row** and the other two do not need Excel. Only `.xlsx` files are written, and what is not changed stays as it was. The results of the formulas are calculated by Excel when it opens the file: until then, a step
   reads the old ones. **Excel Checkpoint** compares the values of all the cells.
@@ -184,7 +185,7 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
   project variable created with the type `Table` is filled from the script.
 - Variables of type `Password` only give their value to `SetText`, to `Keys` and with `DecryptedValue`; in the log and everywhere else their name appears. The value is read from the project, where it is as TestComplete 15 writes it;
   if it cannot be read, the test fails and says so.
-- `Project.Variables` and `ProjectSuite.Variables` can be gone through with `VariableCount`, `GetVariableName`, from 0, `GetVariableType` and `GetVariableDefaultValue`. `AddVariable` is an error when there is already one with that name, as in
+- `Project.Variables` and `ProjectSuite.Variables` can be gone through with `VariableCount`, `GetVariableName`, from 0, `GetVariableType`, `GetVariableDefaultValue`, `GetVariableDescription` and `GetVariableCategory`. `AddVariable` is an error when there is already one with that name, as in
   TestComplete.
 - What goes wrong in a `Try` is done with its `Catch`, and there the last result says what it was; the test goes on. `Finally` is always done, and without a `Catch` the error goes on after it.
 - `ProjectSuite.Variables` are shared by the projects of a run: what one leaves in them, the next one finds. They are not written to the file. A project that is run without its suite has none.
@@ -201,7 +202,7 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - `Log.Picture(picture, text, details)` keeps the picture in the log, whatever `--pictures` says, and returns the path of its file. It accepts a control, `Sys.Desktop` (everything on the screens, of any program) or the result of
   their `Picture(x, y, width, height)`. With the session locked there may be no desktop to capture: an error is logged and the script goes on.
 - **Two copies of the same program:** `Sys.Process('App')` is the one that was opened first, and `Sys.Process('App', 2)` the next one; `Sys.WaitProcess('App', 1000, 2)` waits for it. When the first one ends, the other one takes its place. What `TestedApps.App.Run` gives is always the one that it has opened.
-- **The step `Run Test` with tags**, one or an expression such as `@fast and not @web`, runs the tests of the project that fit, and then the routines, each one in its own folder of the log. If none fits, it is an error.
+- **The step `Run Test` with tags**, one or an expression such as `@fast and not @web`, runs the tests and the routines of the project that fit, each one in its own folder of the log: first the tests or first the scripts, as the project has them. A routine that needs a value is left out. If none fits, it is an error; without an expression, everything runs.
 - The `Process Action` step does what it says on a process: `Close`, `Terminate`, `WaitProperty`, `Exists`…, or gives what it asks for: `Path`, `CommandLine`, `FileVersionInfo`, `MemUsage`, `CPUUsage`, `Priority`, `ProcessType`, `UserName`… Anything not implemented is an error of the test and does not touch the program; `check` says so without running.
 - **Find Object** looks inside an object, at any depth, for the first one with all the values that it is given, with wildcards, and does something with it. When it is not there after the longest wait, the test ends, unless a `Try` catches it. `Find` and `FindChild` accept the same in a script: a name and a value, or an
   array of each.

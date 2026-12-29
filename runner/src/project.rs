@@ -28,6 +28,7 @@ pub struct SuiteItem {
     pub stops: bool,
     /// Its longest time, in minutes; 0, without it.
     pub timeout: u64,
+    pub description: String,
 }
 
 /// Projects of a suite, in execution order.
@@ -35,7 +36,7 @@ pub fn load_suite(path: &Path) -> P<Vec<SuiteItem>> {
     let order = suite::order(&Doc::open(path)?);
     Ok(order.into_iter().map(|p| {
         let on = |f: Option<Field>| f.is_some_and(|f| f.value == "True");
-        SuiteItem { suite: Some(path.into()), project: p.path, enabled: on(p.enabled), stops: on(p.stops), timeout: p.timeout }
+        SuiteItem { suite: Some(path.into()), project: p.path, enabled: on(p.enabled), stops: on(p.stops), timeout: p.timeout, description: p.description }
     }).collect())
 }
 
@@ -148,6 +149,8 @@ pub struct TestItem {
     pub timeout: u64,
     /// Its own «On error», when it is not that of the project.
     pub on_error: Option<OnError>,
+    /// As TestComplete numbers it: it goes on, the project stops, or the test does.
+    pub on_exception: u32,
     pub description: String,
     pub moniker: String,
     /// Values, or variables of the project or of the suite.
@@ -270,9 +273,10 @@ pub struct Project {
     pub name: String,
     pub dir: PathBuf,
     pub items: Vec<TestItem>,
-    /// All its tests and routines, in the order of their files.
+    /// All its tests and routines, in the order of the project and of their files.
     pub loose: Vec<Loose>,
     pub variables: Vec<(String, Value)>,
+    pub notes: Notes,
     pub units: HashMap<String, Rc<Unit>>,
     /// Its key in the suites.
     pub key: String,
@@ -435,6 +439,7 @@ pub struct Suite {
     pub file: Option<PathBuf>,
     /// As the suite declares them.
     pub declared: Vec<(String, Value)>,
+    pub notes: Notes,
     /// Its projects, also those that do not run.
     pub plan: Vec<SuiteItem>,
     pub variables: std::cell::RefCell<HashMap<String, Value>>,
@@ -442,9 +447,10 @@ pub struct Suite {
 
 impl Suite {
     pub fn load(path: &Path) -> P<Suite> {
-        let list = declared(&suite::variables(&Doc::open(path)?), path);
+        let read = suite::variables(&Doc::open(path)?);
+        let list = declared(&read, path);
         let now: HashMap<_, _> = list.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
-        Ok(Suite { file: Some(path.into()), declared: list, plan: load_suite(path)?, variables: now.into() })
+        Ok(Suite { file: Some(path.into()), declared: list, notes: notes(&read), plan: load_suite(path)?, variables: now.into() })
     }
 }
 
@@ -488,6 +494,13 @@ fn data(from: &keyword::Data, own: &Path) -> Value {
     Value::obj(crate::data::DataVariable::new(from))
 }
 
+/// What is noted of each variable: its description and its category, by its name in lower case.
+pub type Notes = HashMap<String, (String, String)>;
+
+fn notes(list: &[Declared]) -> Notes {
+    list.iter().map(|d| (d.name.value.to_lowercase(), (d.description.clone(), d.category.clone()))).collect()
+}
+
 /// Names and initial values of those that a file has.
 fn declared(list: &[Declared], own: &Path) -> Vec<(String, Value)> {
     list.iter().map(|d| {
@@ -515,7 +528,7 @@ fn folder_of(list: &Path, project: &Path, folder: &str, program: &str) -> String
 
 fn test_item(i: &suite::TestItem) -> TestItem {
     TestItem {
-        name: i.name.clone(), enabled: i.is_enabled(), group: i.group, count: i.count, case: i.case, timeout: i.timeout, on_error: i.on_error.and_then(on_error), description: i.description.clone(), moniker: i.moniker.clone(),
+        name: i.name.clone(), enabled: i.is_enabled(), group: i.group, count: i.count, case: i.case, timeout: i.timeout, on_error: i.on_error.and_then(on_error), on_exception: i.on_exception, description: i.description.clone(), moniker: i.moniker.clone(),
         params: i.parameters.iter().map(|f| (f.name.clone(), arg(f).unwrap_or(Arg::Missing))).collect(), children: i.children.iter().map(test_item).collect(),
     }
 }
@@ -538,7 +551,7 @@ impl Project {
     pub fn empty() -> Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
-            items: vec![], loose: vec![], variables: vec![], units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
+            items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
             keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
@@ -551,10 +564,10 @@ impl Project {
         let read = suite::Project::load(path, true);
         let mut p = Project {
             name: read.name, dir: path.parent().unwrap_or(Path::new("")).into(), items: read.items.iter().map(test_item).collect(),
-            variables: declared(&read.variables, path), key, wait, playback, problems: read.problems, ..Project::empty()
+            variables: declared(&read.variables, path), notes: notes(&read.variables), key, wait, playback, problems: read.problems, ..Project::empty()
         };
         let loose = |path: String, name: String, moniker: String, tags, needs| Loose {
-            path, tags, needs, item: TestItem { name, enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, description: String::new(), moniker, params: vec![], children: vec![] },
+            path, tags, needs, item: TestItem { name, enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, on_exception: 2, description: String::new(), moniker, params: vec![], children: vec![] },
         };
         p.loose = read.keywords.iter().map(|l| loose(format!("KeywordTests|{}", l.name), l.name.clone(), format!("KDT\\{}", l.key), vec![], None)).collect();
         for l in &read.scripts {
@@ -585,6 +598,10 @@ impl Project {
                 }
                 Err(e) => p.problems.push(e),
             }
+        }
+        // As the project has them: what comes first in it runs first.
+        if let Some(true) = read.lists.iter().find(|l| l.0 != suite::ListKind::Tables).map(|l| l.0 == suite::ListKind::Scripts) {
+            p.loose.sort_by_key(|l| !l.path.starts_with("Script|"));
         }
         p.map_file = read.maps.last().cloned();
         for map in &read.maps {

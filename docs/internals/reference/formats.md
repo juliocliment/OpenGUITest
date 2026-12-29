@@ -72,7 +72,7 @@ Steps told in Spanish, but for the instructions: `If`, `While`, `SetText`... are
 - `fn category(kind: &Kind) -> Category`
 - `fn plain(parts: &[Part]) -> String`
 - `fn nothing(s: &Step, f: &Field) -> &'static str`: What an action does with a value that is empty: in a list it is the item without text, and not the first one.
-- `const OPERATORS: [&str; 8]`: Codes of `cmpEqual`, `cmpNotEqual`..., for the checks of a property (`Condition`).
+- `const OPERATORS: [&str; 16]`: Codes of `cmpEqual`, `cmpNotEqual`..., for the checks of a property (`Condition`).
 - `const COMPARISONS: [&str; 6]`: Codes of the comparisons of an "if" or a "while" (`Operator`). **They are not those of the checks**: 3 and 4 are the other way round, as the conditions of the suites show (`aqString.Find(...)` 3 `0`, `i` 4 `30`).
 - `fn step(s: &Step) -> Vec<Part>`
 - `struct Columns`: A step in columns, as TestComplete shows it.

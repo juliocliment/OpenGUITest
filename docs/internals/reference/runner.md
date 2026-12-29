@@ -425,7 +425,7 @@ OLE dates (days since 1899-12-30) without external libraries.
 - `fn iso_here(date: f64) -> String`: The same with its thousandths and how far this computer is from the universal time: `2026-12-25T10:53:31.250+01:00`
 - `fn format_default(date: f64) -> String`
 - `fn parse(text: &str) -> Option<f64>`: `dd/mm/yyyy [hh:mm[:ss]]` or `yyyy-mm-dd ...`.
-- `fn format(date: f64, pattern: &str) -> String`: strftime-like patterns of `aqConvert.DateTimeToFormatStr`.
+- `fn zone(date: f64) -> String`: The name that Windows gives to the time of a day in this computer, of winter or of summer.
 
 ## debug.rs
 
@@ -540,6 +540,7 @@ they can change it or keep it out.
 - `struct Style(pub Cell<Look>)`: `LogAttributes`: the colours and the letters of a message.
 - `struct Case`: A test case that has begun: where it is in the log.
 - `struct Events`: What the events of a run need to remember.
+- `struct Session`: Whether the session of Windows is locked, as it was the last time that it was asked.
 
 **`Runtime`**
 
@@ -569,6 +570,18 @@ asked not to, they are added to the map at the end of the project.
 - `struct Found`: One of them: the program, how the test calls it, and what contains it, from its window down to itself.
 - `fn note(rt: &Runtime, alias: &str, shown: impl FnOnce() -> String, object: u32)`: Called each time that one is found. It is said once in each project, with the name that the log gives it.
 - `fn fill(rt: &Runtime) -> Vec<String>`: Adds to the map of the project what has been found, and says how it went. Each one has to keep the name that the tests use.
+
+## format.rs
+
+How numbers, dates and money are written as texts: `aqString.Format`, as in C; `aqConvert.DateTimeToFormatStr`, also as in C; and `Format` and `FormatDateTime`
+of DelphiScript. All of them as TestComplete does, with what Windows says of the language of the computer.
+
+- `fn printf(pattern: &str, args: &[Value]) -> Res<Value>`: `aqString.Format`, that writes as C does: the decimals always go after a point.
+- `fn strftime(date: f64, pattern: &str) -> Res<String>`: `aqConvert.DateTimeToFormatStr`, with the letters of `strftime`; `#` takes the zeros of the beginning away.
+- `fn currency(n: f64, digits: i64, leading: i64, parentheses: i64, thousands: i64) -> Res<String>`: `aqConvert.CurrencyToFormatStr`. Each of the last three is -1, yes; 0, no; and -2, as the computer has it.
+- `fn delphi(pattern: &str, args: &[Value]) -> Res<String>`: `Format` of DelphiScript: `%[index:][-][width][.precision]letter`.
+- `fn delphi_float(pattern: &str, n: f64) -> String`: `FormatFloat` of DelphiScript: `#,##0.00`, and other parts, after a `;`, for a negative number and for zero.
+- `fn delphi_date(pattern: &str, date: f64) -> String`: `FormatDateTime` of DelphiScript. An `m` after an hour is of minutes.
 
 ## guard.rs
 
@@ -605,6 +618,7 @@ TestComplete's global objects and functions, limited to what the program suites 
 - `fn dress(rt: &Runtime, a: &[Value], from: usize, folder: usize) -> Res<()>`: What a message says of how it is seen and of where it goes: its priority and its attributes from an argument on, and its folder in another one.
 - `fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn report_check(rt: &Runtime, ok: bool, what: &str, code: i64, actual: &Value, expected: &Value, good: Level)`
+- `fn forget_stacks(rt: &Runtime)`: What a test has changed of them does not reach the next one.
 - `struct HttpRequest`
 
 **`HttpRequest`**
@@ -738,6 +752,7 @@ It is the only thing that can be asked of them from another thread.
 
 What `Sys` says of the computer: its name, who uses it, its Windows and how busy it is.
 
+- `fn locked() -> bool`: Whether somebody has to sign in before this session of Windows can be used: it is locked. When Windows does not say it, it is not.
 - `fn sys(name: &str) -> Option<Value>`
 - `fn desktop(name: &str) -> Option<Value>`
 
@@ -752,6 +767,7 @@ clicks through, so it disturbs neither the program nor whoever is using the comp
 held over it can it be dragged; it is remembered for the next time.
 
 - `fn open(place: Place)`
+- `fn blink(at: RECT, times: u32, color: u32)`: A frame that blinks around a place of the screen, as many times as it is told. It lets clicks through, and it does not take the focus.
 
 ## page.rs
 
@@ -870,6 +886,7 @@ used, and only what is not turned off.
 
 - `fn given_variable(text: &str) -> P<(String, String)>`: `name=value`, as the command line gives a variable.
 - `fn put_variable(all: &mut HashMap<String, Value>, name: &str, text: &str) -> P<()>`: A value of the command line for a variable: in the type that it has, or a text if it does not exist.
+- `type Notes = HashMap<String, (String, String)>`: What is noted of each variable: its description and its category, by its name in lower case.
 - `fn load_keyword(name: &str, path: &Path) -> P<KeywordTest>`
 - `fn load_table(path: &Path) -> P<Table>`
 
@@ -1045,8 +1062,8 @@ for the rest, the log keeps the ones of this program.
 - `fn disabled(caption: &str) -> String`
 - `const INCOMPLETE_KEYS: &str`
 - `fn stored(what: &str, name: &str, ok: bool) -> String`: A stored table, picture or file: `what` is `table`, `region` or `file`.
-- `fn property(name: &str, code: i64, expected: &Value, case: bool) -> Option<String>`: A property that is as it had to be. `code` is the one of the comparison. Nothing for those that have not been seen.
-- `fn equal(code: i64, actual: &Value, expected: &Value, small: bool) -> Option<String>`: Two values that are equal, for `CompareProperty`. Nothing for the other comparisons. True and false are written by each language in its way: `small` is that of JavaScript, and that of the others is not known.
+- `fn property(name: &str, code: i64, expected: &Value, case: bool, ok: bool) -> Option<String>`: A property that has been checked. `code` is the one of the comparison.
+- `fn compared(code: i64, actual: &Value, expected: &Value, ok: bool, small: bool) -> Option<String>`: Two values that `CompareProperty` has compared. True and false are written as each language does: in small letters, `small`, but for VBScript and Python.
 
 ## screen.rs
 

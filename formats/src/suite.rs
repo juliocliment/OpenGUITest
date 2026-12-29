@@ -126,6 +126,8 @@ pub struct TestItem {
     pub enabled: Option<Field>,
     /// What to do when it fails, as a position in the choices of «On error» of its project; 3 is what the project says.
     pub on_error: Option<u32>,
+    /// The same, when a script or a step breaks; 2, only that test ends.
+    pub on_exception: u32,
     pub description: String,
     pub parameters: Vec<Field>,
     pub children: Vec<TestItem>,
@@ -295,6 +297,7 @@ pub struct Placed {
     /// Its longest time, in minutes; 0, without it.
     pub timeout: u64,
     pub limit: Option<Field>,
+    pub description: String,
 }
 
 /// `timeout` of an entry: the longest that it can take.
@@ -309,7 +312,7 @@ pub fn order(doc: &Doc) -> Vec<Placed> {
             .filter_map(|c| Some((c.attribute("key")?, resolve(&doc.path, c.attribute("path")?)))).collect();
         root.descendants().filter(|n| n.has_tag_name("testItem")).filter_map(|n| {
             let field = |name: &str| Field::attribute(n, offset, name, name, Format::Bool);
-            Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError"), timeout: minutes(n), limit: Field::attribute(n, offset, "timeout", "timeout", Format::Int) })
+            Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError"), timeout: minutes(n), limit: Field::attribute(n, offset, "timeout", "timeout", Format::Int), description: n.attribute("description").unwrap_or("").into() })
         }).collect()
     })
 }
@@ -411,6 +414,7 @@ fn test_items(parent: Node, offset: usize) -> Vec<TestItem> {
             label: Field::attribute(n, offset, "name", "name", Format::Text),
             enabled: Field::attribute(n, offset, "enabled", "enabled", Format::Bool),
             on_error: n.attribute("stopOnError").and_then(|v| v.parse().ok()).filter(|v| *v < 3),
+            on_exception: n.attribute("stopOnException").and_then(|v| v.parse().ok()).unwrap_or(2),
             description: n.attribute("description").unwrap_or("").into(),
             parameters: parameters.filter_map(|p| Field::planned(p, offset)).collect(),
             children: test_items(n, offset),

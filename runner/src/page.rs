@@ -4,7 +4,6 @@
 //! (`:target`), the tabs are choices of a form, and what is folded, `details`. The style goes inside, to be seen anywhere, and also in `report.css`: Jenkins only
 //! follows what is in a file apart, and for the same reason nothing has a style of its own.
 
-use crate::dates;
 use crate::report::{Entry, Level, Link, Look, TestResult, address, esc, steps};
 use std::fmt::Write;
 
@@ -133,7 +132,7 @@ pub fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, a
     }
     let _ = write!(out, "</p><p>Duration: <b>{}</b></p></div></div>", clock(seconds));
 
-    let when = |d: f64| dates::format(d, "%d/%m/%Y %H:%M:%S");
+    let when = |d: f64| crate::format::strftime(d, "%d/%m/%Y %H:%M:%S").unwrap_or_default();
     let env = |n: &str| std::env::var(n).unwrap_or_default();
     let mut general: Vec<(&str, String)> = vec![("Computer", env("COMPUTERNAME")), ("User", env("USERNAME"))];
     if let (Some(a), Some(b)) = (results.first(), results.last()) {
@@ -219,7 +218,7 @@ fn rows(r: &TestResult, out: &mut String) {
         }
         let line = |mark: &str| format!("<div class=\"r {:?} {mark}\"><span class=\"m\">{}<span{}>{}{}</span>{}</span><span class=\"t\">{}</span><span class=\"t\">{:.2}</span></div>", e.level, icon(match e.level {
             Level::Error => "bad", Level::Warning => "warned", Level::Checkpoint => "good", Level::Event => "event", Level::Folder => "folder", _ => "message",
-        }), look(&e.look), esc(&e.text), if e.picture.is_some() { format!(" {}", icon("picture")) } else { String::new() }, priority(e.look.priority), dates::format(r.begun + e.at / 86400.0, "%H:%M:%S"), (e.at - last).max(0.0));
+        }), look(&e.look), esc(&e.text), if e.picture.is_some() { format!(" {}", icon("picture")) } else { String::new() }, priority(e.look.priority), crate::format::strftime(r.begun + e.at / 86400.0, "%H:%M:%S").unwrap_or_default(), (e.at - last).max(0.0));
         let inside = r.entries.get(i + 1).is_some_and(|n| n.depth > e.depth);
         let more = more(e, &mut seen);
         if inside {

@@ -155,7 +155,8 @@ pub fn refused(error: &str) -> Option<Refused> {
     // A text goes up to its quote, whatever it says.
     let at = if rest.starts_with('\'') { rest.find(&format!("'{MIDDLE}"))? + 1 } else { rest.find(MIDDLE)? };
     let (actual, wanted) = (&rest[..at], rest[at + MIDDLE.len()..].trim_end_matches(['\r', '\n']));
-    let condition = ["equal to", "different from", "greater than or equal to", "less than or equal to", "greater than", "less than", "text that contains", "text that does not contain", "text that matches", "text that does not match"]
+    let condition = ["equal to", "different from", "greater than or equal to", "less than or equal to", "greater than", "less than", "text that contains", "text that does not contain",
+        "text that starts with", "text that does not start with", "text that ends with", "text that does not end with", "text that matches", "text that does not match", "text that is in", "text that is not in"]
         .into_iter().find(|c| wanted.strip_prefix(c).is_some_and(|r| r.starts_with(' ')))?;
     let expected = &wanted[condition.len() + 1..];
     let (source, actual) = match bare(actual) {

@@ -164,6 +164,13 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
                 }
             }
         }
+        Kind::Tagged(tag) if tag.is_empty() => match step.field("Expression") {
+            Some(f) if f.format == Format::Text && f.value.trim().is_empty() => out.push((Level::Warning, t!("Without tags, it runs all the tests and routines of the project").into())),
+            Some(f) if f.format == Format::Text => if let Err(e) = openguitest_formats::tags::Wanted::read(&f.value) {
+                wrong(e);
+            },
+            _ => {}
+        },
         // With a state, those of WinForms do not know it there.
         Kind::Action { method, property: false } if method.eq_ignore_ascii_case("ClickButton") && step.fields[step.arguments.clone()].iter().any(|a| a.format != Format::Empty) => {
             let object = step.field("Object").map(|f| f.value.trim()).unwrap_or_default();

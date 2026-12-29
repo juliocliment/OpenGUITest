@@ -707,6 +707,7 @@ pub struct Declared {
     /// Its value at the beginning; it has the name of the variable.
     pub field: Field,
     pub description: String,
+    pub category: String,
     /// The name and the description, to change them.
     pub name: Field,
     pub note: Field,
@@ -827,7 +828,7 @@ fn parameter(n: Node, offset: usize) -> Declared {
     let field = Field::literal(n, offset, n.attribute("Name").unwrap_or(""), "DefValueType", "DefValueValue");
     let own = |a: &str, format| Field::attribute(n, offset, a, a, format).unwrap_or_else(|| Field::missing(a));
     let (name, note) = (own("Name", Format::Text), own("Description", Format::Text));
-    Declared { kind, field, description: note.value.clone(), name, note, optional: Field::attribute(n, offset, "IsOptional", "IsOptional", Format::Bool), data: None, secret: false }
+    Declared { kind, field, description: note.value.clone(), category: String::new(), name, note, optional: Field::attribute(n, offset, "IsOptional", "IsOptional", Format::Bool), data: None, secret: false }
 }
 
 /// How the older versions of TestComplete wrote that a variable is a text. Its value is in hexadecimal.
@@ -882,7 +883,7 @@ fn variable(n: Node, offset: usize) -> Declared {
         None => n.attributes().last().map(|a| a.range().end + offset).map(|at| at..at),
     };
     let own = Field::attribute(n, offset, "Name", "Name", Format::Text).unwrap_or_else(|| Field::missing("Name"));
-    Declared { kind, field, description: note.value.clone(), name: own, note, optional: None, data, secret: n.attribute("Type") == Some("Password") }
+    Declared { kind, field, description: note.value.clone(), category: n.attribute("Category").unwrap_or("").into(), name: own, note, optional: None, data, secret: n.attribute("Type") == Some("Password") }
 }
 
 /// Variables of a project or of a test, in their element of the file.

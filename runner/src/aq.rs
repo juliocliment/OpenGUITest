@@ -133,12 +133,15 @@ fn transfer(rt: &Runtime, a: &[Value], folders: bool, moving: bool) -> Res<Value
         }
         return Ok(Value::Bool(several));
     }
-    let into = several || to.ends_with('\\') || readable(rt, &to).is_dir() && !folders;
+    let into = several || to.ends_with(['\\', '/']) || readable(rt, &to).is_dir();
     let mut right = true;
     for f in all {
-        let mut target = writable(rt, &if into { format!("{}\\{}", to.trim_end_matches('\\'), name_of(&f)) } else { to.clone() })?;
+        let mut target = writable(rt, &if into { format!("{}\\{}", to.trim_end_matches(['\\', '/']), name_of(&f)) } else { to.clone() })?;
+        let own = name_of(&target);
+        let mut n = 1;
         while rename && target.exists() {
-            target = target.with_file_name(format!("Copy of {}", name_of(&target)));
+            target = target.with_file_name(if n == 1 { format!("Copy of {own}") } else { format!("Copy ({n}) of {own}") });
+            n += 1;
         }
         let result = target.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| if folders { copy_folder(&f, &target) } else { std::fs::copy(&f, &target).map(drop) }).and_then(|_| {
             // Only what is where a test may write: the rest is copied, and stays.
@@ -161,14 +164,16 @@ fn delete_folder(rt: &Runtime, path: &str, full: bool) -> Res<Value> {
 }
 
 /// The way from a folder to a file.
-fn relative(from: &str, to: &str) -> String {
+fn relative(from: &str, to: &str) -> Res<String> {
     let parts = |p: &str| Path::new(p.trim_end_matches('\\')).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).filter(|c| c != "\\").collect::<Vec<_>>();
     let (a, b) = (parts(from), parts(to));
     let same = a.iter().zip(&b).take_while(|(x, y)| x.eq_ignore_ascii_case(y)).count();
     if same == 0 {
-        return to.into();
+        return fail("Failed to get the relative path.");
     }
-    std::iter::repeat_n("..".to_string(), a.len() - same).chain(b[same..].iter().cloned()).collect::<Vec<_>>().join("\\")
+    // What is inside begins with a point.
+    let up = if a.len() == same { vec![".".to_string()] } else { vec!["..".to_string(); a.len() - same] };
+    Ok([&up[..], &b[same..]].concat().join("\\"))
 }
 
 // ---- texts ----------------------------------------------------------------------------------------
@@ -191,6 +196,17 @@ pub fn encoded(text: &str, coding: i64) -> Vec<u8> {
         UNICODE => [0xff, 0xfe].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
         _ => [0xef, 0xbb, 0xbf].into_iter().chain(text.bytes()).collect(),
     }
+}
+
+/// The same, with the coding that a script gives: one without its mark that is said to be of ANSI is read so, though it is not.
+fn read_as(path: &Path, coding: i64) -> Res<String> {
+    if coding == ANSI {
+        let bytes = std::fs::read(path).map_err(|_| Flow::Error("Unable to open the file.".into()))?;
+        if !bytes.starts_with(&[0xff, 0xfe]) && !bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+            return Ok(from_ansi(&bytes));
+        }
+    }
+    read(path)
 }
 
 pub fn read(path: &Path) -> Res<String> {
@@ -324,14 +340,14 @@ impl Object for TextFile {
 fn open_text(rt: &Runtime, path: &str, access: i64, coding: i64, over: bool) -> Res<Value> {
     if access == 11 {
         let path = readable(rt, path);
-        let text = read(&path)?.chars().collect();
+        let text = read_as(&path, coding)?.chars().collect();
         return Ok(Value::obj(TextFile { path, text: RefCell::new(text), at: Cell::new(0), coding: None }));
     }
     let (from, to) = (readable(rt, path), writable(rt, path)?);
     if !over && !from.is_file() {
         return fail(format!("{path}: does not exist"));
     }
-    let text: Vec<char> = if over { vec![] } else { read(&from)?.chars().collect() };
+    let text: Vec<char> = if over { vec![] } else { read_as(&from, coding)?.chars().collect() };
     let at = text.len();
     let file = TextFile { path: to, text: RefCell::new(text), at: Cell::new(at), coding: Some(coding) };
     if over {
@@ -453,8 +469,8 @@ impl Object for Entry {
 struct Drive(String);
 
 fn drive(path: &str) -> Res<Value> {
-    match path.get(..2).filter(|p| p.ends_with(':')) {
-        Some(p) => Ok(Value::obj(Drive(p.to_uppercase()))),
+    match path.get(..2).filter(|p| p.ends_with(':')).or(Some(path).filter(|p| p.len() == 1 && p.as_bytes()[0].is_ascii_alphabetic())) {
+        Some(p) => Ok(Value::obj(Drive(format!("{}:", p[..1].to_uppercase())))),
         None => fail(format!("'{path}' does not say any drive")),
     }
 }
@@ -497,7 +513,7 @@ pub fn file(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     app::finish(rt);
     let path = text(a, 0);
     let run = || -> Res<Value> {
-        let data = || io(readable(rt, &path).metadata(), &path);
+        let data = || readable(rt, &path).metadata().map_err(|_| Flow::Error("Unable to open the file.".into()));
         Ok(match name {
             "fawrite" => Value::Int(10),
             "faread" => Value::Int(11),
@@ -505,13 +521,18 @@ pub fn file(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             "ctansi" => Value::Int(ANSI),
             "ctunicode" => Value::Int(UNICODE),
             "ctutf8" => Value::Int(UTF8),
-            "exists" => Value::Bool(readable(rt, &path).is_file()),
-            "delete" => Value::Bool(std::fs::remove_file(writable(rt, &path)?).is_ok()),
+            // Also a folder, as TestComplete.
+            "exists" => Value::Bool(readable(rt, &path).exists()),
+            // One that is not there is as if it had been deleted.
+            "delete" => {
+                let own = writable(rt, &path)?;
+                Value::Bool(!own.exists() || std::fs::remove_file(own).is_ok())
+            }
             "opentextfile" => open_text(rt, &path, a.get(1).map_or(Ok(11), Value::to_int)?, a.get(2).map_or(Ok(UTF8), Value::to_int)?, yes(a, 3, false)?)?,
-            "readwholetextfile" => Value::str(read(&readable(rt, &path))?),
+            "readwholetextfile" => Value::str(read_as(&readable(rt, &path), a.get(1).map_or(Ok(UTF8), Value::to_int)?)?),
             "writetotextfile" => {
                 let (over, there) = (yes(a, 3, false)?, readable(rt, &path).is_file());
-                if !over && !there {
+                if !over && !there || over && !writable(rt, &path)?.parent().is_none_or(|f| f.as_os_str().is_empty() || f.is_dir()) {
                     return Ok(Value::Bool(false));
                 }
                 let Value::Obj(f) = open_text(rt, &path, 10, a.get(2).map_or(Ok(UTF8), Value::to_int)?, over)? else { unreachable!() };
@@ -519,14 +540,14 @@ pub fn file(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             }
             "create" => code(std::fs::File::create_new(writable(rt, &path)?).map(drop)),
             "compare" => {
-                let bytes = |p: &str| io(std::fs::read(readable(rt, p)), p);
+                let bytes = |p: &str| std::fs::read(readable(rt, p)).map_err(|_| Flow::Error("Unable to open the file.".into()));
                 Value::Bool(bytes(&path)? == bytes(&text(a, 1))?)
             }
             "copy" => transfer(rt, a, false, false)?,
             "move" | "rename" => transfer(rt, a, false, true)?,
             "getsize" => Value::Int(data()?.len() as i64),
             "getfileattributes" => Value::Int(data()?.file_attributes().into()),
-            "setfileattributes" => Value::Bool(done(rt, set_attributes(&writable(rt, &path)?, int(a, 1)?), &path)),
+            "setfileattributes" => code(set_attributes(&writable(rt, &path)?, int(a, 1)?)),
             "getcreationtime" => date(data()?.created()),
             "getlastaccesstime" => date(data()?.accessed()),
             "getlastwritetime" => date(data()?.modified()),
@@ -544,6 +565,7 @@ pub fn file(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
 pub fn file_system(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     app::finish(rt);
     let path = text(a, 0);
+    let straight = path.replace('/', "\\");
     let p = Path::new(&path);
     let run = || -> Res<Value> {
         Ok(match name {
@@ -561,13 +583,17 @@ pub fn file_system(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> 
             "exists" => Value::Bool(readable(rt, &path).exists()),
             "includetrailingbackslash" => Value::str(format!("{}\\", path.trim_end_matches('\\'))),
             "excludetrailingbackslash" => Value::str(path.trim_end_matches('\\')),
-            "getfileextension" => Value::str(p.extension().unwrap_or_default().to_string_lossy()),
-            "getfilename" => Value::str(name_of(p)),
+            // `.git` is all extension.
+            "getfileextension" => Value::str(name_of(p).rsplit_once('.').map_or("", |n| n.1)),
+            "getfilename" => Value::str(if straight.ends_with('\\') { String::new() } else { name_of(p) }),
             "getfilenamewithoutextension" => Value::str(p.file_stem().unwrap_or_default().to_string_lossy()),
-            "getfilefolder" => Value::str(path.rfind('\\').map_or("", |i| &path[..=i])),
-            "getfiledrive" => Value::str(match p.components().next() { Some(Component::Prefix(x)) => x.as_os_str().to_string_lossy().into_owned(), _ => String::new() }),
+            "getfilefolder" => Value::str(match straight.rfind('\\') {
+                Some(i) => straight[..=i].to_string(),
+                None => format!("{}\\", io(std::env::current_dir(), "current folder")?.to_string_lossy().trim_end_matches('\\')),
+            }),
+            "getfiledrive" => Value::str(match p.components().next() { Some(Component::Prefix(x)) if !path.starts_with("\\\\") => x.as_os_str().to_string_lossy().into_owned(), _ => String::new() }),
             "expandfilename" | "expanduncfilename" => Value::str(io(std::path::absolute(p), &path)?.to_string_lossy()),
-            "getrelativepath" => Value::str(relative(&path, &text(a, 1))),
+            "getrelativepath" => Value::str(relative(&path, &text(a, 1))?),
             "getshortpathname" => Value::str(short(&readable(rt, &path).to_string_lossy())?),
             "getcurrentfolder" => Value::str(io(std::env::current_dir(), "current folder")?.to_string_lossy()),
             "setcurrentfolder" => Value::Bool(std::env::set_current_dir(p).is_ok()),
@@ -584,7 +610,11 @@ pub fn file_system(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> 
             "movefile" | "renamefile" => transfer(rt, a, false, true)?,
             "copyfolder" => transfer(rt, a, true, false)?,
             "movefolder" | "renamefolder" => transfer(rt, a, true, true)?,
-            "createfolder" => code(std::fs::create_dir_all(writable(rt, &path)?)),
+            "createfolder" => {
+                // Only the last one, and the number of the error of Windows when it was there already or the one that has to have it is not.
+                let own = writable(rt, &path)?;
+                code(std::fs::create_dir(own))
+            }
             "findfiles" | "findfolders" => {
                 let folders = name == "findfolders";
                 or_nothing(found(rt, &format!("{}\\{}", path.trim_end_matches('\\'), text(a, 1)), folders, yes(a, 2, false)?), folders)
@@ -593,7 +623,7 @@ pub fn file_system(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> 
                 let (folder, clean) = (name == "getfolderinfo", path.trim_end_matches('\\'));
                 let there = readable(rt, if clean.ends_with(':') { &path } else { clean });
                 if !(if folder { there.is_dir() } else { there.is_file() }) {
-                    return fail(format!("{path}: does not exist"));
+                    return fail(if folder { "Unable to open the folder." } else { "The specified file does not exist." });
                 }
                 Value::obj(Entry { path: there, folder })
             }
@@ -723,8 +753,9 @@ mod tests {
 
     #[test]
     fn ways_between_folders() {
-        assert_eq!(relative(r"C:\a\b\", r"C:\a\c\x.txt"), r"..\c\x.txt");
-        assert_eq!((relative(r"C:\a", r"C:\A\x.txt"), relative(r"C:\a", r"D:\x.txt")), ("x.txt".into(), r"D:\x.txt".into()));
+        assert_eq!(relative(r"C:\a\b\", r"C:\a\c\x.txt").unwrap(), r"..\c\x.txt");
+        assert_eq!(relative(r"C:\a", r"C:\A\x.txt").unwrap(), r".\x.txt");
+        assert!(relative(r"C:\a", r"D:\x.txt").is_err());
     }
 
     #[test]

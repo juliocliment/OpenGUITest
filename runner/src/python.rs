@@ -65,12 +65,22 @@ impl Object for Theirs {
     }
 }
 
-/// The properties of our own objects that are not done: the rest of what they have are methods.
-const PROPERTIES: &[&str] = &["listseparator", "quotesymbol", "enabled", "filename", "name", "path", "variables", "desktop", "currentdriver", "drives", "currenttestcase", "variablecount", "timeout"];
+/// What our own objects have that is read, and not done: the rest are methods. By object, in lower case; those of the first one are of any of them.
+const PROPERTIES: &[(&str, &str)] = &[
+    ("", "enabled filename name path configpath variables testitems variablecount timeout"),
+    ("aqstring", "listseparator quotesymbol stall stleading sttrailing"),
+    ("aqfile", "ctansi ctunicode ctutf8 faread fareadwrite fawrite"),
+    ("aqfilesystem", "drives faarchive fahidden fanormal fanotcontentindexed faoffline fareadonly fasystem fatemporary fattrfree fattrinvert fattrset"),
+    ("aqtestcase", "currenttestcase"),
+    ("sys", "clipboard cpu cpucount cpuusage desktop domainname exists fullname hostname id memusage osinfo username"),
+    ("log", "callstacksettings checkpointcount errcount evncount filecount foldercheckpointcount foldercount foldererrcount folderevncount folderfileandlinkcount folderimgcount foldermsgcount folderwrncount imgcount \
+        linkcount msgcount wrncount"),
+    ("ddt", "currentdriver"), ("options", "run"), ("files", "lasterror"), ("indicator", "text"), ("wmi", "computername maxeventcount service"), ("wshshell", "currentdirectory"),
+];
 
 fn property(object: &str, name: &str) -> bool {
-    let same = |n: &str| object.eq_ignore_ascii_case(n);
-    PROPERTIES.contains(&name.to_lowercase().as_str()) || same("aqHttpStatusCode") || same("Utils") || same("Sys") && ["hostname", "username", "domainname", "osinfo", "cpuusage", "memusage", "fullname"].contains(&name.to_lowercase().as_str()) || same("Indicator") && name.eq_ignore_ascii_case("Text")
+    let (object, name) = (object.to_lowercase(), name.to_lowercase());
+    ["aqhttpstatuscode", "utils"].contains(&&*object) || PROPERTIES.iter().filter(|p| p.0.is_empty() || p.0 == object).any(|p| p.1.split_whitespace().any(|n| n == name))
 }
 
 /// The programs of Python that there are, the ones to try first at the beginning. The one of TestComplete is only for TestComplete.

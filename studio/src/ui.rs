@@ -2675,7 +2675,10 @@ impl Studio {
             "names" => self.offer_names(),
             "data" => if let Some((file, _)) = self.test.clone() {
                 self.side = declared_ui::Side::Variables;
-                self.asking_data = Some(data_ui::AskingData::new(&file, None, None));
+                // That of the first variable that has some, or a new one.
+                let list = self.session.declared(&file, true).unwrap_or_default();
+                let of = list.iter().position(|d| d.data.is_some());
+                self.asking_data = Some(data_ui::AskingData::new(&file, of, of.and_then(|i| list[i].data.as_ref())));
             },
             "events" | "add events" => {
                 if !self.projects().is_empty() {

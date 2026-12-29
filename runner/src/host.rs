@@ -1,5 +1,6 @@
 //! TestComplete's global objects and functions, limited to what the program suites use.
 
+use crate::format;
 use crate::spreadsheet::Sheet;
 use crate::app::{self, AliasRoot};
 use crate::com::{AdoDataset, ComObject};
@@ -50,11 +51,12 @@ pub fn global(key: &str) -> Option<Value> {
 pub fn constant(key: &str) -> Option<Value> {
     let n = match key {
         "cmpequal" => 0, "cmpnotequal" => 1, "cmpgreater" => 2, "cmpless" => 3, "cmpgreaterorequal" => 4, "cmplessorequal" => 5,
-        "cmpcontains" => 6, "cmpnotcontains" => 7, "cmpmatches" => 8, "cmpnotmatches" => 9,
+        "cmpcontains" => 6, "cmpnotcontains" => 7, "cmpstartswith" => 8, "cmpnotstartswith" => 9, "cmpendswith" => 10, "cmpnotendswith" => 11,
+        "cmpmatches" => 12, "cmpnotmatches" => 13, "cmpin" => 14, "cmpnotin" => 15,
         "sknoshift" => 0, "skshift" => 0x2000, "skctrl" => 0x4000, "skalt" => 0x8000,
         "cbunchecked" => 0, "cbchecked" => 1, "cbgrayed" => 2,
         "lmnone" => 0, "lmmessage" => 1, "lmwarning" => 2, "lmerror" => 3,
-        "adcmdtext" => 1, "lsxml" => 0, "lshtml" => 1, "lsmht" => 2, "lszip" => 3, "lspackedhtml" => 4, "lsjunit" => 5, "lesfull" => 0, "lescurrentproject" => 1, "lescurrenttestitem" => 2,
+        "adcmdtext" => 1, "rfreplaceall" => 0, "rfignorecase" => 1, "ffgeneral" => 0, "ffexponent" => 1, "fffixed" => 2, "ffnumber" => 3, "ffcurrency" => 4, "lsxml" => 0, "lshtml" => 1, "lsmht" => 2, "lszip" => 3, "lspackedhtml" => 4, "lsjunit" => 5, "lesfull" => 0, "lescurrentproject" => 1, "lescurrenttestitem" => 2,
         // The usual colours, with red in the lowest byte.
         "clblack" => 0, "clmaroon" => 0x80, "clgreen" => 0x8000, "clolive" => 0x8080, "clnavy" => 0x80_0000, "clpurple" => 0x80_0080, "clteal" => 0x80_8000, "clgray" | "cldkgray" => 0x80_8080,
         "clsilver" | "clltgray" => 0xc0_c0c0, "clred" => 0xff, "cllime" => 0xff00, "clyellow" => 0xffff, "clblue" => 0xff_0000, "clfuchsia" => 0xff_00ff, "claqua" => 0xff_ff00, "clwhite" => 0xff_ffff,
@@ -97,6 +99,13 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         // An empty value is zero as a number and nothing as a text.
         "inttostr" | "floattostr" if arg(a, 0).is_empty() => Ok(Value::str("0")),
         "datetimetostr" if matches!(arg(a, 0), Value::Obj(_)) => date_of(&arg(a, 0)).map(Value::Date),
+        // What `EncodeDate` gives is a number.
+        "datetimetostr" if matches!(arg(a, 0), Value::Float(_) | Value::Int(_)) => date_of(&arg(a, 0)).map(|d| Value::str(dates::format_default(d))),
+        "inttostr" if matches!(arg(a, 0), Value::Float(_)) => arg(a, 0).to_float().map(|n| Value::str(format!("{}", n.round_ties_even() as i64))),
+        "vararrayhighbound" | "vararraylowbound" => match arg(a, 0) {
+            Value::List(l) => Ok(Value::Int(if key == "vararrayhighbound" { l.len() as i64 - 1 } else { 0 })),
+            _ => fail("it is not a list of values"),
+        },
         "inttostr" | "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&arg(a, 0)))),
         "vartype" => Ok(Value::Int(match arg(a, 0) { Value::Empty => 0, Value::Null => 1, Value::Int(_) => 3, Value::Float(_) => 5, Value::Date(_) => 7, Value::Str(_) => 8, Value::Obj(_) => 9, Value::Bool(_) => 11, Value::List(_) => 0x200c })),
         "strtoint" | "vartoint" => match arg(a, 0) {
@@ -121,18 +130,114 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         "datetostr" => date_of(&arg(a, 0)).map(|d| Value::str(dates::format_default(d.floor()))),
         "timetostr" => date_of(&arg(a, 0)).map(|d| { let p = dates::decode(d); Value::str(format!("{}:{:02}:{:02}", p.hour, p.minute, p.second)) }),
         "time" => Ok(Value::Date(dates::now().fract())),
-        "comparetext" => Ok(Value::Int(text(a, 0).to_lowercase().cmp(&text(a, 1).to_lowercase()) as i64)),
-        "inttohex" => arg(a, 0).to_int().map(|n| Value::str(format!("{n:0width$X}", width = arg(a, 1).to_int().unwrap_or(1).clamp(1, 64) as usize))),
+        // As those of Delphi, they only know the letters of English; those that begin with `Ansi`, all of them.
+        // How far the first letters that are different are, or how much longer one is.
+        "comparetext" => Ok(Value::Int(apart(&text(a, 0).to_ascii_uppercase(), &text(a, 1).to_ascii_uppercase()))),
+        "comparestr" => Ok(Value::Int(apart(&text(a, 0), &text(a, 1)))),
+        "ansicomparetext" => Ok(Value::Int(text(a, 0).to_lowercase().cmp(&text(a, 1).to_lowercase()) as i64)),
+        "ansisametext" => Ok(Value::Bool(text(a, 0).to_lowercase() == text(a, 1).to_lowercase())),
+        "trimleft" => Ok(Value::str(text(a, 0).trim_start())),
+        "trimright" => Ok(Value::str(text(a, 0).trim_end())),
+        "succ" | "pred" => arg(a, 0).to_int().map(|n| Value::Int(if key == "succ" { n + 1 } else { n - 1 })),
+        "sqr" => match arg(a, 0) {
+            Value::Int(n) => Ok(Value::Int(n.saturating_mul(n))),
+            v => v.to_float().map(|n| Value::Float(n * n)),
+        },
+        "exp" | "ln" | "sin" | "cos" | "arctan" => arg(a, 0).to_float().and_then(|n| match key {
+            "exp" => Ok(n.exp()),
+            "ln" if n <= 0.0 => fail("Invalid floating point operation"),
+            "ln" => Ok(n.ln()),
+            "sin" => Ok(n.sin()),
+            "cos" => Ok(n.cos()),
+            _ => Ok(n.atan()),
+        }).map(Value::Float),
+        "pi" => Ok(Value::Float(std::f64::consts::PI)),
+        "isleapyear" => arg(a, 0).to_int().map(|y| Value::Bool(y % 4 == 0 && y % 100 != 0 || y % 400 == 0)),
+        "incmonth" => date_of(&arg(a, 0)).and_then(|d| Ok(Value::Float(dates::add_months(d, if a.len() > 1 { arg(a, 1).to_int()? } else { 1 }) + d.fract()))),
+        "encodetime" => (|| {
+            let [hour, minute, second, thousandths] = [arg(a, 0).to_int()?, arg(a, 1).to_int()?, arg(a, 2).to_int()?, arg(a, 3).to_int()?];
+            if !(0..24).contains(&hour) || !(0..60).contains(&minute) || !(0..60).contains(&second) || !(0..1000).contains(&thousandths) {
+                return fail("Invalid argument to time encode");
+            }
+            Ok(Value::Float((((hour * 60 + minute) * 60 + second) * 1000 + thousandths) as f64 / 86_400_000.0))
+        })(),
+        "strtoint64" => arg(a, 0).to_int().map(Value::Int),
+        "strtocurr" => arg(a, 0).to_float().map(Value::Float),
+        "currtostr" => Ok(Value::str(converted(&arg(a, 0)))),
+        "formatfloat" => arg(a, 1).to_float().map(|n| Value::str(format::delphi_float(&text(a, 0), n))),
+        "floattostrf" => (|| {
+            let (n, digits) = (arg(a, 0).to_float()?, arg(a, 3).to_int()?.clamp(0, 18));
+            let letter = match arg(a, 1).to_int()? { 2 => 'f', 3 => 'n', 4 => 'm', 1 => return format::delphi(&format!("%.{}e", arg(a, 2).to_int()?), &[Value::Float(n)]).map(Value::str), _ => return format::delphi(&format!("%.{}g", arg(a, 2).to_int()?), &[Value::Float(n)]).map(Value::str) };
+            format::delphi(&format!("%.{digits}{letter}"), &[Value::Float(n)]).map(Value::str)
+        })(),
+        "lastdelimiter" => {
+            let marks = text(a, 0);
+            Ok(Value::Int(text(a, 1).chars().collect::<Vec<_>>().iter().rposition(|c| marks.contains(*c)).map_or(0, |i| i as i64 + 1)))
+        }
+        "includetrailingbackslash" | "excludetrailingbackslash" => {
+            let path = text(a, 0);
+            let bare = path.strip_suffix('\\').unwrap_or(&path);
+            Ok(Value::str(if key.starts_with('i') { format!("{bare}\\") } else { bare.to_string() }))
+        }
+        "expandfilename" => io(std::path::absolute(text(a, 0)), &text(a, 0)).map(|p| Value::str(p.to_string_lossy())),
+        "inttohex" => arg(a, 0).to_int().map(|n| if (i64::from(i32::MIN)..0).contains(&n) { i64::from(n as u32) } else { n }).map(|n| Value::str(format!("{n:0width$X}", width = arg(a, 1).to_int().unwrap_or(1).clamp(1, 64) as usize))),
         "chr" => arg(a, 0).to_int().map(|n| Value::str(char::from_u32(n as u32).unwrap_or(' ').to_string())),
         "fileexists" => Ok(Value::Bool(Path::new(&text(a, 0)).is_file())),
         "createvariantarray" => arg(a, 0).to_int().and_then(|from| Ok(Value::List(Rc::new(vec![Value::Empty; (arg(a, 1).to_int()? - from + 1).clamp(0, 10_000_000) as usize])))),
         "trim" => Ok(Value::str(text(a, 0).trim())),
-        "lowercase" => Ok(Value::str(text(a, 0).to_lowercase())),
-        "uppercase" => Ok(Value::str(text(a, 0).to_uppercase())),
+        "lowercase" => Ok(Value::str(text(a, 0).to_ascii_lowercase())),
+        "uppercase" => Ok(Value::str(text(a, 0).to_ascii_uppercase())),
+        "ansilowercase" => Ok(Value::str(text(a, 0).to_lowercase())),
+        "ansiuppercase" => Ok(Value::str(text(a, 0).to_uppercase())),
+        "directoryexists" => Ok(Value::Bool(Path::new(&text(a, 0)).is_dir())),
+        "abs" => match arg(a, 0) {
+            Value::Int(n) => Ok(Value::Int(n.abs())),
+            v => v.to_float().map(|n| Value::Float(n.abs())),
+        },
+        "trunc" => arg(a, 0).to_float().map(|n| Value::Int(n.trunc() as i64)),
+        "int" => arg(a, 0).to_float().map(|n| Value::Float(n.trunc())),
+        "frac" => arg(a, 0).to_float().map(|n| Value::Float(n.fract())),
+        "sqrt" => arg(a, 0).to_float().and_then(|n| if n < 0.0 { fail("Invalid floating point operation") } else { Ok(Value::Float(n.sqrt())) }),
+        "ord" => match arg(a, 0) {
+            Value::Str(s) => s.chars().next().map_or_else(|| fail("Ord needs a character"), |c| Ok(Value::Int(c as i64))),
+            v => v.to_int().map(Value::Int),
+        },
+        "strtointdef" => Ok(arg(a, 0).to_int().map_or_else(|_| arg(a, 1), Value::Int)),
+        "stringreplace" => Ok(Value::str(replace(&text(a, 0), &text(a, 1), &text(a, 2), &arg(a, 3)))),
+        "encodedate" => (|| {
+            let (year, month, day) = (arg(a, 0).to_int()?, arg(a, 1).to_int()?, arg(a, 2).to_int()?);
+            let date = dates::encode(dates::Parts { year, month: month.clamp(1, 12), day, hour: 0, minute: 0, second: 0 });
+            let p = dates::decode(date);
+            if (p.year, p.month, p.day) == (year, month, day) { Ok(Value::Float(date)) } else { fail("Invalid argument to date encode") }
+        })(),
+        "dayofweek" => date_of(&arg(a, 0)).map(|d| Value::Int((d.floor() as i64 + 6).rem_euclid(7) + 1)),
+        "format" => match arg(a, 1) {
+            Value::List(l) => format::delphi(&text(a, 0), &l).map(Value::str),
+            _ => fail("Format needs its values between brackets"),
+        },
+        "formatdatetime" => date_of(&arg(a, 1)).map(|d| Value::str(format::delphi_date(&text(a, 0), d))),
+        "extractfilename" | "extractfilepath" | "extractfiledir" | "extractfiledrive" | "extractfileext" | "changefileext" => {
+            let path = text(a, 0);
+            let name = path.rfind(['\\', ':']).map_or(0, |i| i + 1);
+            let dot = path[name..].rfind('.').map_or(path.len(), |i| name + i);
+            Ok(Value::str(match key {
+                "extractfilename" => path[name..].to_string(),
+                "extractfilepath" => path[..name].to_string(),
+                "extractfiledir" => { let folder = &path[..name]; if folder.len() > 3 { folder.trim_end_matches('\\') } else { folder }.to_string() }
+                "extractfiledrive" => match path.strip_prefix("\\\\") {
+                    // The one of a network: the computer and what it shares.
+                    Some(rest) => format!("\\\\{}", rest.splitn(3, '\\').take(2).collect::<Vec<_>>().join("\\")),
+                    None if path.get(1..2) == Some(":") => path[..2].to_string(),
+                    None => String::new(),
+                },
+                "extractfileext" => path[dot..].to_string(),
+                _ => format!("{}{}", &path[..dot], text(a, 1)),
+            }))
+        }
         "length" => Ok(Value::Int(text(a, 0).chars().count() as i64)),
         "copy" => slice(&text(a, 0), arg(a, 1).to_int().unwrap_or(1) - 1, arg(a, 2).to_int().unwrap_or(0)),
         "pos" => Ok(Value::Int(find(&text(a, 1), &text(a, 0), 0, true) + 1)),
-        "sametext" => Ok(Value::Bool(text(a, 0).to_lowercase() == text(a, 1).to_lowercase())),
+        "sametext" => Ok(Value::Bool(text(a, 0).eq_ignore_ascii_case(&text(a, 1)))),
         "quotedstr" => Ok(Value::str(format!("'{}'", text(a, 0).replace('\'', "''")))),
         "getenvironmentvariable" => Ok(Value::str(environment(&text(a, 0)))),
         "now" => Ok(Value::Date(dates::now())),
@@ -163,8 +268,13 @@ pub fn date_of(v: &Value) -> Res<f64> {
         Value::Int(i) => Ok(*i as f64),
         // The `Date` of JavaScript is not one of ours: its text would be read as another day.
         Value::Obj(_) => fail("an object is not a date: a Date of JavaScript is not one of TestComplete, that aqDateTime makes"),
-        other => dates::parse(&other.text()).ok_or_else(|| Flow::Error(format!("'{}' is not a date", other.text()))),
+        other => dates::parse(&other.text()).ok_or_else(|| Flow::Error(format!("The string cannot be parsed: '{}' is not a date.", other.text()))),
     }
+}
+
+/// As `CompareStr` of Delphi: what goes from one letter to the other in the first difference, and how much longer one is when there is none.
+fn apart(one: &str, other: &str) -> i64 {
+    one.encode_utf16().zip(other.encode_utf16()).find(|(a, b)| a != b).map_or_else(|| one.encode_utf16().count() as i64 - other.encode_utf16().count() as i64, |(a, b)| i64::from(a) - i64::from(b))
 }
 
 fn slice(s: &str, start: i64, count: i64) -> Res<Value> {
@@ -183,38 +293,6 @@ fn find(s: &str, sub: &str, from: usize, case: bool) -> i64 {
 
 fn environment(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
-}
-
-/// `%s`, `%d`, `%u`, `%i`, `%f` of `aqString.Format`.
-fn format(pattern: &str, args: &[Value]) -> Res<Value> {
-    let (mut out, mut args, mut it) = (String::new(), args.iter(), pattern.chars().peekable());
-    while let Some(c) = it.next() {
-        if c != '%' {
-            out.push(c);
-            continue;
-        }
-        let mut spec = String::new();
-        while it.peek().is_some_and(|c| c.is_ascii_digit() || matches!(c, '.' | '-')) {
-            spec.push(it.next().unwrap());
-        }
-        match it.next() {
-            Some('%') => out.push('%'),
-            Some('f') => {
-                let digits = spec.split('.').nth(1).and_then(|d| d.parse().ok()).unwrap_or(6);
-                let v = args.next().unwrap_or(&Value::Empty).to_float()?;
-                out += &format!("{v:.digits$}").replace('.', ",");
-            }
-            Some('s' | 'd' | 'u' | 'i') => {
-                let v = args.next().unwrap_or(&Value::Empty).text();
-                match spec.strip_prefix('0').and_then(|w| w.parse().ok()) {
-                    Some(width) => out += &format!("{v:0>width$}"),
-                    None => out += &v,
-                }
-            }
-            other => return fail(format!("the format %{} is not implemented", other.unwrap_or(' '))),
-        }
-    }
-    Ok(Value::str(out))
 }
 
 /// Where a script really writes or deletes: in that very place, unless a folder has been given for what the tests write.
@@ -326,20 +404,28 @@ pub fn check_condition(code: i64, actual: &Value, expected: &Value, case: bool) 
         5 => actual.compare(expected)?.is_le(),
         6 => fold(actual).contains(&fold(expected)),
         7 => !fold(actual).contains(&fold(expected)),
-        8 => matches_pattern(&fold(expected), &fold(actual)),
-        9 => !matches_pattern(&fold(expected), &fold(actual)),
+        8 | 9 => fold(actual).starts_with(&fold(expected)) == (code == 8),
+        10 | 11 => fold(actual).ends_with(&fold(expected)) == (code == 10),
+        // The pattern can be of any part of the text.
+        12 | 13 => regex::RegexBuilder::new(&expected.text()).case_insensitive(!case).build().map_err(|e| Flow::Error(format!("the pattern '{}' is not right: {e}", expected.text())))?.is_match(&actual.text()) == (code == 12),
+        14 | 15 => fold(expected).contains(&fold(actual)) == (code == 14),
         _ => return fail(format!("unknown condition {code}")),
     })
 }
 
 pub fn condition_name(code: i64) -> &'static str {
-    ["equal to", "different from", "greater than", "less than", "greater than or equal to", "less than or equal to", "text that contains", "text that does not contain", "text that matches", "text that does not match"]
+    ["equal to", "different from", "greater than", "less than", "greater than or equal to", "less than or equal to", "text that contains", "text that does not contain",
+        "text that starts with", "text that does not start with", "text that ends with", "text that does not end with", "text that matches", "text that does not match", "text that is in", "text that is not in"]
         .get(code as usize).copied().unwrap_or("?")
 }
 
 impl Object for Global {
     fn describe(&self) -> String {
         self.0.into()
+    }
+    /// For `with aqString do`.
+    fn has(&self, name: &str) -> bool {
+        member_known(self.0, name)
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -369,6 +455,7 @@ impl Object for Global {
     fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         let low = name.to_ascii_lowercase();
         let known = match self.0 {
+            "log" if low == "callstacksettings" => Some(Ok(Value::obj(CallStack))),
             "log" => log(rt, &low, a),
             "aqstring" => string(rt, &low, a),
             "aqconvert" => convert(&low, a),
@@ -402,12 +489,24 @@ impl Object for Global {
                 _ => None,
             },
             "aqutils" if aq::has("aqutils", &low) == Some(true) && low != "delay" => aq::other(rt, "aqutils", &low, a),
+            // Those of the runner, that are not those of TestComplete.
+            "builtin" if low == "paramcount" => Some(Ok(Value::Int(std::env::args_os().count() as i64 - 1))),
+            "builtin" if low == "paramstr" => Some(arg(a, 0).to_int().map(|n| Value::str(usize::try_from(n).ok().and_then(|n| std::env::args_os().nth(n)).unwrap_or_default().to_string_lossy()))),
             "utilities" | "builtin" | "aqutils" => match low.as_str() {
                 "stringreplace" => Some(Ok(Value::str(replace(&text(a, 0), &text(a, 1), &text(a, 2), &arg(a, 3))))),
-                "rfreplaceall" => Some(Ok(Value::Int(1))),
-                "rfignorecase" => Some(Ok(Value::Int(2))),
+                "rfreplaceall" => Some(Ok(Value::Int(0))),
+                "rfignorecase" => Some(Ok(Value::Int(1))),
                 _ => function(rt, &low, a),
             },
+            "sys" if low == "highlightobject" => Some((|| {
+                let Value::Obj(of) = arg(a, 0) else { return fail("HighlightObject needs an object") };
+                let n = |what: &str| of.invoke(rt, what, &[]).and_then(|v| v.to_int()).map(|n| n as i32);
+                let (left, top) = (n("ScreenLeft")?, n("ScreenTop")?);
+                let at = windows::Win32::Foundation::RECT { left, top, right: left + n("Width")?, bottom: top + n("Height")? };
+                let or = |i: usize, other: i64| a.get(i).filter(|v| !v.is_empty()).map_or(Ok(other), Value::to_int);
+                crate::overlay::blink(at, or(1, 10)?.clamp(0, 100) as u32, or(2, 255)? as u32);
+                Ok(Value::Empty)
+            })()),
             "sys" => app::sys(rt, &low, a),
             "project" => match low.as_str() {
                 "path" | "configpath" => Some(Ok(Value::str(format!("{}\\", rt.project.dir.display())))),
@@ -445,6 +544,14 @@ impl Object for Global {
                     Some(Err(Flow::Stop { all: true }))
                 }
                 "callmethod" => Some(call_method(rt, a).map(|r| r.0)),
+                "callobjectmethodasync" => Some(match (arg(a, 0), a.get(1)) {
+                    (Value::Obj(o), Some(name)) => o.invoke(rt, &name.text(), &a[2..]).map(|v| Value::obj(Done(if matches!(v, Value::Obj(_)) { Value::Empty } else { v }))),
+                    _ => fail("CallObjectMethodAsync needs an object and the name of a method"),
+                }),
+                "setobjectpropertyasync" => Some(match (arg(a, 0), a.len()) {
+                    (Value::Obj(o), 3..) => o.assign(rt, &a[1].text(), &a[2..a.len() - 1], a[a.len() - 1].clone()).map(|()| Value::obj(Done(Value::Empty))),
+                    _ => fail("SetObjectPropertyAsync needs an object, the name of a property and a value"),
+                }),
                 _ => None,
             },
             "javaclasses" => Some(crate::pdf::java(name)),
@@ -614,15 +721,20 @@ fn counted(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
 }
 
 fn replace(s: &str, from: &str, to: &str, flags: &Value) -> String {
-    let has = |n: i64| matches!(flags, Value::List(l) if l.iter().any(|v| v.same(&Value::Int(n))));
+    // What `MkSet` gives: in the other languages, a number with a bit for each one. `rfReplaceAll` by itself is 0, and does nothing, as in TestComplete.
+    let has = |n: i64| match flags {
+        Value::List(l) => l.iter().any(|v| v.same(&Value::Int(n))),
+        Value::Int(all) => all >> n & 1 == 1,
+        _ => false,
+    };
     if from.is_empty() {
         return s.into();
     }
-    if has(2) {
+    if has(1) {
         let r = regex::RegexBuilder::new(&regex::escape(from)).case_insensitive(true).build().unwrap();
-        return r.replacen(s, if has(1) { 0 } else { 1 }, regex::NoExpand(to)).into();
+        return r.replacen(s, if has(0) { 0 } else { 1 }, regex::NoExpand(to)).into();
     }
-    if has(1) { s.replace(from, to) } else { s.replacen(from, to, 1) }
+    if has(0) { s.replace(from, to) } else { s.replacen(from, to, 1) }
 }
 
 fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
@@ -653,9 +765,9 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
                 let (from, count) = (int(1, 0)?.max(0) as usize, int(2, 0)?.max(0) as usize);
                 Value::str(s.chars().enumerate().filter(|(i, _)| *i < from || *i >= from + count).map(|(_, c)| c).collect::<String>())
             }
-            "replace" => Value::str(replace(&s, &text(a, 1), &text(a, 2), &Value::List(Rc::new(if case(3)? { vec![Value::Int(1)] } else { vec![Value::Int(1), Value::Int(2)] })))),
+            "replace" => Value::str(replace(&s, &text(a, 1), &text(a, 2), &Value::List(Rc::new(if case(3)? { vec![Value::Int(0)] } else { vec![Value::Int(0), Value::Int(1)] })))),
             "concat" => Value::str(s.clone() + &text(a, 1)),
-            "format" => format(&s, a.get(1..).unwrap_or(&[]))?,
+            "format" => format::printf(&s, a.get(1..).unwrap_or(&[]))?,
             "toupper" => Value::str(s.to_uppercase()),
             "tolower" => Value::str(s.to_lowercase()),
             "listseparator" => Value::str(&*rt.list_separator.borrow()),
@@ -717,7 +829,7 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
 
 /// `0x10` is also a whole number.
 fn hexadecimal(text: &str) -> Option<i64> {
-    i64::from_str_radix(text.trim().strip_prefix("0x")?, 16).ok()
+    i64::from_str_radix(text.trim().strip_prefix("0x").or_else(|| text.trim().strip_prefix('$'))?, 16).ok()
 }
 
 /// As TestComplete turns a value into a text: `true`, though in the log it is `True`.
@@ -729,7 +841,8 @@ fn convert(name: &str, a: &[Value]) -> Option<Res<Value>> {
     let v = arg(a, 0);
     Some(match name {
         "datetimetostr" if matches!(v, Value::Obj(_)) => date_of(&v).map(Value::Date),
-        "vartostr" | "inttostr" | "floattostr" | "datetimetostr" | "currencytostr" => Ok(Value::str(converted(&v))),
+        "datetimetostr" if matches!(v, Value::Float(_) | Value::Int(_)) => date_of(&v).map(|d| Value::str(dates::format_default(d))),
+        "vartostr" | "inttostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&v))),
         "vartoint" | "strtoint" | "strtoint64" => match &v {
             Value::Str(s) if s.trim().is_empty() => Ok(Value::Int(0)),
             Value::Str(s) if hexadecimal(s).is_some() => Ok(Value::Int(hexadecimal(s).unwrap())),
@@ -755,22 +868,15 @@ fn convert(name: &str, a: &[Value]) -> Option<Res<Value>> {
             let n = (d.abs() * 86400.0).round() as i64;
             Value::str(format!("{}:{:02}:{:02}:{:02}", n / 86400, n / 3600 % 24, n / 60 % 60, n % 60))
         }),
+        "currencytostr" => v.to_float().and_then(|n| format::currency(n, -1, -2, -2, -2)).map(Value::str),
         "currencytoformatstr" => (|| {
-            let (value, digits) = (v.to_float()?, arg(a, 1).to_int()?);
-            let said = format!("{:.*}", if digits < 0 { 2 } else { digits as usize }, value.abs());
-            let (whole, part) = said.split_once('.').unwrap_or((&said, ""));
-            let whole = if whole == "0" && !arg(a, 2).truthy()? && !part.is_empty() { "" } else { whole };
-            let mut grouped = String::new();
-            for (i, c) in whole.chars().enumerate() {
-                if i > 0 && (whole.len() - i) % 3 == 0 && arg(a, 4).truthy()? {
-                    grouped.push('.');
-                }
-                grouped.push(c);
+            let of = |i: usize| arg(a, i).to_int();
+            if a.len() != 5 {
+                return fail("Invalid number of parameters.");
             }
-            let said = if part.is_empty() { grouped } else { format!("{grouped},{part}") };
-            Ok(Value::str(match (value < 0.0, arg(a, 3).truthy()?) { (false, _) => said, (_, true) => format!("({said})"), _ => format!("-{said}") }))
+            format::currency(v.to_float()?, of(1)?, of(2)?, of(3)?, of(4)?).map(Value::str)
         })(),
-        "datetimetoformatstr" => date_of(&v).map(|d| Value::str(dates::format(d, &text(a, 1)))),
+        "datetimetoformatstr" => date_of(&v).and_then(|d| format::strftime(d, &text(a, 1))).map(Value::str),
         _ => return None,
     })
 }
@@ -781,7 +887,8 @@ fn datetime(name: &str, a: &[Value]) -> Option<Res<Value>> {
     Some(match name {
         "now" => Ok(Value::Date(dates::now())),
         "today" => Ok(Value::Date(dates::now().floor())),
-        "adddays" => add(1.0),
+        // A whole number: one and a half are two.
+        "adddays" => date_of(&arg(a, 0)).and_then(|d| Ok(Value::Date(d + arg(a, 1).to_int()? as f64))),
         "addhours" => add(1.0 / 24.0),
         "addminutes" => add(1.0 / 1440.0),
         "addseconds" => add(1.0 / 86400.0),
@@ -810,12 +917,15 @@ fn datetime(name: &str, a: &[Value]) -> Option<Res<Value>> {
             let (day, time) = match name { "settimeelements" => (None, 0), _ => (Some((at(0), at(1), at(2))), 3) };
             let (hour, minute, second) = if name == "setdateelements" { (0, 0, 0) } else { (at(time), at(time + 1), at(time + 2)) };
             if !(0..24).contains(&hour) || !(0..60).contains(&minute) || !(0..60).contains(&second) {
-                return fail("that time does not exist");
+                return fail("One or more arguments are out of range.");
             }
             let Some((year, month, day)) = day else { return Ok(Value::Date((hour * 3600 + minute * 60 + second) as f64 / 86400.0)) };
+            if !(100..=9999).contains(&year) || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+                return fail("One or more arguments are out of range.");
+            }
             let p = dates::Parts { year, month, day, hour, minute, second };
             // The 31st of February would be another day.
-            if (1..=12).contains(&month) && dates::decode(dates::encode(p)) == p { Ok(Value::Date(dates::encode(p))) } else { fail("that date does not exist") }
+            if (1..=12).contains(&month) && dates::decode(dates::encode(p)) == p { Ok(Value::Date(dates::encode(p))) } else { fail("The input value is an invalid date or time.") }
         })(),
         _ => return None,
     })
@@ -828,7 +938,7 @@ fn check_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     let (code, expected) = (arg(a, 2).to_int()?, arg(a, 3));
     let case = a.get(4).map_or(Ok(true), |v| v.truthy())?;
     let ok = check_condition(code, &actual, &expected, case)?;
-    rt.log.as_testcomplete(|| ok.then(|| crate::said::property(&property, code, &expected, case)).flatten());
+    rt.log.as_testcomplete(|| crate::said::property(&property, code, &expected, case, ok));
     report_check(rt, ok, &format!("{}.{property}", crate::app::shown(rt, &*o)), code, &actual, &expected, Level::Checkpoint);
     Ok(Value::Bool(ok))
 }
@@ -836,12 +946,17 @@ fn check_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
 /// The same with a value. Unless it is said, one that is not as it had to be is only a warning.
 fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     let (actual, code, expected) = (arg(a, 0), arg(a, 1).to_int()?, arg(a, 2));
+    // Of two numbers, only which one is greater.
+    if code > 5 && [&actual, &expected].iter().all(|v| matches!(v, Value::Int(_) | Value::Float(_))) {
+        rt.log.add(Level::Error, "The specified operation cannot be performed. See Details for additional information.", format!("{actual:?} and {expected:?} are numbers, and they cannot be compared as texts"));
+        return Ok(Value::Bool(false));
+    }
     let ok = check_condition(code, &actual, &expected, a.get(3).map_or(Ok(true), |v| v.truthy())?)?;
     let level = [Level::Message, Level::Message, Level::Warning, Level::Error].get(a.get(4).map_or(Ok(2), Value::to_int)? as usize).copied().unwrap_or(Level::Warning);
+    use openguitest_formats::languages::Language;
+    let small = || !rt.project.units.values().filter_map(|u| u.foreign.as_ref()).any(|f| matches!(f.language, Language::VBScript | Language::Python));
+    rt.log.as_testcomplete(|| crate::said::compared(code, &actual, &expected, ok, small()));
     if ok {
-        use openguitest_formats::languages::Language;
-        let small = || rt.project.units.values().filter_map(|u| u.foreign.as_ref()).any(|f| matches!(f.language, Language::JavaScript | Language::JScript));
-        rt.log.as_testcomplete(|| crate::said::equal(code, &actual, &expected, small()));
         report_check(rt, ok, "value", code, &actual, &expected, Level::Message);
     } else {
         rt.note(level, format!("value is {actual:?} and should be {} {expected:?}", condition_name(code)), "");
@@ -935,6 +1050,12 @@ impl Object for Variables {
             "getvariabletype" => {
                 let name = self.asked(rt, &arg(a, 0))?;
                 return Ok(Value::str(type_of_variable(&self.all(rt).borrow()[&name.to_lowercase()])));
+            }
+            // One that a script has added has neither.
+            what @ ("getvariabledescription" | "getvariablecategory") => {
+                let name = self.asked(rt, &arg(a, 0))?.to_lowercase();
+                let notes = if self.suite { &rt.suite.notes } else { &rt.project.notes };
+                return Ok(Value::str(notes.get(&name).map(|n| if what == "getvariabledescription" { &*n.0 } else { &*n.1 }).unwrap_or_default()));
             }
             "getvariabledefaultvalue" => {
                 let name = self.asked(rt, &arg(a, 0))?;
@@ -1107,6 +1228,60 @@ impl Object for RegExpr {
 /// `Options.Run`. `Timeout` is the longest wait for a control, and `Delay`, the pause after each action, in milliseconds. The others are kept, and
 /// change nothing.
 struct Options;
+
+/// What was called without waiting for it. Here it is over when it is given back: a click does not wait for what it opens, so what comes after can use it.
+struct Done(Value);
+
+impl Object for Done {
+    fn describe(&self) -> String {
+        "CallObjectMethodAsyncResult".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        match name.to_ascii_lowercase().as_str() {
+            "completed" => Ok(Value::Bool(true)),
+            "returnvalue" => Ok(self.0.clone()),
+            "waitforcompletion" => Ok(Value::Empty),
+            _ => fail(format!("{} has no '{name}'", self.describe())),
+        }
+    }
+}
+
+/// `Log.CallStackSettings`: which messages keep who called whom. The logs of here do not have it, so it is only remembered, until the test ends.
+struct CallStack;
+
+const STACKS: [&str; 8] = ["enablestackoncheckpoint", "enablestackonerror", "enablestackonevent", "enablestackonfile", "enablestackonimage", "enablestackonlink", "enablestackonmessage", "enablestackonwarning"];
+
+impl Object for CallStack {
+    fn describe(&self) -> String {
+        "Log.CallStackSettings".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        let low = name.to_ascii_lowercase();
+        if !STACKS.contains(&&*low) {
+            return fail(format!("{} has no '{name}'", self.describe()));
+        }
+        Ok(rt.options.borrow().get(&low).cloned().unwrap_or(Value::Bool(low == "enablestackonerror")))
+    }
+    fn assign(&self, rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        let low = name.to_ascii_lowercase();
+        if !STACKS.contains(&&*low) {
+            return fail(format!("{} has no '{name}'", self.describe()));
+        }
+        rt.options.borrow_mut().insert(low, Value::Bool(value.truthy()?));
+        Ok(())
+    }
+}
+
+/// What a test has changed of them does not reach the next one.
+pub fn forget_stacks(rt: &Runtime) {
+    rt.options.borrow_mut().retain(|k, _| !STACKS.contains(&&**k));
+}
 
 /// Those that TestComplete has, with what they are in a new project.
 const RUN: [(&str, Value); 9] = [

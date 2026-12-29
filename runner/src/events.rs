@@ -210,6 +210,23 @@ pub struct Events {
     pub cut: Cell<bool>,
     /// The same, of its project.
     pub closed: Cell<bool>,
+    pub session: Session,
+}
+
+/// Whether the session of Windows is locked, as it was the last time that it was asked.
+pub struct Session {
+    /// Who knows it: Windows, but for the tests of this program.
+    pub ask: Cell<fn() -> bool>,
+    asked: Cell<Option<std::time::Instant>>,
+    locked: Cell<bool>,
+    /// Said already in this test.
+    said: Cell<bool>,
+}
+
+impl Default for Session {
+    fn default() -> Session {
+        Session { ask: Cell::new(crate::machine::locked), asked: Cell::default(), locked: Cell::default(), said: Cell::default() }
+    }
 }
 
 fn event_of(level: Level) -> &'static str {
@@ -271,8 +288,31 @@ impl Runtime {
         }
     }
 
+    /// Writes in the log that the session is locked, once in each test, and that it no longer is. `now`: without waiting for a second to go by since the last time.
+    fn look_at_session(&self, now: bool) {
+        let s = &self.events.session;
+        if !now && s.asked.get().is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(1)) {
+            return;
+        }
+        s.asked.set(Some(std::time::Instant::now()));
+        let (before, is) = (s.locked.replace(s.ask.get()()), s.locked.get());
+        // The sentence and the look that are ready are for what comes next.
+        let (said, dress) = (self.log.hold(), self.log.dress.take());
+        if is && !s.said.replace(true) {
+            self.log.add(Level::Warning, "The session of Windows is locked: somebody has to sign in", "What needs the screen, the real mouse or the keyboard does not work until then: pictures, controls that are only seen through the accessibility… The other clicks and keys go on.");
+        } else if before && !is {
+            s.said.set(false);
+            self.log.add(Level::Message, "The session of Windows is no longer locked", "");
+        }
+        self.log.dress.set(dress);
+        if said.is_some() {
+            self.log.as_testcomplete(|| said);
+        }
+    }
+
     /// What somebody has asked in a handler, or the end of the time of the test.
     pub fn over(&self) -> Res<()> {
+        self.look_at_session(false);
         if let Some(all) = self.events.stop.take() {
             return Err(Flow::Stop { all });
         }
@@ -334,8 +374,14 @@ impl Runtime {
 
     /// Something for the log that TestComplete would write too: it is told before.
     pub fn note(&self, level: Level, text: impl Into<String>, more: impl Into<String>) {
+        // It may be why.
+        if level == Level::Error {
+            self.look_at_session(true);
+        }
         if let Some((text, more)) = self.told(event_of(level), text.into(), more.into(), &[]) {
             self.log.add(level, text, more);
+        } else {
+            self.log.hold();
         }
     }
 
@@ -457,8 +503,11 @@ impl Runtime {
     pub fn begin_test(&self, name: &str, case: bool) -> Res<()> {
         self.events.stop.set(None);
         self.events.cut.set(false);
+        crate::host::forget_stacks(self);
         *self.events.item.borrow_mut() = name.into();
         self.events.cases.borrow_mut().clear();
+        self.events.session.said.set(false);
+        self.look_at_session(true);
         self.tell("OnStartTest", &[]);
         if case {
             self.begin_case(name);

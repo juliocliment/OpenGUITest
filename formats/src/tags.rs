@@ -119,14 +119,17 @@ fn one(words: &[&str], at: &mut usize) -> Result<Wanted, String> {
     }
     if word(words, at, "(") {
         let inside = either(words, at)?;
-        return if word(words, at, ")") { Ok(inside) } else { Err("tags: a ) is missing".into()) };
+        return if word(words, at, ")") { Ok(inside) } else { Err(t!("tags: a ) is missing").into()) };
     }
     match words.get(*at).and_then(|w| w.strip_prefix('@')).filter(|t| !t.is_empty()) {
         Some(tag) => {
             *at += 1;
             Ok(Wanted::Tag(tag.into()))
         }
-        None => Err(format!("tags: a tag such as @fast was expected, and there is {}", words.get(*at).map_or("nothing else".into(), |w| format!("'{w}'")))),
+        None => Err(match words.get(*at) {
+            Some(w) => tf!("tags: a tag such as @fast was expected, and there is '{}'", w),
+            None => t!("tags: a tag such as @fast was expected, and there is nothing else").into(),
+        }),
     }
 }
 

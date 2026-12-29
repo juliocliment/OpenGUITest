@@ -19,6 +19,7 @@ mod steps;
 mod workbook;
 mod xmlcheck;
 mod filling;
+mod format;
 mod guard;
 mod host;
 mod inspect;
@@ -344,7 +345,7 @@ fn settings_of(o: &Options) -> Result<settings::Settings, String> {
 
 pub fn projects_of(file: &Path) -> Result<Vec<SuiteItem>, String> {
     let suite = file.extension().is_some_and(|e| e.eq_ignore_ascii_case("pjs"));
-    if suite { load_suite(file) } else { Ok(vec![SuiteItem { suite: None, project: file.into(), enabled: true, stops: false, timeout: 0 }]) }
+    if suite { load_suite(file) } else { Ok(vec![SuiteItem { suite: None, project: file.into(), enabled: true, stops: false, timeout: 0, description: String::new() }]) }
 }
 
 fn main() -> ExitCode {

@@ -462,16 +462,19 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         }
         Kind::Tagged(tag, args) => {
             let text = if tag.is_empty() { named(rt, args, "Expression")?.text() } else { tag.clone() };
-            let wanted = openguitest_formats::tags::Wanted::read(&text).map_err(Flow::Error)?;
-            let all: Vec<&str> = rt.project.loose.iter().filter(|l| !text.trim().is_empty() && wanted.fits(&l.tags)).map(|l| l.path.as_str()).collect();
+            let wanted = openguitest_formats::tags::Wanted::read(&text).map_err(|e| Flow::Error(format!("The \"{text}\" expression is invalid: {e}")))?;
+            // As TestComplete: a routine that needs a value is left out, and without an expression everything runs. One that is already running is not begun again.
+            let running: Vec<String> = rt.keyword_frames.borrow().iter().map(|f| format!("KeywordTests|{}", f.test)).collect();
+            let fits = |l: &&crate::project::Loose| l.needs.is_none() && wanted.fits(&l.tags) && !running.iter().any(|r| r.eq_ignore_ascii_case(&l.path));
+            let all: Vec<&str> = rt.project.loose.iter().filter(fits).map(|l| l.path.as_str()).collect();
             if all.is_empty() {
-                return fail(format!("no test nor routine has the tags '{text}'"));
+                return fail(format!("There are no tests that match the \"{text}\" tag expression."));
             }
             // Each one with its parameters at their defaults. They give nothing back.
             for path in all {
                 rt.over()?;
                 let parts: Vec<&str> = path.split('|').collect();
-                rt.log.push_own(parts[parts.len() - 1]);
+                rt.log.push_folder(parts[parts.len() - 1]);
                 let done = match parts[..] {
                     [_, unit, routine] => rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist"))).and_then(|r| rt.call(&r, vec![])),
                     _ => run(rt, parts[parts.len() - 1], vec![]),
@@ -625,7 +628,7 @@ fn compare(rt: &Runtime, args: &[Named], what: &str, actual: &Value, good: Level
     let ok = host::check_condition(code, actual, &expected, case)?;
     // In the other one it is an expression, that would be calculated twice.
     let property = if good == Level::Checkpoint { named(rt, args, "Property")?.text() } else { String::new() };
-    rt.log.as_testcomplete(|| (ok && good == Level::Checkpoint).then(|| crate::said::property(&property, code, &expected, case)).flatten());
+    rt.log.as_testcomplete(|| (good == Level::Checkpoint).then(|| crate::said::property(&property, code, &expected, case, ok)).flatten());
     host::report_check(rt, ok, what, code, actual, &expected, good);
     // The next operation may ask how it went.
     frame(rt, |f| f.last = Value::Bool(ok));
@@ -675,20 +678,32 @@ fn same_file(stored: &std::path::Path, other: &std::path::Path, allowed: i64) ->
     Ok(())
 }
 
+/// The number that TestComplete gives to two files, its `HashValue`: a polynomial of 31 over the bytes of the first one and then of the second one.
+fn hash_of(one: &std::path::Path, other: &std::path::Path) -> Res<i64> {
+    let read = |p: &std::path::Path| std::fs::read(p).map_err(|e| Flow::Error(format!("{}: {e}", p.display())));
+    let hash = [read(one)?, read(other)?].iter().flatten().fold(0i32, |h, b| h.wrapping_mul(31).wrapping_add((*b).into()));
+    Ok(hash.into())
+}
+
+/// The path of a file, or that of one of the project by its name.
+fn file_called(rt: &Runtime, name: &str) -> std::path::PathBuf {
+    rt.project.pictures.get(&name.to_lowercase()).cloned().unwrap_or_else(|| host::readable(rt, name))
+}
+
 /// `Files.Compare`, and its step: two files, or the names that they have in the project, the difference that is allowed, whether it is said and how: a
 /// warning, unless another thing is said.
 pub fn compare_files(rt: &Runtime, args: &[Value]) -> Res<Value> {
     let given = |i: usize| args.get(i).filter(|v| !v.is_empty());
-    let at = |i: usize| {
-        let name = given(i).map(Value::text).unwrap_or_default();
-        rt.project.pictures.get(&name.to_lowercase()).cloned().unwrap_or_else(|| host::readable(rt, &name))
-    };
+    let at = |i: usize| file_called(rt, &given(i).map(Value::text).unwrap_or_default());
     let (one, other) = (at(0), at(1));
+    rt.files_error.borrow_mut().clear();
     let (allowed, said, how) = (given(2).map_or(Ok(0), Value::to_int)?, given(3).map_or(Ok(true), Value::truthy)?, given(4).map_or(Ok(2), Value::to_int)?);
     let what = format!("{} and {}", one.display(), other.display());
     // One that is not there is not a difference.
     if let Some(lost) = [&one, &other].into_iter().find(|f| !f.is_file()) {
-        rt.log.as_testcomplete(|| Some(format!("There is no item or file named \"{}\".", lost.display())));
+        let said = format!("There is no item or file named \"{}\".", lost.display());
+        *rt.files_error.borrow_mut() = said.clone();
+        rt.log.as_testcomplete(|| Some(said));
         rt.note(Level::Error, format!("files {what}: {} is missing", lost.display()), "");
         return Ok(Value::Bool(false));
     }
@@ -698,12 +713,20 @@ pub fn compare_files(rt: &Runtime, args: &[Value]) -> Res<Value> {
             rt.note(Level::Message, format!("files {what}: they are the same"), "");
         }
         Err(Flow::Error(m)) => {
-            // TestComplete calculates a number of its own from the difference, that is not known how: it is not said to be the same without knowing it.
-            let m = if allowed != 0 { format!("{m}. The HashValue {allowed} is of TestComplete, and it is not known here whether it is that of this difference") } else { m };
-            rt.log.as_testcomplete(|| Some(format!("The files \"{}\" and \"{}\" are not equal.", one.display(), other.display())));
+            let hash = hash_of(&one, &other)?;
+            // As TestComplete, that says nothing then.
+            if allowed != 0 && hash == allowed {
+                return Ok(Value::Bool(true));
+            }
+            let m = format!("{m}. HashValue = {hash}");
+            let whole = format!("The files \"{}\" and \"{}\" are not equal. HashValue = {hash}.", one.display(), other.display());
+            *rt.files_error.borrow_mut() = whole.clone();
+            rt.log.as_testcomplete(|| Some(whole));
             if let Some(level) = [None, Some(Level::Message), Some(Level::Warning), Some(Level::Error)].get(how as usize).copied().flatten().filter(|_| said) {
                 rt.note(level, format!("files {what}: {m}"), "");
             }
+            // When nothing is said, it is not for the next message.
+            rt.log.hold();
             return Ok(Value::Bool(false));
         }
         Err(e) => return Err(e),
@@ -715,6 +738,15 @@ pub fn compare_files(rt: &Runtime, args: &[Value]) -> Res<Value> {
 pub fn files(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>> {
     if name.eq_ignore_ascii_case("compare") {
         return Some(compare_files(rt, args));
+    }
+    if name.eq_ignore_ascii_case("lasterror") {
+        return Some(Ok(Value::str(rt.files_error.borrow().clone())));
+    }
+    if name.eq_ignore_ascii_case("calculatehashvalue") {
+        let [one, other] = [0, 1].map(|i| file_called(rt, &args.get(i).map(Value::text).unwrap_or_default()));
+        let Some(lost) = [&one, &other].into_iter().find(|f| !f.is_file()) else { return Some(hash_of(&one, &other).map(Value::Int)) };
+        rt.note(Level::Error, format!("There is no item or file named \"{}\".", lost.display()), "");
+        return Some(Ok(Value::Int(0)));
     }
     rt.project.pictures.contains_key(&name.to_lowercase()).then(|| Ok(Value::obj(StoredFile(name.into()))))
 }
@@ -743,7 +775,16 @@ impl Object for StoredFile {
             "name" => Ok(Value::str(&self.0)),
             "check" => {
                 let other = a.first().ok_or_else(|| Flow::Error("the file to be checked is missing".into()))?;
-                Ok(told(rt, &self.0, same_file(stored, &host::readable(rt, &other.text()), 0)))
+                let other = host::readable(rt, &other.text());
+                // Up to that number of bytes.
+                let allowed = a.get(1).filter(|v| !v.is_empty()).map_or(Ok(0), Value::to_int)?;
+                let done = same_file(stored, &other, allowed);
+                *rt.files_error.borrow_mut() = match &done {
+                    Err(Flow::Error(m)) if other.is_file() => format!("The files \"{}\" and \"{}\" are not equal. {m}.", self.0, other.display()),
+                    Err(Flow::Error(m)) => m.clone(),
+                    _ => String::new(),
+                };
+                Ok(told(rt, &self.0, done))
             }
             _ => fail(format!("a stored file has no '{name}'")),
         }

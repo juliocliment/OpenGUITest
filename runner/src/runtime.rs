@@ -58,6 +58,8 @@ pub struct Runtime {
     /// The program was asked for something and nobody has waited for it to finish yet.
     /// Item of an open menu whose submenu is where the next click goes.
     pub submenu: Cell<Option<u32>>,
+    /// `Files.LastError`.
+    pub files_error: RefCell<String>,
     /// The test of the plan that is running.
     pub now: RefCell<Option<crate::plan::Now>>,
     /// Where the real mouse was left, and its last click: place, button and when.
@@ -181,7 +183,7 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), keyword_frames: Default::default(),
-            options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
+            options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
         }
     }
 
@@ -333,13 +335,17 @@ impl Runtime {
                 }
             }
             Stmt::For { var, from, to, down, body } => {
-                let (mut i, end) = (self.expr(from, f)?.to_int()?, self.expr(to, f)?.to_int()?);
-                while if *down { i >= end } else { i <= end } {
-                    f.vars.insert(var.to_lowercase(), Value::Int(i));
-                    if self.iteration(body, f)? {
+                let (first, end) = (self.expr(from, f)?.to_int()?, self.expr(to, f)?.to_int()?);
+                // As in TestComplete, and not as in Delphi: the counter is one more variable, that the loop can change, and it ends one step after the limit.
+                let counter = Expr::Name(var.clone());
+                self.assign(&counter, Value::Int(first), f)?;
+                loop {
+                    let i = self.expr(&counter, f)?.to_int()?;
+                    if if *down { i < end } else { i > end } || self.iteration(body, f)? {
                         break;
                     }
-                    i += if *down { -1 } else { 1 };
+                    let i = self.expr(&counter, f)?.to_int()?;
+                    self.assign(&counter, Value::Int(if *down { i - 1 } else { i + 1 }), f)?;
                 }
                 Ok(())
             }
@@ -433,6 +439,18 @@ impl Runtime {
                     },
                     e => match self.expr(e, f)? {
                         Value::Obj(o) => o.assign(self, "Item", &args, v),
+                        // The variable gets another list, or another text: whoever had the same one keeps its own.
+                        Value::List(l) if args.len() == 1 => {
+                            let (at, mut l) = (args[0].to_int()?, l.to_vec());
+                            *usize::try_from(at).ok().and_then(|i| l.get_mut(i)).ok_or_else(|| Flow::Error("Variant or safe array index out of bounds".into()))? = v;
+                            self.assign(e, Value::List(Rc::new(l)), f)
+                        }
+                        Value::Str(s) if args.len() == 1 => {
+                            let (at, mut all) = (args[0].to_int()? - 1, s.chars().collect::<Vec<_>>());
+                            let Some(place) = usize::try_from(at).ok().and_then(|i| all.get_mut(i)) else { return fail("the position is not in the text") };
+                            *place = v.text().chars().next().unwrap_or(' ');
+                            self.assign(e, Value::str(all.into_iter().collect::<String>()), f)
+                        }
                         _ => fail("assignment with an index on something that is not an object"),
                     },
                 }
@@ -518,9 +536,27 @@ impl Runtime {
             self.assign(target, Value::Int(if key == "inc" { now + step } else { now - step }), f)?;
             return Ok(Value::Empty);
         }
+        // These two too: from 1, and out of the text they do what they can.
+        if let (Some([target, at, count]), "delete") = (args, key.as_str()) {
+            let (text, at, count) = (self.expr(target, f)?.text(), self.expr(at, f)?.to_int()?, self.expr(count, f)?.to_int()?);
+            let kept: String = text.chars().enumerate().filter(|(i, _)| at < 1 || !(at - 1..(at - 1).saturating_add(count)).contains(&(*i as i64))).map(|c| c.1).collect();
+            self.assign(target, Value::str(kept), f)?;
+            return Ok(Value::Empty);
+        }
+        if let (Some([what, target, at]), "insert") = (args, key.as_str()) {
+            let (what, mut text, at) = (self.expr(what, f)?.text(), self.expr(target, f)?.text().chars().collect::<Vec<_>>(), self.expr(at, f)?.to_int()?);
+            let at = (at.max(1) as usize - 1).min(text.len());
+            text.splice(at..at, what.chars());
+            self.assign(target, Value::str(text.into_iter().collect::<String>()), f)?;
+            return Ok(Value::Empty);
+        }
         let values = self.args(args.unwrap_or(&[]), f)?;
         if let Some(r) = host::function(self, &key, &values) {
-            return r;
+            // In DelphiScript they are numbers, and not dates.
+            return match (r, key.as_str()) {
+                (Ok(Value::Date(d)), "now" | "date" | "time") => Ok(Value::Float(d)),
+                (r, _) => r,
+            };
         }
         if let Some(v) = host::constant(&key).or_else(|| host::global(&key)) {
             return match (v, args) {
@@ -617,14 +653,22 @@ fn with_member(w: &Value, name: &str) -> Option<Rc<dyn Object>> {
     }
 }
 
+/// With a number, `true` is -1, and not 1.
+fn equal(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Bool(t), Value::Int(n)) | (Value::Int(n), Value::Bool(t)) => *n == -i64::from(*t),
+        _ => a.same(b),
+    }
+}
+
 pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
     let ints = match (a, b) {
         (Value::Int(x), Value::Int(y)) => Some((*x, *y)),
         _ => None,
     };
     Ok(match op {
-        "=" => Value::Bool(a.same(b)),
-        "<>" => Value::Bool(!a.same(b)),
+        "=" => Value::Bool(equal(a, b)),
+        "<>" => Value::Bool(!equal(a, b)),
         "<" => Value::Bool(a.compare(b)?.is_lt()),
         ">" => Value::Bool(a.compare(b)?.is_gt()),
         "<=" => Value::Bool(a.compare(b)?.is_le()),
@@ -665,11 +709,15 @@ pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
         },
         "*" => ints.map_or_else(|| Ok(number(a.to_float()? * b.to_float()?)), |(x, y)| Ok(Value::Int(x * y)))?,
         "/" => match b.to_float()? {
-            0.0 => return fail("division by zero"),
-            y => Value::Float(a.to_float()? / y),
+            0.0 => return fail("Division by zero"),
+            // What is exact is a whole number.
+            y => match a.to_float()? / y {
+                n if n.fract() == 0.0 && n.abs() < 1e15 => Value::Int(n as i64),
+                n => Value::Float(n),
+            },
         },
         "div" | "mod" => match (a.to_int()?, b.to_int()?) {
-            (_, 0) => return fail("division by zero"),
+            (_, 0) => return fail("Division by zero"),
             (x, y) => Value::Int(if op == "div" { x / y } else { x % y }),
         },
         "shl" => Value::Int(a.to_int()? << (b.to_int()? & 63)),

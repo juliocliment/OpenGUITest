@@ -198,3 +198,37 @@ unsafe fn paint(dc: HDC, width: i32, height: i32) {
         }
     });
 }
+
+/// A frame that blinks around a place of the screen, as many times as it is told. It lets clicks through, and it does not take the focus.
+pub fn blink(at: RECT, times: u32, color: u32) {
+    const THICK: i32 = 3;
+    let (width, height) = (at.right - at.left, at.bottom - at.top);
+    if width <= 0 || height <= 0 || times == 0 {
+        return;
+    }
+    // In its own thread, that has its own way of counting pixels.
+    let _ = std::thread::spawn(move || unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let style = WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        let Ok(h) = CreateWindowExW(style, w!("Static"), w!(""), WS_POPUP, at.left, at.top, width, height, None, None, None, None) else { return };
+        let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+        let (all, hole) = (CreateRectRgn(0, 0, width, height), CreateRectRgn(THICK, THICK, width - THICK, height - THICK));
+        CombineRgn(Some(all), Some(all), Some(hole), RGN_DIFF);
+        let _ = DeleteObject(hole.into());
+        // The window keeps the region.
+        SetWindowRgn(h, Some(all), false);
+        let brush = CreateSolidBrush(COLORREF(color & 0xff_ffff));
+        for _ in 0..times {
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            let _ = UpdateWindow(h);
+            let dc = GetDC(Some(h));
+            FillRect(dc, &RECT { left: 0, top: 0, right: width, bottom: height }, brush);
+            ReleaseDC(Some(h), dc);
+            std::thread::sleep(Duration::from_millis(150));
+            let _ = ShowWindow(h, SW_HIDE);
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let _ = DeleteObject(brush.into());
+        let _ = DestroyWindow(h);
+    }).join();
+}

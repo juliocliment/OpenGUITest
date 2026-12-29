@@ -206,7 +206,7 @@ const KNOWN: &str = "exceptionmessage delay mkset inttostr vartostr floattostr d
     getactiveoleobject round trunc abs ord chr low high format showmessage inputquery vartype varisnull varisempty varclear \
     vararraycreate vararrayhighbound vararraylowbound vararrayof stringreplace result varnull varempty varinteger varsingle vardouble vardate \
     varolestr varboolean varvariant cmpequal cmpnotequal cmpgreater cmpless cmpgreaterorequal cmplessorequal cmpcontains cmpnotcontains \
-    cmpmatches cmpnotmatches cmpstartswith cmpendswith sknoshift skshift skctrl skalt cbunchecked cbchecked cbgrayed adcmdtext \
+    cmpmatches cmpnotmatches cmpstartswith cmpnotstartswith cmpendswith cmpnotendswith cmpin cmpnotin sknoshift skshift skctrl skalt cbunchecked cbchecked cbgrayed adcmdtext \
     claqua clblack clblue cldkgray clfuchsia clgray clgreen cllime clltgray clmaroon clnavy clolive clpurple clred clsilver clteal clwhite clyellow \
     lescurrentproject lescurrenttestitem lesfull lshtml lsjunit lsmht lspackedhtml lsxml lszip \
     pmlowest pmlower pmnormal pmhigher pmhighest vk_return vk_tab vk_escape mbyes mbno mbok mbcancel mtconfirmation mtinformation mtwarning mterror \

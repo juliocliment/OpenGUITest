@@ -12,7 +12,7 @@ use std::time::Duration;
 fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
-        name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
+        name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
         keyword_keys: HashMap::new(), apps: vec![], handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     let settings = crate::settings::Settings { pace: Duration::ZERO, ..Default::default() };
@@ -64,11 +64,28 @@ fn control_flow() {
     assert_eq!(ok("function f; var i; begin i := 0; while true do begin inc(i); if i = 4 then begin result := i; exit; end; end; end;"), "4");
 }
 
+/// What DelphiScript does in TestComplete and is not as in Delphi, or was not here: `private/tests/ask_language.py`.
+#[test]
+fn delphiscript_is_as_in_testcomplete() {
+    let of = |vars: &str, code: &str| ok(&format!("function f; var {vars}; begin {code} end;"));
+    assert_eq!(of("i, r", "r := ''; for i := 1 to 3 do r := r + IntToStr(i); result := r + '|' + IntToStr(i);"), "123|4");
+    assert_eq!(of("i, r", "r := ''; for i := 3 downto 1 do r := r + IntToStr(i); result := r + '|' + IntToStr(i);"), "321|0");
+    assert_eq!(of("i, r", "i := 9; r := 'none'; for i := 3 to 1 do r := 'some'; result := r + IntToStr(i);"), "none3");
+    assert_eq!(of("i, r", "r := ''; for i := 1 to 6 do begin r := r + IntToStr(i); i := i + 1; end; result := r;"), "135");
+    assert_eq!(of("i, n, r", "r := ''; n := 3; for i := 1 to n do begin n := 5; r := r + IntToStr(i); end; result := r;"), "123");
+    assert_eq!(of("a, b", "a := CreateVariantArray(0, 1); a[0] := 1; b := a; b[0] := 2; result := VarToStr(a[0]) + VarToStr(b[0]) + VarToStr(VarArrayHighBound(a, 1));"), "121");
+    assert_eq!(of("s", "s := 'abcd'; s[2] := 'x'; Delete(s, 3, 1); Insert('yz', s, 2); result := s;"), "ayzxd");
+    assert_eq!(of("s", "with aqString do result := ToUpper('a') + ListSeparator;"), "A|");
+    assert_eq!(of("s", "result := VarToStr(true = 1) + VarToStr(true = -1) + VarToStr(false = 0) + VarToStr(VarType(Now)) + VarToStr(VarType(4 / 2)) + IntToStr(2.6) + VarToStr(StrToInt('$1F'));"), "falsetruetrue53331");
+    assert_eq!(of("s", "result := VarToStr(aqConvert.DateTimeToStr(Now) = DateTimeToStr(Now)) + VarToStr(DateToStr(Date) = aqConvert.DateTimeToStr(aqDateTime.Today));"), "truetrue");
+    assert!(error("function f; var a; begin a := CreateVariantArray(0, 1); a[5] := 1; end;").contains("index out of bounds"));
+}
+
 #[test]
 fn exceptions() {
     assert_eq!(ok("function f; begin result := ''; try try raise 'boom'; finally result := result + '1'; end; except result := result + ExceptionMessage; end; end;"), "1boom");
     assert!(error("function f; begin nada.Click; end;").contains("'nada' does not exist"));
-    assert!(error("function f; begin result := 1 / 0; end;").contains("division by zero"));
+    assert!(error("function f; begin result := 1 / 0; end;").contains("Division by zero"));
 }
 
 #[test]
@@ -90,6 +107,7 @@ fn units_and_globals() {
 #[test]
 fn library() {
     assert_eq!(ok("function f; begin result := Utilities.StringReplace('a:x:x', ':x', 'b', MkSet(Utilities.rfReplaceAll)); end;"), "abb");
+    assert_eq!(ok("function f; begin result := StringReplace('aAa', 'a', 'b', rfReplaceAll) + StringReplace('aAa', 'a', 'b', MkSet(rfReplaceAll, rfIgnoreCase)) + VarToStr(CompareText('c', 'A')) + VarToStr(1.5e2) + VarToStr(2E-1); end;"), "bAabbb21500,2");
     assert_eq!(ok("function f; begin aqString.ListSeparator := ';'; result := aqString.GetListItem('a;b;c', aqString.GetListLength('a;b;c') - 1); end;"), "c");
     assert_eq!(ok("function f; begin result := aqString.Format('%u de %s', 3, 'x') + inttostr(aqString.Find('hola', 'LA', 0, false)); end;"), "3 de x2");
     assert_eq!(ok("function f; begin result := aqConvert.DateTimeToFormatStr(aqDateTime.AddDays('28/02/2026', 1), '%d%m%Y'); end;"), "01032026");
@@ -311,6 +329,13 @@ fn a_property_is_compared_in_the_type_of_the_expected_value() {
     let day = crate::dates::parse("24/12/2026").unwrap();
     assert!(check(0, "24/12/26", Value::Date(day)) && !check(0, "25/12/26", Value::Date(day)) && !check(0, "", Value::Date(day)));
     assert!(!check(0, "", Value::Int(33)) && !check(0, "abc", Value::Int(33)) && check(6, "33,06", Value::Int(6)));
+    // The codes of TestComplete, each one with its opposite; the pattern can be of a part, and the last ones look for the value in the expected one.
+    for (code, good, bad) in [(6, "ell", "zz"), (8, "He", "lo"), (10, "lo", "He"), (12, "^H.l", "^e"), (14, "x|Hello", "Hell")] {
+        let of = |code, expected: &str| check(code, "Hello", Value::str(expected));
+        assert_eq!([of(code, good), of(code, bad), of(code + 1, good), of(code + 1, bad)], [true, false, false, true], "{code}");
+    }
+    let folded = |code, expected: &str| crate::host::check_condition(code, &Value::str("Hello"), &Value::str(expected), false).unwrap();
+    assert!(folded(8, "hE") && folded(12, r"^h\S+$") && folded(14, "xHELLO"));
 }
 
 /// A script that touches the database or another service right after a click: the program ends first.
@@ -751,7 +776,7 @@ fn helpers_of_texts_and_dates() {
     is("aqString.StrMatches('[0-9]+', 'a12')", "True");
     is("aqConvert.TimeIntervalToStr(aqDateTime.TimeInterval('02/01/2026 10:00:05', '01/01/2026 09:00:00'))", "1:01:00:05");
     is("aqConvert.StrToTime('1:05 pm') = aqDateTime.SetTimeElements(13, 5, 0)", "True");
-    is("aqConvert.CurrencyToFormatStr(-1234.5, 2, 1, 1, 1)", "(1.234,50)");
+    is("aqConvert.CurrencyToFormatStr(-1234.5, 2, -1, -1, -1)", "(1.234,50 €)");
     is("aqDateTime.Compare('01/01/2026', '02/01/2026')", "-1");
     // It was a Saturday, the day 360.
     is("aqDateTime.GetDayOfWeek('26/12/2026')", "7");
@@ -762,7 +787,7 @@ fn helpers_of_texts_and_dates() {
     is("aqObject.GetVarType('a')", "8");
     is("aqUtils.IsValidIdent('9a')", "False");
     is("aqEnvironment.GetWinMajorVersion", "10");
-    assert!(error("function f; begin aqDateTime.SetDateElements(2026, 2, 31); end;").contains("does not exist"));
+    assert!(error("function f; begin aqDateTime.SetDateElements(2026, 2, 31); end;").contains("invalid date or time"));
     assert!(ok("function f; begin aqPerformance.Start('x'); result := aqPerformance.Check(60000, 'y', 'x'); end;") == "True");
 }
 
@@ -1027,6 +1052,40 @@ fn programs_that_are_not_of_delphi() {
 /// A control of what the inspector says, by its name in the map.
 fn look(list: &serde_json::Value, name: &str) -> Option<serde_json::Value> {
     list.as_array()?.iter().find_map(|c| if c["map"]["name"] == name { Some(c.clone()) } else { look(&c["children"], name) })
+}
+
+/// The button of a dialog that Windows draws, with the panel that TestComplete puts in the map between it and the dialog. From the 28th to the 29th of December
+/// of 2026 it was not found, and the tests waited for it until they failed.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn the_button_of_a_dialog_of_windows_is_pressed() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let level = |name: &str, key: u8, properties: &[(&str, &str)]| {
+        let inside: String = properties.iter().map(|(k, v)| format!("<Property Name=\"{k}\"><Value Value=\"{v}\"/></Property>")).collect();
+        format!("<Child Name=\"{name}\" Key=\"{{{key}}}\"><Properties>{inside}</Properties><Children>")
+    };
+    // What it says depends on the language of Windows.
+    let mut said = Vec::new();
+    for caption in ["OK", "Aceptar"] {
+        let mut open = std::process::Command::new(&exe).arg("task").spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        let levels = [
+            level("Sys", 0, &[]), level("App", 1, &[("ProcessName", "openguitest-sample")]), level("dlg", 2, &[("WndClass", "#32770"), ("WndCaption", "Sample (Task)")]),
+            level("Panel", 3, &[("FrameworkId", "DirectUI"), ("ClassName", "TaskDialog"), ("ObjectIdentifier", "Sample*"), ("ObjectGroupIndex", "1")]),
+            level("Sink", 4, &[("WndClass", "CtrlNotifySink"), ("WndCaption", ""), ("Index", "7")]), level("btnOK", 5, &[("WndClass", "Button"), ("WndCaption", caption)]),
+        ];
+        let map = format!("<Root><Nodes>{}{}</Nodes><LogicalNodes Name=\"Aliases\"><Child Name=\"App\" Owner=\"{{1}}\"><Child Name=\"dlg\" Owner=\"{{2}}\"><Child Name=\"Panel\" Owner=\"{{3}}\"/><Child Name=\"btnOK\" Owner=\"{{5}}\"/></Child></Child></LogicalNodes></Root>",
+            levels.concat(), "</Children></Child>".repeat(levels.len()));
+        let mut rt = runtime(&[("U", "function f; begin result := Aliases.App.dlg.Exists and Aliases.App.dlg.Panel.Exists; Aliases.App.dlg.Panel.Click(5, 5); if Aliases.App.dlg.btnOK.WaitProperty('Exists', true, 1000) then Aliases.App.dlg.btnOK.Click; end;")]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
+        let there = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+        std::thread::sleep(Duration::from_millis(500));
+        said.push(open.try_wait().unwrap().and_then(|s| s.code()));
+        let _ = open.kill();
+        let _ = open.wait();
+        assert_eq!(there.map_err(|e| format!("{e:?}")).as_deref(), Ok("True"));
+    }
+    assert!(said.contains(&Some(1)), "{said:?}");
 }
 
 /// Two of the same program: by its name, the one that was opened before; the other one, by its position or as it was given (`private/tests/ask_copies.py`).
@@ -1420,7 +1479,7 @@ fn the_plan_is_asked_for() {
         VarToStr(t.TestItem(0).Iteration) + VarToStr(t.TestItem(1).Iteration) + ' ' + VarToStr(t.TestItem(0).TestItem(0).StopOnError) + ' ' + t.Current.ElementToBeRun.ParamName(0) + '=' + VarToStr(t.Current.ElementToBeRun.ParamValue(0)); end; \
         procedure none; begin Project.TestItems.TestItem(9); end; procedure h; begin Runner.Halt('enough'); end;")]);
     let item = |name: &str, children: Vec<TestItem>| TestItem {
-        name: name.into(), enabled: true, group: !children.is_empty(), count: 3, case: true, timeout: 0, on_error: None, description: String::new(), moniker: if children.is_empty() { "x".into() } else { String::new() },
+        name: name.into(), enabled: true, group: !children.is_empty(), count: 3, case: true, timeout: 0, on_error: None, on_exception: 2, description: String::new(), moniker: if children.is_empty() { "x".into() } else { String::new() },
         params: vec![("P".into(), Arg::Value(Value::Int(7)))], children,
     };
     rt.project.items = vec![item("Group", vec![item("A", vec![])]), item("B", vec![])];
@@ -1435,14 +1494,194 @@ fn the_plan_is_asked_for() {
     assert!(rt.log.results.borrow().last().unwrap().entries.iter().any(|e| e.level == crate::report::Level::Error && e.text == "enough"));
 }
 
+/// The same in the other languages, each one with its way of writing an index.
+#[test]
+fn the_plan_is_asked_for_in_every_language() {
+    let codes = [
+        ("U.js", "function f() { return Project.TestItems.TestItem(0).Name + ' ' + Project.TestItems.Current.Iteration + ' ' + (Project.TestItems.Current.Parent == null); }\nfunction h() { try { Runner.Halt('enough'); } catch (e) {} Log.Message('after'); }"),
+        ("U.sj", "function f() { return Project.TestItems.TestItem(0).Name + ' ' + Project.TestItems.Current.Iteration + ' ' + (Project.TestItems.Current.Parent == null); }\nfunction h() { try { Runner.Halt('enough'); } catch (e) {} Log.Message('after'); }"),
+        ("U.svb", "Function f\n  f = Project.TestItems.TestItem(0).Name & \" \" & Project.TestItems.Current.Iteration & \" true\"\nEnd Function\nSub h\n  On Error Resume Next\n  Runner.Halt \"enough\"\n  Log.Message \"after\"\nEnd Sub"),
+        ("U.py", "def f():\n    return Project.TestItems.TestItem[0].Name + ' ' + str(Project.TestItems.Current.Iteration) + ' ' + str(Project.TestItems.Current.Parent is None).lower()\ndef h():\n    try:\n        Runner.Halt('enough')\n    except Exception:\n        pass\n    Log.Message('after')"),
+    ];
+    for (file, code) in codes {
+        let mut rt = runtime_of(&[(file, code)]);
+        rt.project.items = vec![crate::project::TestItem { name: "A".into(), enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, on_exception: 2, description: String::new(), moniker: "x".into(), params: vec![], children: vec![] }];
+        rt.now = Some(crate::plan::Now { path: vec![0], time: 1 }).into();
+        rt.log.start("p", "t");
+        let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]);
+        assert_eq!(call("f").map(|v| v.text()).map_err(|e| format!("{e:?}")), Ok("A 1 true".into()), "{file}");
+        let done = call("h");
+        assert!(matches!(done, Err(Flow::Stop { all: true })), "{file} {done:?}");
+        let said: Vec<String> = rt.log.results.borrow().last().unwrap().entries.iter().map(|e| e.text.clone()).collect();
+        assert_eq!(said, ["enough"], "{file}");
+        let _ = crate::engine::stopped();
+    }
+}
+
+/// Some 300 expressions, each one with what it gives in TestComplete: `private/tests/ask_constants.py` asks for them.
+#[test]
+fn expressions_give_what_they_give_in_testcomplete() {
+    let asked = include_str!("asked.txt").replace("\r\n", "\n");
+    let part = |name: &str| asked.split_once(&format!("[{name}]\n")).unwrap().1.lines().take_while(|l| !l.starts_with('[')).map(String::from).collect::<Vec<_>>();
+    let mut wrong = Vec::new();
+    let js: Vec<(String, String)> = part("js").iter().map(|l| l.rsplit_once(" = ").map(|(a, b)| (a.into(), b.into())).unwrap()).collect();
+    assert!(js.len() > 200);
+    let code: String = js.iter().enumerate().map(|(i, (e, _))| format!("function f{i}() {{ try {{ var v = {e}; return typeof v + ' [' + aqConvert.VarToStr(v) + ']'; }} catch (e) {{ return '! ' + e.message; }} }}\n")).collect();
+    let rt = runtime_of(&[("U.js", &code)]);
+    for (i, (e, expected)) in js.iter().enumerate() {
+        let said = rt.call(&rt.find_routine(Some("u"), &format!("f{i}")).unwrap(), vec![]).map(|v| v.text()).unwrap_or_else(|e| format!("{e:?}"));
+        if said != *expected {
+            wrong.push(format!("{e}: {said}, and it is {expected}"));
+        }
+    }
+    let own: Vec<(String, String)> = part("delphi").iter().map(|l| l.rsplit_once(" = ").map(|(a, b)| (a.into(), b.into())).unwrap()).collect();
+    assert!(own.len() > 70);
+    for (e, expected) in own.iter().cloned().chain(part("errors").into_iter().map(|e| (e, "!".into()))) {
+        let rt = runtime(&[("U", &format!("function f; begin result := {e}; end;"))]);
+        let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map_or("!".into(), |v| v.text());
+        if said != expected {
+            wrong.push(format!("{e}: {said}, and it is {expected}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The same with files, folders and dates, one after another in a folder: `private/tests/ask_files.py` asks for them.
+#[test]
+fn files_and_dates_are_as_in_testcomplete() {
+    let home = std::env::temp_dir().join(format!("openguitest-asked-{}", std::process::id())).join("work");
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join(r"sub\deep")).unwrap();
+    for (name, bytes) in [("a.txt", &b"one\r\ntwo\r\n"[..]), ("b.TXT", "ñ€".as_bytes()), (r"sub\c.dat", b"12345"), (r"sub\deep\d.txt", b"")] {
+        std::fs::write(home.join(name), bytes).unwrap();
+    }
+    let folder = format!("{}\\", home.display());
+    let asked = include_str!("asked_files.txt").replace("\r\n", "\n");
+    let asked: Vec<(&str, String)> = asked.lines().skip(1).map(|l| l.rsplit_once(" = ").map(|(a, b)| (a, b.replace("{W}", &folder))).unwrap()).collect();
+    assert!(asked.len() > 140);
+    let code: String = asked.iter().enumerate().map(|(i, (e, _))| format!("function f{i}() {{ try {{ var v = {e}; return (typeof v + ' [' + aqConvert.VarToStr(v) + ']').replace(/\\r/g, '<CR>').replace(/\\n/g, '<LF>'); }} catch (e) {{ return '! ' + e.message; }} }}\n")).collect();
+    let own = format!("var W = {}, D = aqDateTime.SetDateTimeElements(2030, 4, 5, 6, 7, 8);\n\
+        function count(f) {{ if (f == null) return 'null'; var all = []; while (f.HasNext()) all.push(f.Next().Name.toLowerCase()); return all.sort().join('+'); }}\n\
+        function lines(path) {{ var f = aqFile.OpenTextFile(path, aqFile.faRead, aqFile.ctANSI), r = f.LinesCount + ':'; while (!f.IsEndOfFile()) r += '[' + f.ReadLine() + ']'; f.Close(); return r; }}\n\
+        function written(path) {{ var f = aqFile.OpenTextFile(path, aqFile.faWrite, aqFile.ctANSI, true); f.Write('a'); f.WriteLine('b'); f.WriteLine('c'); f.Close(); return 'done'; }}\n", serde_json::json!(folder));
+    let rt = runtime_of(&[("U.js", &(own + &code))]);
+    let mut wrong = Vec::new();
+    for (i, (e, expected)) in asked.iter().enumerate() {
+        let said = rt.call(&rt.find_routine(Some("u"), &format!("f{i}")).unwrap(), vec![]).map(|v| v.text()).unwrap_or_else(|e| format!("{e:?}"));
+        if said != *expected {
+            wrong.push(format!("{e}: {said}, and it is {expected}"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(home.parent().unwrap());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What is run by its tags goes in the order of the project: first its scripts or first its tests.
+#[test]
+fn the_order_is_that_of_the_project() {
+    let home = std::env::temp_dir().join(format!("openguitest-order-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let list = |name: &str| format!("<Root><children><child name=\"{name}\" key=\"{{{name}}}\" path=\"{name}\"/></children></Root>");
+    std::fs::write(home.join("K.tcKDT"), list("Test").replace("path=\"Test\"", "path=\"Test.tcKDTest\"")).unwrap();
+    std::fs::write(home.join("S.tcScript"), list("Unit").replace("path=\"Unit\"", "path=\"Unit.sd\"")).unwrap();
+    std::fs::write(home.join("Test.tcKDTest"), "<Root><TestData Tags=\"@a\"><Children /></TestData></Root>").unwrap();
+    std::fs::write(home.join("Unit.sd"), "//@a\nprocedure One;\nbegin\nend;\n").unwrap();
+    let order = |parts: [&str; 2]| {
+        let parts = parts.map(|p| format!("<child name=\"{p}\" key=\"{{{p}}}\" path=\"{p}\"/>")).concat();
+        std::fs::write(home.join("P.mds"), format!("<Root key=\"{{P}}\"><children>{parts}</children></Root>")).unwrap();
+        let p = Project::load(&home.join("P.mds")).unwrap();
+        assert!(p.problems.is_empty(), "{:?}", p.problems);
+        p.loose.iter().map(|l| l.path.clone()).collect::<Vec<_>>()
+    };
+    let found = [order(["K.tcKDT", "S.tcScript"]), order(["S.tcScript", "K.tcKDT"])];
+    std::fs::remove_dir_all(&home).unwrap();
+    assert_eq!(found, [["KeywordTests|Test", "Script|Unit|One"], ["Script|Unit|One", "KeywordTests|Test"]]);
+}
+
+/// A comparison that is told to say nothing leaves nothing for the next message, that in the log of TestComplete had the sentence of the comparison.
+#[test]
+fn what_is_not_said_does_not_reach_the_next_message() {
+    let home = std::env::temp_dir().join(format!("openguitest-unsaid-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("S.pjs"), "<Root key=\"{5}\"/>").unwrap();
+    std::fs::write(home.join("a"), "a").unwrap();
+    std::fs::write(home.join("b"), "b").unwrap();
+    let rt = runtime(&[("U", "procedure f(h); begin Files.Compare(h + '\\a', h + '\\b', 0, False); Log.Message('mine'); end;")]);
+    *rt.log.keeper.borrow_mut() = Some(crate::tclog::Keeper::new(&home.join("S.pjs"), &home.join("out")));
+    rt.log.start("p", "t");
+    rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::str(home.display().to_string())]).unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+    let all = rt.log.results.borrow();
+    assert_eq!(all[0].entries.iter().map(|e| (e.text.as_str(), e.said.clone())).collect::<Vec<_>>(), [("mine", None)]);
+}
+
+/// A locked session is said in the log, once in each test and before the error that it may bring, and also that somebody has signed in.
+#[test]
+fn a_locked_session_is_said() {
+    let rt = runtime(&[("U", "procedure f; begin Log.Message('before'); Log.Error('bad'); Log.Error('worse'); end;")]);
+    let written = |rt: &Runtime| rt.log.results.borrow().last().unwrap().entries.iter().map(|e| e.text.split(':').next().unwrap().to_string()).collect::<Vec<_>>();
+    let run = |ask: fn() -> bool| {
+        rt.events.session.ask.set(ask);
+        rt.log.start("p", "t");
+        rt.begin_test("t", false).unwrap();
+        rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap();
+        written(&rt)
+    };
+    let locked = "The session of Windows is locked";
+    assert_eq!(run(|| false), ["before", "bad", "worse"]);
+    assert_eq!([run(|| true), run(|| true)], [[locked, "before", "bad", "worse"], [locked, "before", "bad", "worse"]]);
+    assert_eq!(run(|| false), ["The session of Windows is no longer locked", "before", "bad", "worse"]);
+    // In the middle of a test, just before its first error.
+    rt.log.start("p", "t");
+    rt.begin_test("t", false).unwrap();
+    rt.events.session.ask.set(|| true);
+    rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap();
+    assert_eq!(written(&rt), ["before", locked, "bad", "worse"]);
+}
+
+/// What is read of our own objects is read also in Python, where a method that is not called is another thing.
+#[test]
+fn python_reads_the_properties() {
+    let rt = runtime_of(&[("U.py", "def f():\n    out = []\n    out.append(Log.ErrCount + Log.MsgCount + Log.FolderErrCount)\n    out.append(Sys.CPUCount > 0)\n    out.append(Options.Run.Timeout >= 0)\n    out.append(aqFile.ctUTF8 + aqFile.ctANSI)\n    \
+        out.append(aqFileSystem.faHidden + aqString.stAll)\n    out.append(Files.LastError)\n    out.append(WMI.ComputerName)\n    out.append(Project.ConfigPath)\n    out.append(Log.CallStackSettings.EnableStackOnError)\n    return repr(out)\n")]);
+    rt.log.start("p", "t");
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text()).map_err(|e| format!("{e:?}"));
+    assert_eq!(said.as_deref(), Ok(r"[0, True, True, 42, 5, '', '.', 'C:\\p\\', True]"));
+}
+
+/// What is asked for without waiting, and what is only remembered.
+#[test]
+fn what_is_called_without_waiting_is_done() {
+    let rt = runtime(&[("U", "function f; var d, r; begin d := Sys.OleObject('Scripting.Dictionary'); Runner.CallObjectMethodAsync(d, 'Add', 'a', 7); r := Runner.CallObjectMethodAsync(d, 'Exists', 'a'); r.WaitForCompletion(100); \
+        Runner.SetObjectPropertyAsync(d, 'Item', 'b', 8); result := VarToStr(r.Completed) + VarToStr(r.ReturnValue) + VarToStr(d.Item('b')); end; \
+        function g; begin result := VarToStr(Log.CallStackSettings.EnableStackOnError) + VarToStr(Log.CallStackSettings.EnableStackOnMessage); Log.CallStackSettings.EnableStackOnMessage := True; result := result + VarToStr(Log.CallStackSettings.EnableStackOnMessage); end;")]);
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).unwrap().text();
+    assert_eq!((call("f"), call("g")), ("truetrue8".into(), "truefalsetrue".into()));
+    crate::host::forget_stacks(&rt);
+    assert_eq!(call("g"), "truefalsetrue");
+}
+
+/// The frame that shows where an object is.
+#[test]
+#[ignore = "draws in the screen for a moment"]
+fn an_object_is_highlighted() {
+    let rt = runtime(&[("U", "procedure f; begin Sys.HighlightObject(Sys.Desktop, 2, clBlue); end;")]);
+    let begun = std::time::Instant::now();
+    rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap();
+    assert!((400..2000).contains(&begun.elapsed().as_millis()), "{:?}", begun.elapsed());
+}
+
 /// Windows answers about this computer, and only about it.
 #[test]
 fn windows_says_what_there_is() {
     let rt = runtime(&[("U", "function f; begin result := VarToStr(WMI.ProcessExists('explorer.exe.no')) + ' ' + WMI.GetEnvironmentVariable('OS') + ' ' + VarToStr(WMI.Service.ExecQuery('SELECT Name FROM Win32_OperatingSystem').Count); end; \
-        procedure g; begin WMI.GetServiceState('It is not there'); end; procedure h; begin WMI.ComputerName := 'other'; end;")]);
+        function g; begin result := '[' + WMI.GetServiceState('It is not there') + ']'; WMI.WaitForServiceState('It is not there', 'Running', 100); end; procedure h; begin WMI.ComputerName := 'other'; end;")]);
     let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]);
     assert_eq!(call("f").unwrap().text(), "false Windows_NT 1");
-    assert!(matches!(call("g"), Err(Flow::Error(e)) if e.contains("It is not there")) && matches!(call("h"), Err(Flow::Error(e)) if e.contains("only answers for this computer")));
+    rt.log.start("p", "t");
+    assert_eq!(call("g").unwrap().text(), "[]");
+    assert!(rt.log.results.borrow().last().unwrap().entries.iter().any(|e| e.text == "The \"It is not there\" service is not registered."));
+    assert!(matches!(call("h"), Err(Flow::Error(e)) if e.contains("only answers for this computer")));
 }
 
 /// The step that runs what has some tags: tests first, and then routines.
@@ -1457,7 +1696,7 @@ fn a_step_runs_what_has_its_tags() {
     add("tag", vec![by("@fast", "")]);
     add("some", vec![by("", "@fast and not @web")]);
     add("none", vec![by("@other", "")]);
-    let item = TestItem { name: String::new(), enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, description: String::new(), moniker: String::new(), params: vec![], children: vec![] };
+    let item = TestItem { name: String::new(), enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, on_exception: 2, description: String::new(), moniker: String::new(), params: vec![], children: vec![] };
     let tags = |t: &str| t.split(' ').map(|t| t.trim_start_matches('@').to_string()).collect();
     rt.project.loose = [("KeywordTests|one", "@fast"), ("Script|U|r", "@fast @web")].map(|(path, t)| Loose { path: path.into(), item: item.clone(), tags: tags(t), needs: None }).into();
     let said = |name: &str| {
@@ -1466,6 +1705,12 @@ fn a_step_runs_what_has_its_tags() {
         (done, rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level == crate::report::Level::Message).map(|e| e.text.clone()).collect::<Vec<_>>().join(" "))
     };
     assert_eq!((said("tag"), said("some"), said("none").0), ((true, "test routine".into()), (true, "test".into()), false));
+    // What needs a value is left out, and nothing is begun again from inside.
+    rt.project.loose[1].needs = Some("p".into());
+    rt.project.loose.push(Loose { path: "KeywordTests|tag".into(), item, tags: tags("@fast"), needs: None });
+    rt.log.start("p", "tag");
+    crate::keyword::run(&rt, "tag", vec![]).unwrap();
+    assert_eq!(rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level == crate::report::Level::Message).count(), 1);
 }
 
 #[test]
@@ -1510,11 +1755,11 @@ fn stored_files_are_compared_from_the_scripts() {
     for (n, text) in [("stored", "abc"), ("same", "abc"), ("other", "abXY")] {
         std::fs::write(folder.join(n), text).unwrap();
     }
-    let mut rt = runtime(&[("U", "function f(d); begin result := VarToStr(Files.Report.Check(d + '\\same')) + VarToStr(Files.Report.Check(d + '\\other')) + VarToStr(Files.Compare(d + '\\same', d + '\\stored')); end;")]);
+    let mut rt = runtime(&[("U", "function f(d); begin result := VarToStr(Files.Report.Check(d + '\\same')) + VarToStr(Files.Report.Check(d + '\\other')) + VarToStr(Files.Report.Check(d + '\\other', 1)) + VarToStr(Files.Report.Check(d + '\\other', 2)) + VarToStr(Files.Compare(d + '\\same', d + '\\stored')); end;")]);
     rt.project.pictures.insert("report".into(), folder.join("stored"));
     let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::str(folder.display().to_string())]).map(|v| v.text());
     std::fs::remove_dir_all(&folder).unwrap();
-    assert_eq!(said.unwrap(), "truefalsetrue");
+    assert_eq!(said.unwrap(), "truefalsefalsetruetrue");
 }
 
 /// The menu that Windows draws, what is checked while it is recorded, and a dialog of Windows as it is seen from a program of Delphi.
@@ -2064,6 +2309,10 @@ fn files_and_workbooks_have_their_steps() {
     assert_eq!(compared(&[("MessageType", Value::Int(3))]), t("False", "Error"));
     assert_eq!(compared(&[("ReportDifference", Value::Bool(false))]), t("False", ""));
     assert_eq!(compared(&[("HashValue", Value::Int(1))]), t("False", "Warning"));
+    // The number is that of TestComplete, that says nothing when it is allowed.
+    assert_eq!(compared(&[("HashValue", Value::Int(-1_424_388_927))]), t("True", ""));
+    let hash = |a: &str, b: &str| crate::keyword::files(&rt, "CalculateHashValue", &[at(a), at(b)]).unwrap().unwrap().to_int().unwrap();
+    assert_eq!((hash("a", "b"), hash("a", "a")), (-1_424_388_927, 31i32.wrapping_pow(3).wrapping_mul(96354).wrapping_add(96354).into()));
     assert_eq!(compared(&[("File2", at("a"))]), t("True", "Message"));
 
     // The file and the sheet are made with their first row.
@@ -2215,7 +2464,7 @@ fn pictures_are_compared_and_read() {
 #[test]
 fn a_group_has_its_longest_time() {
     let item = |name: &str, group: bool, timeout: u64, children: Vec<crate::project::TestItem>| crate::project::TestItem {
-        name: name.into(), enabled: true, group, count: 1, case: true, timeout, on_error: None, description: String::new(), moniker: if group { String::new() } else { "{K}f".into() }, params: vec![], children,
+        name: name.into(), enabled: true, group, count: 1, case: true, timeout, on_error: None, on_exception: 2, description: String::new(), moniker: if group { String::new() } else { "{K}f".into() }, params: vec![], children,
     };
     let mut rt = runtime(&[]);
     rt.project.items = vec![item("G", true, 5, vec![item("a", false, 0, vec![]), item("H", true, 2, vec![item("b", false, 0, vec![])]), item("c", false, 0, vec![])]), item("d", false, 0, vec![])];

@@ -2235,3 +2235,15 @@ It gives a value to something, and TestComplete does not take that in a code sni
 In a code snippet of VBScript, TestComplete only compares with =: it gives no value to anything	En un trozo de código de VBScript, TestComplete solo compara con el =: no da valor a nada
 In TestComplete, ClickButton of a check box of WinForms takes no state: it is its wState that has to be given	En TestComplete, el ClickButton de una casilla de WinForms no admite estado: hay que dar valor a su wState
 First rows	Primeras filas
+Without tags, it runs all the tests and routines of the project	Sin etiquetas, ejecuta todos los tests y rutinas del proyecto
+tags: a ) is missing	etiquetas: falta un )
+tags: a tag such as @fast was expected, and there is '{}'	etiquetas: se esperaba una etiqueta como @fast, y hay '{}'
+tags: a tag such as @fast was expected, and there is nothing else	etiquetas: se esperaba una etiqueta como @fast, y no hay nada más
+starts with	empieza por
+does not start with	no empieza por
+ends with	acaba en
+does not end with	no acaba en
+matches the pattern	coincide con el patrón
+does not match the pattern	no coincide con el patrón
+is in the text	está en el texto
+is not in the text	no está en el texto

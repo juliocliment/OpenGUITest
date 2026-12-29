@@ -23,6 +23,16 @@ What is new for who uses OpenGUITest.
 - Studio warns of what works here and not in TestComplete: giving values in a code snippet of Python or VBScript, and `ClickButton` with a state in a check box of WinForms.
 - **The step Run Test with tags**, one of them or an expression, `@fast and not @web`.
 - **Scripts can ask for the plan and for the computer**: `Project.TestItems`, `ProjectSuite.TestItems` and `WMI`. `Runner.Halt` ends the run with an error.
+- **The comparisons 8 and 9 of a property are now "starts with" and its opposite, as in TestComplete**; they were taken for patterns. The other ones are here too: `cmpEndsWith`, `cmpMatches`, that is 12, `cmpIn` and their opposites, and the log says all of them as TestComplete does.
+- In the scripts of Python, the properties of the objects of TestComplete, as `Log.ErrCount` or `Sys.CPU`, were taken for methods.
+- `aqString.Format` has all the formats of TestComplete, and **writes decimals after a point, as it does**; `DateTimeToFormatStr` has all its letters, and money goes with its sign.
+- DelphiScript has some 45 more functions of Delphi, such as `Format`, `FormatDateTime`, `FormatFloat`, `Abs`, `Trunc` or `ExtractFileName`, and numbers such as `1e20`. `UpperCase` and `LowerCase` leave `ñ` and accents as they are, as in TestComplete; `AnsiUpperCase` does not.
+- **DelphiScript is closer to that of TestComplete:** an element of an array and a letter of a text can be changed, there are `Insert` and `Delete`, `with` works with objects such as `aqString`, and the counter of a `for` ends one step after its limit and can be changed inside. `Now` and `Date` are numbers.
+- `aqFile`, `aqFileSystem` and `aqDateTime` answer as those of TestComplete in what does not go right or is there already: `CreateFolder`, `Delete`, `CopyFolder`, names repeated, ANSI texts…
+- The buttons of the dialogs that Windows draws (`TaskDialog`) are found again: since the 28th of December they were not. Their panel, that a test can click, is found too.
+- **The log says when the session of Windows is locked**, with a warning in each test, and when it no longer is.
+- `Sys.HighlightObject`, `Runner.CallObjectMethodAsync`, `Runner.SetObjectPropertyAsync`, `Log.CallStackSettings`, `BuiltIn.ParamCount` and `ParamStr`.
+- `Files.CalculateHashValue`, `Files.LastError`, `GetVariableDescription` and `GetVariableCategory`. `Compare Files` accepts the `HashValue` of TestComplete.
 - **Two copies of the same program can be used**: `Sys.Process('App', 2)` is the one that was opened later, and what `TestedApps.App.Run` gives is the one that it has just opened.
 - The steps of the log follow their priority, their picture, their folder and their `Attrib`, that the step **Log Attributes** makes.
 - **`Sys.Clipboard`**, with a text or a picture, all of `WshShell`, `Options.Run.Delay`, and `aqObject.GetProperties`, `GetMethods` and `GetFields`.

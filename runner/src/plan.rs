@@ -80,6 +80,7 @@ impl Object for Item {
                 Some(OnError::Test) => 2,
                 None => 3,
             }),
+            "stoponexception" => Value::Int(item.on_exception.into()),
             "elementtoberun" if item.moniker.is_empty() => Value::Null,
             "elementtoberun" => Value::obj(Element(self.0.clone())),
             _ => return fail(format!("{} has no '{name}'", self.describe())),
@@ -104,8 +105,8 @@ impl Object for Element {
             "caption" => Value::str(rt.project.source(&item.moniker).label),
             "paramcount" => Value::Int(item.params.len() as i64),
             "paramname" => Value::str(&one()?.0),
-            // Variant, always.
-            "paramtype" => one().map(|_| Value::Int(3))?,
+            // Its documentation says that it is always 3; it is not.
+            "paramtype" => one().map(|_| Value::Int(0))?,
             "paramvalue" => crate::keyword::from_plan(rt, &one()?.1),
             _ => return fail(format!("{} has no '{name}'", self.describe())),
         })
@@ -149,6 +150,7 @@ impl Object for ProjectItem {
         let Some(e) = rt.suite.plan.get(self.0) else { return fail("that project is no longer there") };
         Ok(match name.to_ascii_lowercase().as_str() {
             "projectname" => Value::str(e.project.file_stem().unwrap_or_default().to_string_lossy()),
+            "description" => Value::str(&e.description),
             "projectlocation" => Value::str(e.project.to_string_lossy()),
             "enabled" => Value::Bool(e.enabled),
             "stoponerror" => Value::Bool(e.stops),
