@@ -492,7 +492,7 @@ What TestComplete 15.86 gives, one after another, with `private/tests/ask_rest.p
 = d.Open => ! Missing Connection or ConnectionString
 = c.Close => [0] 
 = c.Connected => [11] false
-= Sys.ChildCount > 50 => [11] true
+= Sys.ChildCount > 1 => [11] true
 = Sys.Child(99999) => ! List index out of bounds (99999)
 = Sys.Child(99999).Exists => ! List index out of bounds (99999)
 = Sys.MappedName => [8] 

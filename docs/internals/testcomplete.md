@@ -234,11 +234,30 @@ Measured on 28 December 2026 on a label of WinForms, from a script, with *Delay 
 - **`Utils.Picture`** is a new one each time. `LoadFromFile` gives `False` when it cannot read it, and says nothing. `Pixels(x, y)` has the red in its lowest byte.
 - **`Utils`** has nothing else than `Picture`, `Point`, `Rect`, `Size`, `Timers`, `Enumerator` and `CreateStubObject`: the functions of texts and numbers are not there.
 
+## Database tables
+
+Seen in 15.86, with a database of Access and the 32-bit TestComplete.
+
+- **The step `Database Table Checkpoint`** is of the type `AE794690`, with the name of what it compares with in `Checkpoint`. That is in `Stores`, in `DBTables` (`.tcDB`, of the type `C3BE8E0F`), that has a `.tcBTable` for each one. Its data are next to it, in a file with the same name and `.dbt` after it.
+- **The data:** `Source` has the `ConnectionString`, what it is (`Object`: `Table` or `Query`) and the name of the table or the text of the query (`DataObjectContent`). Then the `Columns`, with `IsKey` in the key ones, and the `Rows`, whose cells say their type: `Integer`, `String`, `Double` with a point, `Date` as
+  `2021-03-04T05:06:07.000Z`, `Boolean` as `True`, and `1` for what is null. With a given number of rows, `Rows` has `SpecifedRowsCount`, written so.
+- **In the log** it is a checkpoint of priority 500: *The database table checkpoint "X" passed.*, or an error, *… failed. See Details for additional information.* The details say *The "Price" field of row 0 contains a value (11) that differs from the stored one (10,5).*, *… contains a value type (Null) that differs from the
+  stored one (Double).*, *Unable to find record 1 in the dataset.* with key columns, and *The number of rows in the stored database table (3) differs from the number of rows in the compared database object (1).* With key columns, a row that is only in the database is not said.
+- **A `DB Table` variable of a database** keeps the user in `Login`, next to `ConnectionString` and `Query`, in `ConnectionInfo`. How the password is kept has not been seen. The window does not go on if it cannot connect.
+
 ## Longest times
 
 **That of a group** counts from its first test, and is said once, in the test that is running then; that test and the others go on.
 
 When an entry of the plan goes over its `timeout` there is an error, `OnTimeout` is called with `Break` as `False`, and **the test goes on**, also its next iterations. With `Break := True` it ends there, and it is not repeated.
+
+## The plan and the parts of a project
+
+- **An entry that chooses by tags** has `*|@tag` as its `testMoniker`; one with an expression, `*|*`, and the expression in its parameter `Expression`. In the window *Select Test*, *Tags* is one more kind, with *[Tag Expression]* the first. It is not a test case until it is said. In the log it is called `Name [Tags - @tag]` or
+  `Name [the expression]`, and each test that it runs is inside, with its own log.
+- **The default value of a parameter** is copied to an entry of the plan when it is added. Changing it later does not change the entry.
+- **`KeywordTests`, `Script`, `Stores`, `Events`… are taken out of a project** with *Remove* of their menu. It asks: *Remove* only takes it out of the list, when the project is saved, and *Delete*, after asking again, deletes its folder at once, and it cannot be undone.
+- **The longest time of a project in its suite** is `timeout`, in minutes.
 
 ## Its windows
 

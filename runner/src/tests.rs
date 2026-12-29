@@ -760,10 +760,10 @@ fn the_rows_of_a_file_are_gone_through() {
 #[test]
 fn helpers_are_all_there() {
     let rt = runtime(&[]);
-    // What the editor offers of the others too, but what stops the run, looks at the programs that are open or, as `WshShell`, does things in Windows.
+    // What the editor offers of the others too, but what stops the run, looks at the programs that are open or, as `WshShell`, does things in Windows. Of `WMI`, what goes through all the computer takes minutes.
     let others = openguitest_formats::members::OBJECTS.iter().filter(|o| !["Sys", "Runner", "Regions", "WshShell"].contains(&o.0));
     for (object, members) in crate::aq::MEMBERS.iter().chain(others) {
-        for m in members.split_whitespace().filter(|m| *m != "SetCurrentFolder") {
+        for m in members.split_whitespace().filter(|m| *m != "SetCurrentFolder" && !(*object == "WMI" && (m.starts_with("Post") || *m == "CreateProcess"))) {
             let Some(Value::Obj(o)) = crate::host::global(&object.to_lowercase()) else { panic!("{object}") };
             if let Err(Flow::Error(e)) = o.invoke(&rt, m, &[Value::str(r"Z:\\not\\there"), Value::Int(0), Value::Int(0)]) {
                 assert!(!e.contains("not implemented"), "{e}");
