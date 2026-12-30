@@ -1,12 +1,11 @@
 //! Looking at the controls of an open the program, through `runner inspect`: one JSON object per line in
 //! each direction. Questions are numbered and nobody waits for the answers here.
 
+use crate::opened::{Opened, Order};
 use openguitest_formats::table::Shown;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
-use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -188,8 +187,8 @@ pub fn members(v: &Value) -> Vec<Member> {
 }
 
 pub struct Inspector {
-    child: Child,
-    input: Option<ChildStdin>,
+    child: Opened,
+    input: Option<Box<dyn Write + Send>>,
     answers: Receiver<Value>,
     last: u64,
 }
@@ -201,16 +200,13 @@ impl Inspector {
         if !exe.is_file() {
             return Err(tf!("{} does not exist", exe.display()));
         }
-        let mut command = Command::new(exe);
-        command.args(["inspect", &pid.to_string()]);
-        Inspector::start(command, wake)
+        Inspector::start(Order::new(exe).args(["inspect", &pid.to_string()]), wake)
     }
 
     /// `wake` is called when there is something to read.
-    pub fn start(mut command: Command, wake: impl Fn() + Send + 'static) -> Result<Inspector, String> {
-        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(0x0800_0000)
-            .spawn().map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
-        let (output, errors) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    pub fn start(order: Order, wake: impl Fn() + Send + 'static) -> Result<Inspector, String> {
+        let mut child = order.open().map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
+        let (output, errors) = (child.output.take().ok_or(t!("without output"))?, child.errors.take().ok_or(t!("without output"))?);
         let (send, answers) = channel();
         std::thread::spawn(move || {
             for line in BufReader::new(output).lines().map_while(Result::ok) {
@@ -226,7 +222,7 @@ impl Inspector {
             let _ = send.send(json!({ "gone": said.last().cloned().unwrap_or(t!("the application or the runner has been closed").into()) }));
             wake();
         });
-        let input = child.stdin.take();
+        let input = child.input.take();
         Ok(Inspector { child, input, answers, last: 0 })
     }
 
@@ -477,12 +473,12 @@ impl Drop for Inspector {
         // It ends by itself when nobody can ask anything else.
         self.input.take();
         for _ in 0..20 {
-            if matches!(self.child.try_wait(), Ok(Some(_))) {
+            if self.child.code().is_some() {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
-        let _ = self.child.kill();
+        self.child.end();
     }
 }
 

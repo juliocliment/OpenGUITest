@@ -137,7 +137,7 @@ each direction. Questions are numbered and nobody waits for the answers here.
 **`Inspector`**
 
 - `fn attach(runner: &Path, pid: u32, wake: impl Fn() + Send + 'static) -> Result<Inspector, String>`: With the the runner of a folder, on an open the program.
-- `fn start(mut command: Command, wake: impl Fn() + Send + 'static) -> Result<Inspector, String>`: `wake` is called when there is something to read.
+- `fn start(order: Order, wake: impl Fn() + Send + 'static) -> Result<Inspector, String>`: `wake` is called when there is something to read.
 - `fn ask(&mut self, mut question: Value) -> u64`: Asks something and gives the number that the answer will have.
 - `fn tree(&mut self) -> u64`: Everything that is seen.
 - `fn level(&mut self, object: Option<u64>) -> u64`: What is directly inside a control, also what is hidden, or the windows. The program keeps thousands of hidden controls: all of them at once take more than a minute.
@@ -243,6 +243,51 @@ The log of a run that has ended, and those of before.
 
 ## main.rs
 
+## opened.rs
+
+A program that is opened to talk with it by its input and its output: the runner. A part of this same program can take its place, that hears and says the same: with it,
+what is around the runner is tested without opening anything.
+
+- `struct Talk`: What the one that takes the place of a program has: what it was asked for, its input and its two outputs.
+
+**`Talk`**
+
+- `fn is_over(&self) -> bool`: Somebody has ended it, and nobody hears it any more.
+
+**In the file**
+
+- `type Player = Arc<dyn Fn(Talk) -> i32 + Send + Sync>`: Gives the code with which it ends.
+- `fn play(folder: &Path, player: impl Fn(Talk) -> i32 + Send + Sync + 'static)`: Something of this program does as the runner of a folder, for the tests.
+- `fn player(folder: &Path) -> Option<Player>`
+- `struct Order`: What is going to be opened, and with what.
+
+**`Order`**
+
+- `fn new(program: impl Into<PathBuf>) -> Order`
+- `fn played(player: Player) -> Order`
+- `fn arg(mut self, a: impl AsRef<OsStr>) -> Order`
+- `fn args<T: AsRef<OsStr>>(mut self, all: impl IntoIterator<Item = T>) -> Order`
+- `fn open(self) -> io::Result<Opened>`: Without a window, and with its input and its outputs for whoever opens it.
+- `fn ask(self, text: &str) -> io::Result<Said>`: Opens it with something in its input, and waits until it ends.
+
+**In the file**
+
+- `struct Said`: What it has said at the end.
+
+**`Said`**
+
+- `fn is_right(&self) -> bool`
+
+**In the file**
+
+- `struct Opened`
+
+**`Opened`**
+
+- `fn code(&mut self) -> Option<i32>`: The code with which it has ended, when it has.
+- `fn end(&mut self)`
+- `fn finish(mut self, text: &str) -> io::Result<Said>`: Gives it a text and waits until it ends. One that does not want it may have ended before: what it has said is what matters.
+
 ## plain.rs
 
 Paints the window when there is no graphics card and Windows does its work with the processor. What the library uses reads each point of a texture
@@ -260,6 +305,8 @@ What Windows knows of the programs that are open. Nothing is asked to them, so i
 - `struct Process`: A process, as it was at a moment. What Windows does not let see is missing.
 - `fn can_be_known(program: &Path) -> bool`: Whether it can be known if a program is open: a `.bat` is run by another one.
 - `fn can_be_read(p: &Process) -> bool`: Whether the runner can look inside a program that is open: one of Delphi, of 32 bits. It is known without touching it.
+- `fn pretend(id: u32, file: &Path, command: &str)`: A process that nobody has opened, with the file of its program and how it was opened.
+- `fn pretended(name: &str) -> Vec<Process>`: Those of a program that nobody has opened.
 - `fn of(programs: &[PathBuf], before: &[Vec<Process>]) -> Vec<Vec<Process>>`: The processes of each program, that are looked for by their name in the session of the user. `before` is the last answer.
 - `struct Listed`: One of a list of all that are open: only what is seen at once.
 - `fn list() -> Vec<Listed>`: All those of the session of the user, by their name, those with a window first.
@@ -277,7 +324,6 @@ Running tests with the runner and following them through its local API.
 Only one run fits in the computer, whoever started it.
 
 - `const PORT: u16`
-- `const NO_WINDOW: u32`
 - `enum Scope`: What to run of a suite.
 
 **`Scope`**
@@ -291,13 +337,14 @@ Only one run fits in the computer, whoever started it.
 - `struct Shown`: A value of a run that is stopped.
 - `struct Halt`: A run that is stopped between two steps.
 - `struct Status`: A run in progress, as the runner tells it.
+- `fn pretend(port: u16, status: Arc<Mutex<String>>)`: From now on, this is the status that there is in a port.
 - `fn status(port: u16) -> Option<Status>`: What is running now, whoever started it.
 - `type Picture = (usize, usize, Vec<u8>)`: Width, height and RGBA pixels.
 - `fn picture(port: u16) -> Option<Picture>`: How the program looks now.
 - `fn decode(png: &[u8]) -> Option<Picture>`
 - `enum End`
 - `struct Run`: A run started from here.
-- `fn program(folder: &Path) -> Result<Command, String>`: The runner of a folder, or a script with its name that does the same.
+- `fn program(folder: &Path) -> Result<Order, String>`: The runner of a folder, or a script with its name that does the same.
 
 **`Run`**
 
@@ -1339,8 +1386,8 @@ controls with their properties and methods.
 - `fn inspector_message(&self) -> Option<&str>`
 - `fn aiming_for_tests(&self) -> bool`
 - `fn choose_by_name_in_tests(&mut self, place: usize, name: &str) -> bool`: The first one with that name in one of the programs.
-- `fn second_for_tests(&mut self, name: &str, fake: fn() -> std::process::Command)`
-- `fn inspect_for_tests(&mut self, fake: fn() -> std::process::Command)`
+- `fn second_for_tests(&mut self, name: &str, fake: fn() -> openguitest_studio::opened::Order)`
+- `fn inspect_for_tests(&mut self, fake: fn() -> openguitest_studio::opened::Order)`
 - `fn programs_for_tests(&mut self, list: Vec<openguitest_studio::processes::Listed>)`: As if these were the programs that are open.
 - `fn change_for_tests(&mut self, mark: u64)`
 - `fn point_for_tests(&mut self, x: i32, y: i32)`

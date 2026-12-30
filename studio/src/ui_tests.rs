@@ -1,6 +1,9 @@
 //! The window without a screen: clicks where a text is painted, types, and looks at the files.
 
 use super::*;
+use openguitest_studio::opened::{Order, Talk};
+use serde_json::Value as Json;
+use std::io::{BufRead, Read, Write};
 use eframe::egui::{Event, PointerButton, Pos2, RawInput, Rect, Shape, vec2};
 
 const FILES: [(&str, &str); 11] = [
@@ -29,6 +32,8 @@ struct Screen {
     fresh: usize,
     /// What has been asked to Windows for the main window.
     orders: Vec<egui::ViewportCommand>,
+    /// All that has been seen since the last click: something may be there only for a moment.
+    passed: std::collections::HashSet<String>,
 }
 
 /// Puts, or takes away, the mark of Windows in every file of a folder.
@@ -63,7 +68,7 @@ impl Screen {
         let mut settings = Settings::default();
         settings.runner = Some(dir.clone());
         let app = Studio::new(&ctx, settings, Some(dir.join("S/S.pjs")));
-        let mut s = Screen { size: vec2(1600.0, 900.0), ctx, app, dir, texts: vec![], time: 0.0, fresh: 0, orders: vec![] };
+        let mut s = Screen { size: vec2(1600.0, 900.0), ctx, app, dir, texts: vec![], passed: Default::default(), time: 0.0, fresh: 0, orders: vec![] };
         s.app.open_nodes.extend([Node::Project(0), Node::Tests(0)]);
         // It takes room from the steps: only for its own test.
         s.app.recent.no_palette = true;
@@ -90,6 +95,7 @@ impl Screen {
             }
         }
         output.shapes.iter().for_each(|s| look(&s.shape, &mut self.texts));
+        self.passed.extend(self.texts.iter().map(|t| t.0.clone()));
         let good = theme::look().good;
         self.fresh = output.shapes.iter().filter(|s| matches!(&s.shape, Shape::Rect(r) if r.fill == good && r.rect.width() == 4.0)).count();
     }
@@ -114,6 +120,7 @@ impl Screen {
     }
 
     fn click_at(&mut self, at: Pos2) {
+        self.passed.clear();
         self.frame(vec![Event::PointerMoved(at)]);
         for pressed in [true, false] {
             self.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
@@ -544,37 +551,34 @@ fn a_program_that_is_open_says_its_process() {
 #[test]
 fn a_process_is_stopped_after_asking() {
     let mut s = Screen::new("stopapp");
-    // A copy with a name of its own: no other one has to be there.
+    // Two of a program with a name of its own, that nobody has opened.
     let exe = s.dir.join("pinging for tests.exe");
-    std::fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
-    let open = || std::process::Command::new(&exe).args(["-n", "90", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
-    let (mut one, mut two) = (open(), open());
+    let (one, two) = (4_100_000_001, 4_100_000_003);
+    [one, two].iter().for_each(|id| openguitest_studio::processes::pretend(*id, &exe, "\"pinging for tests.exe\" -n 90 127.0.0.1"));
+    let left = || openguitest_studio::processes::pretended("pinging for tests.exe").iter().map(|p| p.id).collect::<Vec<_>>();
     std::fs::write(s.dir.join("P/P.mds"), FILES[1].1.replacen("\t</children>", "\t\t<child name=\"TestedApps\" key=\"{7}\" path=\"Apps.tcTAs\" />\n\t</children>", 1)).unwrap();
     std::fs::write(s.dir.join("P/Apps.tcTAs"), format!(r#"<Root><children><child key="{{a}}"><config nodeName="MyApp"><runModeParams activeRunMode="Simple">
 <param name="Simple" fileName="pinging for tests.exe" filePath="{}\" parameters="" workFolder="" /></runModeParams></config></child></children></Root>"#, s.dir.display())).unwrap();
     s.app.open_suite(&s.dir.join("S/S.pjs"));
-    let runner = s.dir.join("runner");
-    std::fs::create_dir_all(&runner).unwrap();
-    std::fs::write(runner.join("runner.ps1"), "\u{feff}Set-Content \"$PSScriptRoot\\asked.txt\" ($args -join '|')\r\nWrite-Output 'abierto otra vez'").unwrap();
-    s.app.session.settings.runner = Some(runner.clone());
+    let asked = played(&mut s, |_| (0, "abierto otra vez\n".into(), String::new()));
     s.app.go_to("@P/TestedApps", None);
     wait_for(&mut s, " · 2 procesos");
     // Without a window, how it was opened tells one from the other.
     assert!(s.sees("-n 90 127.0.0.1"), "{:?}", s.texts);
-    s.click(&two.id().to_string());
+    s.click(&two.to_string());
     s.frame(vec![]);
     s.click("Detener…");
     s.frame(vec![]);
-    assert!(s.sees(&format!("El proceso {} se termina ahora mismo", two.id())), "{:?}", s.texts);
+    assert!(s.sees(&format!("El proceso {} se termina ahora mismo", two)), "{:?}", s.texts);
     s.click("Cancelar");
     s.frame(vec![]);
-    assert!(two.try_wait().unwrap().is_none());
+    assert_eq!(left(), [one, two]);
     s.click("Detener…");
     s.frame(vec![]);
     s.click("Detener");
-    wait_for(&mut s, &format!("({}) detenido", two.id()));
-    assert_eq!((two.wait().unwrap().code(), one.try_wait().unwrap()), (Some(1), None));
-    for _ in 0..100 {
+    wait_for(&mut s, &format!("({}) detenido", two));
+    assert_eq!(left(), [one]);
+    for _ in patience() {
         s.frame(vec![]);
         if !s.sees("procesos") {
             break;
@@ -586,8 +590,7 @@ fn a_process_is_stopped_after_asking() {
     s.frame(vec![]);
     s.click("Reiniciar");
     wait_for(&mut s, "abierto otra vez");
-    assert_eq!(one.wait().unwrap().code(), Some(1));
-    assert!(std::fs::read_to_string(runner.join("asked.txt")).unwrap().trim().ends_with("|MyApp"));
+    assert!(left().is_empty() && asked.lock().unwrap().last().unwrap().ends_with("|MyApp"));
     wait_for(&mut s, "No está abierto");
 }
 
@@ -601,10 +604,10 @@ fn a_program_is_opened_by_the_runner() {
     std::fs::write(s.dir.join("P/Apps.tcTAs"), format!(r#"<Root><children><child key="{{a}}"><config nodeName="MyApp"><runModeParams activeRunMode="Simple">
 <param name="Simple" fileName="My.bat" filePath="{}\" parameters="" workFolder="" /></runModeParams></config></child></children></Root>"#, s.dir.display())).unwrap();
     s.app.open_suite(&s.dir.join("S/S.pjs"));
-    let runner = s.dir.join("runner");
-    std::fs::create_dir_all(&runner).unwrap();
-    let answers = |text: &str| std::fs::write(runner.join("runner.ps1"), format!("\u{feff}Set-Content \"$PSScriptRoot\\asked.txt\" ($args -join '|')\r\n{text}")).unwrap();
-    s.app.session.settings.runner = Some(runner.clone());
+    let said = std::sync::Arc::new(std::sync::Mutex::new((0, String::new(), String::new())));
+    let now = said.clone();
+    let asked = played(&mut s, move |_| now.lock().unwrap().clone());
+    let answers = |code: i32, output: &str, errors: &str| *said.lock().unwrap() = (code, output.into(), errors.into());
     s.app.go_to("@P/TestedApps", None);
     wait_for(&mut s, "Está en este equipo");
     let button = |s: &mut Screen| {
@@ -612,12 +615,11 @@ fn a_program_is_opened_by_the_runner() {
         let at = s.texts.iter().filter(|(t, r)| t == "Ejecutar" && r.top() > 150.0).last().unwrap().1.center();
         s.click_at(at);
     };
-    answers("Write-Output 'configuración'; Write-Output 'My.bat abierto (proceso 7)'");
+    answers(0, "configuración\nMy.bat abierto (proceso 7)\n", "");
     button(&mut s);
     wait_for(&mut s, "My.bat abierto (proceso 7)");
-    let asked = std::fs::read_to_string(runner.join("asked.txt")).unwrap();
-    assert_eq!(asked.trim(), format!("open|{}|MyApp", s.app.session.suite.as_ref().unwrap().projects[0].path.display()));
-    answers("[Console]::Error.WriteLine('bloqueado: a.ini apunta a otro equipo'); exit 2");
+    assert_eq!(*asked.lock().unwrap().last().unwrap(), format!("open|{}|MyApp", s.app.session.suite.as_ref().unwrap().projects[0].path.display()));
+    answers(2, "", "bloqueado: a.ini apunta a otro equipo\n");
     button(&mut s);
     wait_for(&mut s, "No se ha abierto: bloqueado: a.ini apunta a otro equipo");
     // What is on the disk is what opens.
@@ -1334,42 +1336,79 @@ fn a_new_parameter_reaches_the_list_of_tests() {
     assert_eq!((s.file(1), s.file(3)), (FILES[1].1.to_string(), FILES[3].1.to_string()));
 }
 
-/// A runner that only writes results, with the port of a status that nobody gives.
-fn fake_runner(s: &mut Screen, script: &str) {
-    let dir = s.dir.join("runner");
-    std::fs::create_dir_all(&dir).unwrap();
-    let given = r#"param([Parameter(ValueFromRemainingArguments)][string[]]$All)
-if ($All[0] -ne 'run') { exit 0 }
-$Resultados = $All[$All.IndexOf('--results') + 1]
-$Resto = $All[($All.IndexOf('--calm') + 2)..99]
-"#;
-    std::fs::write(dir.join("runner.ps1"), format!("\u{feff}{given}{script}")).unwrap();
+/// Something does as the runner: it is given what it is asked for, and gives its code and what it says. What it has been asked for is kept, with bars.
+fn played(s: &mut Screen, answer: impl Fn(&[String]) -> (i32, String, String) + Send + Sync + 'static) -> std::sync::Arc<std::sync::Mutex<Vec<String>>> {
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (own, dir) = (asked.clone(), s.dir.join("runner"));
+    openguitest_studio::opened::play(&dir, move |mut t| {
+        own.lock().unwrap().push(t.args.join("|"));
+        let (code, output, errors) = answer(&t.args);
+        t.output.write_all(output.as_bytes()).unwrap();
+        t.errors.write_all(errors.as_bytes()).unwrap();
+        code
+    });
     s.app.session.settings.runner = Some(dir);
-    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    s.app.running.test_setup = Some((free, 0, s.dir.join("results")));
+    asked
 }
 
-/// Answers as the local API of the runner, with what is in `status`.
-fn fake_api(port: u16, status: std::sync::Arc<std::sync::Mutex<String>>) {
-    use std::io::{Read, Write};
-    let listener = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
-    std::thread::spawn(move || {
-        for mut c in listener.incoming().flatten() {
-            let mut asked = [0; 2000];
-            let n = c.read(&mut asked).unwrap_or(0);
-            let body = if String::from_utf8_lossy(&asked[..n]).starts_with("GET /status") { status.lock().unwrap().clone() } else { String::new() };
-            let head = if body.is_empty() { "404 Not Found" } else { "200 OK" };
-            let _ = c.write_all(format!("HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes());
+/// A run, for who does as the runner.
+struct Playing {
+    /// Its folder.
+    results: PathBuf,
+    /// What it is asked for, without what is always said.
+    rest: Vec<String>,
+    talk: Talk,
+}
+
+/// What does as the runner waits here until the test lets it go on.
+#[derive(Clone, Default)]
+struct Gate(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Gate {
+    fn open(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn wait(&self, talk: &Talk) {
+        while !self.0.load(std::sync::atomic::Ordering::SeqCst) && !talk.is_over() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
+    }
+}
+
+impl Playing {
+    fn junit(&self, text: &str) {
+        std::fs::write(self.results.join("junit.xml"), text).unwrap();
+    }
+}
+
+/// A runner that only writes results, and the status that it gives: nothing, until it is changed.
+fn fake_runner(s: &mut Screen, run: impl Fn(Playing) -> i32 + Send + Sync + 'static) -> std::sync::Arc<std::sync::Mutex<String>> {
+    static PORTS: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
+    let dir = s.dir.join("runner");
+    std::fs::create_dir_all(&dir).unwrap();
+    openguitest_studio::opened::play(&dir, move |talk| {
+        if talk.args[0] != "run" {
+            return 0;
+        }
+        let after = |name: &str, n: usize| talk.args.iter().position(|a| a == name).unwrap() + n;
+        run(Playing { results: talk.args[after("--results", 1)].clone().into(), rest: talk.args[after("--calm", 2)..].to_vec(), talk })
     });
+    s.app.session.settings.runner = Some(dir);
+    let port = PORTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let status = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    openguitest_studio::runner::pretend(port, status.clone());
+    s.app.running.test_setup = Some((port, 0, s.dir.join("results")));
+    status
 }
 
 /// The arrow of a project runs it, and the bin of the logs asks which ones. Only the row of all the logs has it.
 #[test]
 fn the_tree_runs_a_project_and_deletes_the_logs() {
     let mut s = Screen::new("tree-buttons");
-    fake_runner(&mut s, r#"Set-Content "$Resultados\junit.xml" -Encoding UTF8 '<testsuite name="S" tests="1"><testcase classname="S.P" name="Good" time="1"/></testsuite>'
-exit 0"#);
+    fake_runner(&mut s, |r| {
+        r.junit(r#"<testsuite name="S" tests="1"><testcase classname="S.P" name="Good" time="1"/></testsuite>"#);
+        0
+    });
     let button = |s: &Screen, name: &str| s.ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique(("tool", name.to_string()))));
     s.frame(vec![]);
     assert!(button(&s, "Ejecutar P").is_some() && button(&s, "Eliminar registros…").is_none());
@@ -1386,11 +1425,21 @@ exit 0"#);
 #[test]
 fn a_run_stops_and_goes_on_step_by_step() {
     let mut s = Screen::new("debug");
-    fake_runner(&mut s, r#"while ($null -ne ($l = [Console]::In.ReadLine())) { Add-Content "$Resultados\orders.txt" $l; if ($l -eq 'over') { break } }
-Set-Content "$Resultados\junit.xml" -Encoding UTF8 '<testsuite><testcase classname="S.P" name="Group / First" time="1"><system-out>    0.10  Message: end</system-out></testcase></testsuite>'
-exit 0"#);
-    let status = std::sync::Arc::new(std::sync::Mutex::new("null".to_string()));
-    fake_api(s.app.running.test_setup.as_ref().unwrap().0, status.clone());
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let own = told.clone();
+    let status = fake_runner(&mut s, move |mut r| {
+        let mut line = String::new();
+        while r.talk.input.read_line(&mut line).is_ok_and(|n| n > 0) {
+            let order = std::mem::take(&mut line).trim_end().to_string();
+            let over = order == "over";
+            own.lock().unwrap().push(order);
+            if over {
+                break;
+            }
+        }
+        r.junit(r#"<testsuite><testcase classname="S.P" name="Group / First" time="1"><system-out>    0.10  Message: end</system-out></testcase></testsuite>"#);
+        0
+    });
     s.click("First");
     let file = s.dir.join(FILES[3].0);
     // A stop, with a click on the number of the step.
@@ -1405,12 +1454,9 @@ exit 0"#);
     s.key(Key::S, Modifiers::CTRL);
     s.app.step = None;
     s.key(Key::F5, Modifiers::NONE);
-    let orders = |s: &Screen| {
-        let folder = std::fs::read_dir(s.dir.join("results")).unwrap().next().unwrap().unwrap().path();
-        std::fs::read_to_string(folder.join("orders.txt")).unwrap_or_default().trim_start_matches('\u{feff}').split_inclusive('\n').filter(|l| l.ends_with('\n')).map(str::trim_end).map(String::from).collect::<Vec<_>>()
-    };
+    let orders = |_: &Screen| told.lock().unwrap().clone();
     let ordered = |s: &mut Screen, n: usize| {
-        for _ in 0..200 {
+        for _ in patience() {
             s.frame(vec![]);
             if orders(s).len() >= n {
                 return orders(s);
@@ -1482,8 +1528,21 @@ exit 0"#);
     wait_for(&mut s, "todo correcto, 1 test");
 }
 
+/// While something is waited for: the computer of the tests may be a slow one, with many other things to do. Whoever asks goes on as soon as it comes.
+fn patience() -> impl Iterator<Item = ()> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    std::iter::from_fn(move || (std::time::Instant::now() < end).then_some(()))
+}
+
+/// The same, with something that may have come and gone already since the last click.
+fn wait_for_a_moment(s: &mut Screen, text: &str) {
+    if !s.passed.iter().any(|t| t.contains(text)) {
+        wait_for(s, text);
+    }
+}
+
 fn wait_for(s: &mut Screen, text: &str) {
-    for _ in 0..300 {
+    for _ in patience() {
         s.frame(vec![]);
         if s.sees(text) {
             return;
@@ -1496,13 +1555,16 @@ fn wait_for(s: &mut Screen, text: &str) {
 #[test]
 fn an_error_of_a_run_leads_to_its_step() {
     let mut s = Screen::new("run");
-    fake_runner(&mut s, r#"Set-Content "$Resultados\options.txt" $Resto
-Set-Content "$Resultados\junit.xml" -Encoding UTF8 @'
-<testsuite><testcase classname="S.P" name="Group / First" time="3.5"><failure message="x"/><system-out>    0.10  Folder: Inside
+    let gate = Gate::default();
+    let own = gate.clone();
+    fake_runner(&mut s, move |r| {
+        own.wait(&r.talk);
+        std::fs::write(r.results.join("options.txt"), r.rest.join("\n")).unwrap();
+        r.junit(r#"<testsuite><testcase classname="S.P" name="Group / First" time="3.5"><failure message="x"/><system-out>    0.10  Folder: Inside
     2.10    Error: Aliases.X.Form.Button.Click: it does not exist
-    3.20  Message: end</system-out></testcase><testcase classname="S.P" name="Later" time="0"><skipped/></testcase></testsuite>
-'@
-exit 1"#);
+    3.20  Message: end</system-out></testcase><testcase classname="S.P" name="Later" time="0"><skipped/></testcase></testsuite>"#);
+        1
+    });
     s.click("First");
     s.click("Esperar 2 s");
     s.app.run(&s.ctx.clone(), steps_ui::Action::Add("group"));
@@ -1531,6 +1593,7 @@ exit 1"#);
     s.click("Solo First");
     // What the runner said last is not taken for another run.
     s.app.last_status(openguitest_studio::runner::Status { suite: "Old".into(), ..Default::default() });
+    gate.open();
     wait_for(&mut s, "Solo First: 1 de 2 tests con errores, 1 sin ejecutar");
     assert!(s.sees("P · Later   sin ejecutar"));
     let folder = std::fs::read_dir(s.dir.join("results")).unwrap().next().unwrap().unwrap().path();
@@ -1544,9 +1607,14 @@ exit 1"#);
 #[test]
 fn a_test_runs_from_a_step() {
     let mut s = Screen::new("part");
-    fake_runner(&mut s, r#"Set-Content "$Resultados\options.txt" $Resto
-Set-Content "$Resultados\junit.xml" -Encoding UTF8 '<testsuite><testcase classname="S.P" name="Group / First" time="1"><system-out>    0.10  Message: end</system-out></testcase></testsuite>'
-exit 0"#);
+    let gate = Gate::default();
+    let own = gate.clone();
+    fake_runner(&mut s, move |r| {
+        own.wait(&r.talk);
+        std::fs::write(r.results.join("options.txt"), r.rest.join("\n")).unwrap();
+        r.junit(r#"<testsuite><testcase classname="S.P" name="Group / First" time="1"><system-out>    0.10  Message: end</system-out></testcase></testsuite>"#);
+        0
+    });
     let options = |s: &Screen| {
         let mut all: Vec<_> = std::fs::read_dir(s.dir.join("results")).unwrap().map(|d| d.unwrap().path()).collect();
         all.sort();
@@ -1571,13 +1639,15 @@ exit 0"#);
     s.app.session.settings.program = Some("not open".into());
     s.key(Key::F5, Modifiers::CTRL);
     assert!(s.app.message.as_ref().is_some_and(|m| m.1.starts_with("not open no está abierto")), "{:?}", s.app.message);
-    // This same process does as the program.
-    s.app.session.settings.program = Some(std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned());
+    // One that nobody has opened.
+    let own = 4_100_000_005u32;
+    openguitest_studio::processes::pretend(own, std::path::Path::new(r"C:\Bin\tested by parts.exe"), "");
+    s.app.session.settings.program = Some("tested by parts.exe".into());
     s.key(Key::F5, Modifiers::CTRL);
     assert!(s.app.message.as_ref().is_some_and(|m| m.1.starts_with("Ojo: one con su valor inicial")), "{:?}", s.app.message);
+    gate.open();
     wait_for(&mut s, "todo correcto, 1 test");
-    let own = std::process::id().to_string();
-    let at = n.to_string();
+    let (own, at) = (own.to_string(), n.to_string());
     assert_eq!(options(&s), ["--project", "P", "--exact", "Group / First", "--attach", &own, "--from", &at, "--formats", "tclog,html,junit"]);
     // Its log opens by itself, and the test goes on having its tab.
     let logs = |s: &Screen| s.app.tabs_for_tests().iter().filter(|t| t.starts_with(['*', '~']) && t.contains('/')).count();
@@ -1797,21 +1867,23 @@ fn an_error_of_a_long_log_is_brought_into_view() {
 #[test]
 fn a_port_that_is_taken_does_not_stop_a_run() {
     let mut s = Screen::new("taken");
-    // Kept, so that the other one is not the same.
-    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let elsewhere = held.local_addr().unwrap().port();
-    fake_runner(&mut s, &format!("[Console]::Error.WriteLine('status port: {elsewhere} (1 is taken by another program)'); while (-not (Test-Path \"$Resultados\\end.txt\")) {{ Start-Sleep -Milliseconds 50 }}; exit 0"));
-    let usual = s.app.running.test_setup.as_ref().unwrap().0;
-    fake_api(usual, std::sync::Arc::new(std::sync::Mutex::new(r#"{"ended":false,"suite":"Not ours","test":"Nothing","number":2,"total":5}"#.into())));
-    drop(held);
-    fake_api(elsewhere, std::sync::Arc::new(std::sync::Mutex::new(r#"{"program":"openguitest","ended":false,"suite":"S","test":"Followed","number":1,"total":1,"finished":[],"recent":[]}"#.into())));
+    const ELSEWHERE: u16 = 60001;
+    let usual = fake_runner(&mut s, |mut r| {
+        writeln!(r.talk.errors, "status port: {ELSEWHERE} (1 is taken by another program)").unwrap();
+        while !r.results.join("end.txt").exists() && !r.talk.is_over() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        0
+    });
+    *usual.lock().unwrap() = r#"{"ended":false,"suite":"Not ours","test":"Nothing","number":2,"total":5}"#.into();
+    openguitest_studio::runner::pretend(ELSEWHERE, std::sync::Arc::new(std::sync::Mutex::new(r#"{"program":"openguitest","ended":false,"suite":"S","test":"Followed","number":1,"total":1,"finished":[],"recent":[]}"#.into())));
     s.click("Ejecutar");
     s.click("Toda la suite");
     wait_for(&mut s, "Followed");
     assert!(!s.sees("Not ours"), "{:?}", s.texts);
     let results = std::fs::read_dir(s.dir.join("results")).unwrap().flatten().next().unwrap().path();
     std::fs::write(results.join("end.txt"), "").unwrap();
-    for _ in 0..200 {
+    for _ in patience() {
         s.frame(vec![]);
         if s.app.running_end().is_some() {
             return;
@@ -1823,22 +1895,17 @@ fn a_port_that_is_taken_does_not_stop_a_run() {
 
 #[test]
 fn it_does_not_run_when_there_is_another_run() {
-    use std::io::{Read, Write};
     let mut s = Screen::new("busy");
-    fake_runner(&mut s, "Set-Content \"$Resultados\\touched.txt\" 'x'; exit 0");
-    // Someone else's run.
-    let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    s.app.running.test_setup.as_mut().unwrap().0 = other.local_addr().unwrap().port();
-    std::thread::spawn(move || for mut c in other.incoming().flatten() {
-        let mut asked = [0; 1024];
-        let _ = c.read(&mut asked);
-        let body = r#"{"program":"openguitest","ended":false,"suite":"Another","test":"Long","number":2,"total":5,"finished":[],"recent":[]}"#;
-        let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    let status = fake_runner(&mut s, |r| {
+        std::fs::write(r.results.join("touched.txt"), "x").unwrap();
+        0
     });
+    // Someone else's run.
+    *status.lock().unwrap() = r#"{"program":"openguitest","ended":false,"suite":"Another","test":"Long","number":2,"total":5,"finished":[],"recent":[]}"#.into();
     s.click("Ejecutar");
     s.click("Toda la suite");
     wait_for(&mut s, "Otra ejecución en marcha · Another · test 2 de 5");
-    for _ in 0..200 {
+    for _ in patience() {
         s.frame(vec![]);
         if s.app.running_end().is_some() {
             break;
@@ -1858,19 +1925,26 @@ fn it_does_not_run_when_there_is_another_run() {
 #[test]
 fn a_run_that_leaves_programs_open_ends_too() {
     let mut s = Screen::new("left open");
-    // The program that stays has the output of the script, as the program does.
-    fake_runner(&mut s, r#"Set-Content "$Resultados\asked.txt" "$Resto"
-Start-Process powershell.exe -NoNewWindow -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 25'
-exit 0"#);
+    // The program that stays has the output of the runner, and it does not close it.
+    let kept = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let own = kept.clone();
+    fake_runner(&mut s, move |r| {
+        std::fs::write(r.results.join("asked.txt"), r.rest.join(" ")).unwrap();
+        *own.lock().unwrap() = Some(r.talk.output);
+        0
+    });
     s.app.start_run(openguitest_studio::runner::Scope::Project(0), "P".into());
-    let begun = std::time::Instant::now();
-    while s.app.running_end().is_none() && begun.elapsed().as_secs() < 20 {
+    for _ in patience() {
         s.frame(vec![]);
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        if s.app.running_end().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
     }
-    assert_eq!(s.app.running_end(), Some(openguitest_studio::runner::End::Done(true)), "after {:?}", begun.elapsed());
+    assert_eq!(s.app.running_end(), Some(openguitest_studio::runner::End::Done(true)));
+    assert!(kept.lock().unwrap().is_some());
     let folder = std::fs::read_dir(s.dir.join("results")).unwrap().next().unwrap().unwrap().path();
-    assert_eq!(std::fs::read_to_string(folder.join("asked.txt")).unwrap().trim(), "--project P --formats tclog,html,junit");
+    assert_eq!(std::fs::read_to_string(folder.join("asked.txt")).unwrap(), "--project P --formats tclog,html,junit");
 }
 
 #[test]
@@ -1890,46 +1964,97 @@ fn the_objects_of_the_map_are_looked_up() {
     assert!(s.sees("En 1 paso de 1 test, "));
 }
 
-/// The same one, with a control that the map does not have, which is the one under the mouse.
-fn fake_with_new_control() -> std::process::Command {
-    let mut c = fake_inspector();
-    let script = c.get_args().last().unwrap().to_string_lossy().into_owned();
-    let new = r#""enabled":true,"children":[]},{"object":14,"class":"TEdit","name":"edNew","x":5,"y":36,"width":70,"height":20,"visible":true,"enabled":true,"children":[]},{"object":15,"class":"TLabel","name":"lbNew","visible":true,"enabled":true,"children":[]}]}]}]' } }"#;
-    let script = script.replace(r#""enabled":true,"children":[]}]}]}]' } }"#, new).replace("'at' { '12' }", r#"'at' { '{"object":14}' }"#).replace("-eq 12", "-eq 14")
-        .replace("$ok = switch ($q.do) {", r#"if ($q.member -eq 'Showing') { $said = if ($q.object -eq 15) { '"error":"no existe"' } else { '"ok":{"value":"True","object":null}' }; [Console]::Out.WriteLine('{"id":' + $q.id + ',' + $said + '}'); continue }
-    $ok = switch ($q.do) {"#);
-    c = std::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-Command", &script]);
-    c
+/// What the one that does as the inspector answers.
+enum Told {
+    /// In JSON.
+    Ok(String),
+    Error(&'static str),
+    /// It goes away.
+    Gone,
 }
 
-/// Answers like the runner, always the same.
-fn fake_inspector() -> std::process::Command {
-    const SCRIPT: &str = r#"$ErrorActionPreference = 'Stop'
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$asked = 0
-while ($null -ne ($l = [Console]::In.ReadLine())) {
-    $q = $l | ConvertFrom-Json
-    # The first time it is busy, both for the tree and for the members.
-    if ($asked++ -in 0, 3) { [Console]::Out.WriteLine('{"id":' + $q.id + ',"error":"the application does not answer"}'); continue }
-    $ok = switch ($q.do) {
-        'tree' { if ($q.hidden) { if ($q.depth -ne 1) { throw 'all the hidden ones have been asked for' }; switch ($q.object) {
-            $null { '[{"object":10,"class":"TFormA","name":"FormA","visible":true,"enabled":true,"children":[],"more":true},{"object":30,"class":"TFormB","name":"FormB","visible":false,"enabled":true,"children":[],"more":true}]' }
-            10 { '[{"object":11,"class":"TPanel","name":"Panel1","visible":true,"enabled":true,"children":[],"more":true},{"object":13,"class":"TPanel","name":"Panel2","visible":false,"enabled":true,"children":[],"more":false}]' }
-            11 { '[{"object":12,"class":"TButton","name":"btnOk","text":"OK","x":5,"y":6,"width":70,"height":20,"visible":true,"enabled":true,"children":[],"more":false}]' }
-            30 { '[{"object":31,"class":"TEdit","name":"EditB","visible":false,"enabled":true,"children":[],"more":false}]' }
-            default { '[]' } } }
-          else { '[{"object":10,"class":"TFormA","name":"FormA","text":"Window","visible":true,"enabled":true,"children":[{"object":11,"class":"TPanel","name":"Panel1","visible":true,"enabled":true,"children":[{"object":12,"class":"TButton","name":"btnOk","text":"OK","x":5,"y":6,"width":70,"height":20,"visible":true,"enabled":true,"children":[]}]}]}]' } }
-        'members' { if ($q.object -eq 12) { '[{"name":"Caption","kind":"property","class":"TButton","type":"TCaption","writable":true,"value":"OK"},{"name":"Font","kind":"property","class":"TControl","type":"TFont","writable":true,"value":null,"object":20},{"name":"Click","kind":"method","class":"TButton","params":[]},{"name":"wState","kind":"testcomplete","class":"TButton","type":"","value":null},{"name":"ClickButton","kind":"testcomplete","class":"TButton","type":"","value":null}]' } else { '[{"name":"Size","kind":"property","class":"TFont","type":"Integer","writable":true,"value":"8"}]' } }
-        'at' { '12' }
-        'get' { if ($q.member -ne 'wState') { throw 'an action has been asked for' }; '{"value":"1","object":null}' }
-        default { 'null' }
+/// How many times something has been asked for, or whatever else has to be remembered.
+type Memory = std::collections::HashMap<&'static str, usize>;
+
+/// Answers as `runner inspect`, always the same but for what `own` says. When it is `busy`, the first time it does not answer, both for the tree and for the members.
+fn inspector(busy: bool, own: fn(&Json, &mut Memory) -> Option<Told>) -> Order {
+    let play = move |mut t: Talk| {
+        let (mut asked, mut memory, mut line) = (0, Memory::new(), String::new());
+        while t.input.read_line(&mut line).is_ok_and(|n| n > 0) {
+            let q: Json = serde_json::from_str(&std::mem::take(&mut line)).unwrap();
+            asked += 1;
+            let told = if busy && [1, 4].contains(&asked) { Told::Error("the application does not answer") } else { own(&q, &mut memory).unwrap_or_else(|| usual(&q)) };
+            let answer = match told {
+                Told::Ok(v) => format!("{{\"id\":{},\"ok\":{v}}}", q["id"]),
+                Told::Error(e) => format!("{{\"id\":{},\"error\":\"{e}\"}}", q["id"]),
+                Told::Gone => return 0,
+            };
+            if writeln!(t.output, "{answer}").is_err() {
+                return 0;
+            }
+        }
+        0
+    };
+    Order::played(std::sync::Arc::new(play))
+}
+
+/// The windows, with something else next to the button.
+fn windows_with(more: &str) -> Told {
+    Told::Ok(format!(r#"[{{"object":10,"class":"TFormA","name":"FormA","text":"Window","visible":true,"enabled":true,"children":[{{"object":11,"class":"TPanel","name":"Panel1","visible":true,"enabled":true,"children":[{{"object":12,"class":"TButton","name":"btnOk","text":"OK","x":5,"y":6,"width":70,"height":20,"visible":true,"enabled":true,"children":[]}}{more}]}}]}}]"#))
+}
+
+/// What the button has. The last one is what `TestComplete` adds.
+fn members_with(last: &str) -> Told {
+    Told::Ok(format!(r#"[{{"name":"Caption","kind":"property","class":"TButton","type":"TCaption","writable":true,"value":"OK"}},{{"name":"Font","kind":"property","class":"TControl","type":"TFont","writable":true,"value":null,"object":20}},{{"name":"Click","kind":"method","class":"TButton","params":[]}},{{"name":"wState","kind":"testcomplete","class":"TButton","type":"","value":null}},{{"name":"{last}","kind":"testcomplete","class":"TButton","type":"","value":null}}]"#))
+}
+
+fn usual(q: &Json) -> Told {
+    let ok = |t: &str| Told::Ok(t.into());
+    match q["do"].as_str().unwrap() {
+        "tree" if q["hidden"] == true => {
+            // All the hidden ones at once would take minutes in a real one.
+            assert_eq!(q["depth"], 1);
+            ok(match q["object"].as_u64() {
+                None => r#"[{"object":10,"class":"TFormA","name":"FormA","visible":true,"enabled":true,"children":[],"more":true},{"object":30,"class":"TFormB","name":"FormB","visible":false,"enabled":true,"children":[],"more":true}]"#,
+                Some(10) => r#"[{"object":11,"class":"TPanel","name":"Panel1","visible":true,"enabled":true,"children":[],"more":true},{"object":13,"class":"TPanel","name":"Panel2","visible":false,"enabled":true,"children":[],"more":false}]"#,
+                Some(11) => r#"[{"object":12,"class":"TButton","name":"btnOk","text":"OK","x":5,"y":6,"width":70,"height":20,"visible":true,"enabled":true,"children":[],"more":false}]"#,
+                Some(30) => r#"[{"object":31,"class":"TEdit","name":"EditB","visible":false,"enabled":true,"children":[],"more":false}]"#,
+                _ => "[]",
+            })
+        }
+        "tree" => windows_with(""),
+        "members" if q["object"] == 12 => members_with("ClickButton"),
+        "members" => ok(r#"[{"name":"Size","kind":"property","class":"TFont","type":"Integer","writable":true,"value":"8"}]"#),
+        "at" => ok("12"),
+        "get" => {
+            // Not an action.
+            assert!(["wState", "wRowCount"].contains(&q["member"].as_str().unwrap()));
+            ok(r#"{"value":"1","object":null}"#)
+        }
+        _ => ok("null"),
     }
-    [Console]::Out.WriteLine('{"id":' + $q.id + ',"ok":' + $ok + '}')
-}"#;
-    let mut c = std::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-Command", SCRIPT]);
-    c
+}
+
+fn fake_inspector() -> Order {
+    inspector(true, |_, _| None)
+}
+
+/// The same one, with a control that the map does not have, which is the one under the mouse.
+fn fake_with_new_control() -> Order {
+    inspector(true, |q, _| new_control(q))
+}
+
+fn new_control(q: &Json) -> Option<Told> {
+    if q["member"] == "Showing" {
+        return Some(if q["object"] == 15 { Told::Error("no existe") } else { Told::Ok(r#"{"value":"True","object":null}"#.into()) });
+    }
+    Some(match q["do"].as_str().unwrap() {
+        "tree" if q["hidden"] != true => windows_with(r#",{"object":14,"class":"TEdit","name":"edNew","x":5,"y":36,"width":70,"height":20,"visible":true,"enabled":true,"children":[]},{"object":15,"class":"TLabel","name":"lbNew","visible":true,"enabled":true,"children":[]}"#),
+        "at" => Told::Ok(r#"{"object":14}"#.into()),
+        "members" if q["object"] == 14 => members_with("ClickButton"),
+        "members" => usual(&serde_json::json!({"do": "members", "object": 20})),
+        _ => return None,
+    })
 }
 
 /// What the open program says of a control is offered where the code names it; when the list is asked for, also without the inspector.
@@ -1951,7 +2076,7 @@ fn the_open_program_says_what_can_be_typed() {
     let told = |s: &Screen| list(s).iter().any(|o| o.0 == "Caption" && o.1 == "TCaption");
     // Meanwhile, what its class seems to have.
     assert!(!told(&s) && list(&s).iter().any(|o| o.0 == "ClickButton"), "{:?}", list(&s));
-    for _ in 0..200 {
+    for _ in patience() {
         s.frame(vec![]);
         if told(&s) {
             break;
@@ -2068,16 +2193,20 @@ fn the_path_of_a_program_takes_a_variable() {
 }
 
 /// Below 500 there is nothing; at the left, a button that the map has; at the right, one that it does not have.
-fn fake_to_aim() -> std::process::Command {
-    let mut c = fake_inspector();
-    let script = c.get_args().last().unwrap().to_string_lossy().into_owned();
-    let button = |object: u32, name: &str| format!(r#""object":{object},"area":[{object},20,30,40],"chain":[{{"name":"FormA","class":"TFormA"}},{{"name":"Panel1","class":"TPanel"}},{{"name":"{name}","class":"TButton"}}],"twin":false,"windowed":true"#);
-    let at = format!("'at' {{ if ($q.y -gt 500) {{ 'null' }} elseif ($q.x -lt 800) {{ '{{{}}}' }} else {{ '{{{}}}' }} }}\n        'where' {{ '{{\"area\":[5,6,70,20],\"visible\":true}}' }}", button(12, "btnOk"), button(14, "btnNew"));
-    let script = script.replace("'at' { '12' }", &at);
-    assert!(script.contains("'where'"));
-    c = std::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-Command", &script]);
-    c
+fn fake_to_aim() -> Order {
+    inspector(true, |q, _| aimed(q))
+}
+
+fn aimed(q: &Json) -> Option<Told> {
+    let button = |object: u32, name: &str| format!(r#"{{"object":{object},"area":[{object},20,30,40],"chain":[{{"name":"FormA","class":"TFormA"}},{{"name":"Panel1","class":"TPanel"}},{{"name":"{name}","class":"TButton"}}],"twin":false,"windowed":true}}"#);
+    let at = |name: &str| q[name].as_i64().unwrap();
+    Some(Told::Ok(match q["do"].as_str().unwrap() {
+        "at" if at("y") > 500 => "null".into(),
+        "at" if at("x") < 800 => button(12, "btnOk"),
+        "at" => button(14, "btnNew"),
+        "where" => r#"{"area":[5,6,70,20],"visible":true}"#.into(),
+        _ => return None,
+    }))
 }
 
 #[test]
@@ -2101,7 +2230,7 @@ fn the_object_of_a_step_is_chosen_by_dragging_the_target() {
         s.frame(vec![]);
         s.frame(vec![Event::PointerMoved(to)]);
         let seen = s.app.pointed_for_tests().len();
-        for _ in 0..100 {
+        for _ in patience() {
             s.frame(vec![]);
             if s.app.pointed_for_tests().len() > seen {
                 break;
@@ -2117,7 +2246,7 @@ fn the_object_of_a_step_is_chosen_by_dragging_the_target() {
     // One of the map, with its frame while it is dragged and when it is let go.
     drag(&mut s, Pos2::new(700.0, 300.0));
     wait_for(&mut s, "Aliases.APP.FormA.Accept");
-    for _ in 0..50 {
+    for _ in patience() {
         if object(&s) == "Aliases.APP.FormA.Accept" {
             break;
         }
@@ -2142,19 +2271,33 @@ fn the_object_of_a_step_is_chosen_by_dragging_the_target() {
 }
 
 /// As `fake_to_aim`, and it says once what has been done with it.
-fn fake_to_record() -> std::process::Command {
-    let mut c = fake_to_aim();
-    let script = c.get_args().last().unwrap().to_string_lossy().into_owned();
-    let at = |name: &str| format!(r#"{{"object":12,"area":null,"chain":[{{"name":"FormA","class":"TFormA"}},{{"name":"Panel1","class":"TPanel"}},{{"name":"{name}","class":"TButton"}}],"twin":false,"windowed":true}}"#);
-    let steps = [
-        format!(r#"{{"step":"write","args":[["Text","a & b"]],"at":{}}}"#, at("btnNew")), format!(r#"{{"step":"cell","args":[["Row",3],["Column",1]],"at":{}}}"#, at("btnOk")),
-        format!(r#"{{"step":"check-box","args":[["State",0]],"at":{}}}"#, at("btnOk")), format!(r#"{{"step":"button","args":[],"at":{}}}"#, at("btnOk")),
-    ].join(",");
-    let more = format!("'record' {{ $script:done = $false; $script:said = $false; '{{\"steps\":[],\"missed\":null}}' }}\n        'recorded' {{ if ($script:said) {{ '{{\"steps\":[],\"missed\":null}}' }} elseif ($script:done) {{ $script:said = $true; '{{\"steps\":[],\"missed\":\"un clic\"}}' }} else {{ $script:done = $true; '{{\"steps\":[{steps}],\"missed\":null}}' }} }}\n        'at' {{");
-    let script = script.replacen("'at' {", &more, 1);
-    c = std::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-Command", &script]);
-    c
+fn fake_to_record() -> Order {
+    inspector(true, |q, memory| {
+        const NOTHING: &str = r#"{"steps":[],"missed":null}"#;
+        let at = |name: &str| format!(r#"{{"object":12,"area":null,"chain":[{{"name":"FormA","class":"TFormA"}},{{"name":"Panel1","class":"TPanel"}},{{"name":"{name}","class":"TButton"}}],"twin":false,"windowed":true}}"#);
+        Some(Told::Ok(match q["do"].as_str().unwrap() {
+            "record" => {
+                memory.remove("recorded");
+                NOTHING.into()
+            }
+            "recorded" => {
+                let times = memory.entry("recorded").or_default();
+                *times += 1;
+                match times {
+                    1 => {
+                        let steps = [
+                            format!(r#"{{"step":"write","args":[["Text","a & b"]],"at":{}}}"#, at("btnNew")), format!(r#"{{"step":"cell","args":[["Row",3],["Column",1]],"at":{}}}"#, at("btnOk")),
+                            format!(r#"{{"step":"check-box","args":[["State",0]],"at":{}}}"#, at("btnOk")), format!(r#"{{"step":"button","args":[],"at":{}}}"#, at("btnOk")),
+                        ].join(",");
+                        format!(r#"{{"steps":[{steps}],"missed":null}}"#)
+                    }
+                    2 => r#"{"steps":[],"missed":"un clic"}"#.into(),
+                    _ => NOTHING.into(),
+                }
+            }
+            _ => return aimed(q),
+        }))
+    })
 }
 
 #[test]
@@ -2168,8 +2311,8 @@ fn what_is_done_with_the_program_becomes_steps() {
     s.app.step = Some(vec![0]);
     s.frame(vec![]);
     s.click("Grabar");
-    wait_for(&mut s, "Usa el programa");
-    for _ in 0..200 {
+    wait_for_a_moment(&mut s, "Usa el programa");
+    for _ in patience() {
         s.frame(vec![]);
         if steps(&s).len() == before.len() + 4 && s.sees("No se ha podido grabar un clic") {
             break;
@@ -2247,17 +2390,21 @@ fn what_is_done_with_the_program_becomes_steps() {
 }
 
 /// It only says something when the next click was going to be a check.
-fn fake_to_check() -> std::process::Command {
-    let mut c = fake_to_aim();
-    let script = c.get_args().last().unwrap().to_string_lossy().into_owned();
-    let at = r#"{"object":12,"area":null,"chain":[{"name":"FormA","class":"TFormA"},{"name":"Panel1","class":"TPanel"},{"name":"btnOk","class":"TButton"}],"twin":false,"windowed":true}"#;
-    let form = r#"{"object":10,"area":null,"chain":[{"name":"FormA","class":"TFormA"}],"twin":false,"windowed":true}"#;
-    let steps = format!(r#"{{"step":"check-property","args":[["Property","VisibleOnScreen"],["Value",true]],"at":{at}}},{{"step":"main-menu","args":[["Item","File|It''s"]],"at":{form}}}"#);
-    let more = format!("'record' {{ $script:check = $q.check; '{{\"steps\":[],\"missed\":null}}' }}\n        'recorded' {{ if ($script:check) {{ $script:check = $false; '{{\"steps\":[{steps}],\"missed\":null}}' }} else {{ '{{\"steps\":[],\"missed\":null}}' }} }}\n        'at' {{");
-    let script = script.replacen("'at' {", &more, 1);
-    c = std::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-Command", &script]);
-    c
+fn fake_to_check() -> Order {
+    inspector(true, |q, memory| {
+        const NOTHING: &str = r#"{"steps":[],"missed":null}"#;
+        const AT: &str = r#"{"object":12,"area":null,"chain":[{"name":"FormA","class":"TFormA"},{"name":"Panel1","class":"TPanel"},{"name":"btnOk","class":"TButton"}],"twin":false,"windowed":true}"#;
+        const FORM: &str = r#"{"object":10,"area":null,"chain":[{"name":"FormA","class":"TFormA"}],"twin":false,"windowed":true}"#;
+        Some(Told::Ok(match q["do"].as_str().unwrap() {
+            "record" => {
+                memory.insert("check", usize::from(q["check"] == true));
+                NOTHING.into()
+            }
+            "recorded" if memory.insert("check", 0) == Some(1) => format!(r#"{{"steps":[{{"step":"check-property","args":[["Property","VisibleOnScreen"],["Value",true]],"at":{AT}}},{{"step":"main-menu","args":[["Item","File|It's"]],"at":{FORM}}}],"missed":null}}"#),
+            "recorded" => NOTHING.into(),
+            _ => return aimed(q),
+        }))
+    })
 }
 
 /// In TestComplete `ClickButton` takes no state there: the step is of code. In the others it goes on being the one of the boxes.
@@ -2312,7 +2459,7 @@ fn the_object_of_a_step_is_pointed_at_on_the_screen() {
     s.app.session.set(&place, "Aliases.APP.FormA.Accept.Font").unwrap();
     s.app.step = Some(vec![1]);
     see(&mut s, steps_ui::See::Light);
-    for _ in 0..200 {
+    for _ in patience() {
         s.frame(vec![]);
         if !s.app.pointed_for_tests().is_empty() {
             break;
@@ -2335,7 +2482,7 @@ fn the_object_of_a_step_is_pointed_at_on_the_screen() {
     assert!(s.sees("btnOk   TButton") && s.sees("Resaltar") && s.sees("Arrastrar"));
     let seen = s.app.pointed_for_tests().len();
     s.click("Resaltar");
-    for _ in 0..200 {
+    for _ in patience() {
         s.frame(vec![]);
         if s.app.pointed_for_tests().len() > seen {
             break;
@@ -2353,7 +2500,7 @@ fn the_controls_of_an_open_program_are_inspected() {
     s.click("Esperar 2 s");
     s.click("Inspector");
     s.frame(vec![]);
-    wait_for(&mut s, "La aplicación está ocupada: se vuelve a intentar…");
+    wait_for_a_moment(&mut s, "La aplicación está ocupada: se vuelve a intentar…");
     wait_for(&mut s, "FormA   TFormA");
     assert!(!s.sees("La aplicación está ocupada"));
     // As when the mouse is over the button: its containers open.
@@ -2434,15 +2581,14 @@ fn the_controls_of_an_open_program_are_inspected() {
 fn the_controls_are_read_again_when_the_windows_change() {
     let mut s = Screen::new("changes");
     // From the third time, with another window.
-    s.app.inspect_for_tests(|| {
-        let mut c = fake_inspector();
-        let script = c.get_args().last().unwrap().to_string_lossy().into_owned();
-        let script = script.replace("$asked++ -in 0, 3", "$false").replace("$asked = 0", "$asked = 0; $trees = 0")
-            .replace("'tree' { if", "'tree' { $trees++; if ($trees -ge 2) { '[{\"object\":10,\"class\":\"TFormA\",\"name\":\"FormA\",\"visible\":true,\"enabled\":true,\"children\":[]},{\"object\":50,\"class\":\"TFormNew\",\"name\":\"New' + $trees + '\",\"visible\":true,\"enabled\":true,\"children\":[]}]' } elseif");
-        c = std::process::Command::new("powershell.exe");
-        c.args(["-NoProfile", "-Command", &script]);
-        c
-    });
+    s.app.inspect_for_tests(|| inspector(false, |q, memory| {
+        if q["do"] != "tree" {
+            return None;
+        }
+        let times = memory.entry("trees").or_default();
+        *times += 1;
+        (*times >= 2).then(|| Told::Ok(format!(r#"[{{"object":10,"class":"TFormA","name":"FormA","visible":true,"enabled":true,"children":[]}},{{"object":50,"class":"TFormNew","name":"New{times}","visible":true,"enabled":true,"children":[]}}]"#)))
+    }));
     s.click("Inspector");
     s.frame(vec![]);
     wait_for(&mut s, "FormA   TFormA");
@@ -2658,17 +2804,11 @@ fn several_programs_are_inspected_at_once() {
     s.app.open_suite(&s.dir.join("S/S.pjs"));
     s.app.inspect_for_tests(fake_with_new_control);
     // It is busy at the beginning, and goes away when it is asked for the members of its button.
-    s.app.second_for_tests("Tool", || {
-        let mut c = fake_inspector();
-        let script = c.get_args().last().unwrap().to_string_lossy().into_owned().replace("'members' {", "'members' { if ($q.object -eq 12) { exit }; ");
-        c = std::process::Command::new("powershell.exe");
-        c.args(["-NoProfile", "-Command", &script]);
-        c
-    });
+    s.app.second_for_tests("Tool", || inspector(true, |q, _| (q["do"] == "members" && q["object"] == 12).then_some(Told::Gone)));
     s.click("Inspector");
     s.frame(vec![]);
     wait_for(&mut s, "Conectado con APP, Tool");
-    for _ in 0..200 {
+    for _ in patience() {
         s.frame(vec![]);
         if s.texts.iter().filter(|t| t.0.starts_with("FormA   TFormA")).count() == 2 {
             break;
@@ -2687,7 +2827,7 @@ fn several_programs_are_inspected_at_once() {
     assert!(s.sees("Aliases.APP.FormA") && !s.sees("Aliases.Tool.FormA"));
     // From the map, to the one of its program.
     s.app.light(&s.ctx.clone(), 0, "Aliases.Tool.FormA", inspect_ui::Seek::Choose);
-    for _ in 0..100 {
+    for _ in patience() {
         s.frame(vec![]);
         if s.sees("Aliases.Tool.FormA") && !s.app.aiming_for_tests() {
             break;
@@ -2697,7 +2837,7 @@ fn several_programs_are_inspected_at_once() {
     assert!(s.sees("Aliases.Tool.FormA") && !s.sees("Aliases.APP.FormA"), "{:?}", s.texts);
     // One goes away, and the other stays.
     assert!(s.app.choose_by_name_in_tests(1, "btnOk"));
-    for _ in 0..200 {
+    for _ in patience() {
         s.frame(vec![]);
         if !s.sees("Tool") {
             break;
@@ -2770,22 +2910,22 @@ fn the_map_is_updated_with_the_open_program() {
 }
 
 /// The same one, where the button is a grid: with these rows, as JSON.
-fn fake_grid(rows: &str) -> std::process::Command {
-    let script = fake_inspector().get_args().last().unwrap().to_string_lossy().into_owned();
-    let script = script.replace(r#"{"name":"ClickButton","kind":"testcomplete""#, r#"{"name":"wRowCount","kind":"testcomplete""#)
-        .replace("$q.member -ne 'wState'", "$q.member -notin 'wState', 'wRowCount'")
-        .replace("        'at' { '12' }", &format!("        'at' {{ '12' }}\n        'rows' {{ if ($q.object -ne 12) {{ throw 'another object' }}; '{{\"columns\":[\"\",\"Price\"],\"rows\":{rows}}}' }}"));
-    assert!(script.contains("'rows' {") && script.contains("'wState', 'wRowCount'"));
-    let mut c = std::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-Command", &script]);
-    c
+fn grid(q: &Json, rows: &str) -> Option<Told> {
+    Some(match q["do"].as_str().unwrap() {
+        "members" if q["object"] == 12 => members_with("wRowCount"),
+        "rows" => {
+            assert_eq!(q["object"], 12);
+            Told::Ok(format!(r#"{{"columns":["","Price"],"rows":{rows}}}"#))
+        }
+        _ => return None,
+    })
 }
 
 #[test]
 fn a_table_is_made_with_what_a_control_has() {
     let mut s = Screen::new("taketable");
     let before = everything(&s.dir);
-    s.app.inspect_for_tests(|| fake_grid(r#"[["Uno","1"],["Dos <2>","2"],["Tres","3"]]"#));
+    s.app.inspect_for_tests(|| inspector(true, |q, _| grid(q, r#"[["Uno","1"],["Dos <2>","2"],["Tres","3"]]"#)));
     s.click("First");
     s.click("Esperar 2 s");
     s.click("Inspector");
@@ -2817,7 +2957,7 @@ fn a_table_is_made_with_what_a_control_has() {
 fn a_table_is_updated_with_its_control() {
     let mut s = Screen::new("bringtable");
     let before = everything(&s.dir);
-    s.app.inspect_for_tests(|| fake_grid(r#"[["Uno","11"],["","otra"],["Tres","3"]]"#));
+    s.app.inspect_for_tests(|| inspector(true, |q, _| grid(q, r#"[["Uno","11"],["","otra"],["Tres","3"]]"#)));
     s.app.go_to("Prices", None);
     s.frame(vec![]);
     s.frame(vec![]);
@@ -2848,13 +2988,14 @@ fn a_table_is_updated_with_its_control() {
 }
 
 /// The one with a new control, that has another one hidden inside its window.
-fn fake_with_hidden_control() -> std::process::Command {
-    let script = fake_with_new_control().get_args().last().unwrap().to_string_lossy().into_owned();
-    let whole = r#"'tree' { if ($q.hidden -and $q.depth -eq $null) { if ($q.object -ne 10) { throw 'another window' }; '[{"object":11,"class":"TPanel","name":"Panel1","visible":true,"enabled":true,"children":[{"object":12,"class":"TButton","name":"btnOk","visible":true,"enabled":true,"children":[]}]},{"object":40,"class":"TPanel","name":"Tab2","visible":false,"enabled":true,"children":[{"object":41,"class":"TEdit","name":"edHidden","visible":false,"enabled":true,"children":[]}]}]' } elseif ($q.hidden) {"#;
-    assert!(script.contains("'tree' { if ($q.hidden) {"));
-    let mut c = std::process::Command::new("powershell.exe");
-    c.args(["-NoProfile", "-Command", &script.replace("'tree' { if ($q.hidden) {", whole)]);
-    c
+fn fake_with_hidden_control() -> Order {
+    inspector(true, |q, _| {
+        if q["do"] == "tree" && q["hidden"] == true && q["depth"].is_null() {
+            assert_eq!(q["object"], 10);
+            return Some(Told::Ok(r#"[{"object":11,"class":"TPanel","name":"Panel1","visible":true,"enabled":true,"children":[{"object":12,"class":"TButton","name":"btnOk","visible":true,"enabled":true,"children":[]}]},{"object":40,"class":"TPanel","name":"Tab2","visible":false,"enabled":true,"children":[{"object":41,"class":"TEdit","name":"edHidden","visible":false,"enabled":true,"children":[]}]}]"#.into()));
+        }
+        new_control(q)
+    })
 }
 
 #[test]
@@ -3016,7 +3157,7 @@ fn hidden_controls_are_read_when_unfolded() {
     wait_for(&mut s, "Caption");
     assert!(s.sees("btnOk   TButton"), "{:?}", s.texts);
     s.click("Ocultos");
-    for _ in 0..200 {
+    for _ in patience() {
         s.frame(vec![]);
         if !s.sees("FormB") {
             break;
@@ -3047,7 +3188,7 @@ fn what_is_missing_is_noticed() {
 
 /// Until what is found out in the background is the one of now.
 fn known(s: &mut Screen) {
-    for _ in 0..300 {
+    for _ in patience() {
         s.frame(vec![]);
         let now = Some(s.app.session.version);
         if s.app.health.known.version == now && s.app.idle.version == now {
@@ -4483,7 +4624,12 @@ fn replacing_does_not_leave_anything_broken() {
 #[test]
 fn the_bar_runs_what_was_opened_last() {
     let mut s = Screen::new("bar");
-    fake_runner(&mut s, "Start-Sleep 1; exit 0");
+    let gate = Gate::default();
+    let own = gate.clone();
+    fake_runner(&mut s, move |r| {
+        own.wait(&r.talk);
+        0
+    });
     let in_bar = |s: &Screen, t: &str| s.texts.iter().any(|(x, r)| x == t && r.top() > 24.0 && r.top() < 60.0 && r.left() > 250.0);
     assert_eq!(s.app.target(), Some(Chosen::Suite));
     s.click("P");
@@ -4501,7 +4647,8 @@ fn the_bar_runs_what_was_opened_last() {
     s.app.last_status(openguitest_studio::runner::Status { suite: "S".into(), test: "First".into(), number: 2, total: 5, failed: 1, ..Default::default() });
     s.frame(vec![]);
     assert!(s.sees("Parar") && s.sees("2 de 5") && s.sees("1 fallo"), "{:?}", s.texts);
-    for _ in 0..200 {
+    gate.open();
+    for _ in patience() {
         if s.app.running_end().is_some() {
             break;
         }
@@ -5523,7 +5670,7 @@ fn changes_from_outside_are_read() {
     (s.app.disk.on, s.app.disk.pause) = (true, std::time::Duration::ZERO);
     // The first look may have begun before the change, and a file seen half written is seen again: some more, however long they take.
     let look = |s: &mut Screen| {
-        let (last, limit) = (s.app.disk.looks + 4, std::time::Instant::now() + std::time::Duration::from_secs(20));
+        let (last, limit) = (s.app.disk.looks + 4, std::time::Instant::now() + std::time::Duration::from_secs(120));
         while s.app.disk.looks < last && std::time::Instant::now() < limit {
             s.frame(vec![]);
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -5681,7 +5828,7 @@ fn a_later_version_is_said() {
     use openguitest_studio::updates::Answer;
     let mut s = Screen::new("updates");
     let wait = |s: &mut Screen, text: &str| {
-        for _ in 0..100 {
+        for _ in patience() {
             s.frame(vec![]);
             if s.sees(text) {
                 return;
@@ -5787,7 +5934,7 @@ fn updates_are_looked_for_in_the_menu() {
     use openguitest_studio::updates::Answer;
     let mut s = Screen::new("look-for-updates");
     let wait = |s: &mut Screen, text: &str| {
-        for _ in 0..100 {
+        for _ in patience() {
             s.frame(vec![]);
             if s.sees(text) {
                 // A window takes its size in its first frames.
@@ -6223,7 +6370,7 @@ fn a_log_is_exported() {
     std::fs::remove_file(results.join("a1/Description.tcLog")).unwrap();
     // Where there is no runner, that is said.
     s.app.session.settings.runner = Some(s.dir.join("nowhere"));
-    let wait = |s: &mut Screen| for _ in 0..200 {
+    let wait = |s: &mut Screen| for _ in patience() {
         s.frame(vec![]);
         if s.app.exporting.is_none() {
             break;
@@ -6234,15 +6381,26 @@ fn a_log_is_exported() {
     s.app.export(past.clone(), file.clone());
     wait(&mut s);
     assert!(s.app.message.as_ref().is_some_and(|m| !m.0 && m.1.contains("nowhere")), "{:?}", s.app.message);
-    // With the one that has been compiled, when it has.
-    let Some(runner) = std::env::current_exe().unwrap().ancestors().find(|f| f.join("runner.exe").is_file()).map(std::path::Path::to_path_buf) else { return };
+    // It is given the messages, the folder and the file.
+    let runner = s.dir.join("runner");
+    openguitest_studio::opened::play(&runner, |mut t| {
+        let mut messages = String::new();
+        t.input.read_to_string(&mut messages).unwrap();
+        if t.args[0] != "export" || t.args[3] != "--messages" || !t.args[1].ends_with("a1") {
+            writeln!(t.errors, "{:?}", t.args).unwrap();
+            return 2;
+        }
+        std::fs::write(&t.args[2], messages).unwrap();
+        0
+    });
     s.app.session.settings.runner = Some(runner);
-    for (kind, has) in [("html", "said here"), ("xml", "<testsuite"), ("txt", "said here"), ("mht", "MIME-Version")] {
+    for kind in ["html", "xml"] {
         let file = file.with_extension(kind);
         s.app.export(past.clone(), file.clone());
         wait(&mut s);
         assert!(s.app.message.as_ref().is_some_and(|m| m.0), "{kind}: {:?}", s.app.message);
-        assert!(std::fs::read_to_string(&file).unwrap().contains(has), "{kind}");
+        let given: Json = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert!(given["title"] == "S" && given["tests"][0]["name"] == "Good" && given["tests"][0]["entries"][0]["text"] == "said here", "{given}");
     }
 }
 
@@ -6600,11 +6758,32 @@ fn rows_of_a_database_are_kept() {
     use openguitest_studio::dbtable::DbTable;
     let mut s = Screen::new("databases");
     // Instead of the runner: it gives back what it was asked for, with a row; and it is said when it cannot.
-    let answers = |s: &Screen, rows: &str| std::fs::write(s.dir.join("runner.ps1"), format!("\u{feff}[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\r\n$t = [Console]::In.ReadToEnd()\r\nif ($args[0] -ne 'rows') {{ exit 1 }}\r\n{rows}")).unwrap();
-    let rows = |price: &str| format!("$t -replace '(?s)<Columns>.*</Rows>', '<Columns><Column IsKey=\"True\">Id</Column><Column>Price</Column><Column>Seen</Column></Columns><Rows><Row><Cell Type=\"Integer\">1</Cell><Cell Type=\"Double\">{price}</Cell><Cell Type=\"1\"></Cell></Row></Rows>'");
+    let said = std::sync::Arc::new(std::sync::Mutex::new(Ok::<String, String>(String::new())));
+    let now = said.clone();
+    openguitest_studio::opened::play(&s.dir, move |mut t| {
+        let mut text = String::new();
+        t.input.read_to_string(&mut text).unwrap();
+        if t.args[0] != "rows" {
+            return 1;
+        }
+        match &*now.lock().unwrap() {
+            Ok(rows) => {
+                let (from, to) = (text.find("<Columns>").unwrap(), text.find("</Rows>").unwrap() + "</Rows>".len());
+                text.replace_range(from..to, rows);
+                t.output.write_all(text.as_bytes()).unwrap();
+                0
+            }
+            Err(e) => {
+                writeln!(t.errors, "{e}").unwrap();
+                1
+            }
+        }
+    });
+    let answers = |_: &Screen, rows: Result<String, String>| *said.lock().unwrap() = rows;
+    let rows = |price: &str| Ok(format!("<Columns><Column IsKey=\"True\">Id</Column><Column>Price</Column><Column>Seen</Column></Columns><Rows><Row><Cell Type=\"Integer\">1</Cell><Cell Type=\"Double\">{price}</Cell><Cell Type=\"1\"></Cell></Row></Rows>"));
     let came = |s: &mut Screen| {
         s.app.message = None;
-        for _ in 0..200 {
+        for _ in patience() {
             s.frame(vec![]);
             if s.app.message.is_some() {
                 return;
@@ -6613,7 +6792,7 @@ fn rows_of_a_database_are_kept() {
         }
         panic!("nothing came: {:?}", s.texts);
     };
-    answers(&s, &rows("10.5"));
+    answers(&s, rows("10.5"));
     adding(&mut s, Node::Project(0), lists_ui::Change::New);
     s.click("DB Table");
     s.frame(vec![]);
@@ -6661,7 +6840,7 @@ fn rows_of_a_database_are_kept() {
     s.app.message = None;
     s.click("Ver sus filas");
     s.frame(vec![]);
-    answers(&s, "[Console]::Error.WriteLine('no such provider'); exit 1");
+    answers(&s, Err("no such provider".into()));
     s.click("Leer sus datos ahora");
     came(&mut s);
     assert!(s.app.message.as_ref().is_some_and(|m| !m.0 && m.1.contains("no such provider")), "{:?}", s.app.message);
@@ -6919,7 +7098,7 @@ fn what_is_around_comes_later() {
     s.click("Ya existe");
     assert!(s.sees("Buscando") || s.sees("40 de 40"), "{:?}", s.texts);
     let finish = |s: &mut Screen, text: &str| {
-        let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(120);
         while !s.sees(text) {
             assert!(std::time::Instant::now() < limit, "«{text}» does not come: {:?}", s.texts);
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -6933,7 +7112,7 @@ fn what_is_around_comes_later() {
     s.app.add(Node::Project(0), vec![New::Map], New::Map, Some(Side::New));
     let folders = |s: &Screen| if let Some(lists_ui::Asking::Map { folders, folder, .. }) = &s.app.asking { (folders.len(), folders[*folder].clone()) } else { panic!() };
     assert_eq!(folders(&s).0, 2, "those that are known");
-    let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(120);
     while folders(&s).0 < 42 {
         assert!(std::time::Instant::now() < limit, "{:?}", folders(&s));
         std::thread::sleep(std::time::Duration::from_millis(5));

@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::io::{Read, Write};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
@@ -23,8 +23,9 @@ pub const ORDER: &str = "--library";
 
 /// One of those programs, open.
 struct Open {
-    child: Child,
-    to: Option<ChildStdin>,
+    /// Nothing, when it is a part of this program: in the tests, where nothing else is opened.
+    child: Option<Child>,
+    to: Option<Box<dyn Write>>,
     from: Receiver<Vec<u8>>,
     /// It is another one each time that it is opened: what was loaded in the one before is not there.
     number: u64,
@@ -48,13 +49,14 @@ impl Drop for Open {
     fn drop(&mut self) {
         // Without anybody at the other side it ends, and its libraries say goodbye; one that does not want to does not stay.
         self.to = None;
+        let Some(child) = &mut self.child else { return };
         for _ in 0..50 {
-            if !matches!(self.child.try_wait(), Ok(None)) {
+            if !matches!(child.try_wait(), Ok(None)) {
                 return;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        let _ = self.child.kill();
+        let _ = child.kill();
     }
 }
 
@@ -74,6 +76,12 @@ fn tie(child: &Child) {
 }
 
 fn start(narrow: bool) -> Result<Open, String> {
+    #[cfg(test)]
+    if !narrow && !tests::APART.get() {
+        let ((hears, to), (from, says)) = (std::io::pipe().map_err(|e| e.to_string())?, std::io::pipe().map_err(|e| e.to_string())?);
+        std::thread::spawn(move || host::attend(hears.as_raw_handle() as usize, says.as_raw_handle() as usize));
+        return Ok(talk(None, Box::new(to), from));
+    }
     let own = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut order = if narrow {
         let file = own.with_file_name("library32.exe");
@@ -93,7 +101,11 @@ fn start(narrow: bool) -> Result<Open, String> {
     const NO_WINDOW: u32 = 0x0800_0000;
     let mut child = order.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(NO_WINDOW).spawn().map_err(|e| e.to_string())?;
     tie(&child);
-    let (to, mut out) = (child.stdin.take(), child.stdout.take().ok_or("it has no output")?);
+    let (to, out) = (child.stdin.take().ok_or("it has no input")?, child.stdout.take().ok_or("it has no output")?);
+    Ok(talk(Some(child), Box::new(to), out))
+}
+
+fn talk(child: Option<Child>, to: Box<dyn Write>, mut out: impl Read + Send + 'static) -> Open {
     let (send, from) = channel();
     std::thread::spawn(move || {
         // Up to when it is ready.
@@ -115,7 +127,7 @@ fn start(narrow: bool) -> Result<Open, String> {
         }
     });
     LAST.set(LAST.get() + 1);
-    Ok(Open { child, to, from, number: LAST.get() })
+    Open { child, to: Some(to), from, number: LAST.get() }
 }
 
 /// Asks one of them, that is opened if it is not, and waits for its answer for as long as the test may last. Gives also which one has answered.
@@ -137,12 +149,12 @@ fn ask(rt: &Runtime, narrow: bool, question: Writer, what: &str) -> Res<(Vec<u8>
             // It may be a window that waits for somebody.
             Err(RecvTimeoutError::Timeout) => {
                 if let Err(e) = rt.over() {
-                    let _ = open.child.kill();
+                    let _ = open.child.as_mut().map(Child::kill);
                     return Err(e);
                 }
             }
             Err(RecvTimeoutError::Disconnected) => {
-                let code = open.child.wait().ok().and_then(|s| s.code()).unwrap_or(0) as u32;
+                let code = open.child.as_mut().and_then(|c| c.wait().ok()).and_then(|s| s.code()).unwrap_or(0) as u32;
                 // The next one that is opened knows nothing of what has gone.
                 LEFT.with_borrow_mut(|l| l[own].clear());
                 return fail(format!("{what}: the library has failed and what it had is lost (code 0x{code:08X}). What it takes and what it gives may not be as they are defined"));
@@ -480,7 +492,12 @@ pub fn environment_of(rt: &Runtime, a: &[Value]) -> Res<bool> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
+    thread_local! {
+        /// The libraries are loaded in another program, as out of the tests.
+        pub static APART: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
     /// Not a test: the others open this program again to load the libraries in it.
     #[test]
     #[ignore = "the other tests open it"]

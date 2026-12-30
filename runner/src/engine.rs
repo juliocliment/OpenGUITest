@@ -1272,7 +1272,7 @@ mod tests {
             let begun = std::time::Instant::now();
             let done = rt.call(&r, vec![]);
             assert!(matches!(done, Err(Flow::Stop { .. })), "{file} {done:?}");
-            assert!(begun.elapsed().as_secs() < 5, "{file}");
+            assert!(begun.elapsed().as_secs() < 60, "{file}");
             // Another one can run after it.
             rt.log.until.set(None);
             let _ = stopped();

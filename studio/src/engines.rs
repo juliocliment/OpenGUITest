@@ -5,10 +5,7 @@ use crate::runner;
 use crate::script::Problem;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Write;
-use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
@@ -40,10 +37,7 @@ pub fn problems(folder: &Path, language: Language, text: &str) -> Vec<Problem> {
         return p;
     }
     let ask = || {
-        let mut child = runner::program(folder).ok()?.args(["syntax", key.0]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(runner::NO_WINDOW).spawn().ok()?;
-        let _ = child.stdin.take()?.write_all(text.as_bytes());
-        let out = child.wait_with_output().ok()?;
-        let said = String::from_utf8_lossy(&out.stdout).into_owned();
+        let said = runner::program(folder).ok()?.args(["syntax", key.0]).ask(text).ok()?.output;
         let (line, why) = said.trim_end().split_once('\t')?;
         Some((line.parse::<usize>().ok()?.clamp(1, text.matches('\n').count() + 1), why.to_string()))
     };
@@ -82,11 +76,9 @@ pub fn python(folder: &Path, file: &str, wake: impl FnOnce() + Send + 'static) -
     let (folder, file) = (folder.to_path_buf(), file.to_string());
     std::thread::spawn(move || {
         let ask = || {
-            let mut order = runner::program(&folder)?;
-            order.arg("python").args(Some(&file).filter(|f| !f.is_empty())).stdin(Stdio::null()).creation_flags(runner::NO_WINDOW);
-            let out = order.output().map_err(|e| e.to_string())?;
-            let said = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
-            if out.status.success() { Ok(said(&out.stdout)) } else { Err(said(&out.stderr)) }
+            let order = runner::program(&folder)?.arg("python").args(Some(&file).filter(|f| !f.is_empty()));
+            let said = order.ask("").map_err(|e| e.to_string())?;
+            if said.is_right() { Ok(said.output.trim().to_string()) } else { Err(said.errors.trim().to_string()) }
         };
         let answer = ask();
         FOUND.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(file, Some(answer));
@@ -98,20 +90,27 @@ pub fn python(folder: &Path, file: &str, wake: impl FnOnce() + Send + 'static) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
 
     #[test]
     fn the_runner_is_asked_once_for_each_text() {
         let dir = std::env::temp_dir().join(format!("openguitest-engines-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // It says what it was asked for.
-        std::fs::write(dir.join("runner.ps1"), "\u{feff}$text = [Console]::In.ReadToEnd()\r\nWrite-Output \"2`t$($args -join ' ') $($text.Length)\"").unwrap();
+        // It says what it was asked for, and how many times.
+        let times = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let asked = times.clone();
+        crate::opened::play(&dir, move |mut t| {
+            let mut text = String::new();
+            t.input.read_to_string(&mut text).unwrap();
+            asked.fetch_add(1, Ordering::SeqCst);
+            writeln!(t.output, "2\t{} {}", t.args.join(" "), text.len()).unwrap();
+            0
+        });
         let ask = || problems(&dir, Language::VBScript, "Sub a\nx )\nEnd Sub").into_iter().map(|p| (p.line, p.text, p.fatal)).collect::<Vec<_>>();
         let first = ask();
         assert_eq!(first, [(2, "syntax svb 17".to_string(), true)]);
-        std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(ask(), first);
+        assert_eq!((ask(), times.load(Ordering::SeqCst)), (first, 1));
         assert!(follow(&dir, Language::VBScript, "Sub a\nx )\nEnd Sub", || {}).is_some_and(|p| p.len() == 1));
         // Without a runner nothing is said.
-        assert!(problems(&dir, Language::JScript, "other").is_empty());
+        assert!(problems(&dir.join("nowhere"), Language::JScript, "other").is_empty());
     }
 }

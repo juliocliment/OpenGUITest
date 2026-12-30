@@ -53,6 +53,7 @@ for those of 64 bits, in the runner. The questions and the answers go through th
 - `fn text_at(p: usize, wide: bool) -> Vec<u8>`: The text that there is somewhere, without its zero.
 - `unsafe fn enter(at: *const c_void, words: &[u64; MOST], decimals: [bool; 4], gives: u8) -> (u64, f64)`: Calls a function: what it gives as a whole number and with decimals.  # Safety It has to take that.
 - `fn serve() -> !`: Until the runner closes its side.
+- `fn attend(from: usize, to: usize) -> bool`: Hears and answers in some files until the other side closes them. Whether it could begin.
 
 ## main.rs
 

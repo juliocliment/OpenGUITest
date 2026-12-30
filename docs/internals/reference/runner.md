@@ -416,6 +416,8 @@ COM automation objects (ADO), called by name like scripts do.
 
 - `fn each(o: &Rc<dyn Object>) -> Option<Res<Vec<Value>>>`: What a collection of Windows has, one after another. Nothing when it is not an object of Windows.
 - `fn check(rt: &Runtime, name: &str, v: &Value) -> Res<()>`: When only this computer is to be reached, every connection string is checked before ADO sees it.
+- `fn put(source: &str, rows: Rows)`: From now on, those of a source are these.
+- `fn rows(source: &str) -> Option<Rows>`
 - `fn rows(rt: &Runtime, connection: &str, source: &str, table: bool) -> Res<(Vec<String>, Vec<Vec<Value>>)>`: All the rows of a table or of a query, with the names of their columns: what a variable with data goes through.
 - `fn first_rows(rt: &Runtime, connection: &str, source: &str, table: bool, most: usize) -> Res<(Vec<String>, Vec<Vec<Value>>)>`: Only so many of them.
 
@@ -824,6 +826,7 @@ it goes and comes: a structure does not measure the same in both, and what it po
 
 - `fn environment(a: &[Value]) -> Res<bool>`: Whether the first libraries that are tried are those of 32 bits, as the script says it.
 - `fn environment_of(rt: &Runtime, a: &[Value]) -> Res<bool>`: The same, as a library is: what its file says.
+- `static APART: std::cell::Cell<bool>`: The libraries are loaded in another program, as out of the tests.
 
 ## limit.rs
 
@@ -989,6 +992,14 @@ The programs that are open in this session of Windows.
 - `enum Said`
 - `fn said(pid: u32, what: &str) -> Result<Said, String>`: One of `KNOWN`, of a program that is open.
 - `fn create(command: &str, folder: &Path, flags: u32) -> Result<(HANDLE, u32), String>`: Opens a program, and gives it and its number. It receives nothing of this one, not even where this one writes: whoever waits for the end of what this one says would wait for that program too.
+- `struct One`
+- `fn open(all: &[One])`
+- `fn all() -> Option<Vec<(u32, String)>>`
+- `fn said(pid: u32, what: &str) -> Result<Said, String>`
+- `fn terminate(pid: u32) -> Result<(), String>`
+- `fn write_down()`: From now on nothing is opened.
+- `fn written() -> Vec<(String, String)>`: The orders and the folders of what would have been opened.
+- `fn opens(command: &str, folder: &std::path::Path) -> bool`
 - `struct Opened(HANDLE)`: A program opened here, to know how it ends.
 
 **`Opened`**

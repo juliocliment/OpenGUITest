@@ -20,6 +20,12 @@ impl<T: Send + 'static> Behind<T> {
 
     /// Every frame while it is needed. Says whether it has just been known.
     pub fn follow(&mut self, session: &Session, ctx: &egui::Context, look: fn(&Session) -> T) -> bool {
+        // In the tests at once: what is seen, and where, cannot depend on when it comes.
+        #[cfg(test)]
+        if self.version != Some(session.version) {
+            (self.value, self.version) = (look(session), Some(session.version));
+            return true;
+        }
         let mut news = false;
         if let Some((version, answer, _)) = &self.work {
             match answer.try_recv() {

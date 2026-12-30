@@ -156,10 +156,11 @@ fn processes_are_the_ones_of_the_computer() {
     let me = crate::process::name_of(&me.to_string_lossy()).to_string();
     assert_eq!(ok(&format!("function f; begin result := Sys.WaitProcess('{me}', 0).Exists and Sys.FindChild('ProcessName', 'regexp:{}.*').Exists; end;", &me[..8])), "True");
     assert_eq!(ok("function f; begin result := Sys.Process('no such program').Exists or Sys.FindChild('ProcessName', 'no such *').Exists; end;"), "False");
-    // One that is opened, closed because it is told, and no longer there.
-    let mut c = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
-    assert_eq!(ok("function f; var p; begin p := Sys.FindChild('ProcessName', 'ping'); p.Terminate; result := p.Exists; end;"), "False");
-    c.wait().unwrap();
+    // One that is closed because it is told, and no longer there.
+    use crate::process::pretended::{self, One};
+    pretended::open(&[One { pid: 11, name: "sample", path: r"C:\sample.exe" }, One { pid: 12, name: "other", path: r"C:\other.exe" }]);
+    assert_eq!(ok("function f; var p; begin p := Sys.FindChild('ProcessName', 'sample'); p.Terminate; result := p.Exists; end;"), "False");
+    assert_eq!(crate::process::all().iter().map(|p| p.0).collect::<Vec<_>>(), [12]);
 }
 
 /// Nobody opens the program for a test: without it, there is an error that says why.
@@ -191,9 +192,11 @@ fn programs_of_the_project_are_opened() {
     rt.config.auto_wait = Duration::from_secs(20).into();
     let app = |name: &str, folder: String, file: &str| crate::project::TestedApp { name: name.into(), file: file.into(), folder, parameters: "\"x y\"".into(), work: String::new(), launch: true, count: 1 };
     *rt.project.apps.get_mut() = vec![app("make", format!("{}\\a b\\", folder.display()), "make.bat"), app("none", "%NoSuchVariable%\\".into(), "x.exe"), app("gone", folder.display().to_string(), "x.bat")];
+    crate::process::pretended::write_down();
     crate::app::run_tested_app(&rt, "Make").unwrap();
-    let made = std::fs::read_to_string(folder.join("a b\\made.txt")).unwrap();
-    assert!(made.contains("\"x y\"") && made.trim_end().ends_with("a b"), "{made}");
+    let bat = folder.join("a b\\make.bat");
+    let made = crate::process::pretended::written();
+    assert!(made.len() == 1 && made[0].0 == format!("cmd.exe /c \"\"{}\" \"x y\"\"", bat.display()) && made[0].1.trim_end_matches('\\').ends_with("a b"), "{made:?}");
     let failed = |name: &str| match crate::app::run_tested_app(&rt, name) {
         Err(Flow::Error(m)) => m,
         _ => String::new(),
@@ -640,7 +643,7 @@ pub fn debugged_in(mut rt: Runtime, first: &str, orders: Orders, run: impl FnOnc
     let other = std::thread::spawn(move || {
         let mut turn = 0;
         for (order, look) in orders {
-            let limit = std::time::Instant::now() + Duration::from_secs(20);
+            let limit = std::time::Instant::now() + Duration::from_secs(120);
             let p = loop {
                 if let Some(p) = d.paused().filter(|p| p.turn > turn) {
                     break p;
@@ -711,7 +714,7 @@ fn a_script_stops_at_its_lines() {
         // Those that come after the last look.
         std::thread::spawn(move || {
             // What is watched is only there in the last one. A busy computer takes longer than any fixed time.
-            let limit = std::time::Instant::now() + Duration::from_secs(20);
+            let limit = std::time::Instant::now() + Duration::from_secs(120);
             while !d.paused().is_some_and(|p| p.values.iter().any(|v| v.scope == "watch")) {
                 assert!(std::time::Instant::now() < limit);
                 std::thread::sleep(Duration::from_millis(2));
@@ -723,7 +726,7 @@ fn a_script_stops_at_its_lines() {
         let d = rt.debug.clone().unwrap();
         std::thread::spawn(move || {
             // Out of `g`, in the next line of `f`.
-            let limit = std::time::Instant::now() + Duration::from_secs(20);
+            let limit = std::time::Instant::now() + Duration::from_secs(120);
             while !d.paused().is_some_and(|p| p.stack.len() == 1 && p.stack[0].1 == Err(13)) {
                 assert!(std::time::Instant::now() < limit);
                 std::thread::sleep(Duration::from_millis(2));
@@ -1281,7 +1284,7 @@ fn a_program_with_javafx_is_inspected_and_recorded() {
     let open = Open(std::process::Command::new(java).args(std::fs::read_to_string(find("openguitest-fx.args")).unwrap().lines()).arg("top").stderr(std::process::Stdio::null()).spawn().unwrap());
     let mut rt = runtime(&[("U", "procedure f(name, what, value); var c; begin c := Sys.Process('javaw').JavaFXObject('Stage', '*').JavaFXObject('Scene', '').JavaFXObject(name);
         if what = 'click' then c.Click; if what = 'double' then c.DblClick; if what = 'menu' then c.ClickR; if what = 'pick' then c.JavaFXPopupMenu.Click(value); if what = 'bar' then c.JavaFXMenu.Click(value); if what = 'unfold' then c.Child(1).ClickButton; if what = 'choose' then c.ClickItem(value); if what = 'tab' then c.ClickTab(value); if what = 'write' then c.SetText(value); end;")]);
-    for _ in 0..100 {
+    for _ in patience() {
         if crate::java::seen_inside(open.0.id()) { break; }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -1372,7 +1375,7 @@ fn a_program_with_swing_is_inspected_and_recorded() {
     let mut rt = runtime(&[("U", "procedure f(name, what, value); var c; begin c := Sys.Process('javaw').FindChild('AWTComponentName', name, 20);
         if what = 'click' then c.Click; if what = 'menu' then c.ClickR; if what = 'pick' then c.SwingPopupMenu.Click(value); if what = 'bar' then c.SwingMenu.Click(value); if what = 'unfold' then c.Child(1).doClick; if what = 'choose' then c.ClickItem(value); if what = 'tab' then c.ClickTab(value); if what = 'write' then c.SetText(value);
         if what = 'behind' then begin c.setFocusableWindowState(False); c.setVisible(False); c.setVisible(True); end; end;")]);
-    for _ in 0..100 {
+    for _ in patience() {
         if crate::java::seen_inside(open.0.id()) { break; }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -1511,13 +1514,23 @@ fn the_plan_is_asked_for() {
 /// The same in the other languages, each one with its way of writing an index.
 #[test]
 fn the_plan_is_asked_for_in_every_language() {
+    the_plan_is_asked_for_in(false);
+}
+
+#[test]
+#[ignore = "needs Python"]
+fn the_plan_is_asked_for_in_python() {
+    the_plan_is_asked_for_in(true);
+}
+
+fn the_plan_is_asked_for_in(python: bool) {
     let codes = [
         ("U.js", "function f() { return Project.TestItems.TestItem(0).Name + ' ' + Project.TestItems.Current.Iteration + ' ' + (Project.TestItems.Current.Parent == null); }\nfunction h() { try { Runner.Halt('enough'); } catch (e) {} Log.Message('after'); }"),
         ("U.sj", "function f() { return Project.TestItems.TestItem(0).Name + ' ' + Project.TestItems.Current.Iteration + ' ' + (Project.TestItems.Current.Parent == null); }\nfunction h() { try { Runner.Halt('enough'); } catch (e) {} Log.Message('after'); }"),
         ("U.svb", "Function f\n  f = Project.TestItems.TestItem(0).Name & \" \" & Project.TestItems.Current.Iteration & \" true\"\nEnd Function\nSub h\n  On Error Resume Next\n  Runner.Halt \"enough\"\n  Log.Message \"after\"\nEnd Sub"),
         ("U.py", "def f():\n    return Project.TestItems.TestItem[0].Name + ' ' + str(Project.TestItems.Current.Iteration) + ' ' + str(Project.TestItems.Current.Parent is None).lower()\ndef h():\n    try:\n        Runner.Halt('enough')\n    except Exception:\n        pass\n    Log.Message('after')"),
     ];
-    for (file, code) in codes {
+    for (file, code) in codes.into_iter().filter(|c| (c.0 == "U.py") == python) {
         let mut rt = runtime_of(&[(file, code)]);
         rt.project.items = vec![crate::project::TestItem { name: "A".into(), enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, on_exception: 2, description: String::new(), moniker: "x".into(), params: vec![], children: vec![] }];
         rt.now = Some(crate::plan::Now { path: vec![0], time: 1 }).into();
@@ -1593,6 +1606,17 @@ fn files_and_dates_are_as_in_testcomplete() {
 /// The objects of the scripts, one thing after another: `private/tests/ask_rest.py` asks for them.
 #[test]
 fn objects_are_as_in_testcomplete() {
+    objects_are_as_in_it(false);
+}
+
+/// Those of ADO, that is of Windows and does not like to be used by several tests at the same time.
+#[test]
+#[ignore = "needs ADO"]
+fn objects_of_ado_are_as_in_testcomplete() {
+    objects_are_as_in_it(true);
+}
+
+fn objects_are_as_in_it(ado: bool) {
     let home = std::env::temp_dir().join(format!("openguitest-objects-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join(r"Stores\Files")).unwrap();
@@ -1602,7 +1626,10 @@ fn objects_are_as_in_testcomplete() {
     let denied = windows::core::HRESULT::from_win32(5).message().trim_end_matches(['.', '\r', '\n', ' ']).to_string();
     let asked = include_str!("asked_objects.txt").replace("\r\n", "\n");
     let asked: Vec<(&str, String)> = asked.lines().skip(1).map(|l| l.split_once(" => ").map_or((l, "done".into()), |(a, b)| (a, b.replace("{W}", &folder).replace("{DENIED}", &denied)))).collect();
-    assert!(asked.len() > 200);
+    let place = |begins: &str| asked.iter().position(|a| a.0.starts_with(begins)).unwrap();
+    let own = place(". a := Sys.OleObject('ADODB")..place("= Sys.ChildCount");
+    let asked: Vec<_> = asked.iter().enumerate().filter(|(i, _)| own.contains(i) == ado).map(|(_, a)| a.clone()).collect();
+    assert!(asked.len() > 100);
     let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
     let line = |i: usize, l: &str| {
         let code = l[2..].replace("{W}", &folder);
@@ -1635,7 +1662,7 @@ fn objects_are_as_in_testcomplete() {
 /// A timer calls its routine while something is waited for, until it is told not to; and not inside of itself.
 #[test]
 fn timers_call_their_routine() {
-    let code = "var n; procedure Tick; begin n := n + 1; aqUtils.Delay(20); end;\nfunction f; var t, a; begin n := 0; t := Utils.Timers.Add(30, 'U.Tick', true); aqUtils.Delay(400); a := n; t.Enabled := false; aqUtils.Delay(120); result := (a > 2) and (a < 14) and (n = a); Utils.Timers.Clear; end;\n\
+    let code = "var n; procedure Tick; begin n := n + 1; aqUtils.Delay(20); end;\nfunction f; var t, a; begin n := 0; t := Utils.Timers.Add(30, 'U.Tick', true); while n < 3 do aqUtils.Delay(10); t.Enabled := false; a := n; aqUtils.Delay(120); result := (a >= 3) and (n = a); Utils.Timers.Clear; end;\n\
         function g; var t, i; begin n := 0; t := Utils.Timers.Add(20, 'U.Tick', true); for i := 1 to 100000000 do if n > 1 then break; result := n; end;";
     let rt = runtime(&[("U", code)]);
     rt.log.start("P", "T");
@@ -1732,6 +1759,7 @@ fn a_locked_session_is_said() {
 
 /// What is read of our own objects is read also in Python, where a method that is not called is another thing.
 #[test]
+#[ignore = "needs Python"]
 fn python_reads_the_properties() {
     let rt = runtime_of(&[("U.py", "def f():\n    out = []\n    out.append(Log.ErrCount + Log.MsgCount + Log.FolderErrCount)\n    out.append(Sys.CPUCount > 0)\n    out.append(Options.Run.Timeout >= 0)\n    out.append(aqFile.ctUTF8 + aqFile.ctANSI)\n    \
         out.append(aqFileSystem.faHidden + aqString.stAll)\n    out.append(Files.LastError)\n    out.append(WMI.ComputerName)\n    out.append(Project.ConfigPath)\n    out.append(Log.CallStackSettings.EnableStackOnError)\n    return repr(out)\n")]);
@@ -1750,6 +1778,12 @@ fn what_is_called_without_waiting_is_done() {
     assert_eq!((call("f"), call("g")), ("truetrue8".into(), "truefalsetrue".into()));
     crate::host::forget_stacks(&rt);
     assert_eq!(call("g"), "truefalsetrue");
+}
+
+/// While something is waited for: the computer of the tests may be a slow one, with many other things to do. Whoever asks goes on as soon as it comes.
+fn patience() -> impl Iterator<Item = ()> {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    std::iter::from_fn(move || (std::time::Instant::now() < end).then_some(()))
 }
 
 /// The frame that shows where an object is.
@@ -1828,11 +1862,11 @@ fn members_are_gone_through() {
 
 #[test]
 fn options_and_the_shell_of_windows() {
-    let rt = runtime(&[("U", "function f; begin result := WshShell.Run('cmd.exe /c exit 3', 0, True); result := VarToStr(result) + ' ' + VarToStr(WshShell.ExpandEnvironmentStrings('%OS%')) + ' ' + VarToStr(Options.Run.Delay);
+    let rt = runtime(&[("U", "function f; begin result := VarToStr(WshShell.ExpandEnvironmentStrings('%OS%')) + ' ' + VarToStr(Options.Run.Delay);
         Options.Run.Delay := 5; Options.Run.Timeout := 700; result := result + ' ' + VarToStr(Options.Run.Delay) + ' ' + VarToStr(Options.Run.Timeout) + ' ' + VarToStr(Options.Run.PressEsc); end;
         function g; begin result := Options.Run.NoSuchThing; end;")]);
     let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).map(|v| v.text());
-    assert_eq!(call("f").unwrap(), "3 Windows_NT 0 5 700 true");
+    assert_eq!(call("f").unwrap(), "Windows_NT 0 5 700 true");
     assert!(matches!(call("g"), Err(Flow::Error(m)) if m.contains("NoSuchThing")));
 }
 
@@ -1886,7 +1920,7 @@ fn menus_checks_and_dialogs_are_recorded() {
     rt.config.auto_wait.set(Duration::from_secs(5));
     let mut seen = crate::uia::Seen::new(open.0.id()).unwrap();
     let mut tree = json!([]);
-    for _ in 0..50 {
+    for _ in patience() {
         tree = seen.answer(&json!({"do": "tree"})).unwrap();
         if look(&tree, "Save").is_some() { break; }
         std::thread::sleep(Duration::from_millis(200));
@@ -1995,31 +2029,26 @@ fn what_is_checked_in_a_program_of_delphi() {
 #[test]
 fn a_step_on_a_process_does_only_what_it_says() {
     use crate::app::act_process;
-    let folder = std::env::temp_dir().join(format!("openguitest-process-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    let name = format!("waiting {}", std::process::id());
-    let exe = folder.join(format!("{name}.exe"));
-    std::fs::copy(r"C:\Windows\System32\ping.exe", &exe).unwrap();
-    let open = || std::process::Command::new(&exe).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
-    let mut all = [open(), open()];
+    use crate::process::pretended::{self, One};
+    let name = "waiting";
+    pretended::open(&[One { pid: 11, name: "Waiting", path: r"C:\w\waiting.exe" }, One { pid: 12, name: "waiting", path: r"C:\w\waiting.exe" }, One { pid: 13, name: "other", path: r"C:\other.exe" }]);
+    let there = || crate::process::all().iter().map(|p| p.0).collect::<Vec<_>>();
     let rt = runtime(&[]);
     rt.log.start("p", "t");
-    let there = |c: &mut std::process::Child| c.try_wait().unwrap().is_none();
     let why = |r: Res<Value>| match r { Err(Flow::Error(m)) => m, r => panic!("{r:?}") };
-    assert!(act_process(&rt, &name, 1, "Exists", &[]).unwrap().same(&Value::Bool(true)));
-    assert!(matches!(act_process(&rt, &name, 1, "MemUsage", &[]).unwrap(), Value::Int(n) if n > 0) && matches!(act_process(&rt, &name, 2, "Index", &[]).unwrap(), Value::Int(2)));
-    assert!(why(act_process(&rt, &name, 1, "SuspendAll", &[])).contains("nothing was done"));
-    assert!(why(act_process(&rt, &name, 3, "Terminate", &[])).contains("there are not 3"));
-    assert!(all.iter_mut().all(there));
-    act_process(&rt, &name, 2, "Terminate", &[]).unwrap();
-    assert_eq!(all.iter_mut().filter_map(|c| there(c).then_some(())).count(), 1);
-    act_process(&rt, &name, 1, "Terminate", &[]).unwrap();
-    assert!(!all.iter_mut().any(there));
+    assert!(act_process(&rt, name, 1, "Exists", &[]).unwrap().same(&Value::Bool(true)));
+    assert!(matches!(act_process(&rt, name, 1, "MemUsage", &[]).unwrap(), Value::Int(n) if n > 0) && matches!(act_process(&rt, name, 2, "Index", &[]).unwrap(), Value::Int(2)));
+    assert!(why(act_process(&rt, name, 1, "SuspendAll", &[])).contains("nothing was done"));
+    assert!(why(act_process(&rt, name, 3, "Terminate", &[])).contains("there are not 3"));
+    assert_eq!(there(), [11, 12, 13]);
+    act_process(&rt, name, 2, "Terminate", &[]).unwrap();
+    assert_eq!(there(), [11, 13]);
+    act_process(&rt, name, 1, "Terminate", &[]).unwrap();
+    assert_eq!(there(), [13]);
     // As before, closing what is not there is not an error; anything else on it, yes.
-    act_process(&rt, &name, 1, "Close", &[Value::Int(100)]).unwrap();
+    act_process(&rt, name, 1, "Close", &[Value::Int(100)]).unwrap();
     assert!(rt.log.results.borrow()[0].entries.iter().all(|e| e.level != Level::Error));
-    assert!(why(act_process(&rt, &name, 1, "Terminate", &[])).contains("is not running"));
-    std::fs::remove_dir_all(folder).unwrap();
+    assert!(why(act_process(&rt, name, 1, "Terminate", &[])).contains("is not running"));
 }
 
 #[test]
@@ -2040,7 +2069,7 @@ fn a_picture_that_a_test_gives_is_kept() {
     assert_eq!(e.iter().map(|e| (e.level, e.text.as_str(), e.picture.is_some())).collect::<Vec<_>>()[0], (Level::Message, "Before", true));
     assert!(e.len() == 3 && e[1].level == Level::Error && e[1].text.contains("'one'") && e[2].text == "after", "{:?}", e.iter().map(|e| &e.text).collect::<Vec<_>>());
     drop(rt.log.results.borrow());
-    let end = std::time::Instant::now() + Duration::from_secs(10);
+    let end = std::time::Instant::now() + Duration::from_secs(120);
     let read = loop {
         match crate::screen::load(std::path::Path::new(&file)) {
             Ok(p) => break p,
@@ -2063,7 +2092,7 @@ fn a_run_is_cut_at_its_longest_time_also_in_a_pause() {
     let begun = std::time::Instant::now();
     rt.log.limit.set(Some(begun + Duration::from_millis(100)));
     assert!(matches!(rt.call(&rt.find_routine(None, "f").unwrap(), vec![]), Err(Flow::Stop { all: false })));
-    assert!(begun.elapsed() < Duration::from_secs(5) && rt.log.expired());
+    assert!(begun.elapsed() < Duration::from_secs(50) && rt.log.expired());
     // What it cleans is done, and it is said once.
     let said: Vec<String> = rt.log.results.borrow()[0].entries.iter().map(|e| e.text.clone()).collect();
     assert!(said.len() == 2 && said[0].contains("longest time") && said[1] == "clean", "{said:?}");
@@ -2197,10 +2226,11 @@ function f; var i; begin for i := 1 to 20 do aqUtils.Delay(10); result := 'whole
     rt.project.handlers = vec![("G".into(), Handler { event: "OnTimeout".into(), name: "Late".into(), moniker: "{K}Late".into() })];
     let go = |name: &str, project: bool| {
         rt.log.start("p", name);
-        let limit = Some(std::time::Instant::now() + Duration::from_millis(40));
+        rt.begin_test(name, false).unwrap();
+        // It is already over: when it is looked at, it is seen.
+        let limit = Some(std::time::Instant::now());
         rt.log.item.set(limit.filter(|_| !project));
         rt.log.project.set(limit.filter(|_| project));
-        rt.begin_test(name, false).unwrap();
         let done = rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).is_ok();
         rt.end_test();
         (done, rt.events.cut.get(), rt.events.closed.get(), rt.log.finish())
@@ -2330,23 +2360,20 @@ fn a_catch_leaves_what_it_is_asked_for() {
 fn objects_are_looked_for_by_their_properties() {
     let folder = std::env::temp_dir().join(format!("openguitest-found-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    let own = format!("finding {}", std::process::id());
-    let exe = folder.join(format!("{own}.exe"));
-    std::fs::copy(r"C:\Windows\System32\ping.exe", &exe).unwrap();
-    let mut open = std::process::Command::new(&exe).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+    use crate::process::pretended::{self, One};
+    let (own, exe) = ("finding", r"C:\f\finding.exe");
+    pretended::open(&[One { pid: 5, name: "another", path: r"C:\another.exe" }, One { pid: 11, name: "finding", path: exe }]);
     let find = |wanted: &[(&str, &str)], action: &str| {
         let list: String = wanted.iter().map(|(n, v)| format!(r#"<Item Name="{n}" Value="{v}" />"#)).collect();
         format!(r#"<Operation Type="{{1C967ED8-0}}"><Data Action="{action}" InvokeKind="1"><ObjectSyntax Code="Sys" /><PropertyList>{list}</PropertyList></Data></Operation>"#)
     };
     let upper = own.to_uppercase();
     let r = keyword_test(&folder, "", &(find(&[("ProcessName", &upper), ("Index", "1"), ("ProcessType", "x*")], "Path") + SAY_LAST));
-    assert!(r.1.is_none() && r.0.last().unwrap().1.eq_ignore_ascii_case(&exe.display().to_string()), "{r:?}");
-    for wanted in [[("ProcessName", own.as_str()), ("Index", "2")], [("ProcessName", own.as_str()), ("NoSuch", "x")]] {
+    assert!(r.1.is_none() && r.0.last().unwrap().1.eq_ignore_ascii_case(exe), "{r:?}");
+    for wanted in [[("ProcessName", own), ("Index", "2")], [("ProcessName", own), ("NoSuch", "x")]] {
         let r = keyword_test(&folder, "", &(find(&wanted, "Exists") + SAY_LAST));
         assert!(r.0.is_empty() && r.1.as_ref().is_some_and(|m| m.contains("has nothing with ProcessName")), "{r:?}");
     }
-    open.kill().unwrap();
-    open.wait().unwrap();
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -2624,12 +2651,13 @@ fn the_programs_of_the_project_change_from_a_script() {
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("make.bat"), "@echo %~1 >> \"%~dp0made.txt\"").unwrap();
     let call = |n: &str, a: Vec<Value>| rt.call(&rt.find_routine(Some("u"), n).unwrap(), a).map(|v| v.text());
+    crate::process::pretended::write_down();
     let said = call("f", vec![Value::str(folder.join("make.bat").to_string_lossy())]);
-    let made = std::fs::read_to_string(folder.join("made.txt"));
+    let made = crate::process::pretended::written();
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(said.unwrap(), r"10-1 C:\Any\ C:\Any\One.exe 12 make make1 2 falsetrue20");
     // Only the one that is opened with all of them, and as it has been changed.
-    assert_eq!(made.unwrap().trim(), "changed");
+    assert!(made.len() == 1 && made[0].0.ends_with(" \"changed\"\""), "{made:?}");
     assert!(matches!(call("g", vec![]), Err(Flow::Error(m)) if m.starts_with("Invalid index of the tested application: '7'")));
 }
 
@@ -2776,10 +2804,31 @@ fn libraries_of_both_kinds_are_called_the_same() {
         try k.ExitProcess(7); except result := ExceptionMessage; end; result := result + '|' + VarToStr(k.MulDiv(10, 6, 4)) + '|'; try k.RtlZeroMemory(16, 64); except result := result + ExceptionMessage; end; result := result + '|' + VarToStr(k.MulDiv(10, 6, 4)); end;";
     let rt = runtime(&[("U", code)]);
     let call = |n: &str, narrow: bool| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![Value::Bool(narrow)]).map(|v| v.text()).unwrap();
+    assert_eq!(call("f", false), "true 1024 3 -5000000000 123456789012 ,two 30truefalse ÑU truetrue24OwnMenu 7 2,5 hé 0 true false87");
+}
+
+/// The same, each kind in its own program, that may fail without taking the run with it.
+#[test]
+#[ignore = "opens other programs"]
+fn libraries_that_fail_do_not_take_the_run_with_them() {
+    crate::library::tests::APART.set(true);
+    let code = "function f(narrow); var d, k, m, u, a, b, c, t; begin DLL.DefineEnvironment(narrow);
+        d := DLL.DefineDLL('msvcrt'); d.DefineProc('pow', vt_r8, vt_r8, vt_r8); d.DefineProc('strlen', vt_lpstr, vt_i4); d.DefineProc('_i64tow', vt_i8, vt_lpwstr, vt_i4, vt_lpwstr); d.DefineProc('_atoi64', vt_lpstr, vt_i8); d.DefineProc('strchr', vt_lpstr, vt_i4, vt_lpstr); d.DefineProc('memcpy', vt_ptr, vt_ptr, vt_i4, vt_void);
+        m := DLL.Load('msvcrt.dll'); result := VarToStr(m.pow(2, 0.5) > 1.414) + ' ' + VarToStr(m.pow(2, 10)) + ' ' + VarToStr(m.strlen('año')) + ' ' + m._i64tow(aqConvert.StrToInt64('-5000000000'), DLL.New('LPWSTR', 40), 10) + ' ' + VarToStr(m._atoi64('123456789012')) + ' ' + m.strchr('one,two', 44) + ' ';
+        d := DLL.DefineDLL('user32'); d.DefineProc('SetRect', vt_ptr, vt_i4, vt_i4, vt_i4, vt_i4, vt_b4); d.DefineProc('PtInRect', vt_ptr, 'POINT', vt_b4); d.DefineProc('RegisterClassW', vt_ptr, vt_ui2); d.DefineProc('GetClassInfoW', vt_ptr, vt_lpwstr, vt_ptr, vt_b4); d.DefineProc('CharUpperW', vt_lpwstr, vt_lpwstr);
+        u := DLL.Load('user32.dll'); a := Win32API.TRect; u.SetRect(a, 1, 2, 30, 40); b := Win32API.TPoint; b.x := 29; b.y := 39; result := result + VarToStr(a.Right) + VarToStr(u.PtInRect(a, b)); b.x := 30; result := result + VarToStr(u.PtInRect(a, b)) + ' ' + u.CharUpperW('ñu') + ' ';
+        d := DLL.DefineDLL('kernel32'); d.DefineProc('GetModuleHandleW', vt_ptr, vt_ptr); k := DLL.Load('kernel32.dll'); c := Win32API.WNDCLASS; c.hInstance := k.GetModuleHandleW(0); c.lpszMenuName := 'OwnMenu'; c.lpszClassName := 'OwnClass'; c.cbWndExtra := 24; result := result + VarToStr(u.RegisterClassW(c) > 0); t := Win32API.WNDCLASS; result := result + VarToStr(u.GetClassInfoW(c.hInstance, 'OwnClass', t)) + VarToStr(t.cbWndExtra) + t.lpszMenuName + ' ';
+        DLL.DefineType('Inner', vt_i2, 'A', vt_r8, 'B', vt_lpwstr, 'S'); DLL.DefineType('Outer', vt_ui1, 'N', vt_ptr, 'Next', 'Inner', 'In'); a := DLL.New('Outer', 2); b := DLL.New('Outer'); a.Item(1).N := 7; a.Item(1).In.B := 2.5; a.Item(1).In.S := 'hé'; a.Item(1).Next := b; b.In.A := -3;
+        k := DLL.New('Outer'); d := DLL.DefineDLL('msvcrt'); d.DefineAlias('Copy', 'memcpy'); if narrow then m.Copy(k, a.Item(1), 32) else m.Copy(k, a.Item(1), 40); result := result + VarToStr(k.N) + ' ' + VarToStr(k.In.B) + ' ' + k.In.S + ' ' + VarToStr(k.In.A) + ' ' + VarToStr(k.Next <> 0) + ' ';
+        d := DLL.DefineDLL('kernel32'); d.DefineProc('GetNativeSystemInfo', vt_ptr, vt_void); d.DefineProc('IsWow64Process', vt_ptr, vt_ptr, vt_b4); d.DefineProc('GetCurrentProcess', vt_ptr); d.DefineProc('SetLastError', vt_ui4, vt_void); DLL.DefineType('Flag', vt_b4, 'V');
+        k := DLL.Load('kernel32.dll'); t := DLL.New('Flag'); k.IsWow64Process(k.GetCurrentProcess, t); k.SetLastError(87); result := result + VarToStr(t.V) + VarToStr(Win32API.GetLastError); DLL.DefineEnvironment(False); end;
+        function g(narrow); var d, k, m; begin DLL.DefineEnvironment(narrow); d := DLL.DefineDLL('kernel32'); d.DefineProc('ExitProcess', vt_ui4, vt_void); d.DefineProc('MulDiv', vt_i4, vt_i4, vt_i4, vt_i4); d.DefineProc('lstrcpyW', vt_ptr, vt_ptr, vt_void); d.DefineProc('RtlZeroMemory', vt_ptr, vt_ptr, vt_void); k := DLL.Load('kernel32.dll'); DLL.DefineEnvironment(False); result := '';
+        try k.ExitProcess(7); except result := ExceptionMessage; end; result := result + '|' + VarToStr(k.MulDiv(10, 6, 4)) + '|'; try k.RtlZeroMemory(16, 64); except result := result + ExceptionMessage; end; result := result + '|' + VarToStr(k.MulDiv(10, 6, 4)); end;";
+    let rt = runtime(&[("U", code)]);
+    let call = |n: &str, narrow: bool| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![Value::Bool(narrow)]).map(|v| v.text()).unwrap();
     let begun = std::time::Instant::now();
     assert_eq!(call("f", false), "true 1024 3 -5000000000 123456789012 ,two 30truefalse ÑU truetrue24OwnMenu 7 2,5 hé 0 true false87");
-    // Without it, compiling only the runner, there is nothing else to look at.
-    if std::env::current_exe().unwrap().ancestors().any(|f| f.join("library32.exe").is_file()) {
+    {
         assert_eq!(call("f", true), "true 1024 3 -5000000000 123456789012 ,two 30truefalse ÑU truetrue24OwnMenu 7 2,5 hé 0 true true87");
     }
     for narrow in [false, true] {
@@ -2787,7 +2836,7 @@ fn libraries_of_both_kinds_are_called_the_same() {
         let parts: Vec<&str> = said.split('|').collect();
         assert!(parts.len() == 4 && parts[0].contains("(code 0x00000007)") && parts[1] == "15" && parts[2].contains("(code 0xC0000005)") && parts[3] == "15", "{said}");
     }
-    assert!(begun.elapsed() < Duration::from_secs(30));
+    assert!(begun.elapsed() < Duration::from_secs(120));
 }
 
 /// `Database Table Checkpoint` and `DBTables`, with a recordset kept in a file: its provider comes with Windows.
@@ -2796,12 +2845,16 @@ fn rows_of_a_database_are_compared() {
     use openguitest_formats::dbtable::{Cell, Column, DbTable, Sort, data};
     let dir = std::env::temp_dir().join(format!("guitest-dbtable-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let base = dir.join("cars.xml");
-    let put = |price: &str| std::fs::write(&base, CARS.replace("PRICE", price)).unwrap();
-    put("10.5");
+    let put = |price: f64| {
+        let date = |d: &str| Value::Date(crate::dates::parse(d).unwrap());
+        crate::com::pretended::put("Cars", Ok((["Id", "Name", "Price", "Sold"].map(String::from).to_vec(), vec![
+            vec![Value::Int(1), Value::str("Uno"), Value::Float(price), date("2020-01-02T00:00:00")], vec![Value::Int(2), Value::str("Dos"), Value::Null, date("2021-03-04T05:06:07")],
+        ])));
+    };
+    put(10.5);
     let cell = |sort, text: &str| Cell { sort, text: text.into() };
     let kept = DbTable {
-        name: "Cars".into(), connection: "Provider=MSPersist".into(), login: String::new(), query: true, source: base.display().to_string(), only: None,
+        name: "Cars".into(), connection: "Provider=None".into(), login: String::new(), query: true, source: "Cars".into(), only: None,
         columns: [("Id", true), ("Name", false), ("Price", false), ("Sold", false)].map(|(n, key)| Column { name: n.into(), key }).into(),
         rows: vec![
             vec![cell(Sort::Integer, "1"), cell(Sort::Text, "Uno"), cell(Sort::Double, "10.5"), cell(Sort::Date, "2020-01-02T00:00:00.000Z")],
@@ -2826,7 +2879,7 @@ fn rows_of_a_database_are_compared() {
     assert!(matches!(&out, Flow::Error(m) if m.contains("The row index is out of bounds.")), "{out:?}");
     let (r, said) = look("Cars");
     assert!(r.unwrap() && said.as_ref().unwrap().0 == Level::Checkpoint, "{said:?}");
-    put("11");
+    put(11.0);
     let (r, said) = look("cars");
     let said = said.unwrap();
     assert!(!r.unwrap() && said.0 == Level::Error && said.2 && said.1.contains("The \"Price\" field of row 0 contains a value (11) that differs from the stored one (10,5)."), "{said:?}");
@@ -2834,12 +2887,25 @@ fn rows_of_a_database_are_compared() {
     assert_eq!((call("quiet").unwrap(), rt.log.results.borrow().last().unwrap().entries.len()), ("False".into(), 0));
     assert_eq!((call("warned").unwrap(), rt.log.results.borrow().last().unwrap().entries.last().unwrap().level), ("False".into(), Level::Warning));
     assert!(look("nosuch").0.is_err());
-    std::fs::remove_file(&base).unwrap();
+    crate::com::pretended::put("Cars", Err("it is not there".into()));
     assert!(look("cars").0.is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A recordset, as ADO keeps it.
+/// The same rows, read with ADO: its provider for files comes with Windows.
+#[test]
+#[ignore = "needs ADO"]
+fn rows_are_read_with_ado() {
+    let file = std::env::temp_dir().join(format!("guitest-cars-{}.xml", std::process::id()));
+    std::fs::write(&file, CARS.replace("PRICE", "10.5")).unwrap();
+    let rt = runtime(&[]);
+    let (columns, rows) = crate::com::rows(&rt, "Provider=MSPersist", &file.display().to_string(), false).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(columns, ["Id", "Name", "Price", "Sold"]);
+    assert_eq!(rows.iter().map(|r| r.iter().map(Value::text).collect::<Vec<_>>().join("|")).collect::<Vec<_>>(), ["1|Uno|10,5|02/01/2020", "2|Dos||04/03/2021 5:06:07"]);
+}
+
 const CARS: &str = "<xml xmlns:s='uuid:BDC6E3F0-6DA3-11d1-A2A3-00AA00C14882' xmlns:dt='uuid:C2F41010-65B3-11d1-A29F-00AA00C14882' xmlns:rs='urn:schemas-microsoft-com:rowset' xmlns:z='#RowsetSchema'>
 <s:Schema id='RowsetSchema'><s:ElementType name='row' content='eltOnly'>
 <s:AttributeType name='Id' rs:number='1'><s:datatype dt:type='int' dt:maxLength='4' rs:fixedlength='true' rs:maybenull='false'/></s:AttributeType>

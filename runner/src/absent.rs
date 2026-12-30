@@ -206,10 +206,13 @@ mod tests {
             assert_eq!((done, said.len()), (Ok("falsex".into()), if file == "U.js" { 3 } else { 2 }), "{file} {said:?}");
         }
         assert_eq!(run("U.sd", "function f; begin with Sys.Process('NoSuch') do begin Log.Message('in'); Close; Result := IntToStr(3); end; end;").1, [PROCESS.into(), "Message in".into(), gone("Process(\"NoSuch\")")]);
-        if crate::python::found(None).is_ok() {
-            let (done, said) = run("U.py", "def f():\n    p = Sys.Process('NoSuch')\n    try:\n        p.Close()\n    except Exception:\n        return 'caught'\n    return str(p.Exists) + str(p.Window('X').Caption)\n");
-            assert_eq!((done, said.len()), (Ok("False".into()), 3), "{said:?}");
-        }
+    }
+
+    #[test]
+    #[ignore = "needs Python"]
+    fn a_script_of_python_goes_on_without_the_object() {
+        let (done, said) = run("U.py", "def f():\n    p = Sys.Process('NoSuch')\n    try:\n        p.Close()\n    except Exception:\n        return 'caught'\n    return str(p.Exists) + str(p.Window('X').Caption)\n");
+        assert_eq!((done, said.len()), (Ok("False".into()), 3), "{said:?}");
     }
 
     #[test]

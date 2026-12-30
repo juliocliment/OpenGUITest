@@ -146,9 +146,9 @@ pub(super) struct Inspecting {
     missed: Option<u64>,
     /// The tests give their own.
     #[cfg(test)]
-    pub fake: Option<fn() -> std::process::Command>,
+    pub fake: Option<fn() -> openguitest_studio::opened::Order>,
     #[cfg(test)]
-    pub fake_second: Option<(String, fn() -> std::process::Command)>,
+    pub fake_second: Option<(String, fn() -> openguitest_studio::opened::Order)>,
 }
 
 impl Inspecting {
@@ -1737,10 +1737,10 @@ impl Studio {
         found.into_iter().for_each(|o| self.choose_control(o));
         found.is_some()
     }
-    pub(super) fn second_for_tests(&mut self, name: &str, fake: fn() -> std::process::Command) {
+    pub(super) fn second_for_tests(&mut self, name: &str, fake: fn() -> openguitest_studio::opened::Order) {
         self.inspecting.fake_second = Some((name.into(), fake));
     }
-    pub(super) fn inspect_for_tests(&mut self, fake: fn() -> std::process::Command) {
+    pub(super) fn inspect_for_tests(&mut self, fake: fn() -> openguitest_studio::opened::Order) {
         self.inspecting.fake = Some(fake);
     }
     /// As if these were the programs that are open.

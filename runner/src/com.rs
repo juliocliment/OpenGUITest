@@ -278,6 +278,29 @@ impl Object for ComObject {
     }
 }
 
+/// What a test says that there is in a database, without any.
+#[cfg(test)]
+pub mod pretended {
+    use crate::value::Value;
+    use std::cell::RefCell;
+
+    type Rows = Result<(Vec<String>, Vec<Vec<Value>>), String>;
+
+    thread_local!(static ALL: RefCell<Vec<(String, Rows)>> = const { RefCell::new(Vec::new()) });
+
+    /// From now on, those of a source are these.
+    pub fn put(source: &str, rows: Rows) {
+        ALL.with_borrow_mut(|a| {
+            a.retain(|x| x.0 != source);
+            a.push((source.into(), rows));
+        });
+    }
+
+    pub(super) fn rows(source: &str) -> Option<Rows> {
+        ALL.with_borrow(|a| a.iter().find(|x| x.0 == source).map(|x| x.1.clone()))
+    }
+}
+
 /// All the rows of a table or of a query, with the names of their columns: what a variable with data goes through.
 pub fn rows(rt: &Runtime, connection: &str, source: &str, table: bool) -> Res<(Vec<String>, Vec<Vec<Value>>)> {
     first_rows(rt, connection, source, table, usize::MAX)
@@ -285,6 +308,10 @@ pub fn rows(rt: &Runtime, connection: &str, source: &str, table: bool) -> Res<(V
 
 /// Only so many of them.
 pub fn first_rows(rt: &Runtime, connection: &str, source: &str, table: bool, most: usize) -> Res<(Vec<String>, Vec<Vec<Value>>)> {
+    #[cfg(test)]
+    if let Some(rows) = pretended::rows(source) {
+        return rows.map_err(|e| Flow::Error(format!("it is not possible to connect to the data: {e}")));
+    }
     crate::app::finish(rt);
     let why = |e: Flow| if let Flow::Error(m) = e { Flow::Error(format!("it is not possible to connect to the data: {m}")) } else { e };
     let c = Rc::new(crate::dataset::connect(rt, connection).map_err(why)?);

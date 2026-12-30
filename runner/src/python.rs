@@ -155,6 +155,11 @@ const MISSING: &str = "the scripts of Python need Python 3.8 or later, that is n
 impl Python {
     /// The one that is asked for or, without it, the first one that answers.
     fn start(wanted: Option<&str>, folder: Option<&Path>) -> Result<Python, String> {
+        // `private/tests/alone.py`: a test that uses it does not go with the others.
+        #[cfg(test)]
+        if std::env::var_os("OPENGUITEST_ALONE").is_some() {
+            return Err(MISSING.into());
+        }
         if let Some(file) = wanted {
             return Python::with(Path::new(file), folder).map_err(|e| format!("{file} does not run the scripts of Python: {e}"));
         }
@@ -500,19 +505,9 @@ mod tests {
     }
 
     /// Without it in the computer there is nothing to try.
-    fn there() -> bool {
-        let there = Python::start(None, None).is_ok();
-        if !there {
-            println!("Python is not in this computer: nothing is tried");
-        }
-        there
-    }
-
     #[test]
+    #[ignore = "needs Python"]
     fn it_runs_with_our_objects() {
-        if !there() {
-            return;
-        }
         for (code, result) in [
             ("aqConvert.StrToInt('4') + 1", "5"), ("aqString.ToUpper('é') + str(cmpContains) + IntToStr(3)", "'É63'"), ("[1, 2.5, None, True, 'a', 2.0]", "1,2,5,,True,a,2"),
             ("type(aqString.ListSeparator).__name__ + type(Project.Variables).__name__", "'str_Object'"), ("len(Sys.OleObject['Scripting.Dictionary'].Keys())", "0"),
@@ -529,10 +524,8 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs Python"]
     fn an_error_says_its_line() {
-        if !there() {
-            return;
-        }
         for (code, end) in [
             ("def g():\n    x = None\n    return x.y\ndef f():\n    return g()\n", "AttributeError: 'NoneType' object has no attribute 'y' [U.g:3]"), ("def f():\n\n    return aqConvert.StrToInt('x')\n", "'x' is not a number [U.f:3]"),
             ("import sys\ndef f():\n    sys.exit(3)\n", "SystemExit: 3 [U.f:3]"), ("def f():\n    return )\n", " [U.f:2]"), ("missing()\ndef f():\n    pass\n", "NameError: name 'missing' is not defined [U.:1]"),
@@ -545,10 +538,8 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs Python"]
     fn units_use_each_other() {
-        if !there() {
-            return;
-        }
         let other = "shared = 1\nclass Box:\n    def __init__(self, n): self.n = n\ndef hello(x):\n    return 'hello ' + x\ndef read():\n    return shared\n";
         let u = "import Other\nfrom Other import Box\ndef f():\n    Other.shared = 5\n    import Late\n    return Other.hello('x') + str(Other.read()) + str(Box(3).n) + Late.name\n";
         assert_eq!(said(&[("U.py", u), ("Other.py", other), ("Late.py", "name = 'late'\ndef no(): pass\n")], vec![]), Ok("'hello x53late'".into()));
@@ -561,10 +552,8 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs Python"]
     fn the_code_of_a_keyword_test() {
-        if !there() {
-            return;
-        }
         let mut rt = runtime_of(&[("P.py", "a = 1\ndef two():\n    return 2\n")]);
         rt.project.unit_keys = HashMap::from([("k".to_string(), "P".to_string())]);
         let ask = |text: &str, whole| super::eval(&rt, text, whole).map(|v| format!("{v:?}")).map_err(|e| match e { Flow::Error(m) => m, other => format!("{other:?}") });
@@ -577,10 +566,8 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs Python"]
     fn it_is_stopped_and_cut() {
-        if !there() {
-            return;
-        }
         assert!(py("def f():\n    try:\n        Runner.Stop()\n    except Exception:\n        pass\n    return 1\n").unwrap_err().starts_with("Stop"));
         let rt = runtime_of(&[("U.py", "def f():\n    while True: pass\ndef g():\n    return 1\n")]);
         rt.log.start("P", "T");

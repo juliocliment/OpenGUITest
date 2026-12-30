@@ -422,9 +422,14 @@ pub fn serve() -> ! {
         SetErrorMode(0x8003);
         both
     };
+    end(if attend(from, to) { 0 } else { 2 })
+}
+
+/// Hears and answers in some files until the other side closes them. Whether it could begin.
+pub fn attend(from: usize, to: usize) -> bool {
     let mut host = Host::default();
     if !write(to, &READY) {
-        end(2);
+        return false;
     }
     let mut size = [0; 4];
     while read(from, &mut size) {
@@ -437,5 +442,5 @@ pub fn serve() -> ! {
             break;
         }
     }
-    end(0)
+    true
 }

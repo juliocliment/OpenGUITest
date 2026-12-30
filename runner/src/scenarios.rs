@@ -492,8 +492,18 @@ End Sub
     /// The same in every language, and as in TestComplete 15.86.
     #[test]
     fn scenarios_run_with_their_functions() {
+        run_with_their_functions(false);
+    }
+
+    #[test]
+    #[ignore = "needs Python"]
+    fn scenarios_run_with_their_functions_in_python() {
+        run_with_their_functions(true);
+    }
+
+    fn run_with_their_functions(python: bool) {
         for (file, code, thrown) in units() {
-            if file == "U.py" && crate::python::found(None).is_err() {
+            if (file == "U.py") != python {
                 continue;
             }
             let rt = with(file, code);
@@ -524,11 +534,21 @@ End Sub
     /// As in TestComplete, a breakpoint goes in the function of a step, and from there it is gone step by step.
     #[test]
     fn the_functions_of_the_steps_stop_at_their_lines() {
+        stop_at_their_lines(false);
+    }
+
+    #[test]
+    #[ignore = "needs Python"]
+    fn the_functions_of_the_steps_stop_at_their_lines_in_python() {
+        stop_at_their_lines(true);
+    }
+
+    fn stop_at_their_lines(python: bool) {
         let js = "function first() {\n  return 1;\n}\nStep('ok {arg}', function (n) {\n  var k = n + 1;\n  Log.Message(k);\n});";
         let py = "def first():\n  return 1\n\n@step('ok {arg}')\ndef step_impl(n):\n  k = n + 1\n  Log.Message(str(k))\n";
         let vb = "Function first\r\n  first = 1\r\nEnd Function\r\n'[Step ok {arg}]\r\nSub ok(n)\r\n  k = n + 1\r\n  Log.Message k\r\nEnd Sub";
         for (file, code, line) in [("U.js", js, 5), ("U.sj", js, 5), ("U.svb", vb, 6), ("U.py", py, 6)] {
-            if file == "U.py" && crate::python::found(None).is_err() {
+            if (file == "U.py") != python {
                 continue;
             }
             let mut rt = with(file, code);
@@ -546,10 +566,8 @@ End Sub
 
     /// Its process may end in the middle: the next steps have theirs.
     #[test]
+    #[ignore = "needs Python"]
     fn python_begins_again_with_its_functions() {
-        if crate::python::found(None).is_err() {
-            return;
-        }
         let mut rt = with("U.py", "import os\n\n@step(\"it ends\")\ndef a():\n  os._exit(3)\n\n@step(\"it goes on\")\ndef b():\n  Log.Message(\"here\")\n");
         rt.project.features = vec![("F".into(), Ok(Rc::new(Feature::read("Feature: F\n  Scenario: S\n    Given it ends\n    Then it goes on").unwrap())))];
         run(&rt, "F", None).unwrap();

@@ -3,20 +3,18 @@
 //! Only one run fits in the computer, whoever started it.
 
 use crate::settings::Settings;
+use crate::opened::{self, Opened, Order};
 use crate::suite::Suite;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub const PORT: u16 = 11437;
 /// How the runner says that it is in another one, because some program has that.
 const ELSEWHERE: &str = "status port: ";
-pub(crate) const NO_WINDOW: u32 = 0x0800_0000;
 
 /// What to run of a suite.
 #[derive(Debug, Clone, PartialEq)]
@@ -130,7 +128,20 @@ pub struct Status {
     pub paused: Option<Halt>,
 }
 
+/// What is said in some ports without asking anybody, for the tests: nothing, when it is empty.
+static ANSWERS: Mutex<Vec<(u16, Arc<Mutex<String>>)>> = Mutex::new(Vec::new());
+
+/// From now on, this is the status that there is in a port.
+pub fn pretend(port: u16, status: Arc<Mutex<String>>) {
+    let mut all = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|a| a.0 != port);
+    all.push((port, status));
+}
+
 fn get(port: u16, path: &str) -> Option<Vec<u8>> {
+    if let Some(a) = ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|a| a.0 == port) {
+        return Some(a.1.lock().unwrap_or_else(|e| e.into_inner()).clone().into_bytes()).filter(|a| !a.is_empty());
+    }
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let mut c = TcpStream::connect_timeout(&address, Duration::from_millis(400)).ok()?;
     c.set_read_timeout(Some(Duration::from_secs(4))).ok()?;
@@ -195,9 +206,9 @@ pub enum End {
 /// A run started from here.
 pub struct Run {
     /// `None` when there was another run.
-    child: Option<Child>,
+    child: Option<Opened>,
     /// Where it takes orders.
-    orders: Option<std::process::ChildStdin>,
+    orders: Option<Box<dyn Write + Send>>,
     pub results: PathBuf,
     output: Arc<Mutex<Vec<String>>>,
     reader: Option<std::thread::JoinHandle<()>>,
@@ -224,41 +235,40 @@ fn collect(from: impl std::io::Read, lines: &Mutex<Vec<String>>) {
 }
 
 /// The runner of a folder, or a script with its name that does the same.
-pub(crate) fn program(folder: &Path) -> Result<Command, String> {
+pub(crate) fn program(folder: &Path) -> Result<Order, String> {
+    if let Some(p) = opened::player(folder) {
+        return Ok(Order::played(p));
+    }
     let file = |extension: &str| Some(folder.join(format!("runner.{extension}"))).filter(|f| f.is_file());
     if let Some(exe) = file("exe") {
-        return Ok(Command::new(exe));
+        return Ok(Order::new(exe));
     }
     let script = file("ps1").ok_or_else(|| tf!("the runner is not in {}", folder.display()))?;
-    let mut c = Command::new("powershell.exe");
-    c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script);
-    Ok(c)
+    Ok(Order::new("powershell.exe").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script))
 }
 
 impl Run {
     /// Starts a run. The runner gives up, without touching anything, when there is another one. `calm` is how
     /// many seconds it has to be free, and `first`, its first orders: it does not begin without them.
     pub fn start(settings: &Settings, suite: &Path, options: &[String], results: &Path, port: u16, calm: u32, first: &[String]) -> Result<Run, String> {
-        let mut command = program(&settings.runner_folder())?;
+        let command = program(&settings.runner_folder())?;
         let results = results.join(stamp());
         std::fs::create_dir_all(&results).map_err(|e| format!("{}: {e}", results.display()))?;
         let output = Arc::new(Mutex::new(Vec::new()));
         if let Some(s) = status(port).filter(|s| !s.ended) {
             return Ok(Run { child: None, orders: None, results, output, reader: None, gone: None, stopped: false, end: Some(End::Busy(tf!("{} is running", s.suite))) });
         }
-        command.arg("run").arg(suite);
-        let mut child = command.arg("--results").arg(&results).args(["--debug", "--no-wait", "--calm", &calm.to_string()]).args(options)
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(NO_WINDOW)
-            .spawn().map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
-        let (lines, out) = (output.clone(), child.stdout.take().ok_or(t!("without output"))?);
+        let mut child = command.arg("run").arg(suite).arg("--results").arg(&results).args(["--debug", "--no-wait", "--calm", &calm.to_string()]).args(options)
+            .open().map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
+        let (lines, out) = (output.clone(), child.output.take().ok_or(t!("without output"))?);
         // Why it could not run is told apart.
-        let (said, errors) = (output.clone(), child.stderr.take().ok_or(t!("without output"))?);
+        let (said, errors) = (output.clone(), child.errors.take().ok_or(t!("without output"))?);
         let errors = std::thread::spawn(move || collect(errors, &said));
         let reader = std::thread::spawn(move || {
             collect(out, &lines);
             let _ = errors.join();
         });
-        let orders = child.stdin.take();
+        let orders = child.input.take();
         let mut run = Run { child: Some(child), orders, results, output, reader: Some(reader), gone: None, stopped: false, end: None };
         first.iter().for_each(|o| run.tell(o));
         Ok(run)
@@ -288,7 +298,7 @@ impl Run {
     /// Looks whether it has ended.
     pub fn poll(&mut self) -> Option<&End> {
         if self.end.is_none() {
-            if let Some(Ok(Some(code))) = self.child.as_mut().map(Child::try_wait) {
+            if let Some(code) = self.child.as_mut().and_then(Opened::code) {
                 let gone = *self.gone.get_or_insert_with(Instant::now);
                 if let Some(r) = self.reader.take_if(|r| r.is_finished()) {
                     let _ = r.join();
@@ -298,11 +308,11 @@ impl Run {
                     return None;
                 }
                 let last = || self.output().into_iter().rev().find(|l| !l.trim().is_empty()).map(|l| l.trim_end_matches('.').to_string());
-                self.end = Some(match code.code() {
+                self.end = Some(match code {
                     _ if self.stopped => End::Stopped,
-                    Some(0) => End::Done(true),
-                    Some(1) => End::Done(false),
-                    Some(3) => End::Busy(last().unwrap_or_default()),
+                    0 => End::Done(true),
+                    1 => End::Done(false),
+                    3 => End::Busy(last().unwrap_or_default()),
                     _ => End::Failed(last().unwrap_or(t!("for an unknown reason").into())),
                 });
             }
@@ -314,7 +324,7 @@ impl Run {
     pub fn stop(&mut self) {
         self.stopped = true;
         if let Some(c) = &mut self.child {
-            let _ = c.kill();
+            c.end();
         }
     }
 }
@@ -322,15 +332,13 @@ impl Run {
 /// Asks the runner to open a program of a project. The answer is what it says at the end: it comes later, and
 /// is an error when it has not been opened.
 pub fn open_program(settings: &Settings, project: &Path, name: &str) -> Result<std::sync::mpsc::Receiver<Result<String, String>>, String> {
-    let mut command = program(&settings.runner_folder())?;
-    command.arg("open").arg(project).arg(name);
-    command.stdin(Stdio::null()).creation_flags(NO_WINDOW);
+    let command = program(&settings.runner_folder())?.arg("open").arg(project).arg(name);
     let (send, answer) = std::sync::mpsc::channel();
     std::thread::Builder::new().name("open".into()).spawn(move || {
-        let last = |said: &[u8]| String::from_utf8_lossy(said).lines().rev().map(str::trim).find(|l| !l.is_empty()).map(String::from);
-        let _ = send.send(match command.output() {
-            Ok(o) if o.status.success() => Ok(last(&o.stdout).unwrap_or(t!("Open¦state").into())),
-            Ok(o) => Err(last(&o.stderr).unwrap_or(t!("for an unknown reason").into())),
+        let last = |said: &str| said.lines().rev().map(str::trim).find(|l| !l.is_empty()).map(String::from);
+        let _ = send.send(match command.ask("") {
+            Ok(o) if o.is_right() => Ok(last(&o.output).unwrap_or(t!("Open¦state").into())),
+            Ok(o) => Err(last(&o.errors).unwrap_or(t!("for an unknown reason").into())),
             Err(e) => Err(tf!("the runner cannot be opened: {e}"; e = e)),
         });
     }).map_err(|e| e.to_string())?;
@@ -341,6 +349,10 @@ pub fn open_program(settings: &Settings, project: &Path, name: &str) -> Result<s
 /// `java.exe`: when only some of them have windows that are seen, those are the ones.
 pub fn processes_of(name: &str) -> Vec<u32> {
     let plain = |n: &str| n.to_lowercase().trim_end_matches(".exe").to_string();
+    let own = crate::processes::pretended(&format!("{}.exe", plain(name)));
+    if !own.is_empty() {
+        return own.iter().map(|p| p.id).collect();
+    }
     let all: Vec<u32> = processes().into_iter().filter(|p| plain(&p.1) == plain(name)).map(|p| p.0).collect();
     if all.len() < 2 {
         return all;

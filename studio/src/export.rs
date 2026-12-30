@@ -3,10 +3,7 @@
 use crate::log::{self, Past};
 use crate::{runner, tclog};
 use serde_json::json;
-use std::io::Write;
-use std::os::windows::process::CommandExt;
 use std::path::Path;
-use std::process::Stdio;
 
 /// Its ending, how it is called and what it is for.
 pub const KINDS: [(&str, &str, &str); 7] = [
@@ -45,12 +42,7 @@ fn messages(past: &Past) -> Result<String, String> {
 /// Blocks until it is written.
 pub fn export(folder: &Path, past: &Past, file: &Path) -> Result<(), String> {
     let messages = messages(past)?;
-    let mut child = runner::program(folder)?.arg("export").arg(&past.folder).arg(file).arg("--messages")
-        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).creation_flags(runner::NO_WINDOW).spawn().map_err(|e| tf!("the runner could not be opened: {e}"; e = e))?;
-    let mut input = child.stdin.take().ok_or(t!("the runner does not answer"))?;
-    // One that does not want them has already said why.
-    let _ = input.write_all(messages.as_bytes());
-    drop(input);
-    let done = child.wait_with_output().map_err(|e| e.to_string())?;
-    if done.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&done.stderr).trim().into()) }
+    let order = runner::program(folder)?.arg("export").arg(&past.folder).arg(file).arg("--messages");
+    let done = order.ask(&messages).map_err(|e| tf!("the runner could not be opened: {e}"; e = e))?;
+    if done.is_right() { Ok(()) } else { Err(done.errors.trim().into()) }
 }

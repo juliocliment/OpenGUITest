@@ -28,6 +28,10 @@ pub fn name_of(file: &str) -> &str {
 
 /// Number and name of each one.
 pub fn all() -> Vec<(u32, String)> {
+    #[cfg(test)]
+    if let Some(all) = pretended::all() {
+        return all;
+    }
     let mut out = Vec::new();
     unsafe {
         let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
@@ -60,6 +64,10 @@ fn alike(name: &str) -> Vec<u32> {
 
 /// When it was opened, as Windows counts it, or 0.
 fn begun(pid: u32) -> u64 {
+    #[cfg(test)]
+    if pretended::all().is_some() {
+        return pid.into();
+    }
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0 };
         let h = Handle(h);
@@ -87,6 +95,10 @@ pub fn with_java(name: &str) -> Option<u32> {
 
 /// Whether it ends in that time. One that cannot be opened is no longer there, unless the list says so.
 pub fn ends(pid: u32, time: Duration) -> bool {
+    #[cfg(test)]
+    if let Some(all) = pretended::all() {
+        return !all.iter().any(|p| p.0 == pid);
+    }
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) else { return !all().iter().any(|(p, _)| *p == pid) };
         let ended = WaitForSingleObject(h, time.as_millis().min(u32::MAX as u128 - 1) as u32) == WAIT_OBJECT_0;
@@ -108,6 +120,10 @@ pub enum Said {
 pub fn said(pid: u32, what: &str) -> Result<Said, String> {
     if what == "id" {
         return Ok(Said::Number(pid.into()));
+    }
+    #[cfg(test)]
+    if pretended::all().is_some() {
+        return pretended::said(pid, what);
     }
     let h = Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map_err(|e| e.message())?);
     let bad = |e: windows::core::Error| e.message();
@@ -253,16 +269,82 @@ pub fn create(command: &str, folder: &Path, flags: u32) -> Result<(HANDLE, u32),
     Ok((info.hProcess, info.dwProcessId))
 }
 
+/// In a test, the only programs that are open are those that it says, and what is opened is only written down.
+#[cfg(test)]
+pub mod pretended {
+    use super::Said;
+    use std::cell::RefCell;
+
+    #[derive(Clone)]
+    pub struct One {
+        pub pid: u32,
+        pub name: &'static str,
+        pub path: &'static str,
+    }
+
+    thread_local! {
+        static OPEN: RefCell<Option<Vec<One>>> = const { RefCell::new(None) };
+        static OPENED: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
+    }
+
+    pub fn open(all: &[One]) {
+        OPEN.set(Some(all.to_vec()));
+    }
+
+    pub(super) fn all() -> Option<Vec<(u32, String)>> {
+        OPEN.with_borrow(|o| Some(o.as_ref()?.iter().map(|p| (p.pid, p.name.to_string())).collect()))
+    }
+
+    pub(super) fn said(pid: u32, what: &str) -> Result<Said, String> {
+        let one = OPEN.with_borrow(|o| o.iter().flatten().find(|p| p.pid == pid).cloned()).ok_or("it is not open")?;
+        Ok(match what {
+            "path" => Said::Text(one.path.into()),
+            "processtype" => Said::Text("x64".into()),
+            "commandline" => Said::Text(format!("\"{}\" -n", one.path)),
+            "username" | "fileversioninfo" => Said::Text("1.2.3.4".into()),
+            _ => Said::Number(7),
+        })
+    }
+
+    pub(super) fn terminate(pid: u32) -> Result<(), String> {
+        OPEN.with_borrow_mut(|o| o.iter_mut().for_each(|o| o.retain(|p| p.pid != pid)));
+        Ok(())
+    }
+
+    /// From now on nothing is opened.
+    pub fn write_down() {
+        OPENED.set(Some(vec![]));
+    }
+
+    /// The orders and the folders of what would have been opened.
+    pub fn written() -> Vec<(String, String)> {
+        OPENED.with_borrow(|o| o.clone().unwrap_or_default())
+    }
+
+    pub(super) fn opens(command: &str, folder: &std::path::Path) -> bool {
+        OPENED.with_borrow_mut(|o| o.as_mut().map(|o| o.push((command.into(), folder.display().to_string()))).is_some())
+    }
+}
+
 /// A program opened here, to know how it ends.
 pub struct Opened(HANDLE);
 
 impl Opened {
     pub fn new(command: &str, folder: &Path, flags: u32) -> Result<Opened, String> {
+        #[cfg(test)]
+        if pretended::opens(command, folder) {
+            return Ok(Opened(HANDLE::default()));
+        }
         create(command, folder, flags).map(|(h, _)| Opened(h))
     }
 
     /// The code that it ends with, or nothing if it is still open after that time.
     pub fn code(&self, time: Duration) -> Option<u32> {
+        // One that has only been written down.
+        #[cfg(test)]
+        if self.0.is_invalid() {
+            return Some(0);
+        }
         let mut code = 0;
         unsafe {
             let ended = WaitForSingleObject(self.0, time.as_millis().min(u32::MAX as u128 - 1) as u32) == WAIT_OBJECT_0;
@@ -278,6 +360,10 @@ impl Drop for Opened {
 }
 
 pub fn terminate(pid: u32) -> Result<(), String> {
+    #[cfg(test)]
+    if pretended::all().is_some() {
+        return pretended::terminate(pid);
+    }
     unsafe {
         let h = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid).map_err(|e| e.message())?;
         let done = TerminateProcess(h, 1).map_err(|e| e.message());
@@ -289,6 +375,10 @@ pub fn terminate(pid: u32) -> Result<(), String> {
 
 /// The memory of a process in a file, for a debugger: the least, or all of it.
 pub fn dump(pid: u32, file: &std::path::Path, full: bool) -> Result<(), String> {
+    #[cfg(test)]
+    if pretended::all().is_some() {
+        return std::fs::write(file, format!("{pid} {full}")).map_err(|e| e.to_string());
+    }
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows::Win32::System::Threading::{PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
@@ -299,11 +389,20 @@ pub fn dump(pid: u32, file: &std::path::Path, full: bool) -> Result<(), String> 
         let write = GetProcAddress(LoadLibraryW(w!("dbghelp.dll")).map_err(why)?, s!("MiniDumpWriteDump")).ok_or("dbghelp.dll cannot do it")?;
         let write: Write = std::mem::transmute(write);
         let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE, false, pid).map_err(why)?;
-        let done = std::fs::File::create(file).map_err(|e| e.to_string()).and_then(|f| {
-            // 2 is all its memory, and 4, what it has open.
-            let ok = write(process, pid, HANDLE(f.as_raw_handle()), if full { 2 | 4 } else { 0 }, std::ptr::null(), std::ptr::null(), std::ptr::null()) != 0;
-            if ok { Ok(()) } else { Err(why(windows::core::Error::from_thread())) }
-        });
+        let begun = std::time::Instant::now();
+        let done = loop {
+            let tried = std::fs::File::create(file).map_err(|e| (false, e.to_string())).and_then(|f| {
+                // 2 is all its memory, and 4, what it has open.
+                let ok = write(process, pid, HANDLE(f.as_raw_handle()), if full { 2 | 4 } else { 0 }, std::ptr::null(), std::ptr::null(), std::ptr::null()) != 0;
+                let e = windows::core::Error::from_thread();
+                if ok { Ok(()) } else { Err((e.code() == windows::Win32::Foundation::ERROR_PARTIAL_COPY.to_hresult(), why(e))) }
+            });
+            match tried {
+                // Its memory was changing, as when it has just been opened: a moment later it is still.
+                Err((true, _)) if begun.elapsed() < Duration::from_secs(2) => std::thread::sleep(Duration::from_millis(50)),
+                other => break other.map_err(|e| e.1),
+            }
+        };
         let _ = windows::Win32::Foundation::CloseHandle(process);
         done
     }
@@ -313,7 +412,26 @@ pub fn dump(pid: u32, file: &std::path::Path, full: bool) -> Result<(), String> 
 mod tests {
     use super::*;
 
+    /// This one, that is always open.
     #[test]
+    fn what_windows_says_of_a_program() {
+        let own = std::process::id();
+        // Its memory is not saved: Windows stops the rest of the program meanwhile, and one of its parts may have what is needed to end.
+        assert!(dump(0, Path::new(""), false).is_err() && terminate(0).is_err());
+        assert_eq!(["C:\\x\\A b.EXE", "a.bat", "x", "ñ.exe"].map(name_of), ["A b", "a.bat", "x", "ñ"]);
+        let me = std::env::current_exe().unwrap().display().to_string();
+        assert!(all().iter().any(|(p, n)| *p == own && n.eq_ignore_ascii_case(name_of(&me))) && nth(name_of(&me), position(own)) == Some(own) && !ends(own, Duration::ZERO));
+        let text = |what: &str| match said(own, what).unwrap() { Said::Text(t) => t.to_lowercase(), n => panic!("{n:?}") };
+        assert!(text("path").eq_ignore_ascii_case(&me) && text("commandline").contains(&name_of(&me).to_lowercase()) && text("processtype") == "x64" && !text("username").is_empty());
+        for what in ["handlecount", "memusage", "threadcount", "priority"] {
+            assert!(matches!(said(own, what), Ok(Said::Number(n)) if n > 0), "{what}");
+        }
+        assert!(matches!(said(own, "cpuusage"), Ok(Said::Number(0..=100))));
+        assert!(Opened::new("there-is-no-such-program.exe", Path::new(""), 0x0800_0000).is_err());
+    }
+
+    #[test]
+    #[ignore = "opens other programs"]
     fn the_memory_of_a_program_is_saved() {
         let mut c = std::process::Command::new("ping").args(["-n", "20", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         let file = std::env::temp_dir().join(format!("guitest-dump-{}.dmp", std::process::id()));
@@ -326,6 +444,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "opens other programs"]
     fn a_program_says_how_it_ended() {
         let open = |command: &str| Opened::new(command, Path::new(""), 0x0800_0000);
         assert_eq!(open("cmd.exe /c exit 7").unwrap().code(Duration::from_secs(60)), Some(7));
@@ -334,6 +453,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "opens other programs"]
     fn programs_by_their_name() {
         assert_eq!(["C:\\x\\A b.EXE", "a.bat", "x", "ñ.exe"].map(name_of), ["A b", "a.bat", "x", "ñ"]);
         let mut c = std::process::Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();

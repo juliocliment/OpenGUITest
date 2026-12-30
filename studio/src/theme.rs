@@ -65,8 +65,19 @@ static LIGHT: Look = Look {
 
 static IS_LIGHT: AtomicBool = AtomicBool::new(false);
 
+// The tests are at the same time in this program: each one has its own colours.
+#[cfg(test)]
+thread_local!(static OWN_IS_LIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+fn is_light() -> bool {
+    #[cfg(test)]
+    return OWN_IS_LIGHT.get();
+    #[cfg(not(test))]
+    IS_LIGHT.load(Ordering::Relaxed)
+}
+
 pub fn look() -> &'static Look {
-    if IS_LIGHT.load(Ordering::Relaxed) { &LIGHT } else { &DARK }
+    if is_light() { &LIGHT } else { &DARK }
 }
 
 pub const ROW: f32 = 24.0;
@@ -343,6 +354,8 @@ pub fn apply(ctx: &egui::Context) {
 /// Puts one of the two sets of colours.
 pub fn paint(ctx: &egui::Context, light: bool) {
     IS_LIGHT.store(light, Ordering::Relaxed);
+    #[cfg(test)]
+    OWN_IS_LIGHT.set(light);
     let c = look();
     let (theme, mut v) = if light { (egui::Theme::Light, egui::Visuals::light()) } else { (egui::Theme::Dark, egui::Visuals::dark()) };
     ctx.set_theme(theme);
@@ -385,7 +398,7 @@ pub fn title_bar() {
     unsafe extern "system" fn paint(window: HWND, seen: LPARAM) -> windows_sys::core::BOOL {
         // The list of this call, that is alive until it ends.
         unsafe { (*(seen as *mut Vec<usize>)).push(window as usize) };
-        let light = IS_LIGHT.load(Ordering::Relaxed);
+        let light = is_light();
         if DONE.with_borrow_mut(|d| d.insert(window as usize, light)) == Some(light) {
             return 1;
         }

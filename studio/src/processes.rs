@@ -75,6 +75,23 @@ fn is_delphi(file: &Path) -> bool {
     }
 }
 
+/// Those that are not of Windows, for the tests: they are seen with the others, and stopped as they are.
+static PRETENDED: std::sync::Mutex<Vec<Process>> = std::sync::Mutex::new(Vec::new());
+
+/// A process that nobody has opened, with the file of its program and how it was opened.
+pub fn pretend(id: u32, file: &Path, command: &str) {
+    let name = file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    PRETENDED.lock().unwrap_or_else(|e| e.into_inner()).push(Process {
+        id, name, threads: 1, path: Some(file.into()), command: Some(command.into()), same_file: None, started: Some(UNIX_EPOCH + Duration::from_secs(id.into())), bits: Some(64), worked: None, busy: None,
+        memory: None, most_memory: None, handles: None, gdi: None, user: None, windows: vec![], hung: false, seen: Instant::now(),
+    });
+}
+
+/// Those of a program that nobody has opened.
+pub fn pretended(name: &str) -> Vec<Process> {
+    PRETENDED.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|p| p.name.eq_ignore_ascii_case(name)).cloned().collect()
+}
+
 /// The processes of each program, that are looked for by their name in the session of the user. `before` is the last answer.
 pub fn of(programs: &[PathBuf], before: &[Vec<Process>]) -> Vec<Vec<Process>> {
     let all = all();
@@ -84,8 +101,8 @@ pub fn of(programs: &[PathBuf], before: &[Vec<Process>]) -> Vec<Vec<Process>> {
         if !can_be_known(program) {
             return vec![];
         }
-        all.iter().filter(|p| p.1.eq_ignore_ascii_case(&name)).map(|(id, name, threads)| {
-            let mut p = look(*id, name, *threads, windows.get_or_insert_with(windows_of_all));
+        let own = pretended(&name);
+        all.iter().filter(|p| p.1.eq_ignore_ascii_case(&name)).map(|(id, name, threads)| look(*id, name, *threads, windows.get_or_insert_with(windows_of_all))).chain(own).map(|mut p| {
             // Without a folder, any of them is good.
             let whole = program.parent().is_some_and(|f| !f.as_os_str().is_empty());
             p.same_file = p.path.as_ref().filter(|_| whole).map(|x| same(x, program));
@@ -248,6 +265,13 @@ pub fn parameters(command: &str) -> &str {
 
 /// Ends a process at once, without letting it save anything, and waits until it has gone. Not another one that has its number now.
 pub fn stop(id: u32, started: Option<SystemTime>) -> Result<(), String> {
+    {
+        let mut all = PRETENDED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = all.iter().position(|p| p.id == id && p.started == started) {
+            all.remove(i);
+            return Ok(());
+        }
+    }
     let why = || std::io::Error::last_os_error().to_string();
     unsafe {
         let process = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
@@ -391,8 +415,17 @@ mod tests {
         assert_eq!(all.map(parameters), [r#"/c "one two""#, "-n 3", "Without parameters", "Without parameters", "Without parameters"]);
     }
 
+    /// This one goes on: it is not the one that was seen.
     #[test]
     fn a_process_is_stopped_only_if_it_is_the_same_one() {
+        assert!(stop(std::process::id(), Some(UNIX_EPOCH)).unwrap_err().contains("no longer"));
+        // No process has an odd number.
+        assert!(stop(7, None).is_err());
+    }
+
+    #[test]
+    #[ignore = "opens another program"]
+    fn a_process_of_windows_is_stopped() {
         let mut c = std::process::Command::new("ping").args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         let found = of(&["ping.exe".into()], &[]).remove(0).into_iter().find(|p| p.id == c.id()).unwrap();
         assert!(found.command.as_ref().unwrap().ends_with("-n 60 127.0.0.1"), "{found:?}");

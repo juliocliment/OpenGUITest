@@ -11,6 +11,7 @@ pub mod icons;
 pub mod inspect;
 pub mod install;
 pub mod log;
+pub mod opened;
 pub mod processes;
 pub mod runner;
 pub mod search;

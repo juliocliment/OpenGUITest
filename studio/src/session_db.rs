@@ -2,9 +2,6 @@
 
 use super::*;
 use crate::dbtable::{self, DbTable};
-use std::io::Write;
-use std::os::windows::process::CommandExt;
-use std::process::Stdio;
 use std::sync::mpsc::{Receiver, channel};
 
 impl Session {
@@ -66,20 +63,15 @@ impl Session {
 
 /// Asks the runner for the data that a database has now. It may take long to be reached, and the answer comes apart.
 pub fn read_again(settings: &crate::settings::Settings, t: &DbTable, wake: impl FnOnce() + Send + 'static) -> Result<Receiver<Result<DbTable, String>>, String> {
-    let mut child = crate::runner::program(&settings.runner_folder())?.arg("rows").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).creation_flags(0x0800_0000)
-        .spawn().map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
-    let mut input = child.stdin.take().ok_or(t!("without output"))?;
+    let child = crate::runner::program(&settings.runner_folder())?.arg("rows").open().map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
     let (text, (send, answer)) = (t.written(), channel());
     std::thread::spawn(move || {
         // If it has gone, what it said is told.
-        let _ = input.write_all(text.as_bytes());
-        drop(input);
-        let done = child.wait_with_output().map_err(|e| e.to_string()).and_then(|o| {
-            if o.status.success() {
-                return DbTable::read(&String::from_utf8_lossy(&o.stdout));
+        let done = child.finish(&text).map_err(|e| e.to_string()).and_then(|o| {
+            if o.is_right() {
+                return DbTable::read(&o.output);
             }
-            let said = String::from_utf8_lossy(&o.stderr);
-            Err(said.lines().rfind(|l| !l.trim().is_empty()).unwrap_or(t!("the runner did not answer")).trim().trim_start_matches("Error: ").to_string())
+            Err(o.errors.lines().rfind(|l| !l.trim().is_empty()).unwrap_or(t!("the runner did not answer")).trim().trim_start_matches("Error: ").to_string())
         });
         let _ = send.send(done);
         wake();

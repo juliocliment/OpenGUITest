@@ -15,6 +15,7 @@ What is new for who uses OpenGUITest.
 - **A log can be exported from Studio**, with its menu in the tree, in **Export**: a web page in a single file, PDF, `.mht`, `.htmlx`, `.tclogx`, JUnit or text. Also those of TestComplete, and without Studio, with `runner export`.
 - Adding a program to `TestedApps` from the inspector goes there, and the new one stands out for a moment.
 - **The path of a program that is added is written with a variable of Windows**, such as `%LocalAppData%`, when there is one that fits. Below a fixed path that could have it, a link changes it.
+- `SaveDumpToFile` tries again for a moment with a program that has just been opened.
 - **Taking anything out of a project or of the suite asks in the same window**: tests, scripts, tables, files, pictures, programs, events, scenarios, entries of the plan, whole parts and projects. Before doing it, it looks for who uses it in the project and says where. When its file is deleted too, it also looks in the rest of the suite and in the suites and projects around, and asks again.
 - **`TestedApps`, `Regions`, `Files`, `XML`, `DBTables`, `Events` and `Scenarios` are created from the window to add something**, empty and in the folder that is chosen, and opened to fill them.
 - **Studio opens a little sooner**: the suite is read while its window is made. After updating from Studio, the new version does not have to wait for the antivirus of Windows the first time.
