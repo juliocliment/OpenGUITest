@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root Signature="{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}" NameMappingVersion="7" SaveImages="0">
+	<Storages Current="0">
+		<Child Name="Default Configuration" />
+	</Storages>
+	<Nodes Name="NameMapping" Key="{DF8CA9B0-5E17-4F8E-BD66-D67F2DCEB098}">
+		<Children>
+			<Child Name="Sys" Key="{BD26C7E1-13DE-47DB-8E8A-AF9CE25A274D}">
+				<Properties>
+					<Property Name="Name">
+						<Value Value="Sys" />
+					</Property>
+				</Properties>
+				<Children>
+					<Child Name="CoffeeShop" Key="{4213398C-06D9-4650-B1D5-BAFEDD93ADD0}">
+						<Properties>
+							<Property Name="ProcessName">
+								<Value Value="CoffeeShop" />
+							</Property>
+						</Properties>
+						<Children>
+							<Child Name="MainForm" Key="{D091B0B8-70C5-4F18-847C-DD5C3B3C5BE2}">
+								<Properties>
+									<Property Name="WinFormsControlName">
+										<Value Value="MainForm" />
+									</Property>
+								</Properties>
+								<Children>
+									<Child Name="add" Key="{BAE753CA-7154-4C89-BD29-60F5C55BCF93}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="add" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="customer" Key="{F342F2A8-9FC2-4C04-A2E0-59F265D1E631}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="customer" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="drink" Key="{F1A96B07-24BA-48D7-9E5E-C047A91D5315}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="drink" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="member" Key="{8CAAA500-1A8C-4B59-B7D9-7B1D51F0B2AF}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="member" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="order" Key="{5FE18CC0-7845-4E3B-B6F5-2DF94472FE4C}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="order" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="pay" Key="{7A254D96-8EEA-48E3-A687-C21F89C96449}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="pay" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="quantity" Key="{C41246EF-BBB0-4F2D-821A-B87A58D863A9}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="quantity" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="status" Key="{CBD074B4-40D8-497F-B639-D8DA5C7057F1}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="status" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="total" Key="{01B31B4E-AB18-4115-8E6F-60F192F58634}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="total" />
+											</Property>
+										</Properties>
+									</Child>
+								</Children>
+							</Child>
+						</Children>
+					</Child>
+				</Children>
+			</Child>
+		</Children>
+	</Nodes>
+	<LogicalNodes Name="Aliases" Owner="{DF8CA9B0-5E17-4F8E-BD66-D67F2DCEB098}">
+		<Child Name="CoffeeShop" Owner="{4213398C-06D9-4650-B1D5-BAFEDD93ADD0}">
+			<Child Name="MainForm" Owner="{D091B0B8-70C5-4F18-847C-DD5C3B3C5BE2}">
+				<Child Name="add" Owner="{BAE753CA-7154-4C89-BD29-60F5C55BCF93}" />
+				<Child Name="customer" Owner="{F342F2A8-9FC2-4C04-A2E0-59F265D1E631}" />
+				<Child Name="drink" Owner="{F1A96B07-24BA-48D7-9E5E-C047A91D5315}" />
+				<Child Name="member" Owner="{8CAAA500-1A8C-4B59-B7D9-7B1D51F0B2AF}" />
+				<Child Name="order" Owner="{5FE18CC0-7845-4E3B-B6F5-2DF94472FE4C}" />
+				<Child Name="pay" Owner="{7A254D96-8EEA-48E3-A687-C21F89C96449}" />
+				<Child Name="quantity" Owner="{C41246EF-BBB0-4F2D-821A-B87A58D863A9}" />
+				<Child Name="status" Owner="{CBD074B4-40D8-497F-B639-D8DA5C7057F1}" />
+				<Child Name="total" Owner="{01B31B4E-AB18-4115-8E6F-60F192F58634}" />
+			</Child>
+		</Child>
+	</LogicalNodes>
+</Root>

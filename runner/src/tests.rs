@@ -522,6 +522,21 @@ fn small_suite(name: &str, script: &str, variables: &str) -> std::path::PathBuf 
     dir
 }
 
+/// What somebody runs first: nothing is missing in it, and its paths are worth in any computer.
+#[test]
+fn the_examples_are_right() {
+    let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+    let mut count = 0;
+    for example in std::fs::read_dir(home).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
+        let name = example.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(crate::check::run(&[example.join(format!("{name}.pjs"))]), Ok(true), "{name}");
+        let apps = std::fs::read_to_string(example.join("TestedApps/TestedApps.tcTAs")).unwrap();
+        assert!(apps.contains(r#"filePath="..\App\""#), "{name}: {apps}");
+        count += 1;
+    }
+    assert!(count > 0);
+}
+
 #[test]
 fn what_is_not_in_the_plan_can_be_run() {
     let dir = small_suite("loose", "procedure Needs(a); begin end;\n// @fast @web\nprocedure One; begin end;\n// @fast\nprocedure Two(a = 1); begin end;", "");

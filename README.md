@@ -2,20 +2,27 @@
 
 <img src="images/studio.png" width="96" alt="OpenGUITest Studio"> <img src="images/runner.png" width="96" alt="OpenGUITest Runner">
 
-A free, open source alternative to TestComplete for Windows desktop applications. It opens, edits, records and runs your existing
-TestComplete projects (`.pjs`, `.mds`, keyword tests, DelphiScript, name mapping, tables), without TestComplete or TestExecute.
+**Run, edit and record your existing TestComplete projects without a TestComplete license.** A free, open source alternative for testing
+Windows desktop applications: Java, .NET, Win32 and Delphi.
 
-![OpenGUITest Studio with a keyword test open](images/screenshot-studio.png)
+It works with the same files (`.pjs`, `.mds`): keyword tests, Gherkin scenarios, name mapping, tables, and scripts in JavaScript, Python, VBScript,
+JScript and DelphiScript. Neither TestComplete nor TestExecute has to be installed.
+
+![A project run from OpenGUITest Studio: the tests use a small application, one of them fails, and a click on its error goes to the step](images/demo.gif)
+
+*[The example that comes in the zip](examples/CoffeeShop/README.md), with a test that fails on purpose. The run is shown three times faster.*
 
 - **OpenGUITest Studio** (`OpenGUITestStudio.exe`) edits suites: tests, scripts, tables, name mapping and tested applications. It records and debugs
   tests, inspects the controls of a program and shows the logs. When it saves, only what you changed changes in the file.
 - **OpenGUITest Runner** (`runner.exe`) runs them from the editor, from the command line or in CI. It leaves JUnit, HTML and TestComplete logs, and
   understands the command line of TestExecute.
 
-> **Status:** version 0.1, a personal project, used with a large set of real suites. Not affiliated with, endorsed by or related to SmartBear
+> **Status:** a personal project, still in its 0.x versions, used with a large set of real suites. Not affiliated with, endorsed by or related to SmartBear
 > Software. TestComplete and TestExecute are trademarks of SmartBear Software.
 
 ## Screenshots
+
+![OpenGUITest Studio with a keyword test open](images/screenshot-studio.png)
 
 | | |
 |---|---|
@@ -28,13 +35,13 @@ TestComplete projects (`.pjs`, `.mds`, keyword tests, DelphiScript, name mapping
 
 | Applications | |
 |---|---|
-| Delphi (VCL), 32-bit | Yes, with their internal properties and methods |
-| WinForms, WPF, Win32 and other Windows applications | Through UI Automation: controls, texts and values, without what is internal |
-| Dialogs of Windows | Yes |
 | Java: JavaFX, Swing and AWT | Yes, of 32 and 64 bits, from the inside, with the properties and methods of Java |
-| Web, mobile and the rest of Java | No |
+| Delphi (VCL), 32-bit | Yes, from the inside, with their internal properties and methods |
+| .NET (WinForms and WPF), Win32 and other Windows applications | Through UI Automation: controls, texts and values, without what is internal |
+| Dialogs of Windows | Yes |
+| Web and mobile | No |
 
-Scripts are in **DelphiScript**, JavaScript, JScript, VBScript or Python. [A comparison with TestComplete](docs/comparison.md) goes feature by feature.
+[A comparison with TestComplete](docs/comparison.md) goes feature by feature.
 
 The windows of the editor are in **English** and **Spanish**: that of Windows, unless another one is chosen in its settings. Everything else is in English: the runner and its logs, the options, the settings files and the documentation.
 
@@ -45,11 +52,22 @@ The windows of the editor are in **English** and **Spanish**: that of Windows, u
 | [**Stable**](https://github.com/juliocliment/OpenGUITest/releases/latest) | The usual one |
 | [**Development**](https://github.com/juliocliment/OpenGUITest/releases?q=prerelease%3Atrue) | The last changes of `develop`, less tested. The first of the list is the newest |
 
-Get the zip and extract it anywhere: there is nothing to install. A new version can go over the old one: your settings, in the `conf` folder, stay. [What is new in each one](CHANGELOG.md). The programs are not signed, so Windows may warn the first time.
+Each one has an installer and a zip:
+
+- **`-setup.exe`** installs it for your user, without an administrator, in `%LocalAppData%\Programs\OpenGUITest`, with Studio in the Start menu.
+- **`.zip`** is extracted anywhere: there is nothing to install.
+
+With both, a new version can go over the old one: your settings, in the `conf` folder, stay. [What is new in each one](CHANGELOG.md). The programs are not signed, so Windows may warn the first time.
 
 ```powershell
 .\OpenGUITestStudio.exe
 .\runner.exe run C:\path\to\Suite.pjs
+```
+
+**No suite at hand?** The zip has [a small one with its application](examples/CoffeeShop/README.md), that runs in about a minute:
+
+```powershell
+.\runner.exe run examples\CoffeeShop\CoffeeShop.pjs
 ```
 
 ## Build
@@ -68,11 +86,12 @@ cargo test --profile testing
 ## Good to know
 
 - **Tests do what they say:** close programs, write files, change the default printer. There are [options](docs/runner.md) to keep them away from your computer.
-- **An antivirus may complain.** To see inside a Delphi application, the runner loads a small library in it, `agent.dll`, as other testing tools do.
+- **An antivirus may complain.** To see inside a Delphi or Java application, the runner loads a small agent in it, `agent.dll` or `agent.jar`, as other testing tools do.
 - **Logs** are kept in the `Log` folder of the suite, or of the project when only one runs, in the format of TestComplete.
 
 ## Documentation
 
+- [Coffee Shop](examples/CoffeeShop/README.md): a first suite, to try the programs.
 - [Comparison with TestComplete](docs/comparison.md): what is supported and what is not.
 - [Runner guide](docs/runner.md): commands, reports, Jenkins and slow computers.
 - [Studio guide](docs/studio.md): the editor, window by window.

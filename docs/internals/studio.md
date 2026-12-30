@@ -7,6 +7,7 @@
 - **A `Doc`** (`formats/src/xml.rs`) is the text of a file. It is never written again from a tree: a change is a list of `Edit`, a range and the text that takes its place, applied together or not at all. It keeps what is needed to undo each one.
 - **`Session::apply`** applies changes to several files as one. `done` and `undone` are lists of the files of each change, so undoing takes back all of them, in whatever file they are. `version` goes up each time: what was calculated before may be in another place.
 - **After a change**, `refresh` reads again only the file that changed, and updates the suite with it.
+- **A later version** (`install.rs`) waits in `.update`, next to the program, until Studio is opened again. With `unins000.exe` in the folder, it was installed: what waits is the installer of that version, that runs in silence once the programs and what is in `libs` have been moved to `*.old`, as they may be open. If anything fails, all of it goes back.
 - **A `Place`** is something that can be edited: a value of a step, the name of a variable, a cell. `field()` gives its value and how it is written, and `set()` changes it with whatever has to change with it. A box of the window only needs a `Place`.
 - **A file that is taken away** is a change as any other: its text becomes a mark (`Doc::removal`), so undoing brings it back, also after saving, and its name is free meanwhile. Those of `Session::binned` go to the Recycle Bin when saving.
 - **Saving** writes the files that changed. If another program has changed one meanwhile, it says so and asks.

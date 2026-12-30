@@ -1,4 +1,4 @@
-# Builds and tests every change of develop, where the work is done, and of main. What arrives to main is also published, with its zip, as a new
+# Builds and tests every change of develop, where the work is done, and of main. What arrives to main is also published, with its zip and its installer, as a new
 # version: tools/version.ps1 says which one. What arrives to develop is published as a pre-release, and only the last ones are kept.
 name: Build
 
@@ -54,6 +54,10 @@ jobs:
       - name: Test
         run: cargo test --locked --release --no-fail-fast
 
+      # Inno Setup comes with the machine. It goes in the same page as the zip.
+      - name: Installer
+        run: .\tools\installer.ps1 page
+
       - name: Zip
         id: zip
         run: |
@@ -63,7 +67,6 @@ jobs:
           $name = "OpenGUITest-$version-windows-x64"
           Move-Item dist $name
           Compress-Archive $name "$name.zip"
-          New-Item -ItemType Directory page | Out-Null
           Move-Item "$name.zip" page
           .\tools\notes.ps1 $version | Set-Content page\notes.md
           "name=$name" >> $env:GITHUB_OUTPUT
@@ -90,7 +93,7 @@ jobs:
         # It makes the tag too. When it is there already, it has been built again.
         run: |
           gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" && exit 0
-          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --notes-file OpenGUITest-*/notes.md OpenGUITest-*/*.zip
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --notes-file OpenGUITest-*/notes.md OpenGUITest-*/*.zip OpenGUITest-*/*-setup.exe
 
   preview:
     if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
@@ -110,7 +113,7 @@ jobs:
       - name: Publish
         run: |
           gh release view "v$VERSION" && exit 0
-          gh release create "v$VERSION" --prerelease --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --notes-file OpenGUITest-*/notes.md OpenGUITest-*/*.zip
+          gh release create "v$VERSION" --prerelease --target "$GITHUB_SHA" --title "OpenGUITest $VERSION" --notes-file OpenGUITest-*/notes.md OpenGUITest-*/*.zip OpenGUITest-*/*-setup.exe
       # Their tags go too. Those of main have neither the mark nor that name.
       - name: Remove the old ones
         run: |

@@ -2284,6 +2284,9 @@ it was not possible to write in {}: {}	no se ha podido escribir en {}: {}
 its page does not have the program, or does not say how to check it	su página no tiene el programa, o no dice cómo comprobarlo
 what has been downloaded is not what was published: it is not used	lo que se ha descargado no es lo que se publicó: no se usa
 {} could not be changed: {}	no se ha podido cambiar {}: {}
+the installer could not be opened: {}	no se ha podido abrir el instalador: {}
+the installer ended with the code {}	el instalador ha terminado con el código {}
+{} is missing	falta {}
 there is a run in progress: wait until it ends	hay una ejecución en marcha: espera a que termine
 it has been changed, but it could not be opened again: {}	se ha cambiado, pero no se ha podido volver a abrir: {}
 Downloading: {} of {} MB	Descargando: {} de {} MB

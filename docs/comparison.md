@@ -1,6 +1,6 @@
 # Comparison with TestComplete
 
-This document lists the features of **TestComplete 15.86** and whether **OpenGUITest 0.1.0** supports them. Last updated: 28 December 2026.
+This document lists the features of **TestComplete 15.86** and whether **OpenGUITest** supports them, in the version that this document comes with. Last updated: 30 December 2026.
 
 - ✅ **Yes.** · 🟡 **Partly:** the note says what is missing. · ❌ **No.**
 - "Yes" means that, well configured, it does what TestComplete does, whatever it is made with; not that it is identical in every case. Details and limits are in the guides of the [runner](runner.md) and of [Studio](studio.md).
@@ -27,7 +27,8 @@ In the bars, █ is full support, ▒ is partial and ░ is missing.
 
 The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 83 % of the operations, and the editor creates 83 %.**
 
-OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests and scripts, and has its deepest support for 32-bit Delphi (VCL) applications.
+OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests, Gherkin scenarios and scripts.
+It sees Java (JavaFX, Swing and AWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. The others, such as those of .NET and Win32, are tested through UI Automation: their controls, texts and values.
 It does not support web or mobile testing.
 
 To find out whether a suite uses unsupported features, `runner check <suite>` reports them without running anything. A keyword test with an unknown kind of step does not run. Studio shows that step and keeps it unchanged when saving.
@@ -37,15 +38,15 @@ To find out whether a suite uses unsupported features, `runner check <suite>` re
 <!-- table: Technologies -->
 | Technology | | Notes |
 |---|---|---|
-| Delphi (VCL), 32-bit | ✅ | From the inside: properties, fields and methods of the application, with an agent of its own |
-| C++Builder (VCL) | 🟡 | Not tested. In 32 bits it may be recognised as those of Delphi; otherwise, through UI Automation |
-| Delphi and C++Builder, 64-bit | 🟡 | Only through UI Automation: controls, texts and values, without what is internal. Not tested |
+| JavaFX | ✅ | From the inside, with an agent of its own: running tests, inspecting and recording, with the properties of TestComplete, its menus and the methods of Java. Tested with the JavaFX of Java 8, 11, 17 and 25, of 32 and 64 bits |
+| Java: AWT, SWT and Swing | 🟡 | Swing and AWT, from the inside: running tests, inspecting and recording, with the names, the properties and the menus of TestComplete and the methods of Java. Tested with Java 8, 11, 17 and 25, of 32 and 64 bits. SWT, only through UI Automation |
 | .NET: WinForms and WPF | 🟡 | Through UI Automation. Tested with sample applications. Without internal properties or methods |
 | Win32 and Visual C++ | 🟡 | The same. Tested with programs of Windows |
 | Dialogs of Windows | ✅ | Open, save, messages and classic menus |
+| Delphi (VCL), 32-bit | ✅ | From the inside: properties, fields and methods of the application, with an agent of its own |
+| Delphi and C++Builder, 64-bit | 🟡 | Only through UI Automation: controls, texts and values, without what is internal. Not tested |
+| C++Builder (VCL) | 🟡 | Not tested. In 32 bits it may be recognised as those of Delphi; otherwise, through UI Automation |
 | Qt | 🟡 | What its accessibility says. Not tested |
-| Java: AWT, SWT and Swing | 🟡 | Swing and AWT, from the inside: running tests, inspecting and recording, with the names, the properties and the menus of TestComplete and the methods of Java. Tested with Java 8, 11, 17 and 25, of 32 and 64 bits. SWT, only through UI Automation |
-| JavaFX | ✅ | From the inside, with an agent of its own: running tests, inspecting and recording, with the properties of TestComplete, its menus and the methods of Java. Tested with the JavaFX of Java 8, 11, 17 and 25, of 32 and 64 bits |
 | Visual Basic 6, PowerBuilder, FoxPro, Access, InfoPath, Oracle Forms | 🟡 | What their accessibility says. Not tested |
 | Enterprise Apps: SAP GUI, Salesforce, Dynamics 365 | ❌ | |
 | Web: Edge, Chrome, Firefox and Internet Explorer | ❌ | Out of scope |

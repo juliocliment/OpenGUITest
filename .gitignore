@@ -4,10 +4,13 @@ dist/
 OpenGUITest-*.zip
 *.class
 *.jar
+examples/**/*.exe
 
 # Left by running the tests of a suite
 results/
 *.log
+examples/**/Log/
+examples/**/*.tcLogs
 
 # Editors and Windows
 .vs/

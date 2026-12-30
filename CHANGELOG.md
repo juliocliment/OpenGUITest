@@ -4,6 +4,8 @@ What is new for who uses OpenGUITest.
 
 ## 0.4.0
 
+- **An installer**, besides the zip: for your user, without asking for an administrator, with its entry in the Start menu and in the installed apps of Windows. Uninstalling leaves the settings. Studio updates what was installed with the installer of the new version.
+- **An example to begin with**, in `examples\CoffeeShop`: a small application of WinForms and its suite, with keyword tests, a table, data of a CSV and scenarios with JavaScript.
 - **Only the two programs are at first sight in the folder**: what they need is in `libs`, and the licenses, these notes and the version are in `docs`. A new version over an old one takes away what was loose.
 - **Messages say who called them**, as in TestComplete: the routines, with what they were given, and the step of the test. Those of the errors, and with `Log.CallStackSettings` the others. The log of TestComplete goes to the line of the script, and to none when it is not known, as in VBScript and JScript, instead of to the second one.
 - **`Call Object Method` in Studio**: the object, its methods and their parameters are chosen from lists. `Process Action` also creates `SaveDumpToFile`, and the runner does that step.

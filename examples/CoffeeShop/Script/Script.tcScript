@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" version="11.40">
+	<children>
+		<child name="Shop" key="{B22184A5-9ADF-438D-84B9-92299CA72C42}" path="Shop.js" />
+	</children>
+</Root>

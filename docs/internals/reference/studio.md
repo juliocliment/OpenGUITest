@@ -187,6 +187,7 @@ each direction. Questions are numbered and nobody waits for the answers here.
 
 Changes this program for a later version: its zip is taken from the page of the project, compared with the hash that GitHub gives of it, left next to the
 program and, when it is going to be opened again, put in its place. If something cannot be changed, everything goes back to how it was.
+When it was installed, what is taken is the installer of that version, so that Windows also knows which one there is.
 
 - `const PROGRAM: &str`: The program that has to be in a version, and is opened again.
 - `struct Progress`: How much has come, and how much there is.

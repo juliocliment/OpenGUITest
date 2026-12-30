@@ -1,5 +1,6 @@
 //! Changes this program for a later version: its zip is taken from the page of the project, compared with the hash that GitHub gives of it, left next to the
 //! program and, when it is going to be opened again, put in its place. If something cannot be changed, everything goes back to how it was.
+//! When it was installed, what is taken is the installer of that version, so that Windows also knows which one there is.
 
 use crate::updates::{self, REPOSITORY};
 use openguitest_formats::spreadsheet::unzip;
@@ -11,6 +12,10 @@ use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryp
 pub const PROGRAM: &str = "OpenGUITestStudio.exe";
 /// Where the new files wait, inside of the folder of the program: in the same disk they only have to be moved.
 const WAITING: &str = ".update";
+/// The installer of the new version, in `WAITING`.
+const SETUP: &str = "OpenGUITest-setup.exe";
+/// What the installer leaves to take the program away: with it, the folder is one of the installer. A zip does not have it.
+const UNINSTALLER: &str = "unins000.exe";
 /// One of these has some 16 MB.
 const MOST: usize = 200 << 20;
 
@@ -37,10 +42,20 @@ fn zip_of(version: &str) -> String {
     format!("OpenGUITest-{version}-windows-x64.zip")
 }
 
-/// Size and hash of the zip of a version, in what GitHub says of it. Without a hash it is not known whether it is right: it is not taken.
-fn told(body: &[u8], version: &str) -> Option<(u64, String)> {
+/// The name of its installer.
+fn setup_of(version: &str) -> String {
+    format!("OpenGUITest-{version}-windows-x64-setup.exe")
+}
+
+/// Whether the program of a folder was put there by the installer.
+fn is_installed(folder: &Path) -> bool {
+    folder.join(UNINSTALLER).is_file()
+}
+
+/// Size and hash of a file of a version, in what GitHub says of it. Without a hash it is not known whether it is right: it is not taken.
+fn told(body: &[u8], name: &str) -> Option<(u64, String)> {
     let all: serde_json::Value = serde_json::from_slice(body).ok()?;
-    let one = all["assets"].as_array()?.iter().find(|a| a["name"] == zip_of(version).as_str())?;
+    let one = all["assets"].as_array()?.iter().find(|a| a["name"] == name)?;
     let hash = one["digest"].as_str()?.strip_prefix("sha256:")?.to_lowercase();
     Some((one["size"].as_u64()?, hash)).filter(|(_, h)| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
 }
@@ -92,6 +107,14 @@ fn leave(folder: &Path, files: &Files) -> Result<(), String> {
     Ok(())
 }
 
+/// Leaves the installer of a version, alone.
+fn leave_setup(folder: &Path, data: &[u8]) -> Result<(), String> {
+    if !data.starts_with(b"MZ") {
+        return Err(tf!("what has been downloaded is not right: {}", SETUP));
+    }
+    leave(folder, &vec![(PathBuf::from(SETUP), data.to_vec())])
+}
+
 /// Takes a version and leaves it ready. It waits for the network: never in the thread of the window.
 pub fn prepare(folder: &Path, version: &str, progress: &Progress) -> Result<(), String> {
     let wrong = |code| tf!("it was not possible to connect (error {})", code);
@@ -99,17 +122,22 @@ pub fn prepare(folder: &Path, version: &str, progress: &Progress) -> Result<(), 
     if status != 200 {
         return Err(tf!("GitHub answered {}", status));
     }
-    let (size, right) = told(&body, version).ok_or(t!("its page does not have the program, or does not say how to check it"))?;
+    let installed = is_installed(folder);
+    let name = if installed { setup_of(version) } else { zip_of(version) };
+    let (size, right) = told(&body, &name).ok_or(t!("its page does not have the program, or does not say how to check it"))?;
     progress.all.store(size, Ordering::Relaxed);
     // The address is ours, and not one that comes in the answer.
-    let (status, zip) = updates::get("github.com", &format!("/{REPOSITORY}/releases/download/v{version}/{}", zip_of(version)), MOST, Some(&progress.done)).map_err(wrong)?;
+    let (status, data) = updates::get("github.com", &format!("/{REPOSITORY}/releases/download/v{version}/{name}"), MOST, Some(&progress.done)).map_err(wrong)?;
     if status != 200 {
         return Err(tf!("GitHub answered {}", status));
     }
-    if hash(&zip) != right {
+    if hash(&data) != right {
         return Err(t!("what has been downloaded is not what was published: it is not used").into());
     }
-    leave(folder, &files(&zip, version)?)?;
+    if installed {
+        return leave_setup(folder, &data);
+    }
+    leave(folder, &files(&data, version)?)?;
     begin_once(&folder.join(WAITING), std::time::Duration::from_secs(30));
     Ok(())
 }
@@ -146,6 +174,9 @@ fn inside(folder: &Path, at: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<(
 /// Puts in its place what `prepare` has left. What is open cannot be written, but it can be moved: it goes on until it is closed.
 pub fn install(folder: &Path) -> Result<(), String> {
     let from = folder.join(WAITING);
+    if from.join(SETUP).is_file() {
+        return install_with(folder, run_setup);
+    }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
     let aside = |path: &Path| folder.join(format!("{}.{stamp}.old", path.display()));
     let mut new = vec![];
@@ -178,6 +209,52 @@ pub fn install(folder: &Path) -> Result<(), String> {
         return Err(why);
     }
     let _ = std::fs::remove_dir_all(&from);
+    Ok(())
+}
+
+/// Runs the installer of the new version, without its windows, and waits for it. It is not asked to close anything: what is open has been moved.
+fn run_setup(setup: &Path, folder: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let end = std::process::Command::new(setup)
+        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCLOSEAPPLICATIONS"])
+        // Inno Setup wants the quotes after the `=`.
+        .raw_arg(format!("/DIR=\"{}\"", folder.display()))
+        .status()
+        .map_err(|e| tf!("the installer could not be opened: {}", e))?;
+    if end.success() { Ok(()) } else { Err(tf!("the installer ended with the code {}", end.code().unwrap_or(-1))) }
+}
+
+/// The same as `install`, with the installer. The programs and what they load may be open, also in other windows: they are moved before, and go back if it fails.
+fn install_with(folder: &Path, run: impl Fn(&Path, &Path) -> Result<(), String>) -> Result<(), String> {
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let mut open = vec![PathBuf::from(PROGRAM), PathBuf::from("runner.exe")];
+    for f in std::fs::read_dir(folder.join("libs")).into_iter().flatten().flatten() {
+        let name = f.file_name();
+        if !name.to_string_lossy().ends_with(".old") {
+            open.push(Path::new("libs").join(name));
+        }
+    }
+    let aside = |path: &Path| folder.join(format!("{}.{stamp}.old", path.display()));
+    let mut moved = vec![];
+    let mut done = Ok(());
+    for path in open.iter().filter(|p| folder.join(p).is_file()) {
+        if let Err(e) = std::fs::rename(folder.join(path), aside(path)) {
+            done = Err(tf!("{} could not be changed: {}", path.display(), e));
+            break;
+        }
+        moved.push(path);
+    }
+    done = done.and_then(|()| run(&folder.join(WAITING).join(SETUP), folder)).and_then(|()| {
+        if folder.join(PROGRAM).is_file() { Ok(()) } else { Err(tf!("{} is missing", PROGRAM)) }
+    });
+    if done.is_err() {
+        for path in moved {
+            // Over what the installer may have left.
+            let _ = std::fs::rename(aside(path), folder.join(path));
+        }
+        return done;
+    }
+    let _ = std::fs::remove_dir_all(folder.join(WAITING));
     Ok(())
 }
 
@@ -290,6 +367,45 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
+    /// What was installed changes with the installer, although it is open, and goes back when it fails.
+    #[test]
+    fn what_was_installed_changes_with_its_installer() {
+        let home = home("setup");
+        assert!(!is_installed(&home));
+        std::fs::write(home.join(UNINSTALLER), "MZ").unwrap();
+        std::fs::create_dir(home.join("libs")).unwrap();
+        std::fs::write(home.join("libs/agent.dll"), "old").unwrap();
+        assert!(is_installed(&home) && leave_setup(&home, b"<html>").is_err());
+        leave_setup(&home, b"MZ setup").unwrap();
+        let read = |f: &str| std::fs::read_to_string(home.join(f)).unwrap_or_default();
+        // It leaves half of it, and fails.
+        let failed = install_with(&home, |setup, folder| {
+            assert!(setup.is_file() && !folder.join(PROGRAM).exists() && !folder.join("libs/agent.dll").exists());
+            std::fs::write(folder.join(PROGRAM), "MZ half").unwrap();
+            Err("no".into())
+        });
+        assert_eq!(failed, Err("no".into()));
+        assert_eq!([PROGRAM, "runner.exe", "libs/agent.dll", "conf/runner.ini"].map(read), ["MZ old", "MZ same", "old", "mine"]);
+        // One that says that it went well without having put the program.
+        assert!(install_with(&home, |_, _| Ok(())).is_err() && read(PROGRAM) == "MZ old");
+        // It can be tried again.
+        install_with(&home, |_, folder| {
+            for f in [PROGRAM, "runner.exe", "libs/agent.dll"] {
+                std::fs::write(folder.join(f), "MZ new").unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert!([PROGRAM, "runner.exe", "libs/agent.dll"].map(read) == ["MZ new"; 3] && !home.join(WAITING).exists());
+        clean(&home);
+        let left = |part: &str| std::fs::read_dir(home.join(part)).unwrap().filter(|f| f.as_ref().unwrap().file_name().to_string_lossy().ends_with(".old")).count();
+        assert_eq!((left(""), left("libs")), (0, 0));
+        // What is not an installer cannot be opened, and nothing changes.
+        leave_setup(&home, b"MZ").unwrap();
+        assert!(install(&home).is_err() && read(PROGRAM) == "MZ new");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     #[test]
     fn only_a_version_is_installed() {
         assert!(files(&version(&[]), V).is_ok());
@@ -300,11 +416,11 @@ mod tests {
         assert!(files(&version(&[]), "0.9.1").is_err() && files(&zip(&[("O/version.txt", b"OpenGUITest 0.9.0")]), V).is_err() && files(b"<html>", V).is_err());
         assert_eq!(hash(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         let page = |digest: &str| format!(r#"{{"assets":[{{"name":"notes.txt","size":1,"digest":"sha256:{0}"}},{{"name":"OpenGUITest-0.9.0-windows-x64.zip","size":7,"digest":{digest}}}]}}"#, "0".repeat(64));
-        assert_eq!(told(page(&format!("\"sha256:{}\"", "aB".repeat(32))).as_bytes(), V), Some((7, "ab".repeat(32))));
+        assert_eq!(told(page(&format!("\"sha256:{}\"", "aB".repeat(32))).as_bytes(), &zip_of(V)), Some((7, "ab".repeat(32))));
         for bad in ["null", "\"\"", "\"md5:ab\"", "\"sha256:ab\""] {
-            assert_eq!(told(page(bad).as_bytes(), V), None, "{bad}");
+            assert_eq!(told(page(bad).as_bytes(), &zip_of(V)), None, "{bad}");
         }
-        assert_eq!(told(page(&format!("\"sha256:{}\"", "a".repeat(64))).as_bytes(), "0.9.1"), None);
+        assert_eq!(told(page(&format!("\"sha256:{}\"", "a".repeat(64))).as_bytes(), &zip_of("0.9.1")), None);
     }
 
     #[test]
@@ -349,6 +465,22 @@ mod tests {
         begin_once(&home, std::time::Duration::from_secs(20));
         std::fs::rename(home.join(PROGRAM), home.join("moved.exe")).unwrap();
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// With a real installer, over a folder where it was already installed: `OPENGUITEST_SETUP` and `OPENGUITEST_INSTALLED`.
+    #[test]
+    #[ignore = "needs an installer and what it installed"]
+    fn an_installer_changes_what_is_open() {
+        let of = |name: &str| PathBuf::from(std::env::var_os(name).expect(name));
+        let home = of("OPENGUITEST_INSTALLED");
+        assert!(is_installed(&home));
+        leave_setup(&home, &std::fs::read(of("OPENGUITEST_SETUP")).unwrap()).unwrap();
+        let open = std::fs::OpenOptions::new().read(true).open(home.join("libs/agent.dll")).unwrap();
+        let begun = std::time::Instant::now();
+        install(&home).unwrap();
+        println!("{:?}", begun.elapsed());
+        drop(open);
+        assert!(home.join(PROGRAM).is_file() && home.join("libs/agent.dll").is_file() && !home.join(WAITING).exists());
     }
 
     /// The last one of develop, in a folder of its own.
