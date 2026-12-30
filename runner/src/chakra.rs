@@ -94,6 +94,7 @@ thread_local! {
 /// `$wait`: what a routine ends with, that with `async` is only known when the promises have run.
 const BEFORE: &str = "\
 Error.stackTraceLimit = 100;
+function $stack() { try { throw new Error(); } catch (e) { return e.stack; } }
 function $scope(all, find) {
   return new Proxy({}, {
     get: (_, n) => all.includes(n) ? find()(n) : undefined,
@@ -222,6 +223,20 @@ pub fn place_of(line: &str) -> Option<(String, u32)> {
     let mut parts = line.trim_end_matches(')').rsplitn(3, ':');
     let line = parts.nth(1)?.parse::<u32>().ok()?;
     Some((parts.next()?.rsplit(['(', ' ']).next()?.to_string(), line))
+}
+
+/// The functions in progress, from the last one: their unit, their line and their name, or nothing when they have none.
+pub fn stack(rt: &Runtime) -> Vec<(String, u32, String)> {
+    let Some(js) = rt.chakra.get().filter(|js| js.calls.get() > 0) else { return vec![] };
+    let _current = js.enter();
+    let said = js.run("$stack", "").and_then(|f| js.call(f, &[])).and_then(|v| js.said(v)).unwrap_or_default();
+    said.lines().filter_map(|l| {
+        let (unit, line) = place_of(l)?;
+        rt.project.units.contains_key(&unit.to_lowercase()).then_some(())?;
+        // `at Box.prototype.Do (…)`, `at Anonymous function (…)`
+        let name = l.trim().strip_prefix("at ").and_then(|l| l.split_once(" (")).map_or("", |l| l.0);
+        Some((unit, line, if name.contains(' ') { String::new() } else { name.rsplit('.').next().unwrap_or("").into() }))
+    }).collect()
 }
 
 fn inside(rt: &Runtime, run: impl FnOnce(&Chakra) -> Js<Ref>) -> Res<Value> {

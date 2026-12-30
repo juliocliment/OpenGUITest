@@ -313,7 +313,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn find_object(rt: &Runtime, parent: &Rc<dyn Object>, wanted: &[(String, String)]) -> Res<Rc<dyn Object>>`: What the step "Find Object" looks for, waiting for it as for any other object.
 - `fn process_missing(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool>`: Whether an object is a process that does not come, after waiting for it as for any other object.
 - `struct Process`: A process of this session: the first one with that name or, when it was looked for, that very one.
-- `const OF_PROCESS: [&str; 32]`: What a process can do here.
+- `const OF_PROCESS: [&str; 33]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
 - `fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn release_held()`: What a test has left pressed of the real keyboard and mouse.
@@ -375,6 +375,7 @@ TestComplete. All the units of a project are in the same engine, so what one giv
 - `fn variable(rt: &Runtime, unit: &str, name: &str, value: Option<&Value>) -> Res<Value>`: A variable of a unit, or another value for it.
 - `fn syntax(text: &str) -> Option<(u32, String)>`: What a script has that this engine does not understand, with its line. Nothing of it runs.
 - `fn place_of(line: &str) -> Option<(String, u32)>`: `at name (Unit:3:5)`, a line of the stack of an error: the unit and its line.
+- `fn stack(rt: &Runtime) -> Vec<(String, u32, String)>`: The functions in progress, from the last one: their unit, their line and their name, or nothing when they have none.
 - `fn for_script(rt: &Runtime, v: &Value) -> Option<VARIANT>`: A list or an object for the script that is running, that would not understand one of Windows.
 
 ## check.rs
@@ -940,6 +941,12 @@ follows what is in a file apart, and for the same reason nothing has a style of 
 - `fn without_summary(page: String) -> String`: Only the tree and the logs, as with `/NoSummary`.
 - `fn html(results: &[TestResult], skipped: &[(String, String)], title: &str, about: &str) -> String`: The page of a run. `about` is how it was run.
 
+## parts.rs
+
+The files that go with the runner: what it loads in the programs and what loads the libraries of the scripts. They are in `libs`, or next to it as Cargo leaves them.
+
+- `fn find(name: &str) -> Result<PathBuf, String>`: One of them, that is said when it is missing.
+
 ## pdf.rs
 
 What the scripts ask for of a PDF: `PDF.ConvertToText`, and the classes of PDFBox that reach through `JavaClasses`. It is read in `openguitest_formats::pdf`.
@@ -1083,6 +1090,7 @@ its standard input and output.
 
 - `struct Python`
 - `fn registry(root: HKEY, path: &str, name: &str) -> Option<String>`: A text of the registry.
+- `fn stack() -> Vec<(String, u32, String)>`: From the last one: their unit, their line and their name, or nothing when they have none.
 - `fn call(rt: &Runtime, routine: &Routine, args: &[Value]) -> Res<Value>`: Runs a routine of a unit.
 - `fn answers(rt: &Runtime, unit: &str) -> Res<Value>`: The functions of a unit that answer steps: their kinds and their texts, after those of the units before it.
 - `fn answer(rt: &Runtime, number: usize, args: &[Value]) -> Res<Value>`
@@ -1137,6 +1145,7 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 
 - `enum Level`
 - `struct Entry`
+- `struct Called`: A routine or a keyword test in progress.
 - `struct Look`: `LogAttributes` and the priority of a message: how it is seen, as a script says.
 - `enum Link`: What an entry points to.
 - `struct Mark`: A control and the place where it is clicked.
@@ -1375,6 +1384,13 @@ The cells of the Excel files, that `openguitest_formats` reads, with the values 
 **In the file**
 
 - `fn read(path: &Path) -> Result<Vec<Sheet>, String>`
+
+## stack.rs
+
+Who called whom when a message is written: the routines, with what they were given, and the keyword tests, as TestComplete says them. The scripts of JavaScript and of Python
+say theirs without what they were given, also as there. Those of JScript say nothing in TestComplete either; of VBScript it is not known here.
+
+- `fn of(rt: &Runtime, event: &str) -> (Vec<Called>, bool)`: Where a message that is told with an event comes from, the last one first, and whether it says it: `Log.CallStackSettings`.
 
 ## status.rs
 

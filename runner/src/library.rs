@@ -84,14 +84,7 @@ fn start(narrow: bool) -> Result<Open, String> {
     }
     let own = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut order = if narrow {
-        let file = own.with_file_name("library32.exe");
-        // Cargo leaves the tests some folders below.
-        #[cfg(test)]
-        let file = own.ancestors().map(|f| f.join("library32.exe")).find(|f| f.is_file()).unwrap_or(file);
-        if !file.is_file() {
-            return Err(format!("{} is missing: it goes next to the runner, for the libraries of 32 bits", file.display()));
-        }
-        Command::new(file)
+        Command::new(crate::parts::find("library32.exe")?)
     } else {
         let mut c = Command::new(&own);
         // The program of the tests does it with one of them.

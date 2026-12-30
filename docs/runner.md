@@ -4,7 +4,7 @@ OpenGUITest Runner (`runner.exe`) runs TestComplete suites as they are, without 
 
 ## Usage
 
-`runner.exe` does everything, with `agent.dll` next to it: the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
+`runner.exe` does everything, with what it needs in `libs`: `agent.dll`, the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
 from the defaults. The file is not needed.
 
 ```powershell
@@ -287,7 +287,7 @@ With the application open:
 
 ## Applications with JavaFX
 
-Nothing has to be prepared, nor changed in how the application is opened: the first time that a test needs one of its controls, `agent.jar`, that is next to the runner, gets in it. From then on they are seen as TestComplete sees them.
+Nothing has to be prepared, nor changed in how the application is opened: the first time that a test needs one of its controls, `agent.jar`, that is in `libs`, gets in it. From then on they are seen as TestComplete sees them.
 
 - **In the name mapping:** `JavaFXObjectName` (the `id` of the control), `JavaFXObjectText`, `JavaFXObjectIndex`, `JavaFullClassName` and `JavaClassName`. The containers and the drawings are not in it, as in TestComplete: what they have inside is directly in the control or the scene that contains them.
 - **In scripts:** `Sys.Process('java').JavaFXObject('Stage', 'Title').JavaFXObject('Scene', '').JavaFXObject('id')`, or by class, text and position: `JavaFXObject('Button', 'Save', 2)`; `WaitJavaFXObject`, `FindChild`, `Child`, `ChildCount` and `Parent`. When several programs are called alike, as all those that are opened with `java.exe`, the one with windows of JavaFX is used.

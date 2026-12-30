@@ -2039,6 +2039,10 @@ fn a_step_on_a_process_does_only_what_it_says() {
     assert!(act_process(&rt, name, 1, "Exists", &[]).unwrap().same(&Value::Bool(true)));
     assert!(matches!(act_process(&rt, name, 1, "MemUsage", &[]).unwrap(), Value::Int(n) if n > 0) && matches!(act_process(&rt, name, 2, "Index", &[]).unwrap(), Value::Int(2)));
     assert!(why(act_process(&rt, name, 1, "SuspendAll", &[])).contains("nothing was done"));
+    let dump = std::env::temp_dir().join(format!("openguitest-step-{}.dmp", std::process::id()));
+    act_process(&rt, name, 1, "SaveDumpToFile", &[Value::str(dump.display().to_string()), Value::Bool(false)]).unwrap();
+    assert_eq!(std::fs::read_to_string(&dump).unwrap(), "11 false");
+    std::fs::remove_file(&dump).unwrap();
     assert!(why(act_process(&rt, name, 3, "Terminate", &[])).contains("there are not 3"));
     assert_eq!(there(), [11, 12, 13]);
     act_process(&rt, name, 2, "Terminate", &[]).unwrap();
@@ -2979,4 +2983,45 @@ fn files_are_packed() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(ok("function f; var a; begin a := Log.CreatePictureConfiguration('png'); a.CompressionLevel := 9; result := VarToStr(a.CompressionLevel) + VarToStr(a.Interlaced) + VarToStr(BuiltIn.GetOrd('A')); end;"), "9false65");
     assert_eq!(error("function f; var a; begin a := Log.CreatePictureConfiguration('png'); a.CompressionLevel := 10; end;").split(" [").next().unwrap(), "Invalid compression level value for PNG pictures: 10");
+}
+
+/// Who called whom, in an error and, when the script says it, in the rest: the routines with what they were given, the lines from 0 and the steps of a test in their order.
+/// As TestComplete wrote it.
+#[test]
+fn messages_say_who_called_them() {
+    use crate::project::{Arg, KeywordTest, Kind, Named, Op};
+    let code = "procedure Third(t);\nbegin\n  Log.Error('error');\n  Log.Message('message');\nend;\n\nprocedure First(a);\nbegin\n  Third('it''s \"x\"');\n  Third(2.5);\n  Third(true);\n  Third(aqDateTime.SetDateTimeElements(2030, 4, 5, 6, 7, 8));\n  Log.CallStackSettings.EnableStackOnMessage := true;\n  Log.CallStackSettings.EnableStackOnError := false;\n  Third('two');\nend;\n";
+    let mut rt = runtime(&[("Helpers", code)]);
+    rt.project.unit_keys.insert("{1}".into(), "Helpers".into());
+    let of = |rt: &Runtime| {
+        let all = rt.log.results.borrow();
+        all.last().unwrap().entries.iter().map(|e| (e.stacked, e.from.iter().map(|c| format!("{} {}", c.line, c.text)).collect::<Vec<_>>().join(" < "))).collect::<Vec<_>>()
+    };
+    rt.log.start("P", "one");
+    rt.call(&rt.find_routine(Some("helpers"), "First").unwrap(), vec![Value::Int(7)]).unwrap();
+    let said = of(&rt);
+    assert_eq!(said.len(), 10);
+    assert_eq!(said[0], (true, "2 Third('it's \"x\"') < 8 First(7)".into()));
+    assert_eq!(said[1], (false, "3 Third('it's \"x\"') < 8 First(7)".into()));
+    assert!(said[2].1.starts_with("2 Third(") && said[4].1.starts_with("2 Third(True)") && said[6].1.contains("2030") && !said[8].0, "{said:?}");
+    assert_eq!(said[9], (true, "3 Third('two') < 14 First(7)".into()));
+    // What a test changes does not reach the next one.
+    crate::host::forget_stacks(&rt);
+    // From a keyword test: its step, counting those that are inside of the ones before.
+    let op = |kind: Kind, children: Vec<Op>| Op { kind, wait: None, children };
+    let call = || op(Kind::Script { unit: "Helpers".into(), routine: "Third".into(), args: vec![Named { name: "t".into(), arg: Arg::Value(Value::Int(1)) }] }, vec![]);
+    let nothing = || op(Kind::Comment, vec![]);
+    let test = KeywordTest { name: "Alpha".into(), tags: vec![], params: vec![], variables: vec![], ops: vec![nothing(), op(Kind::Group("G".into()), vec![nothing(), call()]), call()] };
+    rt.project.keywords.insert("alpha".into(), std::rc::Rc::new(test));
+    rt.project.keyword_keys.insert("{2}".into(), "Alpha".into());
+    rt.log.start("P", "two");
+    crate::keyword::run(&rt, "Alpha", vec![]).unwrap();
+    let said: Vec<_> = of(&rt).into_iter().filter(|s| !s.1.is_empty() && s.0).collect();
+    assert_eq!(said, [(true, "2 Third(1) < 3 Alpha()".into()), (true, "2 Third(1) < 4 Alpha()".into())]);
+    // JavaScript says only the names, and those without one.
+    let script = "function Third(t) {\n  Log.Error(t);\n}\nclass Box {\n  Do(n) { Third(n); }\n}\nfunction First() {\n  let f = (x) => { Third(x); };\n  f(1);\n  new Box().Do(2);\n  [3].forEach(function (n) { Third(n); });\n}\n";
+    let rt = runtime_of(&[("U.js", script)]);
+    rt.log.start("P", "three");
+    rt.call(&rt.find_routine(Some("u"), "First").unwrap(), vec![]).unwrap();
+    assert_eq!(of(&rt).into_iter().map(|s| s.1).collect::<Vec<_>>(), ["1 Third < 7 f < 8 First", "1 Third < 4 Do < 9 First", "1 Third < 10  < 10 First"]);
 }

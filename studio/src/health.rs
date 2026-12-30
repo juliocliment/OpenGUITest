@@ -173,7 +173,7 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
             _ => {}
         },
         // With a state, those of WinForms do not know it there.
-        Kind::Action { method, property: false } if method.eq_ignore_ascii_case("ClickButton") && step.fields[step.arguments.clone()].iter().any(|a| a.format != Format::Empty) => {
+        Kind::Action { method, property: false, .. } if method.eq_ignore_ascii_case("ClickButton") && step.fields[step.arguments.clone()].iter().any(|a| a.format != Format::Empty) => {
             let object = step.field("Object").map(|f| f.value.trim()).unwrap_or_default();
             let of = catalog.and_then(|c| c.map.objects.iter().find(|o| o.alias.eq_ignore_ascii_case(object)));
             if of.is_some_and(|o| o.criteria.iter().any(|c| c.0 == "WinFormsControlName")) {
@@ -193,7 +193,7 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
                     out.push((Level::Error, tf!("The test does not have the variable {}", name)));
                 }
             }
-            Format::Text if matches!(&step.kind, Kind::Action { method, property: false } if method.eq_ignore_ascii_case("Keys")) => {
+            Format::Text if matches!(&step.kind, Kind::Action { method, property: false, .. } if method.eq_ignore_ascii_case("Keys")) => {
                 out.extend(crate::keys::typed(&f.value).1.into_iter().map(|w| (Level::Warning, w)));
             }
             Format::Code | Format::Snippet => {

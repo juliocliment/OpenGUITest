@@ -84,4 +84,4 @@ Issues and pull requests are welcome: [how to do it](CONTRIBUTING.md). Please, n
 
 ## License
 
-[GNU General Public License, version 3](LICENSE.txt). The libraries that go inside the programs have their own licenses, that come in the zip, in `THIRD-PARTY.txt`.
+[GNU General Public License, version 3](LICENSE.txt). The libraries that go inside the programs have their own licenses, that come in the zip, in `docs\THIRD-PARTY.txt`.

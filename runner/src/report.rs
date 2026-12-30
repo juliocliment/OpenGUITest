@@ -43,6 +43,21 @@ pub struct Entry {
     pub look: Look,
     /// It is only a picture: `Log.Picture`.
     pub drawn: bool,
+    /// Who called whom, the last one first, and whether the message says it: otherwise only where it was written is known.
+    pub from: Vec<Called>,
+    pub stacked: bool,
+}
+
+/// A routine or a keyword test in progress.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Called {
+    /// Its key in the project, and its name.
+    pub key: String,
+    pub unit: String,
+    /// As TestComplete counts them: from 0, the lines and also the steps of a test.
+    pub line: u32,
+    /// `Name('one',2)`
+    pub text: String,
 }
 
 /// `LogAttributes` and the priority of a message: how it is seen, as a script says.
@@ -216,6 +231,8 @@ pub struct Log {
     failed: RefCell<Option<Vec<(String, Vec<usize>)>>>,
     /// How TestComplete says what is going to be written next.
     said: RefCell<Option<String>>,
+    /// Where the next message comes from, and whether it says it.
+    pub from: RefCell<Option<(Vec<Called>, bool)>>,
     new: RefCell<Option<(String, Vec<u8>)>>,
     /// A test ends at its first error.
     pub stops: Cell<bool>,
@@ -250,7 +267,7 @@ pub struct Log {
 
 impl Log {
     pub fn new(quiet: bool) -> Log {
-        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), new: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
+        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), from: Default::default(), new: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
     }
 
     /// Changes the texts of the indicator, that the status window shows.
@@ -377,6 +394,7 @@ impl Log {
     fn write(&self, level: Level, text: String, detail: String, mark: Option<Mark>, seen: bool) -> Option<usize> {
         let said = self.said.take();
         let new = self.new.take().filter(|_| level == Level::Error);
+        let (from, stacked) = self.from.take().unwrap_or_default();
         let (look, folder) = self.dress.take().unwrap_or_default();
         if !self.enabled.get() {
             return None;
@@ -392,7 +410,7 @@ impl Log {
             }
         }
         let (at, depth) = self.results.borrow().last().map_or((0, 0), |r| self.place(r, folder));
-        let entry = Entry { level, text, said, detail, look, depth, id: 0, drawn: false, at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, new, link: None,
+        let entry = Entry { level, text, said, detail, look, depth, id: 0, drawn: false, from, stacked, at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, new, link: None,
             steps: if level == Level::Error { self.failed.take().unwrap_or_else(|| self.steps.borrow().clone()) } else { vec![] } };
         if level == Level::Event && let Some((most, kept)) = &mut *self.locked.borrow_mut() {
             if *most > 0 {

@@ -1256,7 +1256,7 @@ impl Object for Done {
     }
 }
 
-/// `Log.CallStackSettings`: which messages keep who called whom. The logs of here do not have it, so it is only remembered, until the test ends.
+/// `Log.CallStackSettings`: which messages keep who called whom. What a test changes is only for it.
 struct CallStack;
 
 const STACKS: [&str; 8] = ["enablestackoncheckpoint", "enablestackonerror", "enablestackonevent", "enablestackonfile", "enablestackonimage", "enablestackonlink", "enablestackonmessage", "enablestackonwarning"];

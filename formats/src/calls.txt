@@ -1,0 +1,346 @@
+*	Find	PropNames,PropValues,Depth,RefreshTree
+*	FindAll	PropNames,PropValues,Depth,RefreshTree
+*	FindAllChildren	PropNames,PropValues,Depth,RefreshTree
+*	FindChild	PropNames,PropValues,Depth,RefreshTree
+*	Refresh	
+*	WaitProperty	PropertyName,PropertyValue,WaitTime
+ADO	CreateADOCommand	
+ADO	CreateADOConnection	
+ADO	CreateADODataSet	
+ADO	CreateADOQuery	
+ADO	CreateADOStoredProc	
+ADO	CreateADOTable	
+ADO	CreateCommand	
+ADO	CreateConnection	
+ADO	CreateRecordset	
+aqConvert	CurrencyToFormatStr	C,iNumDigits,iLncLead,iUseParens,iGroup
+aqConvert	CurrencyToStr	C
+aqConvert	DateTimeToFormatStr	D,FormatStr
+aqConvert	DateTimeToStr	D
+aqConvert	FloatToStr	F
+aqConvert	IntToStr	I
+aqConvert	StrToCurrency	S
+aqConvert	StrToDate	S
+aqConvert	StrToDateTime	S
+aqConvert	StrToFloat	S
+aqConvert	StrToInt	S
+aqConvert	StrToInt64	S
+aqConvert	StrToTime	S
+aqConvert	TimeIntervalToStr	Interval
+aqConvert	VarToBool	V
+aqConvert	VarToFloat	V
+aqConvert	VarToInt	V
+aqConvert	VarToStr	V
+aqDateTime	AddDays	InputDate,Days
+aqDateTime	AddHours	InputDate,Hours
+aqDateTime	AddMinutes	InputDate,Minutes
+aqDateTime	AddMonths	InputDate,Months
+aqDateTime	AddSeconds	InputDate,Seconds
+aqDateTime	AddTime	InputDate,Days,Hours,Minutes,Seconds
+aqDateTime	Compare	Date1,Date2
+aqDateTime	GetDay	InputDate
+aqDateTime	GetDayOfWeek	InputDate
+aqDateTime	GetDayOfYear	InputDate
+aqDateTime	GetHours	InputDate
+aqDateTime	GetMinutes	InputDate
+aqDateTime	GetMonth	InputDate
+aqDateTime	GetSeconds	InputDate
+aqDateTime	GetYear	InputDate
+aqDateTime	IsLeapYear	Year
+aqDateTime	Now	
+aqDateTime	SetDateElements	Year,Month,Day
+aqDateTime	SetDateTimeElements	Year,Month,Day,Hour,Min,Sec
+aqDateTime	SetTimeElements	Hour,Min,Sec
+aqDateTime	Time	
+aqDateTime	TimeInterval	InputTime1,InputTime2
+aqDateTime	Today	
+aqEnvironment	GetEnvironmentVariable	VarName,Is64bitProcess
+aqEnvironment	GetLocaleInfo	Locale,Type
+aqEnvironment	GetWinAdditionalInfo	
+aqEnvironment	GetWinMajorVersion	
+aqEnvironment	GetWinMinorVersion	
+aqEnvironment	GetWinPlatform	
+aqEnvironment	GetWinVersionBuild	
+aqEnvironment	IsPluginInstalled	PluginName
+aqEnvironment	IsScriptExtensionInstalled	PluginName,PluginAuthor,PluginVersion
+aqEnvironment	LanguageForNonUnicodePrograms	=
+aqFile	Compare	PathToFile1,PathToFile2
+aqFile	Copy	PathToExistingFile,PathToNewFile,RenameOnCollision
+aqFile	Create	PathToFile
+aqFile	Delete	PathToFile
+aqFile	Exists	Path
+aqFile	GetCreationTime	PathToFile
+aqFile	GetFileAttributes	PathToFile
+aqFile	GetLastAccessTime	PathToFile
+aqFile	GetLastWriteTime	PathToFile
+aqFile	GetSize	PathToFile
+aqFile	Move	PathToExistingFile,PathToNewFile,RenameOnCollision
+aqFile	OpenBinaryFile	FileName,FileAccess,OverwriteOrCreate
+aqFile	OpenTextFile	FileName,FileAccess,Encoding,OverwriteOrCreate
+aqFile	ReadWholeTextFile	FileName,Encoding
+aqFile	Rename	OldPath,NewPath,RenameOnCollision
+aqFile	SetCreationTime	Path,Time
+aqFile	SetFileAttributes	Path,fAttr
+aqFile	SetLastAccessTime	Path,Time
+aqFile	SetLastWriteTime	Path,Time
+aqFile	WriteToTextFile	FileName,Content,Encoding,OverwriteOrCreate
+aqFileSystem	ChangeAttributes	Path,Attribute,Action
+aqFileSystem	CheckAttributes	Path,Attribute
+aqFileSystem	CopyFile	PathToExistingFile,PathToNewFile,RenameOnCollision
+aqFileSystem	CopyFolder	Source,Destination,RenameOnCollision
+aqFileSystem	CreateFolder	Path
+aqFileSystem	CreateTempFileName	Extension,Path
+aqFileSystem	DeleteFile	PathToFile
+aqFileSystem	DeleteFolder	Path,RemoveNonEmpty
+aqFileSystem	DisconnectNetworkDrive	Name,Force,Remember
+aqFileSystem	Drives	=
+aqFileSystem	ExcludeTrailingBackSlash	PathToFolder
+aqFileSystem	Exists	Path
+aqFileSystem	ExpandFileName	InPath
+aqFileSystem	ExpandUNCFileName	InPath
+aqFileSystem	FindFiles	Path,SearchPattern,SearchInSubDirs
+aqFileSystem	FindFolders	Path,SearchPattern,SearchInSubDirs
+aqFileSystem	GetCurrentFolder	
+aqFileSystem	GetDriveInfo	Drive
+aqFileSystem	GetFileDrive	PathToFile
+aqFileSystem	GetFileExtension	PathToFile
+aqFileSystem	GetFileFolder	PathToFile
+aqFileSystem	GetFileInfo	Path
+aqFileSystem	GetFileName	PathToFile
+aqFileSystem	GetFileNameWithoutExtension	PathToFile
+aqFileSystem	GetFolderInfo	Path
+aqFileSystem	GetRelativePath	CurrentFolder,AbsoluteFileName
+aqFileSystem	GetShortPathName	longPath
+aqFileSystem	IncludeTrailingBackSlash	PathToFolder
+aqFileSystem	MapNetworkDrive	LocalName,Path,User,Password,Remember
+aqFileSystem	MoveFile	PathToExistingFile,PathToNewFile,RenameOnCollision
+aqFileSystem	MoveFolder	Source,Destination,RenameOnCollision
+aqFileSystem	RenameFile	OldPath,NewPath,RenameOnCollision
+aqFileSystem	RenameFolder	OldPath,NewPath
+aqFileSystem	SetCurrentFolder	DirStr
+aqHttp	CreateGetRequest	URL,User,Password
+aqHttp	CreatePostRequest	URL,User,Password
+aqHttp	CreateRequest	Method,URL,User,Password
+aqObject	CallMethod	IObject,MethodName
+aqObject	CheckProperty	Object,Property,Condition,Value,CaseSensitive
+aqObject	CompareProperty	Property,Condition,Value,CaseSensitive,MessageType
+aqObject	EmptyObject	=
+aqObject	EmptyVariant	=
+aqObject	GetEvents	SourceObject,ShowHidden
+aqObject	GetFields	SourceObject,ShowHidden
+aqObject	GetMethods	SourceObject,ShowHidden
+aqObject	GetProperties	SourceObject,ShowHidden
+aqObject	GetPropertyValue	IObject,PropertyName
+aqObject	GetVarType	VarParam
+aqObject	IsSupported	IObject,MemberName
+aqObject	RaiseEvent	IObject,eventName
+aqObject	SaveObjectSnapshotToFile	AObject,FileName,SaveRecursive,SaveAllProperties,AdditionalProperties,SaveFields,SaveMethods,Depth
+aqObject	SetPropertyValue	IObject,PropertyName,Value
+aqPerformance	Check	MaxExecTime,OperationName,CounterName
+aqPerformance	Start	CounterName,WarnIfExists
+aqPerformance	Value	=
+aqString	AddListItem	List,NewItem,Index
+aqString	ChangeListItem	List,NewItem,Index
+aqString	Compare	String1,String2,CaseSensitive
+aqString	Concat	String1,String2
+aqString	DeleteListItem	List,Index
+aqString	Find	InputString,SubString,StartPosition,CaseSensitive
+aqString	FindLast	InputString,SubString,CaseSensitive
+aqString	Format	Format
+aqString	GetChar	InputString,Position
+aqString	GetLength	SourceString
+aqString	GetListItem	List,Index
+aqString	GetListLength	List
+aqString	Insert	InputString,InsertString,InsertPosition
+aqString	ListSeparator	=
+aqString	Quote	InputString
+aqString	QuoteSymbol	=
+aqString	Remove	InputString,StartPosition,Length
+aqString	Replace	InputString,StringToReplace,SubsString,CaseSensitive
+aqString	StrMatches	ExprStr,Str
+aqString	SubString	InputString,StartPosition,Length
+aqString	ToLower	InputString
+aqString	ToUpper	InputString
+aqString	Trim	InputString,Space
+aqString	Unquote	InputString
+aqTestCase	Begin	TestName,ExternalTestCase
+aqTestCase	CurrentTestCase	=
+aqTestCase	End	
+aqUtils	Beep	Freq,Duration
+aqUtils	Delay	ms,Str
+aqUtils	GetCOMServerPath	Server,Is64bit
+aqUtils	IsValidIdent	Ident
+aqUtils	SysErrorMessage	ErrorCode
+aqUtils	Win32Check	ExitCode
+DDT	ADODriver	connectionString,tableName
+DDT	CloseDriver	Name
+DDT	CSVDriver	FileName
+DDT	CurrentDriver	=
+DDT	DriverByName	=
+DDT	ExcelDriver	ExcelFile,Sheet,UseACEDriver
+DLL	DefineDLL	NickName
+DLL	DefineEnvironment	IsX86
+DLL	DefineEnvironmentByDLL	DLLPath
+DLL	DefineType	Name
+DLL	DefineTypeWithAlignment	Name,Alignment
+DLL	Load	DLLPath,NickName
+DLL	New	TypeName,Count
+DLL	Options	=
+Files	Add	FileName,Name,ACopyFile
+Files	CalculateHashValue	File1,File2
+Files	Compare	File1,File2,HashValue,ReportDifference,MessageType
+Files	Contains	Name
+Files	ContainsFile	FileName
+Files	Count	
+Files	CreateEmpty	FileName,Name
+Files	FileNameByIndex	Index
+Files	FileNameByName	Name
+Files	FileNamesList	Separator
+Files	Items	FileName
+Files	LastError	
+Files	NameByFileName	FileName
+Files	NameByIndex	Index
+Files	NamesList	Separator
+Files	Remove	Name,RemoveFromDisk
+HISUtils	RegExpr	=
+HISUtils	StopWatch	=
+Indicator	Clear	
+Indicator	Hide	
+Indicator	PopText	
+Indicator	PushText	Value
+Indicator	Show	
+Indicator	Text	=
+Log	AppendFolder	MessageText,Details,Priority,Attrib,OwnerFolderId
+Log	Checkpoint	MessageText,Details,Priority,Attrib,Picture,FolderId
+Log	CheckpointCount	=
+Log	CreateFolder	MessageText,Details,Priority,Attrib,OwnerFolderId
+Log	CreateIssueFromCurrentLog	
+Log	CreateNewAttributes	
+Log	CustomMessage	MessageType,MessageText,Details,Priority,Attrib,Picture,FolderId
+Log	CustomMessageCount	=
+Log	Enabled	=
+Log	ErrCount	=
+Log	Error	MessageText,Details,Priority,Attrib,Picture,FolderId
+Log	Event	MessageText,Details,Priority,Attrib,Picture,FolderId
+Log	EvnCount	=
+Log	File	FileName,MessageText,Details,Priority,Attrib,FolderId
+Log	FileCount	=
+Log	FolderCheckpointCount	=
+Log	FolderCount	
+Log	FolderErrCount	=
+Log	FolderEvnCount	=
+Log	FolderFileAndLinkCount	=
+Log	FolderImgCount	=
+Log	FolderMsgCount	=
+Log	FolderWrnCount	=
+Log	ImgCount	=
+Log	Link	Link,MessageText,Details,Priority,Attrib,FolderId,LinkMask
+Log	LinkCount	=
+Log	LockEvents	Count
+Log	Message	MessageText,Details,Priority,Attrib,Picture,FolderId
+Log	MsgCount	=
+Log	Path	=
+Log	Picture	Picture,MessageText,Details,Priority,Attrib,FolderId
+Log	PopLogFolder	
+Log	PushLogFolder	FolderId
+Log	SaveResultsAs	FileName,LogFormat,ExportVisualizerImages,LogScope
+Log	SaveToDisk	
+Log	UnlockEvents	
+Log	Warning	MessageText,Details,Priority,Attrib,Picture,FolderId
+Log	WrnCount	=
+PDF	ConvertToText	PathToPDF
+PDF	GetTextContent	PathToPDF
+Project	ConfigPath	=
+Project	FileName	=
+Project	Path	=
+ProjectSuite	ConfigPath	=
+ProjectSuite	FileName	=
+ProjectSuite	Path	=
+Runner	CallMethod	ComplexName
+Runner	CallObjectMethodAsync	Obj,MethodName
+Runner	Halt	ErrorString
+Runner	Pause	
+Runner	SetObjectPropertyAsync	Obj,PropertyName
+Runner	Start	
+Runner	Stop	CurrentTestOnly
+slPacker	GetFileListFromFolder	FolderName
+slPacker	Pack	FileList,ArchiveRootPath,ArchivePath
+slPacker	PackCurrentTest	ArchivePath
+Storages	Binary	FileName
+Storages	INI	FileName
+Storages	Registry	Key,RootKey,RegistryType,ReadOnly
+Storages	XML	FileName
+Sys	Browser	BrowserName,BrowserIndex
+Sys	Child	Index
+Sys	ChildCount	=
+Sys	CPU	=
+Sys	CPUCount	=
+Sys	CPUUsage	=
+Sys	DomainName	=
+Sys	Exists	=
+Sys	Find	PropNames,PropValues,Depth,RefreshTree
+Sys	FindAll	PropNames,PropValues,Depth,RefreshTree
+Sys	FindAllChildren	PropNames,PropValues,Depth,RefreshTree
+Sys	FindChild	PropNames,PropValues,Depth,RefreshTree
+Sys	FindChildEx	PropNames,PropValues,Depth,RefreshTree,Timeout
+Sys	FindEx	PropNames,PropValues,Depth,RefreshTree,Timeout
+Sys	FindId	Id,RefreshTree
+Sys	FullName	=
+Sys	HighlightObject	Object,HighlightCount,Color
+Sys	HostName	=
+Sys	Id	=
+Sys	Keys	Keys
+Sys	MemUsage	=
+Sys	Name	=
+Sys	Process	ProcessName,GroupIndex
+Sys	Refresh	
+Sys	UserName	=
+Sys	WaitBrowser	BrowserName,Timeout,BrowserIndex
+Sys	WaitChild	ChildName,WaitTime
+Sys	WaitProcess	ProcessName,WaitTime,GroupIndex
+Sys	WaitProperty	PropertyName,PropertyValue,WaitTime
+Sys	WindowFromHandle	Handle
+Sys.Process	Close	WaitTimeout
+Sys.Process	Find	PropNames,PropValues,Depth,RefreshTree
+Sys.Process	FindAll	PropNames,PropValues,Depth,RefreshTree
+Sys.Process	FindAllChildren	PropNames,PropValues,Depth,RefreshTree
+Sys.Process	FindChild	PropNames,PropValues,Depth,RefreshTree
+Sys.Process	Refresh	
+Sys.Process	SaveDumpToFile	FileName,FullMemory
+Sys.Process	Terminate	
+Sys.Process	WaitChild	ChildName,WaitTime
+Sys.Process	WaitProperty	PropertyName,PropertyValue,WaitTime
+TestedApps	Add	FullName,Parameters,Count,Launch,WorkDir
+TestedApps	Clear	
+TestedApps	CloseAll	
+TestedApps	Count	=
+TestedApps	Delete	Index
+TestedApps	Find	FullName
+TestedApps	RunAll	
+TestedApps	TerminateAll	
+Utils	CreateStubObject	
+Utils	Enumerator	Collection
+Utils	Picture	=
+Utils	Point	=
+Utils	Rect	=
+Utils	Size	=
+Utils	Timers	=
+WMI	ComputerName	=
+WMI	ConnectToComputer	Computer,User,Password
+WMI	CreateProcess	CommandLine
+WMI	GetEnvironmentVariable	Name
+WMI	GetServiceState	ServiceName
+WMI	MaxEventCount	=
+WMI	PostDrivesInfo	
+WMI	PostEnvironmentVariableInfo	
+WMI	PostEventsInfo	
+WMI	PostInstalledAppsInfo	
+WMI	PostProcessorInfo	
+WMI	ProcessExists	ProcessName
+WMI	Service	=
+WMI	WaitForComputer	Computer,User,Password,Timeout
+WMI	WaitForProcessExit	ProcessName,Timeout
+WMI	WaitForServiceState	ServiceName,State,Timeout
+XML	Contains	Name
+XML	CreateCheckpointOptions	
+XML	CreateXML	Name,Document,Options

@@ -57,7 +57,9 @@ jobs:
       - name: Zip
         id: zip
         run: |
-          $version = (Get-Content dist\version.txt).Split(' ')[-1]
+          $version = (Get-Content dist\docs\version.txt).Split(' ')[-1]
+          # The versions up to 0.3.0 look for it there to change themselves for this one, that takes it away.
+          Copy-Item dist\docs\version.txt dist
           $name = "OpenGUITest-$version-windows-x64"
           Move-Item dist $name
           Compress-Archive $name "$name.zip"

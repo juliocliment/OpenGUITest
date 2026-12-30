@@ -19,7 +19,7 @@ fn state_of(c: &Counted) -> usize {
 
 /// These files have no state for it, and leaving it out or right would hide it: with a warning.
 fn not_run((project, name): &(String, String)) -> TestResult {
-    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false };
+    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false, from: vec![], stacked: false };
     TestResult { project: project.clone(), name: name.clone(), source: Source::default(), begun: crate::dates::now(), seconds: 0.0, entries: vec![warning], cases: None }
 }
 
@@ -188,6 +188,9 @@ pub struct Keeper {
     tests: Vec<String>,
     /// That of each group, by its first test and its path.
     groups: HashMap<(usize, String), String>,
+    /// Of the test that is being written: the keys of what it runs, and who called whom in its messages, with the place of its key.
+    units: Vec<String>,
+    calls: Vec<(usize, crate::report::Called)>,
     pictures: HashMap<String, String>,
     files: usize,
     done: usize,
@@ -202,7 +205,7 @@ impl Keeper {
         let of = key_of(suite);
         Keeper {
             whole: suite.extension().is_some_and(|e| e.eq_ignore_ascii_case("pjs")), suite: suite.into(), folder: if together { results.into() } else { home.join(stamp(begun)) }, key: new_id(), of: of.unwrap_or_else(|| NOTHING.into()), id: new_id(), begun,
-            tests: vec![], groups: HashMap::new(), pictures: HashMap::new(), files: 0, done: 0,
+            tests: vec![], units: vec![], calls: vec![], groups: HashMap::new(), pictures: HashMap::new(), files: 0, done: 0,
         }
     }
 
@@ -278,10 +281,14 @@ impl Keeper {
         };
         let alone = seen.filter(|_| e.mark.is_none()).unwrap_or_default();
         out += &[
-            prp("linkmessage", 'S', if let Some(Link::To(to)) = &e.link { to } else { "" }), prp("picture", 'S', &alone), prp("message", 'S', text), prp("remarks", 'S', &remarks), prp("link", 'S', &link), prp("unit id", 'I', 0), prp("child index", 'I', -1),
+            prp("linkmessage", 'S', if let Some(Link::To(to)) = &e.link { to } else { "" }), prp("picture", 'S', &alone), prp("message", 'S', text), prp("remarks", 'S', &remarks), prp("link", 'S', &link), prp("unit id", 'I', e.from.first().map_or(-1, |c| self.units.iter().position(|u| *u == c.key).unwrap_or(0) as i64)), prp("child index", 'I', -1),
             prp("priority", 'I', e.look.priority), prp("owner id", 'I', owner.map_or(-1, |o| r.entries[o].id as i64)), prp("type", 'I', level), prp("pictype", 'I', if alone.is_empty() || level == 4 { 0 } else { 2 }), prp("as html", 'B', 0),
-            prp("date", 'D', when), prp("id", 'I', e.id), prp("line no", 'I', 1),
+            prp("date", 'D', when), prp("id", 'I', e.id), prp("line no", 'I', e.from.first().map_or(-1, |c| i64::from(c.line))),
         ].concat();
+        if e.stacked && !e.from.is_empty() {
+            out += &(prp("stack beginning", 'I', self.calls.len()) + &prp("stack end", 'I', self.calls.len() + e.from.len() - 1));
+            self.calls.extend(e.from.iter().map(|c| (self.units.iter().position(|u| *u == c.key).unwrap_or(0), c.clone())));
+        }
         // Only what somebody has chosen.
         if e.look.style != 0 {
             out += &prp("style", 'I', e.look.style);
@@ -293,6 +300,15 @@ impl Keeper {
     }
 
     fn test(&mut self, r: &TestResult, results: &Path) -> String {
+        // The one that is opened from a message.
+        let unit = r.source.test.trim_start_matches("KDT\\").split_inclusive('}').next().unwrap_or("");
+        let unit = unit.trim_start_matches("KDT\\");
+        self.units = vec![unit.to_string()];
+        for c in r.entries.iter().flat_map(|e| &e.from) {
+            if !self.units.contains(&c.key) {
+                self.units.push(c.key.clone());
+            }
+        }
         let mut open: Vec<usize> = Vec::new();
         let mut inside = String::new();
         for (i, e) in r.entries.iter().enumerate() {
@@ -308,9 +324,9 @@ impl Keeper {
                 open.push(i);
             }
         }
-        // The one that is opened from a message.
-        let unit = r.source.test.trim_start_matches("KDT\\").split_inclusive('}').next().unwrap_or("");
-        file(&(node("units", &prp("unit 0", 'S', if unit.is_empty() { NOTHING } else { unit })) + &node("child data", "") + &node("stack", "") + &inside + &prp("status", 'I', status(r))))
+        let units: String = self.units.iter().enumerate().map(|(i, u)| prp(&format!("unit {i}"), 'S', if u.is_empty() { NOTHING } else { u })).collect();
+        let calls: String = std::mem::take(&mut self.calls).iter().enumerate().map(|(i, (unit, c))| node(&format!("item {i}"), &(prp("line no", 'I', c.line) + &prp("stacktext", 'S', &c.text) + &prp("unit id", 'I', unit)))).collect();
+        file(&(node("units", &units) + &node("child data", "") + &calls + &node("stack", "") + &inside + &prp("status", 'I', status(r))))
     }
 
     /// Everything that is known now. The files of the tests that have ended are already there.
@@ -807,6 +823,7 @@ mod tests {
         assert_eq!(folder.parent().unwrap(), home.join("Log"));
         *log.keeper.borrow_mut() = Some(keeper);
         log.start_from("P", "first", Source { project: "{7}".into(), test: "KDT\\{9}".into(), label: "KeywordTests - One".into() });
+        log.add(Level::Message, "loose", "");
         log.finish();
         log.skipped.borrow_mut().push(("P".into(), "second".into()));
         log.save(&home.join("out"), "S").unwrap();
@@ -826,6 +843,9 @@ mod tests {
         assert_eq!(value(&items[1], "ownermoniker"), value(&items[0], "moniker"));
         let rows = read(&folder.join(value(&items[0], "filename")));
         assert!(rows.contains("first") && rows.contains("1 not run"), "{rows}");
+        // Nobody knows where its message comes from: no unit and no line, as there, and not the first ones.
+        let logs: String = std::fs::read_dir(&folder).unwrap().filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok()).collect();
+        assert!(logs.contains(&prp("line no", 'I', -1)) && logs.contains(&prp("unit id", 'I', -1)), "{logs}");
         std::fs::remove_dir_all(home.parent().unwrap()).unwrap();
     }
 

@@ -315,7 +315,7 @@ impl Pause {
     pub fn next(&self, rt: &Runtime, values: Vec<Shown>) -> Next {
         let d = &self.debugger;
         let mut stack: Vec<_> = rt.log.steps.borrow().iter().map(|(t, p)| (t.clone(), Ok(p.clone()))).collect();
-        stack.extend(rt.calls.borrow().iter().map(|(r, line)| (r.clone(), Err(*line))));
+        stack.extend(rt.calls.borrow().iter().map(|(r, line, _)| (r.clone(), Err(*line))));
         let turn = {
             let mut s = d.state();
             s.turn += 1;

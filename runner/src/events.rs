@@ -362,7 +362,9 @@ impl Runtime {
 
     /// What is left of an entry after telling it, or nothing when it is kept out.
     fn told(&self, event: &'static str, text: String, more: String, also: &[(&str, Value)]) -> Option<(String, String)> {
+        let from = Some(crate::stack::of(self, event)).filter(|_| self.log.enabled.get() && event != "OnLogCloseNode");
         if !self.log.enabled.get() || !self.answers(event) {
+            *self.log.from.borrow_mut() = from;
             return Some((text, more));
         }
         // The sentence of TestComplete is for this one, and not for what the handler writes.
@@ -380,6 +382,7 @@ impl Runtime {
         if now.0 == text {
             self.log.as_testcomplete(|| said);
         }
+        *self.log.from.borrow_mut() = from;
         Some(now)
     }
 

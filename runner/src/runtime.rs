@@ -84,8 +84,10 @@ pub struct Runtime {
     pub pressed: Cell<Option<i64>>,
     /// Who can stop it between two steps, with `--debug`.
     pub debug: Option<std::sync::Arc<debug::Debugger>>,
-    /// Routines in progress, as `Unit.Routine`, and the line where each one is.
-    pub calls: RefCell<Vec<(String, u32)>>,
+    /// Routines in progress, as `Unit.Routine`, the line where each one is and what they were given, when it is known.
+    pub calls: RefCell<Vec<(String, u32, Vec<Value>)>>,
+    /// How many routines there were when each keyword test in progress began.
+    pub before_tests: RefCell<Vec<usize>>,
     /// Sources of data that `DDT` has open, and how many there have been.
     pub drivers: RefCell<Vec<std::rc::Rc<crate::data::Driver>>>,
     pub drivers_made: Cell<u32>,
@@ -196,7 +198,7 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), given_back: Default::default(), keyword_frames: Default::default(),
-            options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
+            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
         }
     }
 
@@ -253,6 +255,7 @@ impl Runtime {
         }
         let mut f = Frame { routine: Some(routine), vars: HashMap::new(), result: Value::Empty, with: vec![] };
         let foreign = self.project.units.get(&routine.unit.to_lowercase()).filter(|u| u.foreign.is_some()).cloned();
+        let said = args.clone();
         let mut args = args.into_iter();
         let mut given = Vec::new();
         for p in &routine.params {
@@ -273,7 +276,7 @@ impl Runtime {
         }
         self.depth.set(self.depth.get() + 1);
         let calls = self.calls.borrow().len();
-        self.calls.borrow_mut().push((format!("{}.{}", routine.unit, routine.name), 0));
+        self.calls.borrow_mut().push((format!("{}.{}", routine.unit, routine.name), 0, said));
         let done = self.within(false, || match foreign.as_ref().and_then(|u| u.foreign.as_ref()) {
             Some(code) => crate::engine::call(self, routine, code, &given).map(|(v, refs)| {
                 f.result = v;

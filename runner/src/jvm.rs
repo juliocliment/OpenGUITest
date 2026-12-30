@@ -51,11 +51,8 @@ impl Link {
     }
 }
 
-/// It goes next to the runner.
 fn library() -> Result<PathBuf, String> {
-    let own = std::env::current_exe().map_err(|e| e.to_string())?;
-    let file = own.ancestors().skip(1).take(if cfg!(test) { 9 } else { 1 }).map(|f| f.join("agent.jar")).find(|f| f.is_file());
-    file.ok_or_else(|| format!("{} is missing: it goes next to the runner", own.with_file_name("agent.jar").display()))
+    crate::parts::find("agent.jar")
 }
 
 /// One that no other has: neither another runner nor another connection of this one.

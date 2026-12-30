@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: In Studio, Help > About. For both, the file version.txt that is next to the programs.
+      description: In Studio, Help > About. For both, the file version.txt of the folder docs.
     validations:
       required: true
   - type: textarea

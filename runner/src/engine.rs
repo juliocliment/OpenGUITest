@@ -276,7 +276,7 @@ pub fn answer(rt: &Runtime, who: &Answer, args: &[Value]) -> Res<Value> {
     let own = rt.project.units.get(&unit.to_lowercase()).cloned();
     let Some(code) = own.as_ref().and_then(|u| u.foreign.as_ref()) else { return fail(format!("'{unit}' is not a unit of this project")) };
     let calls = rt.calls.borrow().len();
-    rt.calls.borrow_mut().push((format!("{unit}."), 0));
+    rt.calls.borrow_mut().push((format!("{unit}."), 0, vec![]));
     let called = Called::new(rt);
     let done = rt.within(false, || match code.language {
         Language::JavaScript => crate::chakra::answer(rt, number, args),
@@ -737,7 +737,7 @@ fn own(rt: &Runtime, name: &str, args: &[Value]) -> Res<Value> {
             let own = format!("{unit}.{}", name.text());
             // The first one was already there: it is the one that was called from out of the script.
             if !(calls.len() == base && calls.last().is_some_and(|c| c.1 == 0 && c.0.eq_ignore_ascii_case(&own))) {
-                calls.push((own, 0));
+                calls.push((own, 0, vec![]));
             }
             Ok(Value::Empty)
         }
@@ -828,7 +828,7 @@ fn script_at(rt: &Runtime, unit: &str, line: u32, ask: &Value, function: Option<
         for (i, (name, l)) in inside.into_iter().skip(1).enumerate() {
             // The lines that were seen when each one went by.
             let seen = known.get(i).filter(|k| k.0 == name).map_or(0, |k| k.1);
-            calls.push((name, if l == 0 { seen } else { l }));
+            calls.push((name, if l == 0 { seen } else { l }, vec![]));
         }
         // The code of a unit that runs before any routine has none.
         if let Some(last) = calls.last_mut() {

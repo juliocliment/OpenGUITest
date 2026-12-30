@@ -43,7 +43,7 @@ fn given(text: &str) -> Result<Given, String> {
             });
             Entry {
                 level, text: text.into(), said: None, detail: detail.into(), depth: e["depth"].as_u64().unwrap_or(0) as usize, at: e["at"].as_f64().unwrap_or(0.0), steps: vec![], picture, mark: None, table: None, new: None,
-                link: e["link"].as_str().map(|l| report::Link::To(l.into())), id, look: Default::default(), drawn: false,
+                link: e["link"].as_str().map(|l| report::Link::To(l.into())), id, look: Default::default(), drawn: false, from: vec![], stacked: false,
             }
         }).collect();
         out.results.push(TestResult { project: of(t, "project"), name: of(t, "name"), source: Default::default(), begun: dates::parse(&of(t, "begun")).unwrap_or(0.0), seconds: t["seconds"].as_f64().unwrap_or(0.0), entries, cases: None });

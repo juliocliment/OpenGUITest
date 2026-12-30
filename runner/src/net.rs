@@ -33,14 +33,7 @@ fn begin() -> Result<Asked, String> {
     if let Some(a) = ASKED.get() {
         return Ok(a);
     }
-    let own = std::env::current_exe().map_err(|e| e.to_string())?;
-    let file = own.with_file_name("net.dll");
-    // Cargo leaves the tests some folders below.
-    #[cfg(test)]
-    let file = own.ancestors().map(|f| f.join("net.dll")).find(|f| f.is_file()).unwrap_or(file);
-    if !file.is_file() {
-        return Err(format!("{} is missing: it goes next to the runner, for dotNET", file.display()));
-    }
+    let file = crate::parts::find("net.dll")?;
     let why = |e: windows::core::Error| format!(".NET cannot be loaded: {}", e.message());
     let mut asked: usize = 0;
     unsafe {

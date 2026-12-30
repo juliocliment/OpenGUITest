@@ -569,7 +569,7 @@ impl Studio {
                     name(ui, t!("Licence"));
                     license = ui.link(t!("GNU GPL, version 3")).on_hover_text(t!("Read it")).clicked();
                     ui.end_row();
-                    let libraries = folder.join("THIRD-PARTY.txt");
+                    let libraries = folder.join("docs").join("THIRD-PARTY.txt");
                     if libraries.is_file() {
                         name(ui, t!("Libraries"));
                         if ui.link(t!("Their licences")).on_hover_text(t!("Those of others that go inside the programs")).clicked() {

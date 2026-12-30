@@ -204,7 +204,7 @@ pub fn holds(kind: &Kind) -> bool {
 /// click, and so do the description that someone wrote, the wait and whether it is disabled.
 pub fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>> {
     /// Those of each line can be changed for one another: on an object, of a script, another test, and what is written in the log.
-    const SAME: [&[&str]; 6] = [&["575D0372", "CE294ABA"], &["206B0810", "16DC8186"], &["E8089E1C", "16DC8186"], &["BFB3C418"], &["1C967ED8"], &["180A2D9C"]];
+    const SAME: [&[&str]; 7] = [&["CAAA7522"], &["575D0372", "CE294ABA"], &["206B0810", "16DC8186"], &["E8089E1C", "16DC8186"], &["BFB3C418"], &["1C967ED8"], &["180A2D9C"]];
     let new = roxmltree::Document::parse(fresh).map_err(|e| e.to_string())?;
     let kind = |n: Node| n.attribute("Type").unwrap_or("").to_string();
     let among = |n: Node, list: &[&str]| list.iter().any(|a| kind(n).to_uppercase().trim_start_matches('{').starts_with(a));

@@ -248,6 +248,11 @@ fn more(e: &Entry, seen: &mut Option<String>) -> String {
     if !e.detail.is_empty() {
         let _ = write!(out, "<pre>{}</pre>", esc(&e.detail));
     }
+    // Only when a script has something to do with it: the steps are already said.
+    if e.stacked && e.from.len() > 1 && e.from.iter().any(|c| !c.text.ends_with("()")) {
+        let all: String = e.from.iter().map(|c| format!("{}: {}, {} {}\n", c.unit, if c.text.is_empty() { "a function" } else { &c.text }, if c.text.ends_with("()") { "step" } else { "line" }, c.line + 1)).collect();
+        let _ = write!(out, "<pre>Called from:\n{}</pre>", esc(&all));
+    }
     if let Some(link) = &e.link {
         let (to, shown) = match link {
             Link::File(f) => (Some(f.clone()), f),
@@ -269,7 +274,7 @@ mod tests {
     use super::*;
 
     fn entry(level: Level, text: &str, depth: usize, at: f64) -> Entry {
-        Entry { level, text: text.into(), said: None, detail: String::new(), depth, at, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false }
+        Entry { level, text: text.into(), said: None, detail: String::new(), depth, at, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false, from: vec![], stacked: false }
     }
 
     #[test]

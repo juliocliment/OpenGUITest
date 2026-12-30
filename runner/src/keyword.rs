@@ -93,9 +93,11 @@ pub fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) 
     let variables = test.variables.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
     rt.keyword_frames.borrow_mut().push(KeywordFrame { test: test.name.clone(), params, variables, last: Value::Empty });
     rt.log.steps.borrow_mut().push((test.name.clone(), vec![]));
+    rt.before_tests.borrow_mut().push(rt.calls.borrow().len());
     // What a step does not find is for the step; the scripts that it calls are apart.
     let done = rt.within(true, || block(rt, &test.ops, part));
     rt.log.steps.borrow_mut().pop();
+    rt.before_tests.borrow_mut().pop();
     let frame = rt.keyword_frames.borrow_mut().pop();
     match done {
         Ok(()) => Ok(Value::Empty),

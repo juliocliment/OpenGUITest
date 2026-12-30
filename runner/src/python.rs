@@ -152,6 +152,22 @@ fn text(root: HKEY, path: &str, name: &str) -> Option<String> {
 
 const MISSING: &str = "the scripts of Python need Python 3.8 or later, that is not in this computer or is not found: it can be said where it is with 'python' in runner.ini, or with --python";
 
+thread_local! {
+    /// The functions that were in progress when the scripts asked for something the last time.
+    static FROM: RefCell<Vec<(String, u32, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// From the last one: their unit, their line and their name, or nothing when they have none.
+pub fn stack() -> Vec<(String, u32, String)> {
+    FROM.with_borrow(Clone::clone)
+}
+
+fn called(all: &Json) -> Vec<(String, u32, String)> {
+    let text = |v: &Json| v.as_str().unwrap_or("").to_string();
+    // `<lambda>`, `<module>`
+    all.as_array().into_iter().flatten().map(|c| (text(&c[0]), c[2].as_u64().unwrap_or(0) as u32, Some(text(&c[1])).filter(|n| !n.starts_with('<')).unwrap_or_default())).collect()
+}
+
 impl Python {
     /// The one that is asked for or, without it, the first one that answers.
     fn start(wanted: Option<&str>, folder: Option<&Path>) -> Result<Python, String> {
@@ -287,6 +303,9 @@ impl Python {
             Some(Value::Obj(o)) => Ok(o),
             _ => fail("that object is no longer there"),
         };
+        if m["from"].is_array() {
+            FROM.set(called(&m["from"]));
+        }
         match of("ask") {
             "get" => asked(rt, &object()?, of("name"), &args),
             "set" => assigned(rt, &object()?, of("name"), &args, self.read(&m["value"])).map(|_| Value::Empty),
@@ -318,9 +337,9 @@ impl Python {
             let mut calls = rt.calls.borrow_mut();
             let earlier = calls[..base.saturating_sub(1).min(calls.len())].iter().filter(|c| c.0.split('.').next().and_then(|u| rt.project.units.get(&u.to_lowercase()))
                 .is_some_and(|u| u.foreign.as_ref().is_some_and(|f| f.language == Language::Python))).count();
-            let all: Vec<(String, u32)> = m["stack"].as_array().into_iter().flatten().map(|s| {
+            let all: Vec<(String, u32, Vec<Value>)> = m["stack"].as_array().into_iter().flatten().map(|s| {
                 let name = s[1].as_str().unwrap_or("");
-                (format!("{}.{}", s[0].as_str().unwrap_or(""), if name.starts_with('<') { "" } else { name }), line(&s[2]))
+                (format!("{}.{}", s[0].as_str().unwrap_or(""), if name.starts_with('<') { "" } else { name }), line(&s[2]), vec![])
             }).skip(earlier).collect();
             calls.truncate(base);
             if let (Some(entry), Some(first)) = (calls.last_mut(), all.first()) {
@@ -493,6 +512,26 @@ pub fn syntax(text: &str) -> Option<(u32, String)> {
 mod tests {
     use super::*;
     use crate::tests::runtime_of;
+
+    #[test]
+    fn who_called_is_read() {
+        let all = json!([["U", "Third", 2], ["U", "<lambda>", 7], ["U", "Do", 9]]);
+        assert_eq!(called(&all), [("U".into(), 2, "Third".into()), ("U".into(), 7, String::new()), ("U".into(), 9, "Do".into())]);
+        assert!(called(&Json::Null).is_empty());
+    }
+
+    #[test]
+    #[ignore = "needs Python"]
+    fn messages_say_who_called_them() {
+        let code = "def Third(t):\n  Log.Error(str(t))\n\ndef Second(a, b=2):\n  Third(a)\n\nclass Box:\n  def Do(self, n):\n    Second(n)\n\ndef First():\n  Second(1, 2.5)\n  (lambda x: Third(x))(2)\n  Box().Do(3)\n  [Third(n) for n in [4]]\n";
+        let rt = runtime_of(&[("U.py", code)]);
+        rt.log.start("P", "T");
+        rt.call(&rt.find_routine(Some("u"), "First").unwrap(), vec![]).unwrap();
+        let all = rt.log.results.borrow();
+        let said: Vec<_> = all[0].entries.iter().map(|e| e.from.iter().map(|c| format!("{} {}", c.line, c.text)).collect::<Vec<_>>().join(" < ")).collect();
+        // As TestComplete wrote it.
+        assert_eq!(said, ["1 Third < 4 Second < 11 First", "1 Third < 12  < 12 First", "1 Third < 4 Second < 8 Do < 13 First", "1 Third < 14 First"]);
+    }
 
     fn said(files: &[(&str, &str)], args: Vec<Value>) -> Result<String, String> {
         let rt = runtime_of(files);

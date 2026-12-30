@@ -513,7 +513,9 @@ pub enum Kind {
     Comment,
     Group,
     /// Method of an on-screen object, or one of its properties.
-    Action { method: String, property: bool },
+    Action { method: String, property: bool,
+        /// `Call Object Method`: on any object, and not only on what is seen.
+        call: bool },
     Menu,
     Script { unit: String, routine: String },
     Keyword(String),
@@ -909,7 +911,7 @@ fn step(n: Node, offset: usize) -> Step {
     let kind = match id.get(1..9).unwrap_or("") {
         "5B065688" => Kind::Comment,
         "D993D251" => Kind::Group,
-        "575D0372" | "CAAA7522" => Kind::Action { method: attr("Action"), property: matches!(data.attribute("InvokeKind"), Some("2")) },
+        of @ ("575D0372" | "CAAA7522") => Kind::Action { method: attr("Action"), property: matches!(data.attribute("InvokeKind"), Some("2")), call: of == "CAAA7522" },
         "CE294ABA" => Kind::Menu,
         "206B0810" => Kind::Script { unit: attr("Unit"), routine: attr("TestName") },
         "16DC8186" => {

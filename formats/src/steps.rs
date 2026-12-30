@@ -63,8 +63,9 @@ pub const MENU: [(&str, &[Offer]); 6] = [
 
 /// What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on
 /// an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
-pub const KINDS: [Offer; 55] = [
+pub const KINDS: [Offer; 56] = [
     ("click", "On-Screen Action", n!("Do something in a control: click, type, choose…")),
+    ("call", "Call Object Method", n!("Call a method of any object, such as aqDateTime or Log")),
     ("menu", "Menu Action", n!("Choose in the popup menu")),
     ("test", "Run Keyword Test", n!("Do another test")),
     ("routine", "Run Script Routine", n!("Run a script routine")),
@@ -123,7 +124,7 @@ pub const KINDS: [Offer; 55] = [
 
 /// The groups of `KINDS`, with the names and the order of TestComplete.
 pub const GROUPS: [(&str, &[&str]); 8] = [
-    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "run-tags", "code", "find-object", "if-object"]),
+    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "run-tags", "code", "call", "find-object", "if-object"]),
     ("Logging", &["message", "open-folder", "close-folder", "screenshot", "log-attributes"]),
     ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "check-db", "check-pdf", "compare", "compare-files", "compare-pictures"]),
     ("Statements", &["if", "else", "for", "while", "label", "go-to", "set-variable", "stop", "return", "try", "catch", "finally", "group"]),
@@ -167,6 +168,7 @@ pub fn count_kinds(test: &crate::keyword::KeywordTest, times: &mut HashMap<&'sta
 /// The one of `KINDS` that a step is.
 pub fn kind_of(kind: &Kind) -> Option<&'static str> {
     Some(match kind {
+        Kind::Action { call: true, .. } => "call",
         Kind::Action { .. } => "click",
         Kind::Menu => "menu",
         Kind::RunApp(_) => "run-app",
@@ -265,6 +267,9 @@ pub struct Near {
 
 /// A new step as text, without indentation.
 pub fn create(id: &str, near: &Near) -> Result<String, String> {
+    if id == "call" {
+        return call_member("aqDateTime", "Today");
+    }
     let xml = roxmltree::Document::parse(TEMPLATES).expect("the templates are part of the program");
     let step = xml.descendants().find(|n| n.attribute("Id") == Some(id)).and_then(|n| n.first_element_child()).ok_or(t!("unknown step"))?;
     let start = TEMPLATES[..step.range().start].rfind('\n').map_or(0, |i| i + 1);
@@ -299,7 +304,7 @@ pub fn create(id: &str, near: &Near) -> Result<String, String> {
 
 /// What a step can ask to a process, as TestComplete offers it: its name, how TestComplete describes it and what it is here. Those that only say something end
 /// in `[Get]` there.
-pub const OF_PROCESS: [Offer; 14] = [
+pub const OF_PROCESS: [Offer; 15] = [
     ("Close", "", n!("Close a program")),
     ("Terminate", "Terminates the process.", n!("End it, without asking")),
     ("CommandLine", "The command line passed to the process at the moment of the process creation.", n!("With which command line it was opened")),
@@ -312,6 +317,7 @@ pub const OF_PROCESS: [Offer; 14] = [
     ("Priority", "Returns the process priority within the operating system.", n!("Its priority in Windows")),
     ("ProcessName", "Returns the process name which TestComplete uses to address the process.", n!("Its name")),
     ("ProcessType", "Specifies the code type of the process (x64 or x86).", n!("Whether it is x64 or x86")),
+    ("SaveDumpToFile", "Saves the process dump to a file.", n!("Save its memory in a file, for a debugger")),
     ("ThreadCount", "Returns the number of active threads in the process.", n!("Threads that it has")),
     ("UserName", "The name of the user account that started the process.", n!("Who opened it")),
 ];
@@ -322,6 +328,10 @@ pub fn of_process(name: &str, action: &str) -> Result<String, String> {
         return create("close-process", &Near { process: Some(name.into()), ..Default::default() });
     }
     let (own, does, _) = OF_PROCESS.iter().find(|a| a.0.eq_ignore_ascii_case(action)).ok_or(t!("unknown step"))?;
+    if *own == "SaveDumpToFile" {
+        let list = [("FileName".to_string(), 8, Initial { kind: 6, value: String::new(), variant: 8 }), ("FullMemory".to_string(), 11, Initial { kind: 7, value: "False".into(), variant: 11 })];
+        return Ok(call("180A2D9C-07CF-406C-A3AD-F5F88281A719", &format!("Description=\"{}\" Action=\"{own}\" Process=\"{}\" Index=\"1\"", escape(does), escape(name)), &list));
+    }
     let kind = if *own == "Terminate" { "" } else { " InvokeKind=\"1\"" };
     Ok(format!("<Operation Type=\"{{180A2D9C-07CF-406C-A3AD-F5F88281A719}}\">\n\t<Data Description=\"{}\" Action=\"{own}\"{kind} Process=\"{}\" Index=\"1\" />\n</Operation>", escape(does), escape(name)))
 }
@@ -429,6 +439,56 @@ fn parameters(list: &[(String, u8, Initial)]) -> String {
 fn call(id: &str, attributes: &str, list: &[(String, u8, Initial)]) -> String {
     let data = if list.is_empty() { format!("\t<Data {attributes} />") } else { format!("\t<Data {attributes}>\n{}\t</Data>", parameters(list)) };
     format!("<Operation Type=\"{{{id}}}\">\n{data}\n</Operation>")
+}
+
+/// The methods of the objects of the scripts, as TestComplete says them: object, name and its parameters, or `=` when it is a property. `*` is any control.
+const CALLS: &str = include_str!("calls.txt");
+
+/// What can be called of an object, as it is written in a step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member {
+    pub name: &'static str,
+    pub parameters: Vec<&'static str>,
+    /// It is not called: only its value is asked for.
+    pub property: bool,
+}
+
+impl Member {
+    /// `AddDays (InputDate, Days)`
+    pub fn signature(&self) -> String {
+        if self.property { self.name.into() } else { format!("{} ({})", self.name, self.parameters.join(", ")) }
+    }
+}
+
+/// The objects whose methods are known.
+pub fn callable() -> Vec<&'static str> {
+    let mut out: Vec<&str> = CALLS.lines().filter_map(|l| l.split('\t').next()).filter(|o| !["*", "Sys.Process"].contains(o)).collect();
+    out.dedup();
+    out
+}
+
+/// What can be called of an object. Of a control, what all of them have.
+pub fn members_of(object: &str) -> Vec<Member> {
+    let object = object.trim().trim_end_matches(';').trim();
+    let low = object.to_lowercase();
+    let known = callable().into_iter().find(|o| o.eq_ignore_ascii_case(object));
+    let own = known.unwrap_or(if low.starts_with("sys.process(") && low.ends_with(')') && low.matches('(').count() == 1 { "Sys.Process" } else { "*" });
+    CALLS.lines().filter_map(|l| {
+        let mut parts = l.split('\t');
+        let (o, name, list) = (parts.next()?, parts.next()?, parts.next().unwrap_or(""));
+        (o == own).then(|| Member { name, property: list == "=", parameters: list.split(',').filter(|p| !p.is_empty() && *p != "=").collect() })
+    }).collect()
+}
+
+/// A new step that calls a method of an object. Its parameters begin without a value: of which type they are is not known.
+pub fn call_member(object: &str, member: &str) -> Result<String, String> {
+    let m = members_of(object).into_iter().find(|m| m.name.eq_ignore_ascii_case(member)).ok_or(tf!("{object} does not have {member}"; object = object, member = member))?;
+    let list: String = m.parameters.iter().map(|p| format!("\t\t\t<Parameter Name=\"{p}\" DefVarType=\"12\" VarType=\"12\" ValueType=\"0\" ValueValue=\"0\" />\n")).collect();
+    let list = if list.is_empty() { list } else { format!("\t\t<Parameters LangId=\"{{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}}\">\n{list}\t\t</Parameters>\n") };
+    Ok(format!(
+        "<Operation Type=\"{{CAAA7522-FB54-4521-BF2F-29D327FC9341}}\">\n\t<Data Description=\"Calls {} of the object.\" Action=\"{0}\"{}>\n{list}\t\t<ObjectSyntax LangId=\"{{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}}\" Code=\"{}\" />\n\t</Data>\n</Operation>",
+        m.name, if m.property { " InvokeKind=\"1\"" } else { "" }, escape(object.trim().trim_end_matches(';')),
+    ))
 }
 
 /// A step that runs another keyword test, with its parameters at their defaults.

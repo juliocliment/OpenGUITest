@@ -62,7 +62,8 @@ fn files(zip: &[u8], version: &str) -> Result<Files, String> {
         out.push((path, data));
     }
     let of = |name: &str| out.iter().find(|f| f.0 == Path::new(name)).map(|f| &f.1);
-    if !of("version.txt").is_some_and(|t| String::from_utf8_lossy(t).trim().ends_with(&format!(" {version}"))) {
+    // The versions of before look for it out of any folder.
+    if !of("docs/version.txt").or(of("version.txt")).is_some_and(|t| String::from_utf8_lossy(t).trim().ends_with(&format!(" {version}"))) {
         return Err(bad("version.txt"));
     }
     if let Some(missing) = [PROGRAM, "runner.exe"].iter().find(|n| of(n).is_none_or(|d| !d.starts_with(b"MZ"))) {
@@ -183,7 +184,8 @@ pub fn install(folder: &Path) -> Result<(), String> {
 /// Takes away what another version left: what was open could not be deleted then. Only what has the mark of `install`.
 pub fn clean(folder: &Path) {
     let _ = std::fs::remove_dir_all(folder.join(WAITING));
-    for part in ["", "conf", "lang"] {
+    tidy(folder);
+    for part in ["", "conf", "docs", "lang", "libs"] {
         for f in std::fs::read_dir(folder.join(part)).into_iter().flatten().flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
             let ours = name.strip_suffix(".old").and_then(|n| n.rsplit_once('.')).is_some_and(|(before, stamp)| stamp.len() == 13 && stamp.bytes().all(|b| b.is_ascii_digit()) && folder.join(part).join(before).is_file());
@@ -191,6 +193,24 @@ pub fn clean(folder: &Path) {
                 let _ = std::fs::remove_file(f.path());
             }
         }
+    }
+}
+
+/// What is now in `libs` and in `docs` was next to the programs up to the version 0.3.0: what is left of it goes. Only where a version of this program was, that its file says.
+fn tidy(folder: &Path) {
+    let version = folder.join("version.txt");
+    if !std::fs::read_to_string(&version).is_ok_and(|t| t.starts_with("OpenGUITest ")) {
+        return;
+    }
+    let mut left = false;
+    for (part, names) in [("libs", &["agent.dll", "agent.jar", "library32.exe", "net.dll"][..]), ("docs", &["CHANGELOG.md", "LICENSE.txt", "THIRD-PARTY.txt"])] {
+        for old in names.iter().filter(|n| folder.join(part).join(n).is_file()).map(|n| folder.join(n)).filter(|f| f.is_file()) {
+            left |= std::fs::remove_file(old).is_err();
+        }
+    }
+    // The last one: with something still open, it is done another time.
+    if !left && folder.join("docs").join("version.txt").is_file() {
+        let _ = std::fs::remove_file(version);
     }
 }
 
@@ -285,6 +305,36 @@ mod tests {
             assert_eq!(told(page(bad).as_bytes(), V), None, "{bad}");
         }
         assert_eq!(told(page(&format!("\"sha256:{}\"", "a".repeat(64))).as_bytes(), "0.9.1"), None);
+    }
+
+    #[test]
+    fn what_is_now_in_its_folder_is_not_left_out_of_it() {
+        let home = std::env::temp_dir().join(format!("openguitest-tidy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let put = |f: &str, text: &str| {
+            std::fs::create_dir_all(home.join(f).parent().unwrap()).unwrap();
+            std::fs::write(home.join(f), text).unwrap();
+        };
+        let there = |f: &str| home.join(f).is_file();
+        for f in ["libs/agent.dll", "libs/net.dll", "docs/LICENSE.txt", "docs/version.txt", "agent.dll", "LICENSE.txt", "agent.jar", "notes.txt"] {
+            put(f, "x");
+        }
+        // A folder of somebody else, that may have a file called the same.
+        clean(&home);
+        assert!(there("agent.dll") && there("LICENSE.txt"));
+        put("version.txt", "OpenGUITest 0.3.0");
+        clean(&home);
+        // What the new one does not have stays, and what is not ours too.
+        assert_eq!(["agent.dll", "LICENSE.txt", "version.txt", "agent.jar", "notes.txt", "libs/agent.dll", "docs/version.txt"].map(there), [false, false, false, true, true, true, true]);
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    /// The version may only be said in its folder.
+    #[test]
+    fn a_version_says_which_one_it_is() {
+        let programs: [(&str, &[u8]); 2] = [("O/OpenGUITestStudio.exe", b"MZ"), ("O/runner.exe", b"MZ")];
+        let with = |name: &'static str| zip(&[&programs[..], &[(name, b"OpenGUITest 0.9.0")]].concat());
+        assert!(files(&with("O/docs/version.txt"), V).is_ok() && files(&with("O/version.txt"), V).is_ok() && files(&with("O/other.txt"), V).is_err());
     }
 
     /// One that ends, one that does not and one that is not there: it always goes on, and the files can be moved then.

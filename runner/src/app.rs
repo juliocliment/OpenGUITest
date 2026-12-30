@@ -2643,9 +2643,9 @@ impl Object for Process {
 const CLOSING: Duration = Duration::from_secs(5);
 
 /// What a process can do here.
-pub const OF_PROCESS: [&str; 32] = [
+pub const OF_PROCESS: [&str; 33] = [
     "path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "index", "memusage", "priority", "processtype", "threadcount", "username",
-    "close", "terminate", "exists", "waitproperty", "name", "fullname", "processname", "window", "find", "findchild", "vclobject", "uiaobject", "winformsobject", "wpfobject", "javafxobject", "swingobject", "awtobject", "childcount", "child", "refresh",
+    "close", "terminate", "exists", "waitproperty", "name", "fullname", "processname", "window", "find", "findchild", "vclobject", "uiaobject", "winformsobject", "wpfobject", "javafxobject", "swingobject", "awtobject", "childcount", "child", "refresh", "savedumptofile",
 ];
 
 /// A step on a process: the one of that number, from 1, among those of the same program.

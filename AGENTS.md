@@ -32,7 +32,7 @@ cargo test --profile testing -p openguitest-runner
 - `windres`, from MinGW-w64, has to be in the `PATH`. The toolchain, that of `rust-toolchain.toml`, is installed as the README says.
 - The agent is built before the rest, and only by `build.ps1`. Without it the programs compile, but Delphi applications cannot be tested.
 - Tests with `#[ignore]` say what they need: the sample applications of `runner/sample/sample.ps1`, `fx.ps1` and `swing.ps1`, or a program that is open.
-- A new library needs a license that goes with the GPL 3. `build.ps1` stops when it does not know it (`tools/notices.ps1`), and puts all of them in `dist\THIRD-PARTY.txt`.
+- A new library needs a license that goes with the GPL 3. `build.ps1` stops when it does not know it (`tools/notices.ps1`), and puts all of them in `dist\docs\THIRD-PARTY.txt`.
 - The version is only in `[workspace.package]` of the root `Cargo.toml`.
 
 ## Rules

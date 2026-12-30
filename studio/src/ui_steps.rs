@@ -88,6 +88,7 @@ pub(super) fn kind_look(id: &str) -> (&'static str, Color32) {
     match id {
         "click" | "operation" => (icon::MOUSE, color(Category::Action)),
         "menu" => (icon::LIST, color(Category::Action)),
+        "call" => (icon::CODE, color(Category::Action)),
         "close-process" => (icon::STOP, color(Category::Action)),
         "run-app" => (icon::PLAY, color(Category::Action)),
         "test" => (icon::TEST, color(Category::Call)),
@@ -982,6 +983,7 @@ impl Studio {
                 Setting::Method(id) => self.session.set_method(file, path, id),
                 Setting::OfProcess(action) => self.session.set_process_action(file, path, action),
                 Setting::Found(id) => self.session.set_found_action(file, path, id),
+                Setting::Called(object, member) => self.session.set_call(file, path, object, member),
                 Setting::Kind("test") | Setting::Another(true) => {
                     self.picker = Some(Picker { instead: true, ..Picker::new(Choice::Test) });
                     Ok(())
@@ -1048,9 +1050,28 @@ impl Studio {
             });
         };
         match &step.kind {
-            Kind::Action { method, property: true } => {
+            Kind::Action { method, property: true, .. } => {
                 section(ui, t!("Operation"));
                 ui.label(RichText::new(tf!("Give a value to {method}"; method = method)).color(look().text));
+            }
+            Kind::Action { method, call: true, .. } => {
+                let object = step.field("Object").map(|f| f.value.trim_end_matches(';')).unwrap_or_default();
+                // Below the object, that is written above: a control or a process is not one of these.
+                let known = steps::callable().into_iter().find(|o| o.eq_ignore_ascii_case(object)).unwrap_or(t!("One of the scripts: aqDateTime, Log…"));
+                ui.push_id("called", |ui| list(ui, known, &mut steps::callable().into_iter().map(|o| (Setting::Called(Some(o), None), o, "")), done));
+                section(ui, t!("Operation"));
+                let members = steps::members_of(object);
+                ui.add_enabled_ui(!locked, |ui| {
+                    ComboBox::from_id_salt("operation").selected_text(method.as_str()).width(ui.available_width()).height(660.0).show_ui(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        for m in &members {
+                            let now = m.name.eq_ignore_ascii_case(method);
+                            if ui.selectable_label(now, m.signature()).clicked() && !now {
+                                *done = Some(Setting::Called(None, Some(m.name)));
+                            }
+                        }
+                    });
+                });
             }
             Kind::Action { method, .. } => {
                 section(ui, t!("Operation"));
@@ -1318,6 +1339,8 @@ enum Setting {
     /// What is asked to a process, and what is done with what has been found.
     OfProcess(&'static str),
     Found(Option<&'static str>),
+    /// The object and the method of a call.
+    Called(Option<&'static str>, Option<&'static str>),
     /// Another test (`true`) or another routine.
     Another(bool),
     More,

@@ -768,7 +768,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 
 - `type Offer = (&'static str, &'static str, &'static str)`: Steps that can be created without anything else, by groups: identifier and name. Identifier, name in TestComplete and what it does.
 - `const MENU: [(&str, &[Offer]); 6]`
-- `const KINDS: [Offer; 55]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
+- `const KINDS: [Offer; 56]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
 - `const GROUPS: [(&str, &[&str]); 8]`: The groups of `KINDS`, with the names and the order of TestComplete.
 - `fn groups() -> impl Iterator<Item = (&'static str, Vec<&'static Offer>)>`: Each group with its kinds of step.
 - `const FREQUENT: usize`: How many of the kinds of step that are offered first there are always.
@@ -779,7 +779,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 - `fn methods() -> impl Iterator<Item = &'static Offer>`: Operations that a step on an object can do, to change one for another: those of the first group that need only the object.
 - `struct Near`: What a new step takes from the place where it is added.
 - `fn create(id: &str, near: &Near) -> Result<String, String>`: A new step as text, without indentation.
-- `const OF_PROCESS: [Offer; 14]`: What a step can ask to a process, as TestComplete offers it: its name, how TestComplete describes it and what it is here. Those that only say something end in `[Get]` there.
+- `const OF_PROCESS: [Offer; 15]`: What a step can ask to a process, as TestComplete offers it: its name, how TestComplete describes it and what it is here. Those that only say something end in `[Get]` there.
 - `fn of_process(name: &str, action: &str) -> Result<String, String>`: A new step on a process, that does something else than closing it.
 - `fn found(id: Option<&str>, object: &str) -> Result<String, String>`: A new step that looks for an object and does with it what the step `id`, of those of `methods`, does; without `id`, it asks whether it exists.
 - `enum Given`: Value for a parameter of a new step.
@@ -787,6 +787,17 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 - `fn state_of_box(object: &str, checked: bool, language: Option<Language>) -> Result<String, String>`: A box of WinForms with a state: in TestComplete its `ClickButton` takes none, and it is `wState` what is changed.
 - `fn main_menu(object: &str, member: &str, item: &str, language: Option<Language>) -> Result<String, String>`: What is chosen in a menu that is reached by a member of what has it: `Form.StripMainMenu.Click('File|New')`.
 - `fn given(id: &str, object: &str, values: &[(String, Given)]) -> Result<String, String>`: A new step on an object, with some of its parameters by their name.
+- `struct Member`: What can be called of an object, as it is written in a step.
+
+**`Member`**
+
+- `fn signature(&self) -> String`: `AddDays (InputDate, Days)`
+
+**In the file**
+
+- `fn callable() -> Vec<&'static str>`: The objects whose methods are known.
+- `fn members_of(object: &str) -> Vec<Member>`: What can be called of an object. Of a control, what all of them have.
+- `fn call_member(object: &str, member: &str) -> Result<String, String>`: A new step that calls a method of an object. Its parameters begin without a value: of which type they are is not known.
 - `fn call_test(name: &str, declared: &[Declared]) -> String`: A step that runs another keyword test, with its parameters at their defaults.
 - `struct Routine`: A routine that a test can run.
 

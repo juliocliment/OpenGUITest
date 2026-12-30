@@ -130,14 +130,9 @@ pub enum Trouble {
     Failed(String),
 }
 
-/// The library that is loaded in the program. It goes next to the runner.
+/// The library that is loaded in the program.
 fn library() -> Result<PathBuf, String> {
-    let own = std::env::current_exe().map_err(|e| e.to_string())?;
-    let file = own.with_file_name("agent.dll");
-    // Cargo leaves the tests some folders below.
-    #[cfg(test)]
-    let file = own.ancestors().map(|f| f.join("agent.dll")).find(|f| f.is_file()).unwrap_or(file);
-    if file.is_file() { Ok(file) } else { Err(format!("{} is missing: it goes next to the runner", file.display())) }
+    crate::parts::find("agent.dll")
 }
 
 impl Agent {

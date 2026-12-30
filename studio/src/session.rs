@@ -679,6 +679,27 @@ impl Session {
         self.change_step(file, path, &crate::steps::of_process(&name, action)?)
     }
 
+    /// Another method for a `Call Object Method`, of its object or of another one. Without `member`, the same when that object has it.
+    pub fn set_call(&mut self, file: &Path, path: &[usize], object: Option<&str>, member: Option<&str>) -> Result<(), String> {
+        let step = self.test(file).and_then(|t| t.step(path)).ok_or(t!("that step is no longer there"))?;
+        let at = step.fields.iter().position(|f| f.name == "Object").ok_or(t!("malformed step"))?;
+        let Kind::Action { method, .. } = &step.kind else { return Err(t!("malformed step").into()) };
+        let on = object.unwrap_or(&step.fields[at].value).to_string();
+        let all = crate::steps::members_of(&on);
+        let name = match member {
+            Some(m) => m,
+            None => all.iter().find(|m| m.name.eq_ignore_ascii_case(method)).or(all.first()).map(|m| m.name).ok_or(t!("unknown step"))?,
+        };
+        let fresh = crate::steps::call_member(&on, name)?;
+        self.as_one(|s| {
+            s.change_step(file, path, &fresh)?;
+            let Some(object) = object else { return Ok(()) };
+            // The object goes on being the one that it had: now it is another one.
+            let at = s.test(file).and_then(|t| t.step(path)).and_then(|x| x.fields.iter().position(|f| f.name == "Object")).ok_or(t!("malformed step"))?;
+            s.set(&Place::Step(file.into(), path.to_vec(), at), object)
+        })
+    }
+
     /// Something else for what a step looks for: what the step `id` does, or only whether it is there.
     pub fn set_found_action(&mut self, file: &Path, path: &[usize], id: Option<&str>) -> Result<(), String> {
         let object = self.test(file).and_then(|t| t.step(path)).and_then(|s| s.field("Object")).map(|f| f.value.clone()).unwrap_or_default();

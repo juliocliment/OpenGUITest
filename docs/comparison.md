@@ -88,10 +88,10 @@ but it can be done with code.
 |---|---|---|---|
 | **Test Actions** | | | |
 | On-Screen Action | ✅ | ✅ | The actions that there are, in the next section |
-| Call Object Method | ✅ | 🟡 | Created as an On-Screen Action |
+| Call Object Method | ✅ | ✅ | Of an object that is not known, only what all the controls have is offered |
 | Menu Action | ✅ | ✅ | Popup menus and main menu. That of Delphi, not tested |
 | If Object | 🟡 | ✅ | Exists, visible, not visible and enabled |
-| Process Action | 🟡 | ✅ | Closing, terminating, waiting, searching in it, saving its memory and what it says of itself: path, command line, version… `SaveDumpToFile` is not created in the editor |
+| Process Action | 🟡 | ✅ | Closing, terminating, waiting, searching in it, saving its memory and what it says of itself: path, command line, version… |
 | Run Keyword Test | ✅ | ✅ | |
 | Run Script Routine | ✅ | ✅ | |
 | Run Code Snippet | ✅ | ✅ | DelphiScript |
@@ -227,7 +227,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqPerformance ◦ | ✅ | |
 | aqTestCase ◦ | ✅ | |
 | Sys | ✅ | Processes and windows of any program, looking for them, keys, highlighting, OLE objects, the clipboard, and all that it says of the computer, of its Windows and of the desktop. Its mouse and its keys are always the real ones. `Browser` finds none, and `Restart` and `Shutdown` are errors, on purpose |
-| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, `CustomMessage` and `SaveResultsAs`. `CallStackSettings` is only remembered. The pictures are always PNG, whatever `CreatePictureConfiguration` says. Without sending it to a bug tracker |
+| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, `CustomMessage` and `SaveResultsAs`. `CallStackSettings` does not say who called whom in VBScript. The pictures are always PNG, whatever `CreatePictureConfiguration` says. Without sending it to a bug tracker |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
 | Project | ✅ | `Logs` is always empty, as in TestComplete when it is launched from the command line |

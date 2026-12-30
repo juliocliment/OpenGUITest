@@ -74,10 +74,24 @@ def _read(v):
     return _own.get(v["p"])
 
 
+def _called(f):
+    """The functions of the scripts in progress, the last one first: their unit, their name and their line."""
+    stack = []
+    while f:
+        # Before Python 3.12, these were functions of their own.
+        if f.f_code.co_filename in _units and f.f_code.co_name not in ("<listcomp>", "<dictcomp>", "<setcomp>"):
+            stack.append([f.f_code.co_filename, f.f_code.co_name, f.f_lineno])
+        f = f.f_back
+    return stack
+
+
 def _ask(what, **more):
     global _stopped
     if _stopped:
         raise _Stop()
+    # What is written in the log says who has written it.
+    if what in ("get", "set"):
+        more["from"] = _called(sys._getframe(1))
     _send({"ask": what, **more})
     answer = _listen()
     if answer.get("stop"):
@@ -401,11 +415,7 @@ def _line(frame, event, arg):
         return _line
     unit, line = frame.f_code.co_filename, frame.f_lineno
     if _ask("stops", unit=unit, line=line):
-        stack, f = [], frame
-        while f:
-            if f.f_code.co_filename in _units:
-                stack.append([f.f_code.co_filename, f.f_code.co_name, f.f_lineno])
-            f = f.f_back
+        stack = _called(frame)
         before, _frame = _frame, frame
         try:
             _ask("at", unit=unit, line=line, stack=stack[::-1])

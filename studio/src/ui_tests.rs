@@ -7311,3 +7311,59 @@ fn the_lists_of_a_project_are_made_empty() {
     s.frame(vec![]);
     assert!(s.app.creating.as_ref().unwrap().side == Side::New && !s.sees("Elegir del disco…"), "{:?}", s.texts);
 }
+
+/// `Call Object Method`: the object, what it has and its parameters, as TestComplete says them; and the memory of a process in a file.
+#[test]
+fn a_method_of_an_object_is_called() {
+    let mut s = Screen::new("calls");
+    s.click("First");
+    s.app.step = Some(vec![0]);
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("call"));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let (file, path) = (s.app.test.clone().unwrap().0, s.app.step.clone().unwrap());
+    let step = |s: &Screen| s.app.session.test(&file).unwrap().step(&path).unwrap().clone();
+    let of = |s: &Screen| {
+        let now = step(s);
+        let Kind::Action { method, property, call: true } = now.kind else { panic!("{:?}", now.kind) };
+        (now.fields.iter().find(|f| f.name == "Object").unwrap().value.clone(), method, property, now.fields[now.arguments].iter().map(|f| f.name.clone()).collect::<Vec<_>>())
+    };
+    assert_eq!(of(&s), ("aqDateTime".into(), "Today".into(), false, vec![]));
+    assert!(s.sees("Call Object Method") && s.sees("aqDateTime"), "{:?}", s.texts);
+    // Another method of it, with its parameters; what both take stays.
+    choose_in(&mut s, "Today", "AddDays (InputDate, Days)");
+    assert_eq!(of(&s), ("aqDateTime".into(), "AddDays".into(), false, vec!["InputDate".into(), "Days".into()]));
+    let days = step(&s).fields.iter().position(|f| f.name == "InputDate").unwrap();
+    s.app.session.assign(&Place::Step(file.clone(), path.clone(), days), openguitest_studio::keyword::Source::Code, "aqDateTime.Today()").unwrap();
+    let kept = step(&s).fields[days].value.clone();
+    choose_in(&mut s, "AddDays", "AddHours (InputDate, Hours)");
+    assert!(of(&s).3 == ["InputDate", "Hours"] && step(&s).fields[days].value == kept, "{:?}", step(&s));
+    // Another object: the same method when it has it, and otherwise its first one. It is one step back.
+    s.app.session.set_call(&file, &path, Some("aqConvert"), None).unwrap();
+    assert_eq!((of(&s).0, of(&s).1), ("aqConvert".into(), "CurrencyToFormatStr".into()));
+    s.app.travel(true);
+    assert_eq!((of(&s).0, of(&s).1), ("aqDateTime".into(), "AddHours".into()));
+    // A property is only asked for. What it does not have, no.
+    s.app.session.set_call(&file, &path, Some("Log"), Some("ErrCount")).unwrap();
+    assert_eq!(of(&s), ("Log".into(), "ErrCount".into(), false, vec![]));
+    assert!(s.app.session.set_call(&file, &path, None, Some("Today")).unwrap_err().contains("Log"));
+    // Of what is not known, what every control has; and a process has its own.
+    s.app.session.set_call(&file, &path, Some("Aliases.My"), None).unwrap();
+    s.frame(vec![]);
+    s.app.session.set_call(&file, &path, None, Some("WaitProperty")).unwrap();
+    s.frame(vec![]);
+    // The list of those of the scripts does not say again an object that it does not have.
+    assert!(s.sees("Uno de los de scripts: aqDateTime, Log…"), "{:?}", s.texts);
+    assert_eq!(of(&s), ("Aliases.My".into(), "WaitProperty".into(), false, vec!["PropertyName".into(), "PropertyValue".into(), "WaitTime".into()]));
+    s.app.session.set_call(&file, &path, Some("Sys.Process(\"My\")"), Some("SaveDumpToFile")).unwrap();
+    assert_eq!(of(&s).3, ["FileName", "FullMemory"]);
+    // The same, from the step of a process.
+    s.app.session.insert_steps(&file, &[], 0, &openguitest_studio::steps::of_process("My", "Close").unwrap()).unwrap();
+    let path = vec![0];
+    s.app.session.set_process_action(&file, &path, "SaveDumpToFile").unwrap();
+    let now = s.app.session.test(&file).unwrap().step(&path).unwrap().clone();
+    assert!(matches!(&now.kind, Kind::Process { action, .. } if action == "SaveDumpToFile") && now.fields[now.arguments.clone()].iter().map(|f| (f.name.as_str(), f.value.as_str())).eq([("FileName", ""), ("FullMemory", "False")]), "{now:?}");
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("{CAAA7522-FB54-4521-BF2F-29D327FC9341}") && text.contains(r#"Action="SaveDumpToFile" Process="#), "{text}");
+}

@@ -401,7 +401,7 @@ pub fn step(s: &Step) -> Vec<Part> {
             n if n.is_empty() => t!("Group without a name").into(),
             n => n,
         })],
-        Kind::Action { method, property } => action(s, method, *property),
+        Kind::Action { method, property, .. } => action(s, method, *property),
         Kind::Menu => vec![text(t!("Choose ")), arguments(s).first().map_or_else(|| text("…"), |f| value(f)), text(t!(" in the popup menu of ")), object(s)],
         Kind::Script { unit, routine } => call(vec![text(t!("Run ")), Part::Code(format!("{unit}.{routine}"))]),
         Kind::Keyword(test) => call(vec![text(t!("Do the test ")), Part::Code(test.clone())]),

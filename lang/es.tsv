@@ -88,6 +88,7 @@ Say something in the status window	Decir algo en la ventana de estado
 Give back its previous text to the status window	Devolver a la ventana de estado su texto anterior
 Step that Studio does not know ({id})	Paso que Studio no conoce ({id})
 Object	Objeto
+One of the scripts: aqDateTime, Log…	Uno de los de scripts: aqDateTime, Log…
 Name of the group	Nombre del grupo
 Code	Código
 X in the control	X en el control
@@ -2435,3 +2436,6 @@ TestedApps is created empty. The programs are added in it	TestedApps se crea vac
 {list} is created empty. What it has is added in it	{list} se crea vacío. Lo que tenga se añade dentro
 {name} created. It has to be saved	{name} creado. Falta guardarlo
 File	Archivo
+Call a method of any object, such as aqDateTime or Log	Llamar a un método de cualquier objeto, como aqDateTime o Log
+Save its memory in a file, for a debugger	Guardar su memoria en un archivo, para un depurador
+{object} does not have {member}	{object} no tiene {member}
