@@ -245,19 +245,32 @@ fn host(s: &Seen, e: &Element) -> HWND {
     HWND::default()
 }
 
+/// The window of its program that the mouse would find in the middle of a control.
+fn over(e: &Element) -> Option<HWND> {
+    unsafe {
+        let r = e.CurrentBoundingRectangle().ok().filter(|r| r.right > r.left && r.bottom > r.top)?;
+        let there = WindowFromPoint(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
+        let mut pid = 0;
+        GetWindowThreadProcessId(there, Some(&mut pid));
+        (!there.is_invalid() && pid as i32 == e.CurrentProcessId().unwrap_or(-1)).then_some(there)
+    }
+}
+
+/// The window that has unfolded with an entry in it, apart from the one of its menu or its list. One that is folded may say any place.
+fn unfolded(e: &Element, host: HWND) -> Option<HWND> {
+    over(e).filter(|o| unsafe { GetAncestor(*o, GA_ROOT) != GetAncestor(host, GA_ROOT) })
+}
+
 pub(super) fn describe(rt: &Runtime, n: u32) -> Res<Spot> {
     let e = element(rt, n)?;
     unsafe {
         let r = e.CurrentBoundingRectangle().map_err(windows_says)?;
         let window = with(rt, |s| Ok(host(s, &e)))?;
         // What unfolds has a window of its own, whatever control it is of.
-        let window = if !["MenuItem", "ListItem"].contains(&sort(&e).as_str()) { window } else {
-            let over = WindowFromPoint(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
-            let own = || { let mut pid = 0; GetWindowThreadProcessId(over, Some(&mut pid)); pid as i32 == e.CurrentProcessId().unwrap_or(-1) };
-            if !over.is_invalid() && own() && GetAncestor(over, GA_ROOT) != GetAncestor(window, GA_ROOT) { over } else { window }
-        };
+        let unfolded = if ["MenuItem", "ListItem"].contains(&sort(&e).as_str()) { unfolded(&e, window) } else { None };
         Ok(Spot {
-            window, x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, visible: !e.CurrentIsOffscreen().is_ok_and(|b| b.as_bool()),
+            // The menus of WinForms say that only their first entry is seen.
+            window: unfolded.unwrap_or(window), x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top, visible: unfolded.is_some() || !hidden(&e),
             enabled: e.CurrentIsEnabled().is_ok_and(|b| b.as_bool()),
         })
     }
@@ -319,18 +332,32 @@ fn order(what: impl FnOnce() -> windows::core::Result<()> + 'static) -> Res<()> 
     }
 }
 
+/// What a control is made with. The entries of a menu of WinForms do not say it: it is what has them inside who does.
+fn framework(s: &Seen, e: &Element) -> String {
+    let mut at = Some(e.clone());
+    while let Some(x) = at {
+        let own = string(unsafe { x.CurrentFrameworkId() });
+        if !own.is_empty() {
+            return own;
+        }
+        at = unsafe { s.walker.GetParentElement(&x) }.ok();
+    }
+    String::new()
+}
+
 /// Uses a control as its click would. False when it does not say how: only the mouse can.
-fn used(e: &Element, sort: &str) -> Res<bool> {
+fn used(rt: &Runtime, e: &Element, sort: &str) -> Res<bool> {
     // In these programs the order does not end until the window that it opens is closed, and meanwhile nothing else can be asked. The
     // messages of the mouse only wait in their queue.
-    let framework = string(unsafe { e.CurrentFrameworkId() });
+    let framework = with(rt, |s| Ok(framework(s, e)))?;
     if ["WinForm", "Win32"].contains(&framework.as_str()) && ["Button", "CheckBox", "RadioButton", "SplitButton", "MenuItem", "Hyperlink"].contains(&sort) {
         let own = HWND(unsafe { e.CurrentNativeWindowHandle() }.map_or(std::ptr::null_mut(), |h| h.0));
         if !own.is_invalid() && sort != "MenuItem" {
             post(own, BM_CLICK, 0, 0);
             return Ok(true);
         }
-        if framework == "WinForm" {
+        // The mouse does not reach an entry of a menu that could not be unfolded, or with another program over it.
+        if framework == "WinForm" && (sort != "MenuItem" || with(rt, |s| Ok(unfolded(e, host(s, e)).is_some()))? || !hidden(e) && over(e).is_some()) {
             return Ok(false);
         }
     }
@@ -384,7 +411,7 @@ pub(super) fn click(rt: &Runtime, n: u32, at: Option<(i32, i32)>, button: [u32; 
             None => false,
         }
     } else if button == LEFT && shift == 0 {
-        used(&e, &sort)?
+        used(rt, &e, &sort)?
     } else if button == RIGHT {
         e.cast::<IUIAutomationElement3>().is_ok_and(|e| unsafe { e.ShowContextMenu() }.is_ok())
     } else {
@@ -402,7 +429,7 @@ pub(super) fn click(rt: &Runtime, n: u32, at: Option<(i32, i32)>, button: [u32; 
 
 /// Brings into view what is out of it in a list that moves.
 fn reveal(e: &Element) -> Option<()> {
-    if unsafe { e.CurrentIsOffscreen() }.is_ok_and(|b| b.as_bool()) {
+    if hidden(e) {
         unsafe { pattern::<IUIAutomationScrollItemPattern>(e, UIA_ScrollItemPatternId)?.ScrollIntoView() }.ok()?;
         std::thread::sleep(POLL);
     }
@@ -499,6 +526,25 @@ fn items_of(rt: &Runtime, e: &Element) -> Res<(Vec<Element>, bool)> {
     }
 }
 
+fn hidden(e: &Element) -> bool {
+    unsafe { e.CurrentIsOffscreen() }.is_ok_and(|b| b.as_bool())
+}
+
+/// Unfolds a menu of WinForms, that says its entries also when it is folded: the mouse only reaches those that are seen.
+fn unfold(rt: &Runtime, menu: &Element, entry: &Element) -> Res<()> {
+    let (framework, host) = with(rt, |s| Ok((framework(s, menu), host(s, menu))))?;
+    if sort(menu) != "MenuItem" || framework != "WinForm" || unfolded(entry, host).is_some() {
+        return Ok(());
+    }
+    let Place::Seen(n) = place(rt, menu)? else { unreachable!() };
+    click(rt, n, None, LEFT, false, 0)?;
+    let limit = Instant::now() + rt.config.patient(Duration::from_secs(2));
+    while unfolded(entry, host).is_none() && Instant::now() < limit {
+        pause();
+    }
+    Ok(())
+}
+
 fn fold(e: &Element) {
     if let Some(x) = pattern::<IUIAutomationExpandCollapsePattern>(e, UIA_ExpandCollapsePatternId) {
         let _ = order(move || unsafe { x.Collapse() });
@@ -556,12 +602,13 @@ pub(super) fn choose(rt: &Runtime, n: u32, wanted: &Value, shift: i64, double: b
                 Err(_) => pause(),
             }
         };
+        unfold(rt, &at, &item)?;
         if last {
             let _ = reveal(&item);
             if hand::real(rt) || double || shift != 0 {
                 let Place::Seen(m) = place(rt, &item)? else { unreachable!() };
                 click(rt, m, None, LEFT, double, shift)?;
-            } else if !used(&item, &self::sort(&item))? {
+            } else if !used(rt, &item, &self::sort(&item))? {
                 let Place::Seen(m) = place(rt, &item)? else { unreachable!() };
                 click(rt, m, None, LEFT, false, 0)?;
             }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" version="15.0">
+	<children>
+		<child name="DiscountOf" key="{56F9017F-34F4-59A4-A9F3-50C2C7F27A47}" path="DiscountOf.tcKDTest" />
+		<child name="ReportOfTheDay" key="{34A94C2A-AA64-5A5A-AECD-1E457AFF294A}" path="ReportOfTheDay.tcKDTest" />
+	</children>
+</Root>

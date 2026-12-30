@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" version="11.40">
+	<children>
+		<child name="Prices" key="{AECEFC45-BCD4-56E9-85F9-1062BF6D9DBF}" path="Prices.js" />
+		<child name="Steps" key="{EB125530-DE15-5897-8987-918BD9A9DAC1}" path="Steps.js" />
+	</children>
+</Root>

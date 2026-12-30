@@ -1,0 +1,461 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root Signature="{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}" NameMappingVersion="7" SaveImages="0">
+	<Storages Current="0">
+		<Child Name="Default Configuration" />
+	</Storages>
+	<Nodes Name="NameMapping" Key="{A8C39891-4F5E-5E0B-94CB-E9F01C1F36D8}">
+		<Children>
+			<Child Name="Sys" Key="{CCBADDFA-BADD-55DB-8D6D-56C693EF6A2F}">
+				<Properties>
+					<Property Name="Name">
+						<Value Value="Sys" />
+					</Property>
+				</Properties>
+				<Children>
+					<Child Name="Roastery" Key="{AF3AC4DD-FDB5-5D02-8C08-CBA6ED04C074}">
+						<Properties>
+							<Property Name="ProcessName">
+								<Value Value="Roastery" />
+							</Property>
+						</Properties>
+						<Children>
+							<Child Name="MainFrame" Key="{3F9ABB99-C502-507C-B665-12004BC8807B}">
+								<Properties>
+									<Property Name="AWTComponentName">
+										<Value Value="MainFrame" />
+									</Property>
+								</Properties>
+								<Children>
+									<Child Name="RootPane" Key="{E5D57A85-7D92-5A72-BD00-672916F64223}">
+										<Properties>
+											<Property Name="JavaFullClassName">
+												<Value Value="javax.swing.JRootPane" />
+											</Property>
+											<Property Name="AWTComponentAccessibleName">
+												<Value Value="" />
+											</Property>
+											<Property Name="AWTComponentIndex">
+												<Value Value="0" Type="0" />
+											</Property>
+										</Properties>
+										<Children>
+											<Child Name="layers" Key="{87DC43E5-DA94-5D8A-B66D-CDA334D0D6C9}">
+												<Properties>
+													<Property Name="AWTComponentName">
+														<Value Value="null.layeredPane" />
+													</Property>
+												</Properties>
+												<Children>
+													<Child Name="all" Key="{4CC3F0A9-8A00-521F-A804-3E571E8937EB}">
+														<Properties>
+															<Property Name="AWTComponentName">
+																<Value Value="all" />
+															</Property>
+														</Properties>
+														<Children>
+															<Child Name="side" Key="{9C313177-089E-50EE-9DF7-7F54404D6E91}">
+																<Properties>
+																	<Property Name="AWTComponentName">
+																		<Value Value="side" />
+																	</Property>
+																</Properties>
+																<Children>
+																	<Child Name="originsScroll" Key="{707A0391-BE95-53E2-A597-DF585DC3EB58}">
+																		<Properties>
+																			<Property Name="AWTComponentName">
+																				<Value Value="originsScroll" />
+																			</Property>
+																		</Properties>
+																		<Children>
+																			<Child Name="originsScrollView" Key="{8D5DE89F-32AD-5C89-82EA-643283424272}">
+																				<Properties>
+																					<Property Name="AWTComponentName">
+																						<Value Value="originsScrollView" />
+																					</Property>
+																				</Properties>
+																				<Children>
+																					<Child Name="origins" Key="{58942B32-0D37-5455-9AC3-779463B80D0B}">
+																						<Properties>
+																							<Property Name="AWTComponentName">
+																								<Value Value="origins" />
+																							</Property>
+																						</Properties>
+																					</Child>
+																				</Children>
+																			</Child>
+																		</Children>
+																	</Child>
+																</Children>
+															</Child>
+															<Child Name="middle" Key="{B0B66011-4495-5F88-9E08-3C477C8C68F4}">
+																<Properties>
+																	<Property Name="AWTComponentName">
+																		<Value Value="middle" />
+																	</Property>
+																</Properties>
+																<Children>
+																	<Child Name="tabs" Key="{4FCD7787-ABD4-5D75-995D-86279ACEBE11}">
+																		<Properties>
+																			<Property Name="AWTComponentName">
+																				<Value Value="tabs" />
+																			</Property>
+																		</Properties>
+																		<Children>
+																			<Child Name="stockPage" Key="{E46664A8-563F-51BF-9CB1-CF587B9498C1}">
+																				<Properties>
+																					<Property Name="AWTComponentName">
+																						<Value Value="stockPage" />
+																					</Property>
+																				</Properties>
+																				<Children>
+																					<Child Name="filters" Key="{116E0D69-2C7B-5ED8-882A-46E78490983A}">
+																						<Properties>
+																							<Property Name="AWTComponentName">
+																								<Value Value="filters" />
+																							</Property>
+																						</Properties>
+																						<Children>
+																							<Child Name="search" Key="{02623482-FF63-5D24-961E-8EA59816C048}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="search" />
+																									</Property>
+																								</Properties>
+																							</Child>
+																							<Child Name="lowOnly" Key="{5D21CAEC-3448-53BD-A46C-6F955236DC16}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="lowOnly" />
+																									</Property>
+																								</Properties>
+																							</Child>
+																						</Children>
+																					</Child>
+																					<Child Name="stockScroll" Key="{4C85EE80-DB95-554F-BDD5-40BF7195E395}">
+																						<Properties>
+																							<Property Name="AWTComponentName">
+																								<Value Value="stockScroll" />
+																							</Property>
+																						</Properties>
+																						<Children>
+																							<Child Name="stockScrollView" Key="{E04EBB45-485A-59D1-98B4-C837D2F99640}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="stockScrollView" />
+																									</Property>
+																								</Properties>
+																								<Children>
+																									<Child Name="stock" Key="{749C141E-CFA2-57F0-B856-466362380111}">
+																										<Properties>
+																											<Property Name="AWTComponentName">
+																												<Value Value="stock" />
+																											</Property>
+																										</Properties>
+																									</Child>
+																								</Children>
+																							</Child>
+																						</Children>
+																					</Child>
+																				</Children>
+																			</Child>
+																			<Child Name="movementPage" Key="{FB599867-FDD3-520C-A89A-57B3B9EBB114}">
+																				<Properties>
+																					<Property Name="AWTComponentName">
+																						<Value Value="movementPage" />
+																					</Property>
+																				</Properties>
+																				<Children>
+																					<Child Name="form" Key="{1FE0FDC5-17F3-586F-B247-0BE3FE806F92}">
+																						<Properties>
+																							<Property Name="AWTComponentName">
+																								<Value Value="form" />
+																							</Property>
+																						</Properties>
+																						<Children>
+																							<Child Name="kind" Key="{2433CEC1-17A9-504D-8E52-35CF711BB297}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="kind" />
+																									</Property>
+																								</Properties>
+																								<Children>
+																									<Child Name="receive" Key="{5285631A-DD33-57FC-B420-E05D96B5F2CA}">
+																										<Properties>
+																											<Property Name="AWTComponentName">
+																												<Value Value="receive" />
+																											</Property>
+																										</Properties>
+																									</Child>
+																									<Child Name="send" Key="{FCDB7A08-DA6A-5B71-B7D9-B0872D28A510}">
+																										<Properties>
+																											<Property Name="AWTComponentName">
+																												<Value Value="send" />
+																											</Property>
+																										</Properties>
+																									</Child>
+																								</Children>
+																							</Child>
+																							<Child Name="who" Key="{C95BD43C-0E17-5B67-A780-E1F9C2E3FB50}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="who" />
+																									</Property>
+																								</Properties>
+																							</Child>
+																							<Child Name="coffee" Key="{7C82958A-4C64-5DB2-A4DD-841159391C55}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="coffee" />
+																									</Property>
+																								</Properties>
+																							</Child>
+																							<Child Name="kilos" Key="{DDF15956-0F5D-5C39-B724-758A870E6E76}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="kilos" />
+																									</Property>
+																								</Properties>
+																							</Child>
+																							<Child Name="hurry" Key="{47994A19-007D-5094-B166-B46D59518635}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="hurry" />
+																									</Property>
+																								</Properties>
+																							</Child>
+																							<Child Name="tasted" Key="{959E4B09-8EC5-5830-AEB1-6B6AFE815EC2}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="tasted" />
+																									</Property>
+																								</Properties>
+																							</Child>
+																							<Child Name="notesScroll" Key="{ACB4F751-F912-51BC-BB11-3E8171B26BA0}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="notesScroll" />
+																									</Property>
+																								</Properties>
+																								<Children>
+																									<Child Name="notesScrollView" Key="{0CDE61FE-4F8F-554A-9BA6-A0630125AAE6}">
+																										<Properties>
+																											<Property Name="AWTComponentName">
+																												<Value Value="notesScrollView" />
+																											</Property>
+																										</Properties>
+																										<Children>
+																											<Child Name="notes" Key="{CCC16731-647A-5296-8547-4AF603F6CAE0}">
+																												<Properties>
+																													<Property Name="AWTComponentName">
+																														<Value Value="notes" />
+																													</Property>
+																												</Properties>
+																											</Child>
+																										</Children>
+																									</Child>
+																								</Children>
+																							</Child>
+																							<Child Name="buttons" Key="{66CDDBB3-7BC0-5057-96B9-4EFC2FD35EE8}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="buttons" />
+																									</Property>
+																								</Properties>
+																								<Children>
+																									<Child Name="save" Key="{4779C98F-9581-55C1-B760-E759248DC60A}">
+																										<Properties>
+																											<Property Name="AWTComponentName">
+																												<Value Value="save" />
+																											</Property>
+																										</Properties>
+																									</Child>
+																									<Child Name="clear" Key="{9589BF05-6964-58CE-896A-7533A54E099E}">
+																										<Properties>
+																											<Property Name="AWTComponentName">
+																												<Value Value="clear" />
+																											</Property>
+																										</Properties>
+																									</Child>
+																								</Children>
+																							</Child>
+																						</Children>
+																					</Child>
+																				</Children>
+																			</Child>
+																			<Child Name="movementsPage" Key="{E71BCFB5-4C6D-5A30-A0BF-797F1B1AA8AB}">
+																				<Properties>
+																					<Property Name="AWTComponentName">
+																						<Value Value="movementsPage" />
+																					</Property>
+																				</Properties>
+																				<Children>
+																					<Child Name="movementsScroll" Key="{A9747D56-CD76-5A36-8F75-844B03B701EA}">
+																						<Properties>
+																							<Property Name="AWTComponentName">
+																								<Value Value="movementsScroll" />
+																							</Property>
+																						</Properties>
+																						<Children>
+																							<Child Name="movementsScrollView" Key="{0476619F-23B2-5366-96A2-BB027133B455}">
+																								<Properties>
+																									<Property Name="AWTComponentName">
+																										<Value Value="movementsScrollView" />
+																									</Property>
+																								</Properties>
+																								<Children>
+																									<Child Name="movements" Key="{A23F053A-6404-5AFB-B121-29D55EFF2928}">
+																										<Properties>
+																											<Property Name="AWTComponentName">
+																												<Value Value="movements" />
+																											</Property>
+																										</Properties>
+																									</Child>
+																								</Children>
+																							</Child>
+																						</Children>
+																					</Child>
+																				</Children>
+																			</Child>
+																		</Children>
+																	</Child>
+																</Children>
+															</Child>
+															<Child Name="footer" Key="{6899DB95-7191-5B14-862A-8F209D4CFA3F}">
+																<Properties>
+																	<Property Name="AWTComponentName">
+																		<Value Value="footer" />
+																	</Property>
+																</Properties>
+																<Children>
+																	<Child Name="status" Key="{740492AC-8EE4-5C27-B5D3-8863CF32D749}">
+																		<Properties>
+																			<Property Name="AWTComponentName">
+																				<Value Value="status" />
+																			</Property>
+																		</Properties>
+																	</Child>
+																	<Child Name="total" Key="{816AFF27-63A8-59DF-ADFE-F992FE063B20}">
+																		<Properties>
+																			<Property Name="AWTComponentName">
+																				<Value Value="total" />
+																			</Property>
+																		</Properties>
+																	</Child>
+																</Children>
+															</Child>
+														</Children>
+													</Child>
+													<Child Name="bar" Key="{7680B0E6-E77B-5698-9328-CE3E6D35D2F5}">
+														<Properties>
+															<Property Name="AWTComponentName">
+																<Value Value="bar" />
+															</Property>
+														</Properties>
+													</Child>
+												</Children>
+											</Child>
+										</Children>
+									</Child>
+								</Children>
+							</Child>
+							<Child Name="message" Key="{26C42389-AADD-58A0-BF9F-17AAAF380C9A}">
+								<Properties>
+									<Property Name="AWTComponentName">
+										<Value Value="message" />
+									</Property>
+								</Properties>
+								<Children>
+									<Child Name="RootPane" Key="{B22BF44C-7AD9-5C56-80ED-A5D4B7296CCB}">
+										<Properties>
+											<Property Name="JavaFullClassName">
+												<Value Value="javax.swing.JRootPane" />
+											</Property>
+											<Property Name="AWTComponentAccessibleName">
+												<Value Value="" />
+											</Property>
+											<Property Name="AWTComponentIndex">
+												<Value Value="0" Type="0" />
+											</Property>
+										</Properties>
+										<Children>
+											<Child Name="layers" Key="{2E138849-4224-5D17-AC68-10C8A0BB7613}">
+												<Properties>
+													<Property Name="AWTComponentName">
+														<Value Value="null.layeredPane" />
+													</Property>
+												</Properties>
+												<Children>
+													<Child Name="messageAll" Key="{AFB23847-B5C7-56FD-8C1D-2377E2E67D0B}">
+														<Properties>
+															<Property Name="AWTComponentName">
+																<Value Value="messageAll" />
+															</Property>
+														</Properties>
+														<Children>
+															<Child Name="said" Key="{AF4348B3-681F-54E6-9242-6227E7E3A852}">
+																<Properties>
+																	<Property Name="AWTComponentName">
+																		<Value Value="said" />
+																	</Property>
+																</Properties>
+															</Child>
+															<Child Name="messageButtons" Key="{8B8AEBAD-6251-53F0-B6BB-8B2FEB3241EA}">
+																<Properties>
+																	<Property Name="AWTComponentName">
+																		<Value Value="messageButtons" />
+																	</Property>
+																</Properties>
+																<Children>
+																	<Child Name="close" Key="{0EB47748-9946-5E33-B970-65B028ABDF10}">
+																		<Properties>
+																			<Property Name="AWTComponentName">
+																				<Value Value="close" />
+																			</Property>
+																		</Properties>
+																	</Child>
+																</Children>
+															</Child>
+														</Children>
+													</Child>
+												</Children>
+											</Child>
+										</Children>
+									</Child>
+								</Children>
+							</Child>
+						</Children>
+					</Child>
+				</Children>
+			</Child>
+		</Children>
+	</Nodes>
+	<LogicalNodes Name="Aliases" Owner="{A8C39891-4F5E-5E0B-94CB-E9F01C1F36D8}">
+		<Child Name="Roastery" Owner="{AF3AC4DD-FDB5-5D02-8C08-CBA6ED04C074}">
+			<Child Name="MainFrame" Owner="{3F9ABB99-C502-507C-B665-12004BC8807B}">
+				<Child Name="origins" Owner="{58942B32-0D37-5455-9AC3-779463B80D0B}" />
+				<Child Name="tabs" Owner="{4FCD7787-ABD4-5D75-995D-86279ACEBE11}" />
+				<Child Name="search" Owner="{02623482-FF63-5D24-961E-8EA59816C048}" />
+				<Child Name="lowOnly" Owner="{5D21CAEC-3448-53BD-A46C-6F955236DC16}" />
+				<Child Name="stock" Owner="{749C141E-CFA2-57F0-B856-466362380111}" />
+				<Child Name="receive" Owner="{5285631A-DD33-57FC-B420-E05D96B5F2CA}" />
+				<Child Name="send" Owner="{FCDB7A08-DA6A-5B71-B7D9-B0872D28A510}" />
+				<Child Name="who" Owner="{C95BD43C-0E17-5B67-A780-E1F9C2E3FB50}" />
+				<Child Name="coffee" Owner="{7C82958A-4C64-5DB2-A4DD-841159391C55}" />
+				<Child Name="kilos" Owner="{DDF15956-0F5D-5C39-B724-758A870E6E76}" />
+				<Child Name="hurry" Owner="{47994A19-007D-5094-B166-B46D59518635}" />
+				<Child Name="tasted" Owner="{959E4B09-8EC5-5830-AEB1-6B6AFE815EC2}" />
+				<Child Name="notes" Owner="{CCC16731-647A-5296-8547-4AF603F6CAE0}" />
+				<Child Name="save" Owner="{4779C98F-9581-55C1-B760-E759248DC60A}" />
+				<Child Name="clear" Owner="{9589BF05-6964-58CE-896A-7533A54E099E}" />
+				<Child Name="movements" Owner="{A23F053A-6404-5AFB-B121-29D55EFF2928}" />
+				<Child Name="status" Owner="{740492AC-8EE4-5C27-B5D3-8863CF32D749}" />
+				<Child Name="total" Owner="{816AFF27-63A8-59DF-ADFE-F992FE063B20}" />
+				<Child Name="bar" Owner="{7680B0E6-E77B-5698-9328-CE3E6D35D2F5}" />
+			</Child>
+			<Child Name="message" Owner="{26C42389-AADD-58A0-BF9F-17AAAF380C9A}">
+				<Child Name="said" Owner="{AF4348B3-681F-54E6-9242-6227E7E3A852}" />
+				<Child Name="close" Owner="{0EB47748-9946-5E33-B970-65B028ABDF10}" />
+			</Child>
+		</Child>
+	</LogicalNodes>
+</Root>

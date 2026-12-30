@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" version="15.0">
+	<children>
+		<child name="OpenShop" key="{5AA5E994-2A47-5806-9D7D-58195396640D}" path="OpenShop.tcKDTest" />
+		<child name="AddToOrder" key="{309AF0DC-9299-5150-8F88-1B42A7906D11}" path="AddToOrder.tcKDTest" />
+		<child name="SellTo" key="{D5E6842E-BDAD-528A-B70B-06D07190EAFA}" path="SellTo.tcKDTest" />
+		<child name="OrderForAna" key="{1F9CCDAC-CB75-5A0F-A788-FCC694F01C24}" path="OrderForAna.tcKDTest" />
+		<child name="OrderForTheOffice" key="{C4042A26-F587-5B91-9627-84A69AAD2514}" path="OrderForTheOffice.tcKDTest" />
+		<child name="SizesAndExtras" key="{E048F51F-87D9-5358-8696-68F0348F55F0}" path="SizesAndExtras.tcKDTest" />
+		<child name="LoyaltyCard" key="{35C44573-5415-53F3-9104-05C9CFA666AC}" path="LoyaltyCard.tcKDTest" />
+		<child name="ChangeOfMind" key="{A726A713-DB44-5650-9CB1-1D20061A1BF8}" path="ChangeOfMind.tcKDTest" />
+		<child name="Receipt" key="{D0382731-AC65-5828-BFA0-B8F7BB064BDA}" path="Receipt.tcKDTest" />
+		<child name="PriceList" key="{AC54E547-5231-585B-9E87-B7E7E5C66DCB}" path="PriceList.tcKDTest" />
+		<child name="SalesOfTheDay" key="{A0550E15-161E-52D9-82C4-A8AA7ED89DA2}" path="SalesOfTheDay.tcKDTest" />
+		<child name="WrongTotal" key="{E888D9A8-0B65-5C55-8976-CB10932747C7}" path="WrongTotal.tcKDTest" />
+		<child name="CloseShop" key="{82A92C27-99DF-5CBF-91F7-7EE32F87153E}" path="CloseShop.tcKDTest" />
+	</children>
+</Root>

@@ -311,7 +311,7 @@ pub fn eval(rt: &Runtime, language: Language, text: &str, whole: bool) -> Res<Va
         }
     };
     let running = Running::new(rt, engine.target());
-    let done = if language == Language::JScript { engine.own.run("$eval", &[Value::str(text)], &[]).map(|r| r.0) } else { engine.parse(text, !whole) };
+    let done = if language == Language::JScript { engine.own.run("$eval", &[Value::str(text)], &[]).map(|r| r.0) } else { engine.parse(text, !whole || only_a_call(text)) };
     drop(running);
     let done = engine.after(rt, done);
     let said = engine.said.take();
@@ -321,6 +321,24 @@ pub fn eval(rt: &Runtime, language: Language, text: &str, whole: bool) -> Res<Va
         (None, Some((_, text))) => fail(text),
         (None, None) => done,
     }
+}
+
+/// Whether some code of VBScript is one call and nothing else, `a.b(1, 2)`. As a line of a script it is an error, with its parentheses; in a step of TestComplete it is
+/// an expression, and gives what the call returns.
+fn only_a_call(text: &str) -> bool {
+    let (text, mut depth, mut quoted, mut called) = (text.trim(), 0, false, false);
+    for c in text.chars() {
+        match c {
+            '"' if depth > 0 => quoted = !quoted,
+            '\r' | '\n' => return false,
+            _ if quoted => {}
+            '(' => (depth, called) = (depth + 1, true),
+            ')' => depth -= 1,
+            _ if depth > 0 || c.is_alphanumeric() || "._[]".contains(c) => {}
+            _ => return false,
+        }
+    }
+    called && depth == 0 && !quoted && text.ends_with(')')
 }
 
 /// It can make objects of Windows by itself, and nobody would look at what they do.
@@ -1206,6 +1224,9 @@ mod tests {
         assert!(ask(Language::VBScript, "n = 5\r\nLog.Message n", true).is_ok());
         assert_eq!(ask(Language::VBScript, "n", false).unwrap(), "5");
         assert!(ask(Language::VBScript, "aqConvert", false).unwrap().len() > 2);
+        // A call alone keeps its parentheses, also with several values, and gives what it returns.
+        assert_eq!(ask(Language::VBScript, "aqString.Replace(\"a(,b\", \"(\", \"-\")", true).unwrap(), "'a-,b'");
+        assert_eq!(["a.b(1, 2)", " a.b(c(1), \")\").d(2) ", "a.b 1, (2)", "a = b(1)", "a(1) = 2", "a.b", "a(1)\r\nb(2)", "a(1): b(2)"].map(only_a_call), [true, true, false, false, false, false, false, false]);
     }
 
     #[test]

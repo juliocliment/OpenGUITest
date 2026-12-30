@@ -1,6 +1,8 @@
 //! What the run is doing at each moment. The status window and the local API read it.
 
+use crate::report::{Entry, Level};
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -9,6 +11,23 @@ pub struct Finished {
     pub errors: usize,
     pub seconds: f64,
 }
+
+/// A message of the log, as it was when it was written.
+pub struct Note {
+    /// Its number in the run, from 1. The tests that are repeated go on with it.
+    pub number: u64,
+    pub test: String,
+    pub level: Level,
+    /// Seconds from the beginning of its test.
+    pub at: f64,
+    pub text: String,
+    pub detail: String,
+    /// Where an error was: each keyword test and the position of its step, from 0.
+    pub steps: Vec<(String, Vec<usize>)>,
+}
+
+/// How many messages are kept: a run of hours has to fit in memory.
+const KEPT: usize = 10_000;
 
 pub struct Status {
     pub suite: String,
@@ -31,11 +50,15 @@ pub struct Status {
     /// Name of that process.
     pub program: String,
     pub ended: bool,
-    /// Warnings of the whole run, once it ends.
+    /// Warnings so far.
     pub warnings: usize,
     /// Last lines of the log.
     pub recent: VecDeque<String>,
     pub finished: Vec<Finished>,
+    /// The last messages of the log, with their numbers.
+    pub notes: VecDeque<Note>,
+    /// Folder where the results are left.
+    pub results: PathBuf,
 }
 
 static STATUS: Mutex<Option<Status>> = Mutex::new(None);
@@ -47,9 +70,12 @@ pub fn with<T>(f: impl FnOnce(&mut Status) -> T) -> Option<T> {
 
 pub fn begin(total: usize) {
     let now = Instant::now();
-    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Status {
+    let mut status = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    // Of the same run: what is repeated begins again, but not its log.
+    let (notes, results) = status.take().map(|s| (s.notes, s.results)).unwrap_or_default();
+    *status = Some(Status {
         suite: String::new(), test: String::new(), action: String::new(), indicator: String::new(), hidden: false, action_begun: now, number: 0, total, passed: 0, failed: 0, errors: 0,
-        begun: now, test_begun: now, pid: 0, program: String::new(), ended: false, warnings: 0, recent: VecDeque::new(), finished: vec![],
+        begun: now, test_begun: now, pid: 0, program: String::new(), ended: false, warnings: 0, recent: VecDeque::new(), finished: vec![], notes, results,
     });
 }
 
@@ -85,13 +111,24 @@ pub fn action(text: impl FnOnce() -> String) {
     });
 }
 
-pub fn log(line: &str) {
+pub fn log(e: &Entry) {
     with(|s| {
-        s.recent.push_back(line.chars().take(300).collect());
+        s.recent.push_back(format!("{:.1} {:?} {}", e.at, e.level, e.text).chars().take(300).collect());
         if s.recent.len() > 60 {
             s.recent.pop_front();
         }
+        s.warnings += usize::from(e.level == Level::Warning);
+        let short = |t: &str| t.chars().take(4000).collect();
+        s.notes.push_back(Note { number: s.notes.back().map_or(1, |n| n.number + 1), test: s.test.clone(), level: e.level, at: e.at, text: short(&e.text), detail: short(&e.detail), steps: e.steps.clone() });
+        if s.notes.len() > KEPT {
+            s.notes.pop_front();
+        }
     });
+}
+
+/// Where the results of the run are left.
+pub fn results(folder: &Path) {
+    with(|s| s.results = std::path::absolute(folder).unwrap_or_else(|_| folder.into()));
 }
 
 pub fn error() {

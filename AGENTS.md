@@ -17,7 +17,7 @@ OpenGUITest edits and runs TestComplete projects without TestComplete. Windows o
 | `library` | `library32.exe`, 32-bit, `no_std`: it loads the 32-bit libraries that a script calls with `DLL`. Its `host.rs` is also in the runner, that does the same for those of 64. It is a separate workspace |
 | `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, `notes.ps1` what is new in it, `toolchain.ps1` installs the version of Rust, `installer.ps1` makes the installer from `dist` with `installer.iss`, and `notices.ps1` gathers the licenses of the libraries |
 | `lang` | Languages of the editor, one file each |
-| `examples` | Suites to begin with, each one with its application, that `build.ps1` compiles and puts in the zip and in the installer |
+| `examples` | Suites to begin with, each one with its applications, that `build.ps1` compiles and puts in the zip and in the installer |
 | `docs` | Guides of both programs, the comparison with TestComplete and, in `internals`, how all this is made |
 
 ## Commands

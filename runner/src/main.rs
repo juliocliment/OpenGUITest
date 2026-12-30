@@ -711,6 +711,7 @@ fn logs(files: &[PathBuf]) -> Result<bool, String> {
 fn passes(o: &Options, settings: &settings::Settings) -> Result<bool, String> {
     let of = log_of(o);
     let results = o.results.clone().unwrap_or_else(|| of.as_ref().map_or_else(|| "results".into(), |s| s.with_file_name("Log").join(tclog::stamp(dates::now()))));
+    status::results(&results);
     // From here: waiting for the turn does not count.
     let limit = (settings.whole > 0).then(|| std::time::Instant::now() + Duration::from_secs(settings.whole));
     let (right, failed) = pass(o, settings, None, &results, limit)?;

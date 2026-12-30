@@ -912,6 +912,15 @@ public class Agent {
     }
 
     private static Object change(Object o, String name, Object value) throws Exception {
+        // What takes anything, as a JSpinner, keeps the kind of number that it has: the program may only understand that one.
+        if (value instanceof Long) {
+            try {
+                Object now = invoke(o, "get" + name, Collections.emptyList(), true), same = now instanceof Number ? as(value, now.getClass()) : null;
+                if (same != null) value = same;
+            } catch (NoSuchMethodException e) {
+                // It cannot be read.
+            }
+        }
         try {
             return result(invoke(o, "set" + name, Collections.singletonList(value instanceof Handle ? object(value) : value), true));
         } catch (NoSuchMethodException e) {

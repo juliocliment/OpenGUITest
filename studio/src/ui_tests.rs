@@ -57,6 +57,8 @@ impl Screen {
 
     fn new(name: &str) -> Screen {
         openguitest_studio::lang::choose("es");
+        // Nobody runs anything in this computer, even if somebody does.
+        openguitest_studio::runner::pretend(openguitest_studio::runner::PORT, Default::default());
         let dir = std::env::temp_dir().join(format!("openguitest-studio-ui-{name}-{}", std::process::id()));
         for (file, text) in FILES {
             let path = dir.join(file);

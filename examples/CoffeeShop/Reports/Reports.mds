@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{362A8EE5-675E-43A9-869D-06ECE80B0CB4}" version="15.0">
+	<children>
+		<folder name="Advanced" moniker="{69583268-92F3-49FA-B573-C831F5ABC27B}">
+			<child name="Script" key="{D9BA2C52-81AE-5F1A-B6E6-E53B9351630D}" type="Script" typeId="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" pluginName="Script" path="Script\Script.tcScript" />
+		</folder>
+		<child name="KeywordTests" key="{1ED07B84-0B54-5A3D-94B3-42D37A8DCFFC}" type="Keyword Testing" typeId="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" pluginName="Keyword Testing" path="KeywordTests\KeywordTests.tcKDT" />
+		<child name="Stores" key="{B0347B54-1EF4-54FB-896D-FA50E561055A}" type="Stores" typeId="{5238AF17-5FE2-48FF-8BCC-9803A975A4F4}" pluginName="Stores" path="Stores\Stores.tcStores" />
+	</children>
+	<config language="{7D0FC31C-B0A7-4F4F-B5AF-1F16370169CB}" />
+	<testItems key="{F288584F-C730-5B20-AAD0-FFA7C94C9700}" version="14">
+		<children>
+			<testItem name="Discounts" key="{449E7638-BFB0-58F6-8C3D-CB61C2820D1A}" group="True" parallel="False" enabled="True" testMoniker="" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<children>
+					<testItem name="TenPercent" key="{47A85ECC-A887-53C2-8CDC-76D1EC5A1AA1}" group="False" parallel="False" enabled="True" testMoniker="KDT\{56F9017F-34F4-59A4-A9F3-50C2C7F27A47}" count="1" timeout="0" stopOnError="1" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters>
+							<param0 name="Amount" type="0" localVarName="" value="80" />
+							<param1 name="Percent" type="0" localVarName="" value="10" />
+							<param2 name="Expected" type="1" localVarName="" value="8.00" />
+						</testParameters>
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+					<testItem name="AQuarter" key="{FA1671B9-7778-5717-91CB-FD0DB60E20DA}" group="False" parallel="False" enabled="True" testMoniker="KDT\{56F9017F-34F4-59A4-A9F3-50C2C7F27A47}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters>
+							<param0 name="Amount" type="0" localVarName="" value="30" />
+							<param1 name="Percent" type="0" localVarName="" value="25" />
+							<param2 name="Expected" type="1" localVarName="" value="7.50" />
+						</testParameters>
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+				</children>
+			</testItem>
+			<testItem name="FavouriteDrink" key="{1B172E6B-7EA9-553F-B5CE-BAFC6EE37CF2}" group="False" parallel="False" enabled="True" testMoniker="{184E9BAC-45E3-5B62-9968-64700BB634D7}FavouriteDrink" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+			<testItem name="ReportOfTheDay" key="{9A65668F-FF70-51F1-B61B-A08CE1EBDA55}" group="False" parallel="False" enabled="True" testMoniker="KDT\{34A94C2A-AA64-5A5A-AECD-1E457AFF294A}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+		</children>
+	</testItems>
+	<variables key="{456D1CB6-D88B-5DB0-874D-88439C1FE565}" />
+	<settings key="{EBF24327-EDD4-4CEA-A7FB-1473684E8777}">
+		<settingsVersion value="15.49" />
+		<setting name="Gherkin_ExamplesAreTestCases" type="1" value="False" />
+		<setting name="Gherkin_StopScenarioOutlineIfExampleFails" type="1" value="False" />
+		<setting name="Playback_ErrHandling_OnError" type="6" rowIndex="0" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="2" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+				<row val0="Stop current item" val1="2" />
+				<row val0="Stop and rerun current item" val1="4" />
+			</data>
+		</setting>
+		<setting name="Playback_ErrHandling_OnObjectRecognitionError" type="6" rowIndex="0" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="2" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+				<row val0="Stop current item" val1="2" />
+			</data>
+		</setting>
+		<setting name="Playback_OverlappingWindow_IgnoreOverlappingWindow" type="1" value="False" />
+		<setting name="Playback_Runtime_AutoWaitTimeout" type="2" value="10000" />
+		<setting name="Playback_Runtime_DelayBetweenEvents" type="2" value="100" />
+		<setting name="Playback_UnexpectedWndHandling_IgnoreUnexpectedWindow" type="1" value="False" />
+		<setting name="Playback_UnexpectedWndHandling_StopExecution" type="1" value="False" />
+	</settings>
+</Root>

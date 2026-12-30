@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" version="11.40">
+	<children>
+		<child name="Stock" key="{69BFF8D5-281B-51FB-B279-F6AD7A636E2A}" path="Stock.svb" />
+		<child name="Steps" key="{6458DD21-A54A-5289-8917-62E70BFD55DF}" path="Steps.svb" />
+	</children>
+</Root>

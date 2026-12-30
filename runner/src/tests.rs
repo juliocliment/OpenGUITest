@@ -154,7 +154,8 @@ fn files_are_written_where_the_test_says() {
 fn processes_are_the_ones_of_the_computer() {
     let me = std::env::current_exe().unwrap();
     let me = crate::process::name_of(&me.to_string_lossy()).to_string();
-    assert_eq!(ok(&format!("function f; begin result := Sys.WaitProcess('{me}', 0).Exists and Sys.FindChild('ProcessName', 'regexp:{}.*').Exists; end;", &me[..8])), "True");
+    // Almost all its name: the tests of the other programs begin in the same way, and may end meanwhile.
+    assert_eq!(ok(&format!("function f; begin result := Sys.WaitProcess('{me}', 0).Exists and Sys.FindChild('ProcessName', 'regexp:{}.*').Exists; end;", &me[..me.len() - 1])), "True");
     assert_eq!(ok("function f; begin result := Sys.Process('no such program').Exists or Sys.FindChild('ProcessName', 'no such *').Exists; end;"), "False");
     // One that is closed because it is told, and no longer there.
     use crate::process::pretended::{self, One};
@@ -426,6 +427,19 @@ fn what_goes_wrong_is_caught() {
     // Without a `Catch` it goes on being wrong after the `Finally`.
     let (right, said) = run(vec![op(Kind::Try, vec![bad()]), op(Kind::Finally, vec![text("c")]), text("d")]);
     assert!(!right && said.contains(&"c".to_string()) && !said.contains(&"d".to_string()), "{said:?}");
+    // In a routine too, but in TestComplete it makes the test fail: that is said, once.
+    let routine = || op(Kind::Script { unit: "U".into(), routine: "f".into(), args: vec![] }, vec![]);
+    let mut rt = runtime(&[("U", "function f; begin Result := Project.Variables.Lost; end;")]);
+    let ops = vec![op(Kind::Try, vec![routine(), text("a")]), op(Kind::Catch(1), vec![say(Arg::LastResult)]), op(Kind::Try, vec![routine()]), op(Kind::Catch(1), vec![]), text("d")];
+    rt.project.keywords.insert("t".into(), Rc::new(KeywordTest { name: "t".into(), tags: vec![], params: vec![], variables: vec![], ops }));
+    rt.log.start("p", "t");
+    assert!(crate::keyword::run_part(&rt, "t", vec![], crate::keyword::Part { from: &[], to: &[] }).is_ok());
+    rt.log.finish();
+    {
+        let all = rt.log.results.borrow();
+        let said: Vec<_> = all[0].entries.iter().map(|e| (e.level, e.text.as_str())).collect();
+        assert!(matches!(said[..], [(crate::report::Level::Warning, warned), (_, caught), (_, "d")] if warned.contains("In TestComplete") && caught.starts_with("the project variable 'Lost' does not exist")), "{said:?}");
+    }
     // What goes wrong inside the `Catch` is another thing.
     let (right, said) = run(vec![op(Kind::Try, vec![bad()]), op(Kind::Catch(1), vec![bad()]), op(Kind::Finally, vec![text("c")]), text("d")]);
     println!("{right} {said:?}");
@@ -525,14 +539,29 @@ fn small_suite(name: &str, script: &str, variables: &str) -> std::path::PathBuf 
 /// What somebody runs first: nothing is missing in it, and its paths are worth in any computer.
 #[test]
 fn the_examples_are_right() {
+    crate::python::pretended::UNREAD.set(true);
+    examples();
+}
+
+/// The same, with the scripts of Python.
+#[test]
+#[ignore = "needs Python"]
+fn the_examples_of_python_are_right() {
+    examples();
+}
+
+fn examples() {
     let home = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
     let mut count = 0;
     for example in std::fs::read_dir(home).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()) {
         let name = example.file_name().unwrap().to_string_lossy().into_owned();
         assert_eq!(crate::check::run(&[example.join(format!("{name}.pjs"))]), Ok(true), "{name}");
-        let apps = std::fs::read_to_string(example.join("TestedApps/TestedApps.tcTAs")).unwrap();
-        assert!(apps.contains(r#"filePath="..\App\""#), "{name}: {apps}");
-        count += 1;
+        for project in std::fs::read_dir(&example).unwrap().map(|e| e.unwrap().path().join("TestedApps/TestedApps.tcTAs")).filter(|p| p.is_file()) {
+            let apps = std::fs::read_to_string(&project).unwrap();
+            let paths: Vec<_> = apps.split("filePath=\"").skip(1).map(|p| p.split('"').next().unwrap()).collect();
+            assert!(!paths.is_empty() && paths.iter().all(|p| *p == r"..\..\App\"), "{}: {paths:?}", project.display());
+            count += 1;
+        }
     }
     assert!(count > 0);
 }
@@ -1011,7 +1040,7 @@ fn a_program_with_swing() {
           Check('by the map', Aliases.J.All.Save.AWTComponentAccessibleName, 'Save');
           Check('name', s.SwingObject('save').FullName, 'Sys.Process(''javaw'').SwingObject(''MainFrame'').SwingObject(''JRootPane'', '''', 0).SwingObject(''null.layeredPane'').SwingObject(''all'').SwingObject(''save'')');
           Check('without a name', s.SwingObject('JButton', 'Add', 2).Name, 'SwingObject(''JButton'', ''Add'', 2)'); Check('the last of several', s.SwingObject('JButton', 'Add').AWTComponentIndex, 3);
-          Check('children', s.ChildCount, 18); Check('the first child', s.Child(0).AWTComponentName, 'status'); Check('class', s.SwingObject('save').JavaClassName, 'JButton'); Check('of the window', p.SwingObject('MainFrame').WndClass, 'SunAwtFrame');
+          Check('children', s.ChildCount, 19); Check('the first child', s.Child(0).AWTComponentName, 'status'); Check('class', s.SwingObject('save').JavaClassName, 'JButton'); Check('of the window', p.SwingObject('MainFrame').WndClass, 'SunAwtFrame');
           Check('any depth', p.FindChild('AWTComponentName', 'lines', 20).wRowCount, 2); Check('off', s.SwingObject('off').Enabled, False); Check('seen', s.SwingObject('save').VisibleOnScreen, True);
           Aliases.J.All.Second.ClickButton; Check('click', status.AWTComponentAccessibleName, 'Add 2');
           s.SwingObject('customer').SetText('Eva'); s.SwingObject('customer').Keys('[End] Rñ[BS]x[Home]y'); Check('keys', s.SwingObject('customer').wText, 'yEva Rx'); s.SwingObject('customer').Keys('^aLeo'); Check('all chosen', s.SwingObject('customer').wText, 'Leo');
@@ -1019,6 +1048,7 @@ fn a_program_with_swing() {
           s.SwingObject('vip').ClickButton(cbChecked); s.SwingObject('vip').ClickButton(cbChecked); Check('checked', s.SwingObject('vip').wState, 1); s.SwingObject('vip').wState := cbUnchecked; Check('not now', s.SwingObject('vip').wState, 0);
           s.SwingObject('card').ClickButton; Check('radio', s.SwingObject('card').wChecked, True);
           o := p.FindChild('AWTComponentName', 'extras', 20); o.ClickItem('Baby seat'); Check('list', o.wSelectedItem, 1);
+          s.SwingObject('own').ClickButton; Check('of the program', status.AWTComponentAccessibleName, 'Own pressed');
           s.SwingObject('save').Click(4, 4); Check('saved', status.AWTComponentAccessibleName, 'Saved: Leo, Madrid, false, card, Baby seat');
           o := s.SwingObject('tabs'); Check('tabs', o.wTabCount, 3); i := p.FindChild('AWTComponentName', 'lines', 20); Check('cell', i.wValue(1, 'Price'), '40'); i.ClickCell(1, 'Item'); Check('its row', i.getSelectedRow, 1);
           o.ClickTab('Fleet'); Check('tab', o.wFocusedTab, 2); i := p.FindChild('AWTComponentName', 'fleet', 20); i.ClickItem('|Fleet|Cars|Big'); Check('tree', i.getLeadSelectionPath.toString, '[Fleet, Cars, Big]');
@@ -1061,7 +1091,10 @@ fn programs_that_are_not_of_delphi() {
         controls += &format!(r#"<Child Name="Status" Key="{{Status}}"><Properties><Property Name="{own}"><Value Value="status"/></Property></Properties></Child>"#);
         let map = MAP.replace("CLASS", class).replace("CONTROLS", &controls);
         let menu = if kind == "forms" { "w.StripMainMenu" } else { "w.FindChild('ClassName', 'Menu').WPFMenu" };
-        let menu = format!("w.Save.Click; {menu}.Click('File|New'); Check('its menu', w.Status.wText, 'New chosen'); Check('its entries', {menu}.Count, 1);");
+        let menu = format!("w.Save.Click; {menu}.Click('File|New'); Check('its menu', w.Status.wText, 'New chosen'); Check('its entries', {menu}.Count, 1);
+              // One that opens a window that has to be closed before going on.
+              {menu}.Click('File|About'); dlg := Sys.Process('openguitest-sample').WaitWindow('#32770', 'About', 1, 5000); Check('its window', dlg.Exists, true);
+              dlg.UIAObject('2').Click; Check('closed', dlg.WaitProperty('Exists', false, 3000), true);");
         let mut rt = runtime(&[("U", &r"
             procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
             function f; var w, dlg;
@@ -1451,7 +1484,7 @@ fn a_program_with_swing_is_inspected_and_recorded() {
         assert!(eyes.answer(&json!({"do": "picture", "object": save})).unwrap()["png"].as_str().is_some_and(|p| p.starts_with("89504e47")));
         // Where, and what the runner does meanwhile.
         for (at, name, what, value) in [("customer", "customer", "click", ""), ("", "customer", "write", "Eva"), ("vip", "vip", "click", ""), ("city", "city", "choose", "Madrid"), ("extras", "extras", "choose", "Baby seat"), ("tabs", "tabs", "tab", "Fleet"),
-            ("card", "card", "click", ""), ("Add", "", "", ""), ("status", "status", "menu", ""), ("Copy it", "status", "pick", "Copy it"), ("Edit", "bar", "", ""), ("save", "save", "click", ""), ("agree", "agree", "click", ""), ("send", "send", "click", "")] {
+            ("card", "card", "click", ""), ("own", "own", "click", ""), ("Add", "", "", ""), ("status", "status", "menu", ""), ("Copy it", "status", "pick", "Copy it"), ("Edit", "bar", "", ""), ("save", "save", "click", ""), ("agree", "agree", "click", ""), ("send", "send", "click", "")] {
             let known = || std::sync::mpsc::sync_channel(1).0;
             if at.is_empty() {
                 recorder.note(&mut eyes, Raw::Key { code: 0x41, scan: 0, known: known() });
@@ -1484,7 +1517,7 @@ fn a_program_with_swing_is_inspected_and_recorded() {
         let args: Vec<String> = s["args"].as_array().unwrap().iter().filter(|a| !a[0].as_str().unwrap().starts_with("Client")).map(|a| a[1].to_string().replace('"', "")).collect();
         format!("{} {} {}", mapped.alias.trim_start_matches("Aliases.javaw.").trim_start_matches("MainFrame.RootPane.null_layeredPane.all."), s["step"].as_str().unwrap(), args.join(",")).trim().to_string()
     }).collect();
-    assert_eq!(said, ["customer click", "customer write Eva", "vip check-box 1", "city choose Madrid", "ScrollPane.Viewport.extras choose Baby seat", "tabs tab Fleet", "card button", "Button button", "status right-click", "status main-menu Copy it", "save button", "AwtFrame.agree check-box 1", "AwtFrame.send button", "status check-property AWTComponentAccessibleName,Saved: Eva, Madrid, true, card, Baby seat"], "{}", done["missed"]);
+    assert_eq!(said, ["customer click", "customer write Eva", "vip check-box 1", "city choose Madrid", "ScrollPane.Viewport.extras choose Baby seat", "tabs tab Fleet", "card button", "own click", "Button button", "status right-click", "status main-menu Copy it", "save button", "AwtFrame.agree check-box 1", "AwtFrame.send button", "status check-property AWTComponentAccessibleName,Saved: Eva, Madrid, true, card, Baby seat"], "{}", done["missed"]);
     // And back: the runner finds all of them by that map.
     rt.project.map = map.read(|root, _| openguitest_formats::names::NameMap::load(root)).unwrap();
     rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.MainFrame.RootPane.null_layeredPane.all; result := s.customer.wText + s.city.wText + s.Button.AWTComponentIndex; end;").unwrap()));

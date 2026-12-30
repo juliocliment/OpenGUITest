@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{362A8EE5-675E-43A9-869D-06ECE80B0CB4}" version="15.0">
+	<children>
+		<folder name="Advanced" moniker="{69583268-92F3-49FA-B573-C831F5ABC27B}">
+			<child name="Script" key="{F545C907-BC7C-5675-8B8E-25038DF1EC7C}" type="Script" typeId="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" pluginName="Script" path="Script\Script.tcScript" />
+		</folder>
+		<child name="KeywordTests" key="{411C0CC8-071C-510D-B435-105500E80AE2}" type="Keyword Testing" typeId="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" pluginName="Keyword Testing" path="KeywordTests\KeywordTests.tcKDT" />
+		<child name="NameMapping" key="{80BBA2A4-F598-5212-B58F-910B4BEEA35B}" type="Name Mapping" typeId="{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}" pluginName="NameMapping" path="NameMapping.tcNM" />
+		<child name="TestedApps" key="{2D6AAE4E-C49F-5400-9139-0FD8E380FC0F}" type="Tested Applications" typeId="{90D101C8-80C7-48D4-9055-2E451B9BCD75}" pluginName="" path="TestedApps\TestedApps.tcTAs" />
+		<child name="Stores" key="{F7F00D5B-4480-54D4-B282-7B2EE31E6DDB}" type="Stores" typeId="{5238AF17-5FE2-48FF-8BCC-9803A975A4F4}" pluginName="Stores" path="Stores\Stores.tcStores" />
+		<child name="Scenarios" key="{0EED04A6-EDEF-55EF-8844-44658AB42350}" type="Scenarios" typeId="{146B1623-3D4E-46FF-A0E5-CC234C212913}" pluginName="Gherkin / BDD" path="Scenarios\Scenarios.tcTestCases" />
+	</children>
+	<config language="{90F89436-9452-4F95-9882-6B5210079F13}" />
+	<testItems key="{7A2C4AA7-439A-5A10-9F9D-42B4F8BE07E9}" version="14">
+		<children>
+			<testItem name="OpenShop" key="{032B8EB4-DA27-5201-8B2D-61011EAB47D8}" group="False" parallel="False" enabled="True" testMoniker="KDT\{5AA5E994-2A47-5806-9D7D-58195396640D}" count="1" timeout="0" stopOnError="1" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+			<testItem name="Orders" key="{5F113D2D-C7A8-5E3F-949E-EAFE76D05449}" group="True" parallel="False" enabled="True" testMoniker="" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<children>
+					<testItem name="OrderForAna" key="{01FB123E-DF52-5B96-86BE-CFF7C2D2A705}" group="False" parallel="False" enabled="True" testMoniker="KDT\{1F9CCDAC-CB75-5A0F-A788-FCC694F01C24}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+					<testItem name="OrderForTheOffice" key="{B3FEA94B-26DB-5032-A397-C90CA67CC043}" group="False" parallel="False" enabled="True" testMoniker="KDT\{C4042A26-F587-5B91-9627-84A69AAD2514}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+					<testItem name="SizesAndExtras" key="{D0805681-BF0C-5CF5-9198-01B05932E1AC}" group="False" parallel="False" enabled="True" testMoniker="KDT\{E048F51F-87D9-5358-8696-68F0348F55F0}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+					<testItem name="LoyaltyCard" key="{FF91BBA8-DC0A-576C-A2D2-5CEA7A03316B}" group="False" parallel="False" enabled="True" testMoniker="KDT\{35C44573-5415-53F3-9104-05C9CFA666AC}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+					<testItem name="ChangeOfMind" key="{63E0F979-CF87-59F2-9D89-285952B3D64A}" group="False" parallel="False" enabled="True" testMoniker="KDT\{A726A713-DB44-5650-9CB1-1D20061A1BF8}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+					<testItem name="Receipt" key="{C3E38BE2-48DD-5FE7-BCE6-75C6BBBE1BEC}" group="False" parallel="False" enabled="True" testMoniker="KDT\{D0382731-AC65-5828-BFA0-B8F7BB064BDA}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+				</children>
+			</testItem>
+			<testItem name="Prices" key="{5590C343-BEED-5473-B8D0-88C1A035CA5A}" group="True" parallel="False" enabled="True" testMoniker="" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<children>
+					<testItem name="PriceList" key="{5355B04E-4E1C-5EF9-9358-D12CE6A3CCD3}" group="False" parallel="False" enabled="True" testMoniker="KDT\{AC54E547-5231-585B-9E87-B7E7E5C66DCB}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+					<testItem name="EveryDrink" key="{F1315911-C38C-58F3-9482-A11BE0725874}" group="False" parallel="False" enabled="True" testMoniker="{AECEFC45-BCD4-56E9-85F9-1062BF6D9DBF}EveryDrink" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+				</children>
+			</testItem>
+			<testItem name="Scenarios" key="{20C518E5-D9A2-501D-96B0-FA9A98AEB833}" group="True" parallel="False" enabled="True" testMoniker="" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<children>
+					<testItem name="Loyalty" key="{78E922AD-7087-518E-B3FE-3623365C846B}" group="False" parallel="False" enabled="True" testMoniker="Loyalty|*" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+					<testItem name="Orders" key="{2087E908-11F5-596D-BBD1-67A525E2BAE7}" group="False" parallel="False" enabled="True" testMoniker="Orders|*" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+						<testParameters />
+						<environments activeCloud="SWT" />
+						<children />
+					</testItem>
+				</children>
+			</testItem>
+			<testItem name="SalesOfTheDay" key="{3038D54A-7CF3-5508-9C70-83A3020C41BA}" group="False" parallel="False" enabled="True" testMoniker="KDT\{A0550E15-161E-52D9-82C4-A8AA7ED89DA2}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+			<testItem name="WrongTotal" key="{2434E846-2917-5867-828A-1652B1CA0C8D}" group="False" parallel="False" enabled="False" testMoniker="KDT\{E888D9A8-0B65-5C55-8976-CB10932747C7}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+			<testItem name="CloseShop" key="{9E3B65EF-DC9B-504B-B5F9-28F9D272E025}" group="False" parallel="False" enabled="True" testMoniker="KDT\{82A92C27-99DF-5CBF-91F7-7EE32F87153E}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+		</children>
+	</testItems>
+	<variables key="{9D799C2E-E35E-549D-8953-C514DD869C3F}">
+		<data Version="4">
+			<Items>
+				<Variable Name="Office" Type="String" Local="False">
+					<DefValue StrValue="The office" />
+				</Variable>
+			</Items>
+		</data>
+	</variables>
+	<settings key="{EBF24327-EDD4-4CEA-A7FB-1473684E8777}">
+		<settingsVersion value="15.49" />
+		<setting name="Gherkin_ExamplesAreTestCases" type="1" value="False" />
+		<setting name="Gherkin_StopScenarioOutlineIfExampleFails" type="1" value="False" />
+		<setting name="Playback_ErrHandling_OnError" type="6" rowIndex="0" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="2" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+				<row val0="Stop current item" val1="2" />
+				<row val0="Stop and rerun current item" val1="4" />
+			</data>
+		</setting>
+		<setting name="Playback_ErrHandling_OnObjectRecognitionError" type="6" rowIndex="0" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="2" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+				<row val0="Stop current item" val1="2" />
+			</data>
+		</setting>
+		<setting name="Playback_OverlappingWindow_IgnoreOverlappingWindow" type="1" value="False" />
+		<setting name="Playback_Runtime_AutoWaitTimeout" type="2" value="10000" />
+		<setting name="Playback_Runtime_DelayBetweenEvents" type="2" value="100" />
+		<setting name="Playback_UnexpectedWndHandling_IgnoreUnexpectedWindow" type="1" value="False" />
+		<setting name="Playback_UnexpectedWndHandling_StopExecution" type="1" value="False" />
+	</settings>
+</Root>

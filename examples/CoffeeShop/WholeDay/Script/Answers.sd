@@ -1,0 +1,6 @@
+﻿// What the project does when something happens: they are in Events.
+
+procedure GeneralEvents_OnLogError(Sender; LogParams);
+begin
+  Log.Message('Something went wrong: ' + LogParams.MessageText, 'Said by the event OnLogError');
+end;

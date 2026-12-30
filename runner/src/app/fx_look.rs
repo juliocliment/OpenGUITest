@@ -182,11 +182,14 @@ impl<'a> Look<'a> {
             up.push((p, self.kinds(all[p].node.number)));
         }
         let is = |k: &[String], names: &[&str]| k.iter().any(|k| names.contains(&k.as_str()));
+        let own_button = |i: usize| fx::own_button(self.rt, all[i].node.number).is_some();
         // A box has a button and, when it can be written in, an edit; what it unfolds is a list in a menu.
         let unfolded = up.iter().any(|(_, k)| is(k, &["JPopupMenu"]));
         let whole = up.iter().find(|(_, k)| is(k, &["JComboBox"])).map(|(i, _)| (*i, "combo"));
         let (found, kind) = whole.or_else(|| up.iter().find_map(|(i, k)| {
             let own = match () {
+                // For TestComplete it is only something that can be clicked.
+                _ if is(k, &["AbstractButton"]) && own_button(*i) => "own button",
                 _ if is(k, &["JCheckBox", "Checkbox"]) => "check",
                 _ if is(k, &["JTextComponent", "TextComponent"]) => "edit",
                 _ if is(k, &["Choice"]) => "combo",
@@ -289,7 +292,8 @@ impl<'a> Look<'a> {
                 let value = super::member(self.rt, &me, Place::Java(o), name, &[]).map_or(Json::Null, |v| json!({"value": v.text(), "object": null}));
                 out.push(row(name, "testcomplete", "TestComplete", "", false, value, vec![], ""));
             }
-            for name in of_classes(does, &kinds) {
+            let own = fx::swing(self.rt) && fx::own_button(self.rt, o).is_some();
+            for name in of_classes(does, &kinds).filter(|n| !own || *n != "ClickButton") {
                 out.push(row(name, "testcomplete", "TestComplete", "", false, Json::Null, vec![], ""));
             }
         }

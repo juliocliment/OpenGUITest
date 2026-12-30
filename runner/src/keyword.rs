@@ -314,10 +314,15 @@ fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
                 taken = true;
             }
             // A jump leaves without the `Finally`, as in TestComplete.
-            Kind::Try => pending = match block(rt, &op.children, part) {
-                Err(Flow::Jump(to)) => return Err(Flow::Jump(to)),
-                done => done.err(),
-            },
+            Kind::Try => {
+                rt.trying.set(rt.trying.get() + 1);
+                let done = block(rt, &op.children, part);
+                rt.trying.set(rt.trying.get() - 1);
+                pending = match done {
+                    Err(Flow::Jump(to)) => return Err(Flow::Jump(to)),
+                    done => done.err(),
+                };
+            }
             Kind::While(_) | Kind::For { .. } | Kind::DataLoop { .. } if begins => block(rt, &op.children, part)?,
             Kind::Group(name) => {
                 rt.log.push_own(name);
@@ -444,7 +449,13 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         Kind::Script { unit, routine, args } => {
             let r = rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist")))?;
             crate::status::action(|| format!("{unit}.{routine}"));
-            let v = rt.call(&r, values(rt, args)?)?;
+            let args = values(rt, args)?;
+            let done = rt.call(&r, args);
+            // There it is written as an error before the Catch gets it. Here what a Try has inside does not make the test fail, but whoever goes on using it has to know.
+            if matches!(done, Err(Flow::Error(_))) && rt.trying.get() > 0 && rt.told.borrow_mut().insert(format!("{unit}.{routine}")) {
+                rt.log.add(Level::Warning, format!("In TestComplete, the test fails with this error of {unit}.{routine}, although it is inside of a Try"), "Its Catch runs, but the error stays in the log. With the code of the routine in the step, or caught in the routine itself, it does not.");
+            }
+            let v = done?;
             frame(rt, |f| f.last = v);
         }
         Kind::Keyword { test, args } => {
@@ -622,7 +633,7 @@ fn compare(rt: &Runtime, args: &[Named], what: &str, actual: &Value, good: Level
     let ok = host::check_condition(code, actual, &expected, case)?;
     // In the other one it is an expression, that would be calculated twice.
     let property = if good == Level::Checkpoint { named(rt, args, "Property")?.text() } else { String::new() };
-    rt.log.as_testcomplete(|| (good == Level::Checkpoint).then(|| crate::said::property(&property, code, &expected, case, ok)).flatten());
+    rt.log.as_testcomplete(|| if good == Level::Checkpoint { crate::said::property(&property, code, &expected, case, ok) } else { crate::said::compared(code, actual, &expected, ok, host::small(rt)) });
     host::report_check(rt, ok, what, code, actual, &expected, good);
     // The next operation may ask how it went.
     frame(rt, |f| f.last = Value::Bool(ok));

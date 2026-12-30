@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{CCCFA5F5-AB3B-408F-95C9-61DE90C5FAD5}" version="15.0">
+	<children>
+		<child name="Totals" key="{41B9C670-CDBF-5385-88F2-72F6641021D9}" path="Totals\Totals.tcXmlCheckpoint" />
+	</children>
+</Root>

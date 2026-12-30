@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{B9D9273E-7266-43E0-BF02-97F168593604}" version="15.0">
+	<TestData Description="" Key="{1DDD7D08-9BAD-5AF5-9B06-02640B5FB1BF}" Type="{79147B28-EE20-4294-B773-1D3787FBF37B}">
+		<Data>
+			<Extenders>
+				<NodeBitmaps />
+			</Extenders>
+		</Data>
+		<Children>
+			<Operation Type="{DCEB53DA-FEB9-4BC3-93B2-33BCD89569F5}">
+				<Data Description="Executes the specified code snippet." LangId="{897793E3-73F3-4895-A956-3D41D3A24A45}" CodeExpression="Aliases.Roastery.MainFrame.bar.SwingMenu.Click(&quot;Stock|Exit&quot;)" />
+			</Operation>
+			<Operation Type="{DCEB53DA-FEB9-4BC3-93B2-33BCD89569F5}">
+				<Data Description="Executes the specified code snippet." LangId="{897793E3-73F3-4895-A956-3D41D3A24A45}" CodeExpression="Aliases.Roastery.WaitProperty(&quot;Exists&quot;, False, 5000)" />
+			</Operation>
+		</Children>
+	</TestData>
+	<Parameters Key="{76AE2A29-5433-5793-9A37-AEBBFDD2DEC8}" />
+</Root>

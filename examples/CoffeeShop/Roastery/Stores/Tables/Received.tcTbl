@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{F1D3EE30-C2A8-4AFF-801C-1D39E2C902F0}" version="15.0">
+	<Table Name="Received">
+		<Source Object="Aliases.Roastery.MainFrame.movements" />
+		<Columns>
+			<Column>Kind</Column>
+			<Column>Coffee</Column>
+			<Column>Kilos</Column>
+			<Column>Who</Column>
+		</Columns>
+		<Rows>
+			<Row>
+				<Cell Type="String">Received</Cell>
+				<Cell Type="String">Colombia</Cell>
+				<Cell Type="String">20</Cell>
+				<Cell Type="String">Finca La Loma</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">Received</Cell>
+				<Cell Type="String">Kenya</Cell>
+				<Cell Type="String">12</Cell>
+				<Cell Type="String">Nyeri Farmers</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">Received</Cell>
+				<Cell Type="String">Sumatra</Cell>
+				<Cell Type="String">5</Cell>
+				<Cell Type="String">Gayo Highlands</Cell>
+			</Row>
+		</Rows>
+	</Table>
+</Root>

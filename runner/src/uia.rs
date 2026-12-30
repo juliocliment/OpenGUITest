@@ -84,7 +84,13 @@ impl Seen {
         }
     }
 
+    /// The windows of the program that nobody owns: the others are inside of their owner. Windows knows them at once. The accessibility asks every program with a window
+    /// which one it is, and that takes more than a second: only when there is none, as with those that are not usual windows.
     pub fn windows(&self) -> Win<Vec<IUIAutomationElement>> {
+        let own: Vec<_> = crate::app::loose_windows(self.pid).into_iter().filter_map(|h| unsafe { self.ui.ElementFromHandle(h) }.ok()).collect();
+        if !own.is_empty() {
+            return Ok(own);
+        }
         unsafe {
             let own = self.ui.CreatePropertyCondition(UIA_ProcessIdPropertyId, &VARIANT::from(self.pid as i32))?;
             let all = self.ui.GetRootElement()?.FindAll(TreeScope_Children, &own)?;

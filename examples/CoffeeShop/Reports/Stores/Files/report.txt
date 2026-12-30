@@ -1,0 +1,4 @@
+Ana: 3 sales, 12.60
+Eva: 1 sale, 4.50
+Leo: 2 sales, 4.80
+All: 21.90

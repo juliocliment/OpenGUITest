@@ -34,6 +34,7 @@ mod win;
 
 #[cfg(test)]
 pub use vcl::menu_text;
+pub use win::loose_windows;
 pub use vcl::{MEMBERS, control_rows, whole_control};
 use vcl::*;
 use win::*;
@@ -1633,8 +1634,20 @@ const ACTIONS: [&str; 20] = [
 /// Writes it down with its picture, when they are wanted for each step.
 pub fn note(rt: &Runtime, me: &dyn Object, place: Option<Placed>, name: &str, a: &[Value]) {
     let low = name.to_ascii_lowercase();
-    if !ACTIONS.contains(&low.as_str()) && !["close", "setfocus"].contains(&low.as_str()) {
+    if !ACTIONS.contains(&low.as_str()) && !["close", "setfocus", "activate"].contains(&low.as_str()) {
         return;
+    }
+    if let ("clickbutton" | "setchecked", Some(Placed(Place::Java(n)))) = (low.as_str(), place) && let Some(class) = fx::own_button(rt, n) && rt.told.borrow_mut().insert(class.clone()) {
+        rt.log.add(Level::Warning, format!("TestComplete does not find {name} in {}: its class, {class}, is not one of Java", shown(rt, me)), "It knows a control by the name of its class, and not by the one that it extends, unless Object Mapping, in the properties of its project, has that class as a button. Click does in both.");
+    }
+    // TestComplete does not say anything of a window that already has the focus.
+    if low == "activate" && place.and_then(|p| describe(rt, p.0).ok()).is_some_and(|s| unsafe { GetAncestor(s.window, GA_ROOT) == windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }) {
+        return;
+    }
+    // TestComplete does not press it, and it is not something that was done.
+    if let ("clicktab", Some(Placed(Place::Java(n))), Some(wanted)) = (low.as_str(), place, a.first()) && let Some(tab) = fx::tab_is_there(rt, n, wanted) {
+        rt.log.as_testcomplete(|| Some(crate::said::tab_is_there(&tab)));
+        return rt.note(Level::Message, format!("the tab '{tab}' is already selected"), "");
     }
     rt.action(|| {
         let place = place.map(|p| p.0);
@@ -1658,7 +1671,10 @@ pub fn note(rt: &Runtime, me: &dyn Object, place: Option<Placed>, name: &str, a:
         let state = a.first().filter(|_| ["clickbutton", "setchecked"].contains(&low.as_str())).and_then(|v| v.to_int().ok());
         let same = state.zip(place).is_some_and(|(s, p)| checked(rt, p).is_ok_and(|n| (n != 0) == (s != 0)));
         let already = state.filter(|_| same).and_then(|s| crate::said::already(sort, s != 0));
-        let window = place.filter(|_| low == "close").and_then(|p| describe(rt, p).ok()).map(|s| crate::said::closed(&window_text(s.window)));
+        let window = place.filter(|_| ["close", "activate"].contains(&low.as_str())).and_then(|p| describe(rt, p).ok()).map(|s| {
+            let title = window_text(s.window);
+            if low == "close" { crate::said::closed(&title) } else { crate::said::activated(&title) }
+        });
         let phrase = already.or(window).or_else(|| crate::said::action(sort, &low, a, &said));
         crate::report::Action { text, detail, mark, said: phrase }
     });
@@ -1668,7 +1684,8 @@ pub fn note(rt: &Runtime, me: &dyn Object, place: Option<Placed>, name: &str, a:
 fn sort_for_log(rt: &Runtime, p: Place) -> &'static str {
     let Place::Delphi(o) = p else {
         let list = || matches!(p, Place::Seen(n) if seen::element(rt, n).is_ok_and(|e| seen::sort(&e) == "List"));
-        return if is(rt, p, &[Kind::Combo]) { "combo" } else if list() { "list" } else { "" };
+        let own = if let Place::Java(n) = p && fx::swing(rt) { fx::sort_for_log(rt, n) } else { "" };
+        return if !own.is_empty() { own } else if is(rt, p, &[Kind::Combo]) { "combo" } else if list() { "list" } else { "" };
     };
     // It costs some questions to the program: only when that log is written.
     if rt.log.keeper.borrow().is_none() {

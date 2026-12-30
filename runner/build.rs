@@ -4,6 +4,18 @@ mod resources {
     pub fn put() {
         main();
     }
+
+    /// The same properties, for what is compiled with C#.
+    pub fn of_net(title: &str) -> String {
+        let version = version();
+        let mut numbers: Vec<&str> = version.split(['-', '+']).next().unwrap().split('.').collect();
+        numbers.resize(4, "0");
+        let all = [
+            ("Title", format!("{PRODUCT} {title}")), ("Product", PRODUCT.into()), ("Company", AUTHOR.into()), ("Description", PAGE.into()), ("FileVersion", numbers.join(".")),
+            ("InformationalVersion", version.clone()), ("Copyright", format!("Copyright (C) 2026 {AUTHOR}. GNU General Public License, version 3")),
+        ];
+        all.iter().map(|(name, value)| format!("[assembly: System.Reflection.Assembly{name}(\"{value}\")]\n")).collect()
+    }
 }
 
 /// What is loaded in the programs, those of Delphi and those with JavaFX, and what loads the libraries of 32 bits of the scripts. It is compiled apart, before: without it the runner works for everything else.
@@ -42,7 +54,9 @@ fn net() {
     let made = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("net.dll");
     let compiler = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_default()).join(r"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
     let source = std::path::absolute("../agent/net/Bridge.cs").unwrap();
-    match std::process::Command::new(compiler).args(["-nologo", "-target:library", "-optimize+"]).arg(format!("-out:{}", made.display())).arg(source).output() {
+    let properties = made.with_file_name("Properties.cs");
+    std::fs::write(&properties, resources::of_net("Net")).unwrap();
+    match std::process::Command::new(compiler).args(["-nologo", "-target:library", "-optimize+"]).arg(format!("-out:{}", made.display())).args([source, properties]).output() {
         Ok(o) if o.status.success() => beside(&made.to_string_lossy(), "net.dll"),
         Ok(o) => panic!("agent/net/Bridge.cs: {}", String::from_utf8_lossy(&o.stdout)),
         Err(e) => println!("cargo:warning=without net.dll, for dotNET in the scripts: {e}"),

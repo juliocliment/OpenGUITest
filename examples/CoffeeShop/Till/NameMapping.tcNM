@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root Signature="{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}" NameMappingVersion="7" SaveImages="0">
+	<Storages Current="0">
+		<Child Name="Default Configuration" />
+	</Storages>
+	<Nodes Name="NameMapping" Key="{ED6A7524-4859-599C-A124-08C108F179D0}">
+		<Children>
+			<Child Name="Sys" Key="{B9AC7E19-D0A8-59AE-B679-B0717C78EBB6}">
+				<Properties>
+					<Property Name="Name">
+						<Value Value="Sys" />
+					</Property>
+				</Properties>
+				<Children>
+					<Child Name="CoffeeShop" Key="{73B0AE2D-C735-576A-BC3E-3A51606D83C4}">
+						<Properties>
+							<Property Name="ProcessName">
+								<Value Value="CoffeeShop" />
+							</Property>
+						</Properties>
+						<Children>
+							<Child Name="MainForm" Key="{CC2EB3B1-3BC3-5837-AF8A-26EDC9D431BC}">
+								<Properties>
+									<Property Name="WinFormsControlName">
+										<Value Value="MainForm" />
+									</Property>
+								</Properties>
+								<Children>
+									<Child Name="tabs" Key="{6D4C5387-EEFF-54BF-9D16-827207ACCF5D}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="tabs" />
+											</Property>
+										</Properties>
+										<Children>
+											<Child Name="till" Key="{CB5A5E5A-2F6E-5CE4-9AB5-6B6646376126}">
+												<Properties>
+													<Property Name="WinFormsControlName">
+														<Value Value="till" />
+													</Property>
+												</Properties>
+												<Children>
+													<Child Name="customer" Key="{03F9804A-593C-5938-88AF-58EB678AA179}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="customer" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="member" Key="{8B47085F-40CB-5AA3-8C30-D0AADBB38887}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="member" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="drink" Key="{D2F4B2D8-58DE-5585-B678-AE7DE8663F32}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="drink" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="extraShot" Key="{B1EEB603-5BE8-5AE8-9011-CFA80778CE33}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="extraShot" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="oatMilk" Key="{67DE80EC-C1B5-5E42-8F80-85C382A5ADA8}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="oatMilk" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="quantity" Key="{F41EF955-A801-512E-A2A1-92451367DBE5}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="quantity" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="notes" Key="{C21DE64E-3A0C-54B1-B9E3-45A35E6CADBC}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="notes" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="add" Key="{71C85A10-9C87-566C-8EEA-6EA3243B9E07}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="add" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="order" Key="{33B0CF55-798C-56C3-BA72-3844FC82EF71}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="order" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="remove" Key="{5F5C5946-46ED-5277-BC43-E2FA383185C6}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="remove" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="subtotal" Key="{DE24535C-80D0-5D06-96B9-C0D0A7A46D89}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="subtotal" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="discount" Key="{776332B9-7BFA-5FFD-9853-C1607E2D4687}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="discount" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="total" Key="{075E9E1E-8E7F-53A8-A187-23F7AD4AC879}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="total" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="payment" Key="{B760979F-955A-5410-9DA7-6AB2DCD9F744}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="payment" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="pay" Key="{730D938E-8452-5DA6-81B2-70132CE7FE70}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="pay" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="size" Key="{9AD15A25-CEF0-5E61-869D-0F2A347AD628}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="size" />
+															</Property>
+														</Properties>
+														<Children>
+															<Child Name="regular" Key="{BEC85652-470B-5716-8D7B-F00694B92485}">
+																<Properties>
+																	<Property Name="WinFormsControlName">
+																		<Value Value="regular" />
+																	</Property>
+																</Properties>
+															</Child>
+															<Child Name="large" Key="{18D148CD-CECC-5191-87A1-E00718F4C779}">
+																<Properties>
+																	<Property Name="WinFormsControlName">
+																		<Value Value="large" />
+																	</Property>
+																</Properties>
+															</Child>
+														</Children>
+													</Child>
+												</Children>
+											</Child>
+											<Child Name="day" Key="{5F0CAE2D-4CD4-5E1D-868A-09AD753105AA}">
+												<Properties>
+													<Property Name="WinFormsControlName">
+														<Value Value="day" />
+													</Property>
+												</Properties>
+												<Children>
+													<Child Name="sales" Key="{2E82D379-BB87-5365-97A4-C030F89D4F5D}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="sales" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="sold" Key="{E4871325-B95C-5498-9F97-C4748E72C86C}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="sold" />
+															</Property>
+														</Properties>
+													</Child>
+													<Child Name="export" Key="{9ED6C77E-6305-5B20-9941-0B7581B4A40D}">
+														<Properties>
+															<Property Name="WinFormsControlName">
+																<Value Value="export" />
+															</Property>
+														</Properties>
+													</Child>
+												</Children>
+											</Child>
+										</Children>
+									</Child>
+									<Child Name="status" Key="{F30D0832-CD25-59A8-B248-D47DD21A637F}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="status" />
+											</Property>
+										</Properties>
+									</Child>
+								</Children>
+							</Child>
+							<Child Name="Receipt" Key="{8834C173-2DC3-5752-A0D8-FF505F0C2FBA}">
+								<Properties>
+									<Property Name="WinFormsControlName">
+										<Value Value="Receipt" />
+									</Property>
+								</Properties>
+								<Children>
+									<Child Name="whose" Key="{F6EC5D17-E82B-5C23-8B29-90162922640D}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="whose" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="lines" Key="{E435FD74-7509-5310-9D0E-E602D4D2105B}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="lines" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="sum" Key="{89277964-9CC4-5B1D-B87F-2C70B412FB67}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="sum" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="close" Key="{2CA6176C-2BA3-552C-ADFC-7C61D602D850}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="close" />
+											</Property>
+										</Properties>
+									</Child>
+								</Children>
+							</Child>
+							<Child Name="About" Key="{58D0C861-47C5-5540-86E2-C10FFA6956D5}">
+								<Properties>
+									<Property Name="WinFormsControlName">
+										<Value Value="About" />
+									</Property>
+								</Properties>
+								<Children>
+									<Child Name="what" Key="{EAE183C9-19A3-54FA-8EBD-1B0FB6EC5DC6}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="what" />
+											</Property>
+										</Properties>
+									</Child>
+									<Child Name="close" Key="{44C2141E-2E2B-58DF-89AE-E2C14A4F22C6}">
+										<Properties>
+											<Property Name="WinFormsControlName">
+												<Value Value="close" />
+											</Property>
+										</Properties>
+									</Child>
+								</Children>
+							</Child>
+						</Children>
+					</Child>
+				</Children>
+			</Child>
+		</Children>
+	</Nodes>
+	<LogicalNodes Name="Aliases" Owner="{ED6A7524-4859-599C-A124-08C108F179D0}">
+		<Child Name="CoffeeShop" Owner="{73B0AE2D-C735-576A-BC3E-3A51606D83C4}">
+			<Child Name="MainForm" Owner="{CC2EB3B1-3BC3-5837-AF8A-26EDC9D431BC}">
+				<Child Name="tabs" Owner="{6D4C5387-EEFF-54BF-9D16-827207ACCF5D}" />
+				<Child Name="customer" Owner="{03F9804A-593C-5938-88AF-58EB678AA179}" />
+				<Child Name="member" Owner="{8B47085F-40CB-5AA3-8C30-D0AADBB38887}" />
+				<Child Name="drink" Owner="{D2F4B2D8-58DE-5585-B678-AE7DE8663F32}" />
+				<Child Name="extraShot" Owner="{B1EEB603-5BE8-5AE8-9011-CFA80778CE33}" />
+				<Child Name="oatMilk" Owner="{67DE80EC-C1B5-5E42-8F80-85C382A5ADA8}" />
+				<Child Name="quantity" Owner="{F41EF955-A801-512E-A2A1-92451367DBE5}" />
+				<Child Name="notes" Owner="{C21DE64E-3A0C-54B1-B9E3-45A35E6CADBC}" />
+				<Child Name="add" Owner="{71C85A10-9C87-566C-8EEA-6EA3243B9E07}" />
+				<Child Name="order" Owner="{33B0CF55-798C-56C3-BA72-3844FC82EF71}" />
+				<Child Name="remove" Owner="{5F5C5946-46ED-5277-BC43-E2FA383185C6}" />
+				<Child Name="subtotal" Owner="{DE24535C-80D0-5D06-96B9-C0D0A7A46D89}" />
+				<Child Name="discount" Owner="{776332B9-7BFA-5FFD-9853-C1607E2D4687}" />
+				<Child Name="total" Owner="{075E9E1E-8E7F-53A8-A187-23F7AD4AC879}" />
+				<Child Name="payment" Owner="{B760979F-955A-5410-9DA7-6AB2DCD9F744}" />
+				<Child Name="pay" Owner="{730D938E-8452-5DA6-81B2-70132CE7FE70}" />
+				<Child Name="regular" Owner="{BEC85652-470B-5716-8D7B-F00694B92485}" />
+				<Child Name="large" Owner="{18D148CD-CECC-5191-87A1-E00718F4C779}" />
+				<Child Name="sales" Owner="{2E82D379-BB87-5365-97A4-C030F89D4F5D}" />
+				<Child Name="sold" Owner="{E4871325-B95C-5498-9F97-C4748E72C86C}" />
+				<Child Name="export" Owner="{9ED6C77E-6305-5B20-9941-0B7581B4A40D}" />
+				<Child Name="status" Owner="{F30D0832-CD25-59A8-B248-D47DD21A637F}" />
+			</Child>
+			<Child Name="Receipt" Owner="{8834C173-2DC3-5752-A0D8-FF505F0C2FBA}">
+				<Child Name="whose" Owner="{F6EC5D17-E82B-5C23-8B29-90162922640D}" />
+				<Child Name="lines" Owner="{E435FD74-7509-5310-9D0E-E602D4D2105B}" />
+				<Child Name="sum" Owner="{89277964-9CC4-5B1D-B87F-2C70B412FB67}" />
+				<Child Name="close" Owner="{2CA6176C-2BA3-552C-ADFC-7C61D602D850}" />
+			</Child>
+			<Child Name="About" Owner="{58D0C861-47C5-5540-86E2-C10FFA6956D5}">
+				<Child Name="what" Owner="{EAE183C9-19A3-54FA-8EBD-1B0FB6EC5DC6}" />
+				<Child Name="close" Owner="{44C2141E-2E2B-58DF-89AE-E2C14A4F22C6}" />
+			</Child>
+		</Child>
+	</LogicalNodes>
+</Root>

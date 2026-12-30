@@ -425,7 +425,7 @@ impl Log {
             }
             return None;
         }
-        crate::status::log(&format!("{:.1} {:?} {}", entry.at, level, entry.text));
+        crate::status::log(&entry);
         if level == Level::Error {
             crate::status::error();
         }

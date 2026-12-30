@@ -55,6 +55,12 @@ pub(super) fn windows_of_process(pid: u32) -> Vec<HWND> {
     out
 }
 
+/// Those that no other one of its program that is shown owns.
+pub fn loose_windows(pid: u32) -> Vec<HWND> {
+    let all = windows_of_process(pid);
+    all.iter().copied().filter(|h| !unsafe { GetWindow(*h, GW_OWNER) }.is_ok_and(|o| all.contains(&o))).collect()
+}
+
 /// The window that closes a program when it is closed: the first one that is seen and that no other one owns. In Delphi it is usually that of `TApplication`,
 /// that has no size and passes it to the main form; when it is hidden, it is the owner of the others.
 pub(super) fn main_window(pid: u32) -> Option<HWND> {

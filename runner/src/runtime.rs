@@ -51,6 +51,10 @@ pub struct Runtime {
     pub lost: RefCell<Option<crate::absent::Lost>>,
     /// What runs is something that a step asks for, and not the code of a script.
     pub asking: Cell<bool>,
+    /// What has already been said once: the classes of the buttons that TestComplete does not know, and the routines that go wrong inside of a Try.
+    pub told: RefCell<std::collections::HashSet<String>>,
+    /// How many Try steps what runs is inside of.
+    pub trying: Cell<usize>,
     pub events: crate::events::Events,
     pub list_separator: RefCell<String>,
     /// The one of `aqString.Quote`.
@@ -198,7 +202,7 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), given_back: Default::default(), keyword_frames: Default::default(),
-            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
+            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), trying: Cell::new(0), told: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
         }
     }
 

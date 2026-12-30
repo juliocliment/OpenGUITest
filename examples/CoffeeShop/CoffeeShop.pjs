@@ -1,13 +1,27 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Root signature="{24B6FA0B-0143-461A-9758-AEB9E9A9428B}" version="15.0" key="{54A839FB-3A5C-4A9B-85AC-2C31C8039790}">
+<Root signature="{24B6FA0B-0143-461A-9758-AEB9E9A9428B}" version="15.0" key="{43CB6A25-F4BF-5F59-B843-18360AAC30D0}">
 	<children>
-		<child name="CoffeeShop" key="{9B93D202-7914-4F55-ACF2-2FF83E63DF0F}" path="CoffeeShop.mds" />
+		<child name="Till" key="{55D3169A-0EF4-5A72-A0AD-87FA473E2912}" path="Till\Till.mds" />
+		<child name="Roastery" key="{8B77D7A8-9368-577C-9F36-C17F8C026C46}" path="Roastery\Roastery.mds" />
+		<child name="WholeDay" key="{F456F5B7-8301-5E89-9D5D-888353EF5917}" path="WholeDay\WholeDay.mds" />
+		<child name="Reports" key="{22AEE9E2-FB46-59A9-A3D4-AC0879B08696}" path="Reports\Reports.mds" />
 	</children>
-	<testItems key="{307B7606-C57E-4730-B657-6AF16B5619DB}">
+	<testItems key="{55F57B76-8A41-50F2-9AD1-CBC0BAF692D7}">
 		<children>
-			<testItem key="{9B93D202-7914-4F55-ACF2-2FF83E63DF0F}" enabled="True" timeout="0" stopOnError="True" description="" />
+			<testItem key="{55D3169A-0EF4-5A72-A0AD-87FA473E2912}" enabled="True" timeout="0" stopOnError="False" description="" />
+			<testItem key="{8B77D7A8-9368-577C-9F36-C17F8C026C46}" enabled="True" timeout="0" stopOnError="False" description="" />
+			<testItem key="{F456F5B7-8301-5E89-9D5D-888353EF5917}" enabled="True" timeout="0" stopOnError="False" description="" />
+			<testItem key="{22AEE9E2-FB46-59A9-A3D4-AC0879B08696}" enabled="True" timeout="0" stopOnError="False" description="" />
 		</children>
 	</testItems>
-	<variables key="{836750D1-00DA-41BB-AD6C-A0EE2E35F157}" />
-	<analysis key="{ACEEB22C-EB49-42C4-9EDD-09F9899B7332}" />
+	<variables key="{7B971B98-32E3-595D-81AF-0FBB0EDE48D8}">
+		<data Version="4">
+			<Items>
+				<Variable Name="LoyaltyDiscount" Type="Integer" Local="False">
+					<DefValue IntValue="10" />
+				</Variable>
+			</Items>
+		</data>
+	</variables>
+	<analysis key="{4DC1B9C7-0188-55A3-B3D5-3E517FEFDBCD}" />
 </Root>

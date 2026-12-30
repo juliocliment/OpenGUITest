@@ -57,6 +57,8 @@ Starts the program, loads the agent in it and talks to it through a named pipe.
 ```text
 Read-only HTTP API, only for this computer, to follow a run from outside:
   /status    what it is doing, for how long, results so far and last lines of the log
+  /log       messages of the log, with their numbers, to read them without losing any:
+             ?after=120 only those after that number, and ?level=error (or warning, with the errors too)
   /windows   the program's open windows, front to back
   /picture   picture of those windows (PNG)
 ```
@@ -101,6 +103,9 @@ they are looked for and how they are named is decided here, as TestComplete does
 - `fn set_text(rt: &Runtime, n: u32, text: &str) -> Res<()>`
 - `fn items(rt: &Runtime, n: u32) -> Res<Vec<String>>`
 - `fn checked(rt: &Runtime, n: u32) -> Res<i64>`
+- `fn own_button(rt: &Runtime, n: u32) -> Option<String>`: The class of a button of Swing that is of the program, and not one of Java: TestComplete knows a control by what its class is called, and not by what it extends.
+- `fn sort_for_log(rt: &Runtime, n: u32) -> &'static str`: What a control of Swing is called in the log of TestComplete, when it is not only a button.
+- `fn tab_is_there(rt: &Runtime, n: u32, wanted: &Value) -> Option<String>`: The name of a tab of Swing that is asked for when it is the one that is seen.
 - `fn choose(rt: &Runtime, n: u32, wanted: &Value, button: [u32; 3], double: bool, shift: i64) -> Res<()>`: Chooses an item by its text or its position. In a list, with a click in its cell, that is what the program may be waiting for; a list that has to be unfolded does not need it.
 - `fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)>`: The header of a table and its rows; a list has only one column.
 - `fn below(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: Members of TestComplete. `None`: the usual way of doing it is enough. What is directly inside of one.
@@ -259,6 +264,7 @@ Windows, messages and menus: the same for any program.
 - `fn window_class(h: HWND) -> String`
 - `fn windows_of(rt: &Runtime, parent: Option<HWND>) -> Vec<HWND>`: Windows of the program under test: all its top-level ones, or those inside another.
 - `fn windows_of_process(pid: u32) -> Vec<HWND>`: The top-level windows of a process that are shown.
+- `fn loose_windows(pid: u32) -> Vec<HWND>`: Those that no other one of its program that is shown owns.
 - `fn main_window(pid: u32) -> Option<HWND>`: The window that closes a program when it is closed: the first one that is seen and that no other one owns. In Delphi it is usually that of `TApplication`, that has no size and passes it to the main form; when it is hidden, it is the owner of the others.
 
 ## app.rs
@@ -737,6 +743,7 @@ TestComplete's global objects and functions, limited to what the program suites 
 - `fn condition_name(code: i64) -> &'static str`
 - `fn dress(rt: &Runtime, a: &[Value], from: usize, folder: usize) -> Res<()>`: What a message says of how it is seen and of where it goes: its priority and its attributes from an argument on, and its folder in another one.
 - `fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
+- `fn small(rt: &Runtime) -> bool`: Whether true and false are written in small letters in the log, by the language of the project.
 - `fn report_check(rt: &Runtime, ok: bool, what: &str, code: i64, actual: &Value, expected: &Value, good: Level)`
 - `fn forget_stacks(rt: &Runtime)`: What a test has changed of them does not reach the next one.
 - `struct HttpRequest`
@@ -1130,6 +1137,7 @@ its standard input and output.
 - `fn eval(rt: &Runtime, text: &str, whole: bool) -> Res<Value>`: What some code of a keyword test gives. It sees all the units of the project by their names.
 - `fn variable(rt: &Runtime, unit: &str, name: &str, value: Option<&Value>) -> Res<Value>`: A variable of a unit, or another value for it.
 - `fn found(file: Option<&str>) -> Result<String, String>`: Which one runs the scripts: that of a file or, without it, that of the settings or one that is installed.
+- `static UNREAD: std::cell::Cell<bool>`
 - `fn syntax(text: &str) -> Option<(u32, String)>`: What a script has that Python does not understand, with its line. Without Python, that it is missing.
 
 ## record.rs
@@ -1291,6 +1299,7 @@ for the rest, the log keeps the ones of this program.
 - `fn action(sort: &str, method: &str, a: &[Value], shown: &str) -> Option<String>`: What a method does on a control. `sort` is what it is: `button`, `check`, `radio`, `combo`, `edit`, `list`... `shown` is what is typed, or what is seen instead of a password.
 - `fn already(sort: &str, checked: bool) -> Option<String>`: A box that is already as it is asked for: it is not clicked.
 - `fn closed(title: &str) -> String`
+- `fn activated(title: &str) -> String`
 - `fn process_closed(name: &str) -> String`
 - `fn request(method: &str, url: &str, code: Option<i64>) -> String`: A request to a server, before it goes and when it has been answered.
 - `fn menu(path: &str) -> String`
@@ -1431,13 +1440,15 @@ say theirs without what they were given, also as there. Those of JScript say not
 What the run is doing at each moment. The status window and the local API read it.
 
 - `struct Finished`
+- `struct Note`: A message of the log, as it was when it was written.
 - `struct Status`
 - `fn with<T>(f: impl FnOnce(&mut Status) -> T) -> Option<T>`: Runs with the status, if there is a run in progress.
 - `fn begin(total: usize)`
 - `fn test(suite: &str, test: &str)`
 - `fn result(errors: usize)`
 - `fn action(text: impl FnOnce() -> String)`: The text is only made when somebody is going to see it.
-- `fn log(line: &str)`
+- `fn log(e: &Entry)`
+- `fn results(folder: &Path)`: Where the results of the run are left.
 - `fn error()`
 - `fn app(pid: u32, name: &str)`
 
@@ -1561,7 +1572,7 @@ The questions and the answers are those of `inspect.rs`.
 **`Seen`**
 
 - `fn new(pid: u32) -> Win<Seen>`
-- `fn windows(&self) -> Win<Vec<IUIAutomationElement>>`
+- `fn windows(&self) -> Win<Vec<IUIAutomationElement>>`: The windows of the program that nobody owns: the others are inside of their owner. Windows knows them at once. The accessibility asks every program with a window which one it is, and that takes more than a second: only when there is none, as with those that are not usual windows.
 - `fn number(&mut self, e: &IUIAutomationElement) -> u64`
 - `fn numbered(&self, n: u32) -> Option<IUIAutomationElement>`: One that has already been given a number.
 - `fn property(e: &IUIAutomationElement, name: &str) -> Option<String>`

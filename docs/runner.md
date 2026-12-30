@@ -170,7 +170,18 @@ program. The `.mht` log is not implemented. The Jenkins agent needs an open Wind
 
 ### Following a run
 
-A read-only API, at `http://localhost:11437`, or in another port when some program has that one (the run says which, in its first lines: `status port: 54321`): `/status` (test, action in progress and how long it has taken, results and last messages), `/windows` (open windows of the application) and `/picture` (screenshot).
+A read-only API, at `http://localhost:11437`, or in another port when some program has that one (the run says which, in its first lines: `status port: 54321`): it only answers while the run lasts.
+
+| | What it gives |
+|---|---|
+| `/status` | Test, action in progress and how long it has taken, results, errors and warnings so far, last messages, process of the application (`app_pid`) and folder of the results (`results`), where everything is after the run |
+| `/log` | The messages of the log, each one with its number, test, level, detail and, in the errors, the steps where it was. `?after=120` gives only those after that number: with the `last` of each answer, nothing is lost nor read twice. `?level=error` gives the errors, and `?level=warning`, the warnings too. The last 10,000 are kept: `first` says from which one |
+| `/windows` | Open windows of the application |
+| `/picture` | Screenshot of them, in PNG |
+
+```powershell
+Invoke-RestMethod "http://localhost:11437/log?level=error" | % messages      # what has failed so far, and where
+```
 
 ### Data, PDF and keys
 

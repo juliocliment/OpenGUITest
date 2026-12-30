@@ -340,6 +340,7 @@ impl Recorder {
         match t.kind {
             // Two clicks apart are not the same: the program may only attend to the double one.
             "button" if !double => self.put("button", &[], t),
+            "own button" if !double => self.put("click", &[], t),
             "check" => {
                 let state = eyes.checked(o).ok_or_else(gone)?;
                 self.put("check-box", &[("State", json!(i64::from(state)))], t);

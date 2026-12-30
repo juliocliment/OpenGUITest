@@ -53,7 +53,7 @@ public class SwingSample {
         add1.addActionListener(e -> status.setText("Add 1"));
         add2.addActionListener(e -> status.setText("Add 2"));
         level.addChangeListener(e -> status.setText("Level " + level.getValue()));
-        count.addChangeListener(e -> status.setText("Count " + count.getValue()));
+        count.addChangeListener(e -> status.setText("Count " + (Integer) count.getValue()));
         JPopupMenu popup = new JPopupMenu();
         popup.add(item("Copy it"));
         status.setComponentPopupMenu(popup);
@@ -71,9 +71,12 @@ public class SwingSample {
         bar.add(edit);
         f.setJMenuBar(bar);
         JPanel all = named(new JPanel(new FlowLayout(FlowLayout.LEFT)), "all");
-        for (Component c : new Component[] { new JLabel("Customer"), customer, secret, city, vip, cash, card, new JScrollPane(extras), tabs, count, level, hold, save, ask, add1, add2, off, status }) all.add(c);
+        // For TestComplete, one that extends another is not a button.
+        JButton own = named(new JButton("Own") { }, "own");
+        own.addActionListener(e -> status.setText("Own pressed"));
+        for (Component c : new Component[] { new JLabel("Customer"), customer, secret, own, city, vip, cash, card, new JScrollPane(extras), tabs, count, level, hold, save, ask, add1, add2, off, status }) all.add(c);
         f.setContentPane(all);
-        f.setSize(560, 460);
+        f.setSize(640, 460);
         f.setLocation(100, 100);
         f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         f.setVisible(true);

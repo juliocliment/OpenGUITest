@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{F1D3EE30-C2A8-4AFF-801C-1D39E2C902F0}" version="15.0">
+	<Table Name="TodaysSales">
+		<Source Object="Aliases.CoffeeShop.MainForm.sales" />
+		<Columns>
+			<Column>Number</Column>
+			<Column>Customer</Column>
+			<Column>Items</Column>
+			<Column>Payment</Column>
+			<Column>Total</Column>
+		</Columns>
+		<Rows>
+			<Row>
+				<Cell Type="String">1</Cell>
+				<Cell Type="String">Ana</Cell>
+				<Cell Type="String">2</Cell>
+				<Cell Type="String">Cash</Cell>
+				<Cell Type="String">5.60</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">2</Cell>
+				<Cell Type="String">Leo</Cell>
+				<Cell Type="String">1</Cell>
+				<Cell Type="String">Cash</Cell>
+				<Cell Type="String">2.00</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">3</Cell>
+				<Cell Type="String">Eva</Cell>
+				<Cell Type="String">3</Cell>
+				<Cell Type="String">Cash</Cell>
+				<Cell Type="String">4.50</Cell>
+			</Row>
+		</Rows>
+	</Table>
+</Root>

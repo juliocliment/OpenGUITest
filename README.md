@@ -64,7 +64,7 @@ With both, a new version can go over the old one: your settings, in the `conf` f
 .\OpenGUITestRunner.exe run C:\path\to\Suite.pjs
 ```
 
-**No suite at hand?** The zip has [a small one with its application](examples/CoffeeShop/README.md), that runs in about a minute:
+**No suite at hand?** The zip has [a small one with its two applications](examples/CoffeeShop/README.md), of WinForms and Java, that runs in less than two minutes:
 
 ```powershell
 .\OpenGUITestRunner.exe run examples\CoffeeShop\CoffeeShop.pjs
@@ -88,6 +88,13 @@ cargo test --profile testing
 - **Tests do what they say:** close programs, write files, change the default printer. There are [options](docs/runner.md) to keep them away from your computer.
 - **An antivirus may complain.** To see inside a Delphi or Java application, the runner loads a small agent in it, `agent.dll` or `agent.jar`, as other testing tools do.
 - **Logs** are kept in the `Log` folder of the suite, or of the project when only one runs, in the format of TestComplete.
+
+## Privacy
+
+The programs do not send anything about you, your computer or your suites, and they have no statistics.
+
+- **Studio asks GitHub once a day whether there is a later version**, and only downloads it when you say so. GitHub sees that request as that of any visitor of its page. **Settings** → **Editor** → **Say when there is a later version** turns it off.
+- **The runner does not ask anything.** What the tests do by themselves, such as opening pages or databases, is up to them; `--only-local` keeps them in this computer.
 
 ## Documentation
 

@@ -292,6 +292,27 @@ fn is_tree(rt: &Runtime, n: u32) -> bool {
     tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| ["javafx.scene.control.TreeView", "javax.swing.JTree"].contains(&c.str())))
 }
 
+/// The class of a button of Swing that is of the program, and not one of Java: TestComplete knows a control by what its class is called, and not by what it extends.
+pub(super) fn own_button(rt: &Runtime, n: u32) -> Option<String> {
+    let kinds = tell(rt, vec![s("kinds"), Val::Obj(n)]).ok()?;
+    let own = kinds.list().first()?.str();
+    (!own.starts_with("java") && kinds.list().iter().any(|c| c.str() == "javax.swing.AbstractButton")).then(|| own.to_string())
+}
+
+/// What a control of Swing is called in the log of TestComplete, when it is not only a button.
+pub(super) fn sort_for_log(rt: &Runtime, n: u32) -> &'static str {
+    const SORTS: [(&str, &str); 3] = [("javax.swing.JCheckBox", "check"), ("javax.swing.JRadioButton", "radio"), ("javax.swing.JTree", "tree")];
+    let Ok(kinds) = tell(rt, vec![s("kinds"), Val::Obj(n)]) else { return "" };
+    SORTS.iter().find(|k| kinds.list().iter().any(|c| c.str() == k.0)).map_or("", |k| k.1)
+}
+
+/// The name of a tab of Swing that is asked for when it is the one that is seen.
+pub(super) fn tab_is_there(rt: &Runtime, n: u32, wanted: &Value) -> Option<String> {
+    let all = items(rt, n).ok().filter(|_| swing(rt))?;
+    let i = item_index(&all, wanted).ok()? as i64;
+    (tell(rt, vec![s("selected"), Val::Obj(n)]).ok()?.int() == i).then(|| all[i as usize].clone())
+}
+
 /// The cell of a row, or of a column of it, once it is drawn. It is brought into view.
 fn cell(rt: &Runtime, n: u32, row: i64, column: i64) -> Res<u32> {
     let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());

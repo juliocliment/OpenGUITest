@@ -27,9 +27,10 @@ pub fn action(sort: &str, method: &str, a: &[Value], shown: &str) -> Option<Stri
         ("keys", _) => "Keyboard input.".into(),
         ("clickitem", "combo") => format!("The combo box item {} was selected.", item(a.first())),
         ("clickitem" | "clickitemr" | "clickitemxy", "list") => format!("The list box item {} was clicked with the {button} mouse button.", item(a.first())),
+        ("clickitem", "tree") => format!("The tree item {} was clicked with the left mouse button.", item(a.first())),
         ("clicktab", _) => format!("The tab control page {} was selected with the left mouse button.", item(a.first())),
-        ("clickcell" | "clickcellr", _) => format!("The grid cell ({}, {}) was clicked with the {button} mouse button.", at(0), at(1)),
-        ("dblclickcell", _) => format!("The grid cell ({}, {}) was double-clicked with the left mouse button.", at(0), at(1)),
+        ("clickcell" | "clickcellr", _) => format!("The grid cell ({}, {}) was clicked with the {button} mouse button.", at(0), item(a.get(1))),
+        ("dblclickcell", _) => format!("The grid cell ({}, {}) was double-clicked with the left mouse button.", at(0), item(a.get(1))),
         ("drag", _) => "The drag operation was performed with the left mouse button.".into(),
         ("hovermouse", _) => "The mouse pointer hovered over the window.".into(),
         ("mousewheel", _) => "The mouse wheel was rotated.".into(),
@@ -46,6 +47,10 @@ pub fn already(sort: &str, checked: bool) -> Option<String> {
 
 pub fn closed(title: &str) -> String {
     format!("The '{title}' window was closed.")
+}
+
+pub fn activated(title: &str) -> String {
+    format!("The '{title}' window was activated.")
 }
 
 pub fn process_closed(name: &str) -> String {
@@ -134,6 +139,7 @@ mod tests {
     #[test]
     fn a_list_and_a_program() {
         assert_eq!(action("list", "clickitem", &[Value::str("GPS")], "GPS").unwrap(), "The list box item 'GPS' was clicked with the left mouse button.");
+        assert_eq!(action("tree", "clickitem", &[Value::str("|Cars|Big")], "").unwrap(), "The tree item '|Cars|Big' was clicked with the left mouse button.");
         assert_eq!(process_closed("sample"), "The process \"sample\" was closed.");
     }
 
@@ -170,6 +176,7 @@ mod tests {
             (said("list", "clickitemxy", &[Value::Int(4), Value::Int(9)]), "The list box item 4 was clicked with the left mouse button."),
             (said("tabs", "clicktab", &[text("One")]), "The tab control page 'One' was selected with the left mouse button."),
             (said("grid", "clickcell", &[Value::Int(0), Value::Int(2)]), "The grid cell (0, 2) was clicked with the left mouse button."),
+            (said("grid", "clickcell", &[Value::Int(0), Value::str("Price")]), "The grid cell (0, 'Price') was clicked with the left mouse button."),
             (said("grid", "dblclickcell", &[Value::Int(0), Value::Int(2)]), "The grid cell (0, 2) was double-clicked with the left mouse button."),
             (said("button", "setfocus", &[]), "The window got focus."),
             (already("radio", true).unwrap(), "The radio button is already checked."),

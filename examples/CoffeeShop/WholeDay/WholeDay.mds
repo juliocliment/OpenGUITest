@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{362A8EE5-675E-43A9-869D-06ECE80B0CB4}" version="15.0">
+	<children>
+		<folder name="Advanced" moniker="{69583268-92F3-49FA-B573-C831F5ABC27B}">
+			<child name="Script" key="{78BD22C3-7E03-5D69-86B3-E7729E65FC4D}" type="Script" typeId="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" pluginName="Script" path="Script\Script.tcScript" />
+		</folder>
+		<child name="KeywordTests" key="{98D66EC3-1CB5-59B3-8C60-40B72E687814}" type="Keyword Testing" typeId="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" pluginName="Keyword Testing" path="KeywordTests\KeywordTests.tcKDT" />
+		<child name="NameMapping" key="{79876DCF-4AE7-5ADE-82CF-4C22904D4E5C}" type="Name Mapping" typeId="{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}" pluginName="NameMapping" path="NameMapping.tcNM" />
+		<child name="TestedApps" key="{037712A1-8FFE-5255-8386-111EF6499B08}" type="Tested Applications" typeId="{90D101C8-80C7-48D4-9055-2E451B9BCD75}" pluginName="" path="TestedApps\TestedApps.tcTAs" />
+		<child name="Events" key="{34CF0E33-EABC-5739-BAB0-4C754BB2D10E}" type="Events" typeId="{E7ABA87F-E873-4452-9921-6F4BAAEB2BCC}" pluginName="" path="Events\Events.tcAX" />
+	</children>
+	<config language="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" />
+	<testItems key="{EDDE1737-02D0-5731-A6B8-95115C468092}" version="14">
+		<children>
+			<testItem name="OpenBoth" key="{20AA1134-5BFA-5E23-80F7-9793C1AB78F7}" group="False" parallel="False" enabled="True" testMoniker="KDT\{447B9B57-CAA5-59BA-88FD-C5037A74280C}" count="1" timeout="0" stopOnError="1" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+			<testItem name="MorningRush" key="{F71D4DEE-DFA0-529D-BDAB-26EEEA78C8AC}" group="False" parallel="False" enabled="True" testMoniker="{2D683287-C1EB-5A99-99E1-A884AA6220BE}MorningRush" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+			<testItem name="SellAndBuy" key="{F261CEC3-C637-5B3D-9FF0-1FD0E545A569}" group="False" parallel="False" enabled="True" testMoniker="KDT\{8ADF898C-A775-500A-A25E-7B96FA2923DC}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+			<testItem name="SomethingGoesWrong" key="{30B5D2D3-9FAC-550E-87C7-185C9165D128}" group="False" parallel="False" enabled="True" testMoniker="KDT\{6FB21323-6AB6-5ECB-BC3D-C9E99F5989D7}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+			<testItem name="CloseBoth" key="{BF15A27E-AD6F-5755-BCD2-115D13A964C1}" group="False" parallel="False" enabled="True" testMoniker="KDT\{97AA311F-DABB-594B-90DB-6EAAA05CC30A}" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True">
+				<testParameters />
+				<environments activeCloud="SWT" />
+				<children />
+			</testItem>
+		</children>
+	</testItems>
+	<variables key="{410F05FB-A6FC-5E18-B4AD-ABBCCBD34EA3}" />
+	<settings key="{EBF24327-EDD4-4CEA-A7FB-1473684E8777}">
+		<settingsVersion value="15.49" />
+		<setting name="Gherkin_ExamplesAreTestCases" type="1" value="False" />
+		<setting name="Gherkin_StopScenarioOutlineIfExampleFails" type="1" value="False" />
+		<setting name="Playback_ErrHandling_OnError" type="6" rowIndex="0" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="2" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+				<row val0="Stop current item" val1="2" />
+				<row val0="Stop and rerun current item" val1="4" />
+			</data>
+		</setting>
+		<setting name="Playback_ErrHandling_OnObjectRecognitionError" type="6" rowIndex="0" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="2" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+				<row val0="Stop current item" val1="2" />
+			</data>
+		</setting>
+		<setting name="Playback_OverlappingWindow_IgnoreOverlappingWindow" type="1" value="False" />
+		<setting name="Playback_Runtime_AutoWaitTimeout" type="2" value="10000" />
+		<setting name="Playback_Runtime_DelayBetweenEvents" type="2" value="100" />
+		<setting name="Playback_UnexpectedWndHandling_IgnoreUnexpectedWindow" type="1" value="False" />
+		<setting name="Playback_UnexpectedWndHandling_StopExecution" type="1" value="False" />
+	</settings>
+</Root>

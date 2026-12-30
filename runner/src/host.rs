@@ -993,6 +993,12 @@ fn check_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     Ok(Value::Bool(ok))
 }
 
+/// Whether true and false are written in small letters in the log, by the language of the project.
+pub fn small(rt: &Runtime) -> bool {
+    use openguitest_formats::languages::Language;
+    !rt.project.units.values().filter_map(|u| u.foreign.as_ref()).any(|f| matches!(f.language, Language::VBScript | Language::Python))
+}
+
 /// The same with a value. Unless it is said, one that is not as it had to be is only a warning.
 fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     let (actual, code, expected) = (arg(a, 0), arg(a, 1).to_int()?, arg(a, 2));
@@ -1003,9 +1009,7 @@ fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     }
     let ok = check_condition(code, &actual, &expected, a.get(3).map_or(Ok(true), |v| v.truthy())?)?;
     let level = [Level::Message, Level::Message, Level::Warning, Level::Error].get(a.get(4).map_or(Ok(2), Value::to_int)? as usize).copied().unwrap_or(Level::Warning);
-    use openguitest_formats::languages::Language;
-    let small = || !rt.project.units.values().filter_map(|u| u.foreign.as_ref()).any(|f| matches!(f.language, Language::VBScript | Language::Python));
-    rt.log.as_testcomplete(|| crate::said::compared(code, &actual, &expected, ok, small()));
+    rt.log.as_testcomplete(|| crate::said::compared(code, &actual, &expected, ok, small(rt)));
     if ok {
         report_check(rt, ok, "value", code, &actual, &expected, Level::Message);
     } else {

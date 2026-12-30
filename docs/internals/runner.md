@@ -97,6 +97,11 @@ A test names a control by its alias. `namemap.rs` says how that one is recognise
 Before each action, `app.rs` waits for the program to be idle, for the control to be visible and enabled, and looks at whether another window is in the way. After it, it is noted that nobody has waited for the result yet (`unsettled`): the next one that needs it, waits. There
 are no fixed pauses. With `--input physical` the actions go through `app/hand.rs`, with the real mouse and keyboard.
 
+**The menus of WinForms** are used with messages of the mouse, as its buttons: with an order of UI Automation, a window that has to be closed before going on would leave the program without answering any other. Their entries do not say that they are of WinForms, nor whether they are seen, and are there when the menu is folded: it is unfolded with a click, and
+what counts is which window there is where the entry is (`unfold` and `unfolded`, in `app/seen.rs`). When none can be reached, as with another program over it, the order of UI Automation is given.
+
+**The windows of a program** are asked to Windows, and each one is taken to UI Automation (`Seen::windows`). Asking it for them goes through all those of the desktop, and each of its programs has to answer.
+
 **The agent** is loaded with `CreateRemoteThread` when the program has its first window. It makes a hidden window in the main thread and runs there each request, with the same calls that the program would make. It reads the type information that Delphi keeps to find members by
 their name, and catches the exceptions of the program, that come back as an error of the request.
 

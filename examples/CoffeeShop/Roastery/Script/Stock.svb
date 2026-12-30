@@ -1,0 +1,40 @@
+﻿' Tests of the roastery that are routines.
+
+' Goes through all the coffees, and adds up what there is of each one.
+Sub WorthOfTheStock
+  Dim main, i, kilos, worth
+  Set main = Aliases.Roastery.MainFrame
+  main.bar.SwingMenu.Click "Stock|Start again"
+  kilos = 0
+  worth = 0
+  For i = 0 To main.stock.wRowCount - 1
+    kilos = kilos + aqConvert.StrToInt(main.stock.wValue(i, "Kilos"))
+    ' Without its decimal point: that of Windows may be a comma.
+    worth = worth + aqConvert.StrToInt(main.stock.wValue(i, "Kilos")) * aqConvert.StrToInt(Replace(main.stock.wValue(i, "Price"), ".", ""))
+  Next
+  Log.Message kilos & " kg in " & main.stock.wRowCount & " coffees"
+  Call aqObject.CheckProperty(main.total, "AWTComponentAccessibleName", cmpEqual, kilos & " kg, worth " & worth \ 100 & "." & Right("0" & worth Mod 100, 2))
+End Sub
+
+' An order with everything that the form has.
+Sub UrgentOrder
+  Dim main
+  Set main = Aliases.Roastery.MainFrame
+  main.bar.SwingMenu.Click "Stock|Start again"
+  main.tabs.ClickTab "New movement"
+  main.send.ClickButton
+  main.who.SetText "Coffee Shop"
+  main.coffee.ClickItem "Brazil"
+  ' VBScript keeps 25 in 16 bits, and TestComplete gives it so to the program, that expects one of 32.
+  main.kilos.wValue = CLng(25)
+  main.hurry.wPosition = 5
+  main.tasted.ClickButton cbChecked
+  main.notes.SetText "ring the bell"
+  main.save.Click
+  Call aqObject.CheckProperty(main.status, "AWTComponentAccessibleName", cmpEqual, "Sent 25 kg of Brazil")
+
+  main.tabs.ClickTab "Movements"
+  Call aqObject.CompareProperty(main.movements.wValue(0, "Details"), cmpEqual, "urgent, tasted, ring the bell")
+  main.tabs.ClickTab "Stock"
+  Call aqObject.CompareProperty(main.stock.wValue(1, "Kilos"), cmpEqual, "35")
+End Sub

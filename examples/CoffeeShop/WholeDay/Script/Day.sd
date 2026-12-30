@@ -1,0 +1,62 @@
+﻿// A whole day, with the two programs open: what is sold in the till is asked for in the roastery.
+
+procedure Sell(Customer, Drink: String; Quantity: Integer = 1);
+var till;
+begin
+  till := Aliases.CoffeeShop.MainForm;
+  till.StripMainMenu.Click('Order|New');
+  till.customer.SetText(Customer);
+  till.drink.ClickItem(Drink);
+  till.quantity.wValue := Quantity;
+  till.add.ClickButton;
+  till.pay.ClickButton;
+end;
+
+// It adds up the column of the sales, in the other tab.
+function CupsSold: Integer;
+var till, i;
+begin
+  Result := 0;
+  till := Aliases.CoffeeShop.MainForm;
+  till.tabs.ClickTab('Sales of the day');
+  for i := 0 to till.sales.wRowCount - 1 do
+    Result := Result + StrToInt(till.sales.wValue(i, 'Items'));
+  till.tabs.ClickTab('Till');
+end;
+
+// A kilo is enough for five of these very big cups.
+function KilosFor(Cups: Integer): Integer;
+begin
+  Result := Cups div 5;
+end;
+
+procedure AskFor(Kilos: Integer; Coffee: String);
+var roastery;
+begin
+  roastery := Aliases.Roastery.MainFrame;
+  // The till was in front of it.
+  roastery.Activate;
+  roastery.tabs.ClickTab('New movement');
+  roastery.send.ClickButton;
+  roastery.who.SetText('Coffee Shop');
+  roastery.coffee.ClickItem(Coffee);
+  roastery.kilos.wValue := Kilos;
+  roastery.save.Click;
+end;
+
+// In the plan by itself.
+procedure MorningRush;
+var customers, drinks, i;
+begin
+  Aliases.CoffeeShop.MainForm.StripMainMenu.Click('Day|Start again');
+  customers := ['Ana', 'Leo', 'Eva'];
+  drinks := ['Latte', 'Tea', 'Cappuccino'];
+  Log.AppendFolder('Three in a row');
+  try
+    for i := 0 to 2 do
+      Sell(customers[i], drinks[i], i + 1);
+  finally
+    Log.PopLogFolder;
+  end;
+  aqObject.CompareProperty(CupsSold, cmpEqual, 6);
+end;

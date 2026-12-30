@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" version="15.0">
+	<children>
+		<child name="OpenRoastery" key="{307F7742-71A3-58D4-9B7E-864602D13E8A}" path="OpenRoastery.tcKDTest" />
+		<child name="StockAtTheBeginning" key="{4C26B6D3-C5C2-5ED1-ADC6-3283F6CEDEF5}" path="StockAtTheBeginning.tcKDTest" />
+		<child name="LookForACoffee" key="{AA5A8D27-3FF7-5FC2-84F8-25CEA19E86DF}" path="LookForACoffee.tcKDTest" />
+		<child name="Receive" key="{97E0B24D-58AC-5CE3-AA48-AC8DF75715FF}" path="Receive.tcKDTest" />
+		<child name="Deliveries" key="{4F6AEC28-E586-5DA4-AE0B-BF974C57095C}" path="Deliveries.tcKDTest" />
+		<child name="NotEnoughCoffee" key="{3CBDDCF8-8C99-54AB-9964-AB5CE59159FE}" path="NotEnoughCoffee.tcKDTest" />
+		<child name="CloseRoastery" key="{40A9E2C4-7922-5BF7-BBC2-AAF4520553DA}" path="CloseRoastery.tcKDTest" />
+	</children>
+</Root>

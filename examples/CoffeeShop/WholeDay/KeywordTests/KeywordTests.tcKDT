@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" version="15.0">
+	<children>
+		<child name="OpenBoth" key="{447B9B57-CAA5-59BA-88FD-C5037A74280C}" path="OpenBoth.tcKDTest" />
+		<child name="SellAndBuy" key="{8ADF898C-A775-500A-A25E-7B96FA2923DC}" path="SellAndBuy.tcKDTest" />
+		<child name="SomethingGoesWrong" key="{6FB21323-6AB6-5ECB-BC3D-C9E99F5989D7}" path="SomethingGoesWrong.tcKDTest" />
+		<child name="CloseBoth" key="{97AA311F-DABB-594B-90DB-6EAAA05CC30A}" path="CloseBoth.tcKDTest" />
+	</children>
+</Root>

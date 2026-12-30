@@ -1,0 +1,40 @@
+﻿' What the steps of the scenarios do. Each one is the routine that is below its comment.
+
+'[Given the stock of the beginning]
+Sub StockOfTheBeginning
+  Aliases.Roastery.MainFrame.bar.SwingMenu.Click "Stock|Start again"
+End Sub
+
+Sub Move(kind, kilos, coffee, who)
+  Dim main
+  Set main = Aliases.Roastery.MainFrame
+  main.tabs.ClickTab "New movement"
+  If kind = "send" Then
+    main.send.ClickButton
+  Else
+    main.receive.ClickButton
+  End If
+  main.who.SetText who
+  main.coffee.ClickItem coffee
+  main.kilos.wValue = kilos
+  main.save.Click
+End Sub
+
+'[When {arg} kilos of {arg} arrive]
+Sub KilosArrive(kilos, coffee)
+  Move "receive", kilos, coffee, "A farm"
+End Sub
+
+'[When {arg} kilos of {arg} are sent to {arg}]
+Sub KilosAreSent(kilos, coffee, who)
+  Move "send", kilos, coffee, who
+End Sub
+
+'[Then the coffee {arg} is {arg}]
+Sub TheCoffeeIs(coffee, state)
+  Dim main
+  Set main = Aliases.Roastery.MainFrame
+  main.tabs.ClickTab "Stock"
+  main.search.SetText coffee
+  Call aqObject.CompareProperty(main.stock.wValue(0, "State"), cmpEqual, state)
+End Sub

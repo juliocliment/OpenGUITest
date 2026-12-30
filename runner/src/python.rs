@@ -494,8 +494,20 @@ pub fn found(file: Option<&str>) -> Result<String, String> {
     Python::start(file.or(set.as_deref()), None).map(|p| p.about.clone())
 }
 
+/// In a test that does not need Python, its scripts are not looked at.
+#[cfg(test)]
+pub mod pretended {
+    thread_local! {
+        pub static UNREAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+}
+
 /// What a script has that Python does not understand, with its line. Without Python, that it is missing.
 pub fn syntax(text: &str) -> Option<(u32, String)> {
+    #[cfg(test)]
+    if pretended::UNREAD.get() {
+        return None;
+    }
     thread_local! {
         static APART: Result<Python, String> = crate::settings::Settings::load().and_then(|s| Python::start(s.python.as_deref(), None));
     }

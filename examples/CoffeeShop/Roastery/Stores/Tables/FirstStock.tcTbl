@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{F1D3EE30-C2A8-4AFF-801C-1D39E2C902F0}" version="15.0">
+	<Table Name="FirstStock">
+		<Source Object="Aliases.Roastery.MainFrame.stock" />
+		<Columns>
+			<Column>Coffee</Column>
+			<Column>Origin</Column>
+			<Column>Roast</Column>
+			<Column>Kilos</Column>
+			<Column>Price</Column>
+			<Column>State</Column>
+		</Columns>
+		<Rows>
+			<Row>
+				<Cell Type="String">Colombia</Cell>
+				<Cell Type="String">America</Cell>
+				<Cell Type="String">Medium</Cell>
+				<Cell Type="String">40</Cell>
+				<Cell Type="String">11.50</Cell>
+				<Cell Type="String">Enough</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">Brazil</Cell>
+				<Cell Type="String">America</Cell>
+				<Cell Type="String">Dark</Cell>
+				<Cell Type="String">60</Cell>
+				<Cell Type="String">9.00</Cell>
+				<Cell Type="String">Enough</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">Guatemala</Cell>
+				<Cell Type="String">America</Cell>
+				<Cell Type="String">Medium</Cell>
+				<Cell Type="String">25</Cell>
+				<Cell Type="String">12.00</Cell>
+				<Cell Type="String">Enough</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">Ethiopia</Cell>
+				<Cell Type="String">Africa</Cell>
+				<Cell Type="String">Light</Cell>
+				<Cell Type="String">30</Cell>
+				<Cell Type="String">14.50</Cell>
+				<Cell Type="String">Enough</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">Kenya</Cell>
+				<Cell Type="String">Africa</Cell>
+				<Cell Type="String">Light</Cell>
+				<Cell Type="String">8</Cell>
+				<Cell Type="String">16.00</Cell>
+				<Cell Type="String">Low</Cell>
+			</Row>
+			<Row>
+				<Cell Type="String">Sumatra</Cell>
+				<Cell Type="String">Asia</Cell>
+				<Cell Type="String">Dark</Cell>
+				<Cell Type="String">20</Cell>
+				<Cell Type="String">13.00</Cell>
+				<Cell Type="String">Enough</Cell>
+			</Row>
+		</Rows>
+	</Table>
+</Root>
