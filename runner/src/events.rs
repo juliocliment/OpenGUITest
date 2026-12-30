@@ -189,6 +189,10 @@ impl Object for TimeoutParams {
 /// A test case that has begun: where it is in the log.
 pub struct Case {
     name: String,
+    /// A script has begun it, with `aqTestCase`.
+    of_script: bool,
+    /// The same moment, as a date.
+    date: f64,
     from: usize,
     begun: Instant,
 }
@@ -284,7 +288,7 @@ impl Runtime {
                 let of = |n: &String| if n.eq_ignore_ascii_case("Sender") { Some(sender.clone()) } else { given.iter().find(|g| g.0.eq_ignore_ascii_case(n)).map(|g| g.1.clone()) };
                 keyword::run(self, &name, test.params.iter().map(|(n, _)| of(n)).collect()).map(drop)
             }
-            Some(Target::Tags(_)) | None => fail("it is no longer in the project"),
+            Some(Target::Tags(_) | Target::Scenarios(..)) | None => fail("it is no longer in the project"),
         }
     }
 
@@ -317,7 +321,13 @@ impl Runtime {
             return Err(Flow::Stop { all });
         }
         crate::timers::answer(self)?;
-        let Some(due) = self.log.due() else { return if self.log.stopping() { Err(Flow::Stop { all: false }) } else { Ok(()) } };
+        let Some(due) = self.log.due() else {
+            if self.log.stopping() {
+                self.by_error.set(true);
+                return Err(Flow::Stop { all: false });
+            }
+            return Ok(());
+        };
         let (said, source) = match due {
             Due::Run => ("the run went over its longest time: it is cut here, and nothing else is run", None),
             Due::Project => ("the project went over the longest time that its suite gives it", Some(("Project Suite", self.project.name.clone()))),
@@ -481,12 +491,37 @@ impl Runtime {
     }
 
     pub fn begin_case(&self, name: &str) {
-        self.events.cases.borrow_mut().push(Case { name: name.into(), from: self.log.results.borrow().last().map_or(0, |r| r.entries.len()), begun: Instant::now() });
+        self.begin_case_of(name, false);
+    }
+
+    /// One of a script does not go inside of another one.
+    pub fn begin_own_case(&self, name: &str) -> Res<()> {
+        if self.events.cases.borrow().iter().any(|c| c.of_script) {
+            return fail("Unable to start a nested test case from script code, because another test case has already started.");
+        }
+        self.begin_case_of(name, true);
+        Ok(())
+    }
+
+    /// Those that are open. What is begun after them is ended with `end_cases`.
+    pub fn open_cases(&self) -> usize {
+        self.events.cases.borrow().len()
+    }
+
+    pub fn end_cases(&self, but: usize) {
+        while self.open_cases() > but {
+            self.end_case();
+        }
+    }
+
+    fn begin_case_of(&self, name: &str, of_script: bool) {
+        self.events.cases.borrow_mut().push(Case { name: name.into(), of_script, date: crate::dates::now(), from: self.log.results.borrow().last().map_or(0, |r| r.entries.len()), begun: Instant::now() });
         self.tell("OnStartTestCase", &[("StartTestCaseParams", facts("StartTestCaseParams", &[("Name", Value::str(name))]))]);
     }
 
     pub fn end_case(&self) {
         let Some(case) = self.events.cases.borrow_mut().pop() else { return };
+        self.log.end_case(&case.name, case.from, case.date, case.begun.elapsed().as_secs_f64());
         if !self.answers("OnStopTestCase") {
             return;
         }
@@ -510,6 +545,7 @@ impl Runtime {
         self.events.cases.borrow_mut().clear();
         self.events.session.said.set(false);
         self.look_at_session(true);
+        self.log.count_cases();
         self.tell("OnStartTest", &[]);
         if case {
             self.begin_case(name);
@@ -521,9 +557,7 @@ impl Runtime {
     pub fn end_test(&self) -> bool {
         crate::app::release_held();
         // Those of `aqTestCase` that were left open too.
-        while !self.events.cases.borrow().is_empty() {
-            self.end_case();
-        }
+        self.end_cases(0);
         self.tell("OnStopTest", &[]);
         self.events.stop.take() == Some(true)
     }

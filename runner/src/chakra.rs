@@ -119,7 +119,8 @@ function $wait(v) {
   let end = () => v, wait = () => end();
   v.then(x => end = () => x, e => { end = () => { throw e; }; wait.late = true; });
   return wait;
-}";
+}
+";
 
 pub struct Chakra {
     api: &'static Api,
@@ -163,6 +164,24 @@ pub fn eval(rt: &Runtime, text: &str) -> Res<Value> {
             args.push(js.seen(rt, n)?);
         }
         js.call(f, &args)
+    })
+}
+
+/// The functions of a unit that answer steps, after those of the units before it.
+pub fn answers(rt: &Runtime, unit: &str) -> Res<Value> {
+    inside(rt, |js| {
+        js.unit(rt, unit)?;
+        js.call(js.run("$said", "")?, &[])
+    })
+}
+
+pub fn answer(rt: &Runtime, number: usize, args: &[Value]) -> Res<Value> {
+    inside(rt, |js| {
+        let mut all = vec![js.value(&Value::Int(number as i64))?];
+        for a in args {
+            all.push(js.value(a)?);
+        }
+        js.call(js.run("$answer", "")?, &all)
     })
 }
 
@@ -267,7 +286,7 @@ impl Chakra {
                 let js = Chakra::empty(api)?;
                 let _current = js.enter();
                 check((api.JsSetPromiseContinuationCallback)(later, api as *const Api as *const c_void))?;
-                js.run(BEFORE, "")?;
+                js.run(&(BEFORE.to_string() + crate::engine::ANSWERING), "")?;
                 let global = got(null_mut(), |o| (api.JsGetGlobalObject)(o))?;
                 for name in objects() {
                     if let Some(v) = host::global(&name.to_lowercase()) {

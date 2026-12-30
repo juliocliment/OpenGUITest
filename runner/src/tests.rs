@@ -13,7 +13,7 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     let settings = crate::settings::Settings { pace: Duration::ZERO, ..Default::default() };
     Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings }, Log::new(true))
@@ -626,14 +626,14 @@ fn options_are_the_ones_of_the_help() {
 }
 
 /// Runs with orders: each one, when it is stopped, after looking at how it is.
-type Orders = Vec<(&'static str, Box<dyn Fn(&crate::debug::Paused) + Send>)>;
+pub type Orders = Vec<(&'static str, Box<dyn Fn(&crate::debug::Paused) + Send>)>;
 
 fn debugged(first: &str, orders: Orders, run: impl FnOnce(&mut Runtime)) {
     let rt = runtime(&[("U", "function g(n);\nvar k;\nbegin\n  k := n + 1;\n  if k > 5 then\n    result := k\n  else\n    result := 0;\nend;\nfunction f;\nbegin\n  result := g(2);\n  result := result + g(7);\nend;")]);
     debugged_in(rt, first, orders, run)
 }
 
-fn debugged_in(mut rt: Runtime, first: &str, orders: Orders, run: impl FnOnce(&mut Runtime)) {
+pub fn debugged_in(mut rt: Runtime, first: &str, orders: Orders, run: impl FnOnce(&mut Runtime)) {
     let d = std::sync::Arc::new(crate::debug::Debugger::new());
     d.tell(Some(first));
     rt.debug = Some(d.clone());

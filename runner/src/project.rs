@@ -8,6 +8,7 @@ use openguitest_formats::names::NameMap;
 use openguitest_formats::suite::{self, ExtraKind};
 use openguitest_formats::syntax::{Expr, Stmt, Unit};
 use openguitest_formats::xml::Doc;
+use openguitest_formats::gherkin::{self, Feature};
 use openguitest_formats::{apps, events, languages, table, tags};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -295,6 +296,16 @@ pub struct Project {
     pub xmls: HashMap<String, PathBuf>,
     /// `DBTables`: the rows of databases to compare with.
     pub databases: HashMap<String, PathBuf>,
+    /// The files with scenarios, by their names, or what is wrong in them.
+    pub features: Vec<(String, Result<Rc<openguitest_formats::gherkin::Feature>, String>)>,
+    /// An example that fails stops the others of its outline too, `Gherkin_StopScenarioOutlineIfExampleFails`.
+    pub stops_outlines: bool,
+    /// Each example is a test, `Gherkin_ExamplesAreTestCases`, and not the whole outline.
+    pub examples_are_tests: bool,
+    /// The units, in the order of the project.
+    pub unit_names: Vec<String>,
+    /// The tags that have been asked for, when they are what runs.
+    pub chosen: Option<tags::Wanted>,
     /// Those of .NET that `dotNET` has.
     pub libraries: Vec<String>,
     pub tables: HashMap<String, PathBuf>,
@@ -569,7 +580,7 @@ impl Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
             items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -580,9 +591,11 @@ impl Project {
         let libraries = openguitest_formats::properties::libraries(&doc);
         let key = doc.read(|root, _| root.attribute("key").unwrap_or("").to_string());
         let read = suite::Project::load(path, true);
+        let on = |id: &str| read.properties.iter().any(|p| p.known.id == id && p.field.value == "True");
         let mut p = Project {
             name: read.name, dir: path.parent().unwrap_or(Path::new("")).into(), items: read.items.iter().map(test_item).collect(),
-            variables: declared(&read.variables, path), notes: notes(&read.variables), key, wait, playback, libraries, problems: read.problems, ..Project::empty()
+            variables: declared(&read.variables, path), notes: notes(&read.variables), key, wait, playback, libraries, problems: read.problems,
+            stops_outlines: on(openguitest_formats::properties::STOP_OUTLINE), examples_are_tests: on(openguitest_formats::properties::EXAMPLES_ARE_TESTS), ..Project::empty()
         };
         let loose = |path: String, name: String, moniker: String, tags, needs| Loose {
             path, tags, needs, item: TestItem { name, enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, on_exception: 2, description: String::new(), moniker, params: vec![], children: vec![] },
@@ -600,6 +613,7 @@ impl Project {
                         tagged.iter().find(|t| t.0.eq_ignore_ascii_case(&r.name)).map(|t| t.1.clone()).unwrap_or_default(),
                         r.params.iter().find(|p| p.default.is_none()).map(|p| p.name.clone()),
                     )));
+                    p.unit_names.push(l.name.clone());
                     p.units.insert(l.name.to_lowercase(), Rc::new(u));
                     p.unit_keys.insert(l.key.clone(), l.name.clone());
                 }
@@ -656,8 +670,21 @@ impl Project {
                     ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Db => p.databases.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Events => {}
+                    ExtraKind::Scenarios => p.features.extend(e.file.map(|f| (e.name.clone(), Feature::open(&f).map(Rc::new)))),
                 }
             }
+        }
+        for (name, read) in &p.features {
+            let read = match read {
+                Ok(f) => f,
+                Err(e) => {
+                    p.problems.push(e.clone());
+                    continue;
+                }
+            };
+            // The tags are those of its scenarios.
+            p.loose.push(loose(format!("Scenarios|{name}"), name.clone(), format!("{name}|*"), vec![], None));
+            p.loose.extend(read.scenarios.iter().map(|s| loose(format!("Scenarios|{name}|{}", s.name), format!("{name}.{}", s.name), format!("{name}|{}", s.name), read.tags_of(s), None)));
         }
         Ok(p)
     }
@@ -695,12 +722,21 @@ impl Project {
         out
     }
 
-    /// What a test item runs: a keyword test, or a routine of a unit.
     /// What a test is, as TestComplete says it in its logs.
+    pub fn source_of(&self, item: &TestItem) -> crate::report::Source {
+        let mut out = self.source(&item.moniker);
+        // One with an expression says it.
+        if let (Some(Target::Tags(_)), Some((_, Arg::Value(v)))) = (self.target(&item.moniker), item.params.iter().find(|p| p.0.eq_ignore_ascii_case(tags::EXPRESSION))) {
+            out.label = v.text();
+        }
+        out
+    }
+
     pub fn source(&self, moniker: &str) -> crate::report::Source {
         let label = match self.target(moniker) {
             Some(Target::Keyword(k)) => format!("KeywordTests - {}", self.keywords.get(&k.to_lowercase()).map_or(k.as_str(), |t| t.name.as_str())),
             Some(Target::Routine(unit, routine)) => format!("Script\\{unit} - {routine}"),
+            Some(Target::Scenarios(feature, one)) => format!("Scenarios\\{feature} - {}", one.as_deref().unwrap_or("[All Scenarios]")),
             Some(Target::Tags(tag)) => format!("Tags - {}", if tag.is_empty() { "[Tag Expression]" } else { &tag }),
             None => String::new(),
         };
@@ -710,6 +746,9 @@ impl Project {
     pub fn target(&self, moniker: &str) -> Option<Target> {
         if let Some(tag) = tags::of_entry(moniker) {
             return Some(Target::Tags(tag.into()));
+        }
+        if let Some((feature, one)) = gherkin::of_entry(moniker) {
+            return self.features.iter().any(|f| f.0.eq_ignore_ascii_case(feature)).then(|| Target::Scenarios(feature.into(), one.map(Into::into)));
         }
         let end = moniker.find('}')?;
         let start = moniker.find('{')?;
@@ -724,6 +763,8 @@ impl Project {
 pub enum Target {
     Keyword(String),
     Routine(String, String),
+    /// A file with scenarios, and one of them; without it, all of them.
+    Scenarios(String, Option<String>),
     /// All those that fit a tag or, without it, the expression of the entry.
     Tags(String),
 }

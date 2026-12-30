@@ -75,7 +75,7 @@ const PROPERTIES: &[(&str, &str)] = &[
     ("sys", "clipboard cpu cpucount cpuusage desktop domainname exists fullname hostname id memusage osinfo username"),
     ("log", "callstacksettings checkpointcount errcount evncount filecount foldercheckpointcount foldercount foldererrcount folderevncount folderfileandlinkcount folderimgcount foldermsgcount folderwrncount imgcount \
         linkcount msgcount wrncount"),
-    ("ddt", "currentdriver"), ("options", "run"), ("files", "lasterror"), ("indicator", "text"), ("wmi", "computername maxeventcount service"), ("wshshell", "currentdirectory"),
+    ("ddt", "currentdriver"), ("options", "run"), ("files", "lasterror"), ("indicator", "text"), ("wmi", "computername maxeventcount service"), ("wshshell", "currentdirectory"), ("features", "count item"),
 ];
 
 fn property(object: &str, name: &str) -> bool {
@@ -435,6 +435,16 @@ fn does(rt: &Runtime, what: impl FnOnce(&Python) -> Json) -> Res<Value> {
 /// Runs a routine of a unit.
 pub fn call(rt: &Runtime, routine: &Routine, args: &[Value]) -> Res<Value> {
     does(rt, |p| json!({ "do": "call", "unit": routine.unit, "name": routine.name, "args": args.iter().map(|a| p.give(a)).collect::<Vec<_>>() }))
+}
+
+/// The functions of a unit that answer steps: their kinds and their texts, after those of the units before it.
+pub fn answers(rt: &Runtime, unit: &str) -> Res<Value> {
+    does(rt, |_| json!({ "do": "answers", "unit": unit }))
+}
+
+pub fn answer(rt: &Runtime, number: usize, args: &[Value]) -> Res<Value> {
+    let units: Vec<&String> = rt.project.unit_names.iter().filter(|n| rt.project.units.get(&n.to_lowercase()).and_then(|u| u.foreign.as_ref()).is_some_and(|f| f.language == Language::Python && crate::engine::declares(f))).collect();
+    does(rt, |p| json!({ "do": "answer", "units": units, "number": number, "args": args.iter().map(|a| p.give(a)).collect::<Vec<_>>() }))
 }
 
 /// What some code of a keyword test gives. It sees all the units of the project by their names.

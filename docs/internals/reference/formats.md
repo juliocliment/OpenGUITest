@@ -218,6 +218,66 @@ Events of a project (`.tcAX`): what happens while it runs, and the test or the r
 - `fn routine(control: &str, event: &Known) -> (String, String)`: How the routine that answers an event begins: `procedure GeneralEvents_OnLogError(Sender; LogParams);`.
 - `fn new_list(key: &str) -> String`: A new list, with nothing yet, for a project where it has this key.
 
+## gherkin.rs
+
+Scenarios written in Gherkin, the `.feature` files of `Scenarios`, and which function of a script answers each step.
+
+As TestComplete reads them: `Rule` is only a line of the description, and what comes after a step in its line is a part of it, also a `#`.
+
+- `struct Feature`
+- `struct Scenario`
+- `struct Examples`
+- `enum Sort`: What a step is: `And` and `But` are what the one before them is, and `*` fits all.
+- `struct Step`
+
+**`Step`**
+
+- `fn rows(&self) -> Option<Vec<Vec<String>>>`: The rows of its table, for a script: what is between quotes goes without them.
+- `fn written(&self) -> String`: As it is in the file.
+
+**In the file**
+
+- `struct Run`: One of the times that a scenario runs.
+
+**`Feature`**
+
+- `fn read(text: &str) -> Result<Feature, String>`: Its problems say the line.
+- `fn open(path: &std::path::Path) -> Result<Feature, String>`
+- `fn tags_of(&self, scenario: &Scenario) -> Vec<String>`: The tags with which a scenario can be chosen: its own ones, those of the feature and those of its examples. As in the other tests, without their `@`.
+- `fn fits(&self, scenario: &Scenario, wanted: &crate::tags::Wanted) -> bool`: Whether a scenario is chosen by its tags: with all of them together, also those of its examples. Then only the tables whose own tags fit run, see `runs`.
+- `fn runs(&self, scenario: &Scenario, wanted: &dyn Fn(&[String]) -> bool) -> Vec<Run>`: The times that a scenario runs, with the steps of the background. `wanted` says, by all the tags that it has, whether a table of examples does.
+
+**In the file**
+
+- `enum Given`: Something that a step gives to its function.
+- `fn given(text: &str) -> Given`: A value of a step: a number when it is one, and a text without its quotes otherwise.
+- `struct Pattern`: The text with which a function says which steps are its own.
+
+**`Pattern`**
+
+- `fn new(text: &str) -> Pattern`
+- `fn wrong(&self) -> bool`: It is not a right expression.
+- `fn fits(&self, text: &str) -> Option<Vec<Given>>`: The values that a step has for the function, when it is one of its steps.
+
+**In the file**
+
+- `enum Answers`: What a function answers: the steps of a sort, or something that happens.
+- `const ANSWERS: &[(&str, Answers)]`
+- `fn begins(line: &str) -> bool`: Whether a line of a script begins a function that answers steps: `Given("..."`, or `@given("..."`.
+- `fn in_comments(text: &str) -> Vec<(Answers, String, String)>`: The word that VBScript has in a comment above a routine: `'[Given the form is open]`. With the name of the routine.
+- `fn of_entry(moniker: &str) -> Option<(&str, Option<&str>)>`: What an entry of the plan runs, when it is of scenarios: `Feature|*` or `Feature|Name of the scenario`.
+- `fn listed(list: &std::path::Path, text: &str) -> Result<Vec<(String, std::path::PathBuf)>, String>`: The features of a `.tcTestCases`, with their names.
+- `struct Written`: A function of a script that answers something, as it is written.
+- `fn written(language: Language, text: &str) -> Vec<Written>`: Those of a script, without running it: only the ones whose text is written where they are.
+- `fn pattern_of(step: &str) -> String`: The text with which a function would answer a step: its values are `{arg}`.
+- `fn skeleton(language: Language, steps: &[&Step], end: &str) -> String`: The functions for some steps, that only say that they are not done yet, as TestComplete writes them.
+- `fn keyword_of(words: &str, line: &str) -> Option<(usize, bool)>`: The sort of the words of a line, to colour it: how long its keyword is, and whether it is a step.
+- `fn language_of(text: &str) -> &'static str`: The language that a file says.
+- `fn new_feature(name: &str) -> String`: A file with nothing done yet.
+- `const EMPTY_LIST: &str`
+- `fn add(list: &Doc, file: &Path) -> Result<Vec<Edit>, String>`: Puts a file in the list.
+- `fn remove(list: &Doc, index: usize) -> Result<Vec<Edit>, String>`: Takes one out of it, by its place.
+
 ## ini.rs
 
 Settings of the two programs: `key=value` by sections, written by hand and by the programs. A change only touches the
@@ -403,13 +463,15 @@ Changes in the lists: tests of a project (`.mds`), its keyword tests (`.tcKDT`) 
 - `fn new_group(name: &str, id: &str) -> String`
 - `fn new_tagged(id: &str, text: &str) -> P<String>`: An entry that runs all the tests with some tags. Its name says them.
 - `fn with_tags(doc: &Doc, path: &[usize], text: &str) -> P<Vec<Edit>>`: Other tags for one of them. If it was called as they were, it is called as the new ones.
-- `fn new_item(name: &str, id: &str, test_key: &str, declared: &[Declared]) -> String`: An entry that runs a keyword test, with its parameters at their defaults.
+- `fn new_scenario(id: &str, feature: &str, one: Option<&str>) -> String`: An entry that runs a keyword test, with its parameters at their defaults. An entry that runs a feature, or one of its scenarios.
+- `fn new_item(name: &str, id: &str, test_key: &str, declared: &[Declared]) -> String`
 - `fn relative(from: &Path, to: &Path) -> String`: Way from a file to another one, with the bars of Windows.
 - `fn add_file(list: &Doc, name: &str, key: &str, file: &Path) -> P<Vec<Edit>>`: Adds a file to those that a list knows: a keyword test, a script, a table or a project.
 - `fn add_files(list: &Doc, files: &[Listed]) -> P<Vec<Edit>>`
 - `fn add_stores(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `Stores` in a project that does not have it.
 - `fn add_apps(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `TestedApps` in a project that does not have it.
 - `fn add_events(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `Events` in a project that does not have it.
+- `fn add_scenarios(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `Scenarios` in a project that does not have it.
 - `fn add_map(project: &Doc, key: &str, name: &str, file: &Path) -> P<Vec<Edit>>`: Puts a map of names in a project that does not have it.
 - `fn add_tests_or_scripts(project: &Doc, tests: bool, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of keyword tests, or that of scripts, in a project that does not have it.
 - `fn new_tests_or_scripts(tests: bool) -> String`: A new one, with nothing yet.
@@ -589,7 +651,9 @@ all of them are the same in all the projects.
 - `enum Group`
 - `struct Known`: One of them: how it is called in the file and in TestComplete, and its place in its window.
 - `const AUTO_WAIT: &str`
-- `const KNOWN: [Known; 7]`
+- `const EXAMPLES_ARE_TESTS: &str`
+- `const STOP_OUTLINE: &str`
+- `const KNOWN: [Known; 9]`
 - `struct Property`
 - `fn all(doc: &Doc) -> Vec<Property>`: Those that a project has.
 - `fn libraries(doc: &Doc) -> Vec<String>`: The libraries of .NET that `dotNET` has in a project, by their name or their file: those of its page `CLR Bridge`.
@@ -798,6 +862,8 @@ Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind ea
 
 - `struct Placed`: A project in the list of a suite.
 - `fn order(doc: &Doc) -> Vec<Placed>`: Projects of a suite in the order they run.
+- `fn lists_of(project: &Path) -> Vec<(ListKind, PathBuf)>`: The lists of tests, scripts and tables of a project, without reading the rest of it.
+- `fn files_of(project: &Path) -> Vec<PathBuf>`: All the files that a project names, those of its lists and what they have, without the programs that it opens.
 - `fn projects_near(suite: &Path) -> Vec<PathBuf>`: Every project near a suite: those that are around it, and those that it names wherever they are.
 - `fn keys(project: &Path, text: &dyn Fn(&Path) -> Option<String>) -> Vec<(String, String)>`: Keys of what a project is made of, with the name of each thing: its lists, and what is in them. `text` gives what a file has now. TestComplete wants them different in the whole suite, also when two projects share a file.
 - `fn project_key(suite: &Path, project: &Path) -> Option<String>`: Key that other suites give to a project.

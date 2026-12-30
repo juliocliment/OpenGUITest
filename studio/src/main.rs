@@ -7,6 +7,7 @@ extern crate openguitest_formats;
 
 mod files;
 mod graphics;
+mod splash;
 mod theme;
 mod plain;
 mod ui;
@@ -17,6 +18,10 @@ use openguitest_studio::settings::{Recent, Settings, order};
 
 fn main() {
     // OpenGUITestStudio.exe [--key=value]... [suite.pjs [test [step]]], with the keys of its file.
+    // With --version nothing is opened: build.ps1 calls it so that the antivirus of Windows looks at the new program before anybody waits for it.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {
+        return;
+    }
     let args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned());
     if let Some(folder) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("lang"))) {
         lang::load(&folder);
@@ -49,6 +54,15 @@ fn main() {
         recent.checked = Some(openguitest_studio::updates::today());
     }
     recent.speak();
+    if let Some(suite) = open.as_ref().or_else(|| recent.suites.first().filter(|_| !empty)).filter(|f| openguitest_studio::suite::has_extension(f, "pjs")) {
+        openguitest_studio::session::read_before(suite);
+    }
+    // The window that says that it is opening is only seen when it is asked for: Studio opens in less than half a second.
+    if std::env::var_os("OPENGUITEST_STUDIO_SPLASH").is_some() {
+        let first = open.as_ref().or_else(|| recent.suites.first().filter(|_| !empty)).and_then(|f| f.file_stem()).map(|n| n.to_string_lossy().into_owned());
+        let about = first.map_or_else(|| t!("Opening…").to_string(), |n| tf!("Opening {}…", n));
+        splash::show("OpenGUITest Studio", &about, recent.light.unwrap_or_else(openguitest_studio::settings::windows_is_light), include_bytes!("../icon.png"));
+    }
     let graphics = settings.graphics.clone();
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
@@ -130,6 +144,7 @@ fn main() {
         studio
     };
     if let Err(e) = graphics::run(&graphics, options, start) {
+        splash::close();
         graphics::say(&tf!("The window of the editor cannot be opened.\n\n{e}"; e = e));
         std::process::exit(1);
     }

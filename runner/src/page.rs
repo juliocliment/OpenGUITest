@@ -274,7 +274,7 @@ mod tests {
 
     #[test]
     fn the_page_has_a_summary_a_tree_and_each_log() {
-        let test = |name: &str, entries| TestResult { project: "P".into(), name: name.into(), source: Default::default(), begun: 46384.5, seconds: 65.4, entries };
+        let test = |name: &str, entries| TestResult { project: "P".into(), name: name.into(), source: Default::default(), begun: 46384.5, seconds: 65.4, entries, cases: None };
         let all = [
             test("G / One", vec![entry(Level::Folder, "a <folder>", 0, 0.5), entry(Level::Message, "in", 1, 1.0), entry(Level::Folder, "deeper", 1, 1.5), entry(Level::Error, "broken\nmore", 2, 2.0), entry(Level::Message, "out", 0, 3.0)]),
             test("G / Two", vec![entry(Level::Warning, "careful", 0, 0.0)]), test("Three", vec![]),

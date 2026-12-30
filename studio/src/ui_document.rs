@@ -37,6 +37,10 @@ enum Kind {
 
 fn read(ctx: &egui::Context, file: &Path, text: impl Fn() -> Option<String>) -> (Kind, String) {
     let nothing = |why: String| (Kind::Nothing(why), String::new());
+    if suite::has_extension(file, "feature") {
+        // A new one is not on the disk until it is saved.
+        return text().map_or_else(|| nothing(t!("It cannot be read").into()), |t| (Kind::Text, t));
+    }
     let size = match std::fs::metadata(file) {
         Ok(m) => m.len(),
         Err(e) => return nothing(e.to_string()),
@@ -125,6 +129,17 @@ enum Act {
     Remove,
 }
 
+/// The box with the text of a file: its cursor is known by it.
+fn text_box_id(file: &Path) -> egui::Id {
+    egui::Id::unique(("text box", file))
+}
+
+/// The line where the cursor of the box of a file is, from 1.
+pub(super) fn cursor_line(ctx: &egui::Context, file: &Path, text: &str) -> usize {
+    let at = egui::text_edit::TextEditState::load(ctx, text_box_id(file)).and_then(|s| s.cursor.char_range()).map_or(0, |r| r.primary.index.0);
+    text.chars().take(at).filter(|c| *c == '\n').count() + 1
+}
+
 impl Studio {
     /// Takes what has been typed in the text of a document.
     pub(super) fn commit_document(&mut self) -> bool {
@@ -203,9 +218,24 @@ impl Studio {
     fn text_box(&mut self, ui: &mut Ui, locked: bool) {
         let Some(d) = &mut self.stored.seen else { return };
         let xml = matches!(d.kind, Kind::Xml(_));
-        let mut colours = |ui: &Ui, text: &dyn egui::TextBuffer, _: f32| ui.fonts_mut(|f| f.layout_job(coloured(text.as_str(), xml)));
+        let gherkin = suite::has_extension(&d.file, "feature");
+        let id = text_box_id(&d.file);
+        let go = self.stored.go.take_if(|g| g.0 == d.file).map(|g| g.1);
+        if let Some(line) = go {
+            // Its cursor goes there, and the box is moved to see it.
+            let at = d.text.split('\n').take(line.saturating_sub(1)).map(|l| l.chars().count() + 1).sum::<usize>();
+            let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(at))));
+            state.store(ui.ctx(), id);
+            ui.memory_mut(|m| m.request_focus(id));
+        }
+        let mut colours = |ui: &Ui, text: &dyn egui::TextBuffer, _: f32| ui.fonts_mut(|f| f.layout_job(if gherkin { scenarios_ui::coloured(text.as_str()) } else { coloured(text.as_str(), xml) }));
         let left = ScrollArea::both().id_salt(("text", &d.file)).auto_shrink(false).show(ui, |ui| {
-            let r = ui.add(TextEdit::multiline(&mut d.text).interactive(!locked).code_editor().layouter(&mut colours).background_color(look().field_over_back).desired_width(f32::INFINITY).desired_rows(24));
+            if let Some(line) = go {
+                let top = ui.cursor().top() + ui.text_style_height(&egui::TextStyle::Monospace) * line as f32;
+                ui.scroll_to_rect(egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), top), egui::vec2(1.0, 20.0)), Some(Align::Center));
+            }
+            let r = ui.add(TextEdit::multiline(&mut d.text).id(id).interactive(!locked).code_editor().layouter(&mut colours).background_color(look().field_over_back).desired_width(f32::INFINITY).desired_rows(24));
             d.changed |= r.changed();
             r.lost_focus()
         }).inner;

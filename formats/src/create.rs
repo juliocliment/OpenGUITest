@@ -171,6 +171,8 @@ pub fn programs(key: &str) -> String {
 
 /// How a project runs, as TestComplete leaves it at the beginning. The rest of its settings are the usual ones.
 const SETTINGS: &str = r#"		<settingsVersion value="15.49" />
+		<setting name="Gherkin_ExamplesAreTestCases" type="1" value="False" />
+		<setting name="Gherkin_StopScenarioOutlineIfExampleFails" type="1" value="False" />
 		<setting name="Playback_ErrHandling_OnError" type="6" rowIndex="0" colIndex="1">
 			<columns>
 				<column type="5" enabled="True" />

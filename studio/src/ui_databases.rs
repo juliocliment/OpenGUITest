@@ -116,10 +116,10 @@ impl Studio {
                 self.go_to_use(&u);
                 Ok(())
             }
-            Do::Remove(i) => match uses.get(i).and_then(|u| u.first()) {
-                Some(u) => Err(tf!("{} is used in {}: change it there first", all[i].0, u.name)),
-                None => self.session.remove_region(&list, i).map(|_| self.message = Some((true, tf!("{} removed from the list. Its file is still in its folder", all[i].0)))),
-            },
+            Do::Remove(i) => {
+                self.ask_to_remove(Node::Stored(p, e, i));
+                Ok(())
+            }
             Do::Keep(file, t) => self.session.set_database(&file, &t),
             Do::Read(file, t) => self.read_database(ui.ctx(), file, &t),
         };
@@ -233,6 +233,14 @@ impl Studio {
 
     /// A new one is made at once, and its data are read behind.
     pub(super) fn create_database(&mut self, p: usize, t: &DbTable) -> Result<(), String> {
+        // Only its list, with nothing yet.
+        if t.connection.trim().is_empty() && t.source.trim().is_empty() && !self.has_list(p, suite::ExtraKind::Db) {
+            self.rearrange(|s| s.session.create_extra(p, suite::ExtraKind::Db, None))?;
+            if let Some(e) = self.projects()[p].extras.iter().position(|x| x.kind == suite::ExtraKind::Db) {
+                self.choose(Chosen::Extra(p, e));
+            }
+            return Ok(());
+        }
         if t.connection.trim().is_empty() || t.source.trim().is_empty() {
             return Err(t!("the connection and the table or the query are missing").into());
         }

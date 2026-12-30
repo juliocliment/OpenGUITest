@@ -344,6 +344,14 @@ impl Studio {
         }
     }
 
+    /// The same, at one of its lines, from 1.
+    pub(super) fn open_line(&mut self, project: usize, unit: &str, line: usize) {
+        self.open_routine(project, unit, "");
+        if let Some(v) = &mut self.script {
+            v.go = Some(v.text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum());
+        }
+    }
+
     /// Folds the first routines of the script, for the captures.
     pub(super) fn fold_script(&mut self) {
         if let Some(v) = &mut self.script {

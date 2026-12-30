@@ -83,8 +83,8 @@ impl Wanted {
         match self {
             Wanted::Any => !tags.is_empty(),
             Wanted::Tag(t) => tags.contains(t),
-            // As it says, but without taking everything that has no tags.
-            Wanted::Not(a) => !tags.is_empty() && !a.fits(tags),
+            // Also what has none, as in TestComplete.
+            Wanted::Not(a) => !a.fits(tags),
             Wanted::And(a, b) => a.fits(tags) && b.fits(tags),
             Wanted::Or(a, b) => a.fits(tags) || b.fits(tags),
         }
@@ -156,7 +156,7 @@ mod tests {
     fn expressions_choose() {
         let fits = |e: &str, tags: &[&str]| Wanted::read(e).unwrap().fits(&tags.iter().map(|t| t.to_string()).collect::<Vec<_>>());
         assert!(fits("@a or @b and @c", &["a"]) && !fits("(@a or @b) and @c", &["a"]) && fits("(@a or @b) and @c", &["b", "c"]));
-        assert!(fits("not @a", &["b"]) && !fits("not @a", &["a", "b"]) && !fits("not @a", &[]) && fits("@a AND NOT (@b)", &["a"]));
+        assert!(fits("not @a", &["b"]) && !fits("not @a", &["a", "b"]) && fits("not @a", &[]) && !fits("@b and not @a", &[]) && fits("@a AND NOT (@b)", &["a"]));
         assert!(!fits("@A", &["a"]) && fits("", &["a"]) && !fits("", &[]));
         for wrong in ["a", "@a @b", "(@a", "@a or", "@", "@a)", "not"] {
             assert!(Wanted::read(wrong).is_err(), "{wrong}");

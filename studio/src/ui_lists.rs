@@ -58,6 +58,8 @@ pub(super) enum Asking {
     Suite { language: Option<Language>, name: String, home: String, projects: Vec<bool>, fresh: bool, error: Option<String> },
     /// The map of names of a project that has none.
     Map { project: usize, name: String, folder: usize, folders: Vec<PathBuf>, fresh: bool, error: Option<String> },
+    /// One of the lists of a project, empty: its programs, its pictures, its files, its events… Only its folder is asked for.
+    Kept { project: usize, kind: New, folder: String, name: String, fresh: bool, error: Option<String> },
     /// The rows of a database.
     Rows { project: usize, name: String, connection: String, query: bool, source: String, fresh: bool, error: Option<String> },
 }
@@ -65,13 +67,13 @@ pub(super) enum Asking {
 impl Asking {
     /// What is wrong is said, and the name can be typed again.
     pub(super) fn fail(&mut self, why: String) {
-        let (Asking::Test { error, fresh, .. } | Asking::Group { error, fresh, .. } | Asking::Tagged { error, fresh, .. } | Asking::Rename { error, fresh, .. } | Asking::Part { error, fresh, .. } | Asking::Project { error, fresh, .. } | Asking::Suite { error, fresh, .. } | Asking::Map { error, fresh, .. } | Asking::Rows { error, fresh, .. }) = self;
+        let (Asking::Test { error, fresh, .. } | Asking::Group { error, fresh, .. } | Asking::Tagged { error, fresh, .. } | Asking::Rename { error, fresh, .. } | Asking::Part { error, fresh, .. } | Asking::Project { error, fresh, .. } | Asking::Suite { error, fresh, .. } | Asking::Map { error, fresh, .. } | Asking::Rows { error, fresh, .. } | Asking::Kept { error, fresh, .. }) = self;
         (*error, *fresh) = (Some(why), true);
     }
 
     /// Its box takes the focus again.
     pub(super) fn refresh(&mut self) {
-        let (Asking::Test { fresh, .. } | Asking::Group { fresh, .. } | Asking::Tagged { fresh, .. } | Asking::Rename { fresh, .. } | Asking::Part { fresh, .. } | Asking::Project { fresh, .. } | Asking::Suite { fresh, .. } | Asking::Map { fresh, .. } | Asking::Rows { fresh, .. }) = self;
+        let (Asking::Test { fresh, .. } | Asking::Group { fresh, .. } | Asking::Tagged { fresh, .. } | Asking::Rename { fresh, .. } | Asking::Part { fresh, .. } | Asking::Project { fresh, .. } | Asking::Suite { fresh, .. } | Asking::Map { fresh, .. } | Asking::Rows { fresh, .. } | Asking::Kept { fresh, .. }) = self;
         *fresh = true;
     }
 
@@ -81,7 +83,7 @@ impl Asking {
     }
 
     pub fn name(&self) -> &str {
-        let (Asking::Test { name, .. } | Asking::Group { name, .. } | Asking::Tagged { name, .. } | Asking::Rename { name, .. } | Asking::Part { name, .. } | Asking::Project { name, .. } | Asking::Suite { name, .. } | Asking::Map { name, .. } | Asking::Rows { name, .. }) = self;
+        let (Asking::Test { name, .. } | Asking::Group { name, .. } | Asking::Tagged { name, .. } | Asking::Rename { name, .. } | Asking::Part { name, .. } | Asking::Project { name, .. } | Asking::Suite { name, .. } | Asking::Map { name, .. } | Asking::Rows { name, .. } | Asking::Kept { name, .. }) = self;
         name
     }
 }
@@ -365,7 +367,7 @@ impl Studio {
                     (if item.is_enabled() { t!("Disable") } else { t!("Enable") }, Change::Toggle), (t!("Remove from the list"), Change::Remove),
                 ]);
             }
-            Node::Stored(..) => {}
+            Node::Stored(..) => list.push((t!("Remove from the project…"), Change::AskRemove)),
             Node::Part(_, kind, _) => list.extend([
                 (t!("Rename…"), Change::Rename), (if *kind == ListKind::Tables { t!("New table like this one…") } else { t!("New script like this one…") }, Change::CopyPart), (t!("Remove from the project"), Change::Remove),
             ]),
@@ -406,7 +408,7 @@ impl Studio {
     }
 
     /// The map of names or the list of programs of a node: what goes out of a project as a whole. With its name.
-    fn whole(&self, node: &Node) -> Option<(PathBuf, String)> {
+    pub(super) fn whole(&self, node: &Node) -> Option<(PathBuf, String)> {
         let project = self.projects().get(project_of(node)?)?;
         match node {
             Node::Map(_) => project.maps.last().map(|m| (m.clone(), name_of(m))),
@@ -418,114 +420,6 @@ impl Studio {
         }
     }
 
-    /// Before taking out what was clicked in the tree, with the keyboard. What is used is not, and it is said.
-    pub(super) fn ask_to_remove(&mut self, node: Node) {
-        if let Node::Log(_) = node {
-            return self.ask_to_erase(node);
-        }
-        if !matches!(node, Node::Keyword(..) | Node::Part(..) | Node::Project(_)) && self.whole(&node).is_none() || !self.commit_all() {
-            return;
-        }
-        self.test_users = None;
-        if let (Some((file, _)), Some(p)) = (self.whole(&node), project_of(&node)) {
-            self.test_users = Some(openguitest_studio::session::TestUsers { projects: self.session.others_with(p, &file), ..Default::default() });
-        }
-        self.whole_users = match (self.whole(&node), project_of(&node)) {
-            (Some((file, _)), Some(p)) => self.session.users_of_whole(p, &file),
-            _ => vec![],
-        };
-        if let Node::Keyword(p, i) = node {
-            match self.session.users_of_test(p, i) {
-                Ok(users) => self.test_users = Some(users),
-                Err(e) => {
-                    self.message = Some((false, e));
-                    return;
-                }
-            }
-        }
-        self.removing = Some(node);
-    }
-
-    pub(super) fn remove_window(&mut self, ctx: &egui::Context) {
-        let Some(node) = self.removing.clone() else { return };
-        let Some(project) = project_of(&node).and_then(|p| self.projects().get(p)) else {
-            self.removing = None;
-            return;
-        };
-        let (name, from) = match &node {
-            Node::Keyword(_, i) => (project.keywords.get(*i).map(|k| k.name.clone()), tf!("from the project {}", project.name)),
-            Node::Part(_, kind, i) => (project.files(*kind).get(*i).map(|k| k.name.clone()), tf!("from the project {}", project.name)),
-            Node::Map(_) | Node::Extra(..) | Node::Tests(_) | Node::Parts(..) | Node::Stores(_) => (self.whole(&node).map(|w| w.1), tf!("from the project {}", project.name)),
-            _ => (Some(project.name.clone()), t!("from the suite").into()),
-        };
-        let title = tf!("Remove {}", name.unwrap_or_default());
-        let users = self.test_users.clone().unwrap_or_default();
-        let about = if users.entries > 0 {
-            tf!("It is removed {from}, and also from its execution plan. Its file stays on the disk, and Ctrl+Z brings it back."; from = from)
-        } else {
-            tf!("It is removed {from}. Its file stays on the disk, and Ctrl+Z brings it back."; from = from)
-        };
-        let test = matches!(node, Node::Keyword(..)) || self.whole(&node).is_some();
-        let inside = self.whole(&node).map_or(0, |w| self.session.files_inside(&w.0).len());
-        let (mut yes, mut file) = (None, false);
-        let (_, leave) = dialog_ui::dialog(ctx, "take out", 560.0, dialog_ui::Head { icon: icon::DELETE, shade: look().warn, title: &title, about: &about }, |ui| {
-            let list = |names: &[String]| if names.len() > 8 { tf!("{} and {} more", names[..8].join(", "), names.len() - 8) } else { names.join(", ") };
-            let mut warn = |text: String| {
-                ui.add_space(6.0);
-                ui.add(egui::Label::new(RichText::new(text).color(look().warn)).wrap());
-            };
-            if !self.whole_users.is_empty() {
-                warn(tf!("These use it, and will fail: {}", list(&self.whole_users)));
-            }
-            if !users.tests.is_empty() {
-                warn(tf!("These tests call it, and will fail: {}", list(&users.tests)));
-            }
-            if !users.events.is_empty() {
-                warn(tf!("It answers these events, that nobody will answer: {}", list(&users.events)));
-            }
-            if !users.projects.is_empty() {
-                warn(tf!("Its file cannot be deleted from here: other projects have it too: {}", list(&users.projects)));
-            }
-            dialog_ui::foot(ui, |ui| if test {
-                let r = ui.add_enabled(users.projects.is_empty(), dialog_ui::danger(if inside > 0 { t!("Delete also its files") } else { t!("Delete also the file") }));
-                file = r.on_hover_text(if inside > 0 { tf!("They go to the Recycle Bin when the suite is saved: {}", plan_ui::count(inside + 1, t!("file"), t!("files"))) } else { t!("It goes to the Recycle Bin when the suite is saved").into() }).clicked();
-            }, |ui| {
-                if ui.add(dialog_ui::main(t!("Remove¦button"))).clicked() {
-                    yes = Some(true);
-                }
-                if ui.add(Button::new(t!("Cancel")).min_size(egui::vec2(96.0, 32.0))).clicked() {
-                    yes = Some(false);
-                }
-            });
-        });
-        if yes.is_some() || leave || file {
-            self.removing = None;
-        }
-        if let Node::Keyword(p, i) = node {
-            if file || yes == Some(true) {
-                self.message = self.rearrange(|s| s.session.remove_test(p, i, file)).err().map(|e| (false, e));
-            }
-            return;
-        }
-        if file {
-            self.message = self.take_whole(&node, true).err().map(|e| (false, e)).or(self.message.take());
-        } else if yes == Some(true) {
-            self.change_list(&node, Change::Remove);
-        }
-    }
-
-    /// Takes the map of names or the programs out of a project, and with `gone` also their file from the disk.
-    fn take_whole(&mut self, node: &Node, gone: bool) -> Result<(), String> {
-        let ((file, _), p) = self.whole(node).zip(project_of(node)).ok_or(t!("it is no longer there"))?;
-        self.rearrange(|s| s.session.remove_whole(p, &file, gone))?;
-        self.catalog = None;
-        if self.chosen.is_none() {
-            self.choose(Chosen::Project(p));
-        }
-        self.message = Some((true, if gone { t!("Removed from the project. Its file goes to the Recycle Bin when the suite is saved") } else { t!("Removed from the project. Its file stays on the disk") }.into()));
-        Ok(())
-    }
-
     pub(super) fn change_list(&mut self, node: &Node, change: Change) {
         self.message = None;
         if change == Change::Erase {
@@ -534,7 +428,7 @@ impl Studio {
         if let (Change::Export(kind), Node::Log(run)) = (change, node) {
             return self.ask_to_export(run, kind);
         }
-        if change == Change::AskRemove {
+        if matches!(change, Change::AskRemove | Change::Remove) {
             return self.ask_to_remove(node.clone());
         }
         if let Err(e) = self.try_change(node, change) {
@@ -617,7 +511,6 @@ impl Studio {
                         let value = if self.projects()[p].enabled { "False" } else { "True" };
                         self.session.set(&Place::ProjectEnabled(p), value)
                     }
-                    Change::Remove => self.rearrange(|s| s.session.remove_project(p)),
                     _ => Ok(()),
                 }
             }
@@ -633,17 +526,12 @@ impl Studio {
                         self.session.set(&Place::ItemEnabled(p, path.clone()), if on { "False" } else { "True" })
                     }
                     Change::Repeat => self.rearrange(|s| s.session.repeat_items(p, &one)).map(|now| self.choose_item(p, now.parent, now.range.start)),
-                    Change::Remove => self.rearrange(|s| s.session.remove_items(p, &one)),
                     _ => Ok(()),
                 }
             }
             Node::Keyword(p, i) => {
                 let (p, i) = (*p, *i);
                 match change {
-                    Change::Remove => {
-                        self.ask_to_remove(node.clone());
-                        Ok(())
-                    }
                     Change::Repeat => {
                         let test = self.projects()[p].keywords[i].path.clone();
                         self.list_test(p, &test, Some(at))
@@ -651,17 +539,6 @@ impl Studio {
                     _ => Ok(()),
                 }
             }
-            Node::Part(p, kind, i) if change == Change::Remove => {
-                let (p, kind, i) = (*p, *kind, *i);
-                self.rearrange(|s| s.session.remove_part(p, kind, i))?;
-                self.catalog = None;
-                if self.chosen.is_none() {
-                    self.choose(Chosen::Project(p));
-                }
-                self.message = Some((true, t!("Removed from the project. Its file stays on the disk").into()));
-                Ok(())
-            }
-            Node::Map(_) | Node::Extra(..) | Node::Tests(_) | Node::Parts(..) | Node::Stores(_) if change == Change::Remove => self.take_whole(node, false),
             _ => Ok(()),
         }
     }
@@ -702,14 +579,18 @@ impl Studio {
             New::Test => self.ask_for_test(node, p?, false)?,
             New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
             New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
-            New::App | New::Region | New::File | New::Xml => return Err(t!("it is always a file that already exists").into()),
+            New::App | New::Region | New::File | New::Xml | New::Events | New::Scenarios => {
+                let (project, extra) = (p?, kind.list().ok_or(t!("it cannot be added here"))?.1);
+                let folder = self.session.place_of_extra(project, extra)?.parent().map(|f| f.display().to_string()).unwrap_or_default();
+                Asking::Kept { project, kind, folder, name: String::new(), fresh, error }
+            }
             New::Db => Asking::Rows { project: p?, name: String::new(), connection: self.last_connection(), query: false, source: String::new(), fresh, error },
             New::Map => {
                 let project = p?;
-                Asking::Map { project, name: String::new(), folder: 0, folders: self.session.folders_of_maps(project), fresh, error }
+                Asking::Map { project, name: String::new(), folder: 0, folders: self.session.folders_of_maps(project, &[]), fresh, error }
             }
         };
-        let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Tagged { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. } | Asking::Rows { name: n, .. }) = &mut out;
+        let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Tagged { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. } | Asking::Rows { name: n, .. } | Asking::Kept { name: n, .. }) = &mut out;
         *n = name;
         Ok(out)
     }
@@ -873,6 +754,7 @@ impl Studio {
             Asking::Suite { .. } => t!("New suite").into(),
             Asking::Map { .. } => t!("New name mapping").into(),
             Asking::Rows { .. } => t!("New rows of a database").into(),
+            Asking::Kept { kind, .. } => kind.about().2.into(),
             Asking::Part { kind, .. } => String::from(if *kind == ListKind::Tables { t!("New table") } else { t!("New script") }),
         };
         let about = match &asking {
@@ -890,6 +772,7 @@ impl Studio {
             Asking::Suite { .. } => (icon::SUITE, look().accent),
             Asking::Map { .. } => (icon::CONTROL, look().accent),
             Asking::Rows { .. } => (icon::TABLE, look().good),
+            Asking::Kept { kind, .. } => (kind.about().0, kind.about().1),
             Asking::Part { kind: ListKind::Tables, .. } | Asking::Rename { kind: ListKind::Tables, .. } => (icon::TABLE, look().good),
             Asking::Part { .. } | Asking::Rename { .. } => (icon::CODE, look().violet),
         };
@@ -915,9 +798,12 @@ impl Studio {
     /// pressed in the name.
     pub(super) fn form(&self, ui: &mut Ui, asking: &mut Asking, given: Option<&mut String>) -> bool {
         use dialog_ui::{label, note};
+        if let Asking::Kept { kind, folder, fresh, error, .. } = asking {
+            return self.kept_form(ui, *kind, folder, fresh, error);
+        }
         let tagged = if let Asking::Tagged { project, .. } = &*asking { Some(*project) } else { None };
         let (name, fresh, error) = match &mut *asking {
-            Asking::Test { name, fresh, error, .. } | Asking::Group { name, fresh, error, .. } | Asking::Tagged { name, fresh, error, .. } | Asking::Rename { name, fresh, error, .. } | Asking::Part { name, fresh, error, .. } | Asking::Project { name, fresh, error, .. } | Asking::Suite { name, fresh, error, .. } | Asking::Map { name, fresh, error, .. } | Asking::Rows { name, fresh, error, .. } => (name, fresh, error),
+            Asking::Test { name, fresh, error, .. } | Asking::Group { name, fresh, error, .. } | Asking::Tagged { name, fresh, error, .. } | Asking::Rename { name, fresh, error, .. } | Asking::Part { name, fresh, error, .. } | Asking::Project { name, fresh, error, .. } | Asking::Suite { name, fresh, error, .. } | Asking::Map { name, fresh, error, .. } | Asking::Rows { name, fresh, error, .. } | Asking::Kept { name, fresh, error, .. } => (name, fresh, error),
         };
         ui.label(RichText::new(if tagged.is_some() { t!("Tags") } else { t!("Name") }).small().color(look().dim));
         let r = ui.add(TextEdit::singleline(name).margin(Margin::symmetric(8, 7)).desired_width(f32::INFINITY));
@@ -998,8 +884,11 @@ impl Studio {
             }
             note(ui, if projects.contains(&true) { t!("It is created on the disk now, and opened") } else { t!("It begins with an empty project, with the same name. It is created on the disk now, and opened. The tested program is added later, in its TestedApps") });
         }
-        if let Asking::Rows { connection, query, source, .. } = &mut *asking {
+        if let Asking::Rows { project, connection, query, source, .. } = &mut *asking {
             databases_ui::source_boxes(ui, connection, query, source);
+            if !self.has_list(*project, suite::ExtraKind::Db) {
+                note(ui, &tf!("{list} is created in the project. Without a connection it is empty, and more can be added later"; list = "Stores > DBTables"));
+            }
             note(ui, t!("Its data are read when it is created. The database is only read"));
         }
         if let Asking::Rename { .. } = &*asking {
@@ -1046,6 +935,47 @@ impl Studio {
             ui.checkbox(listed, t!("Add it to the execution plan")).on_hover_text(t!("If not checked, only other tests can use it"));
         }
         accept
+    }
+
+    /// Only where it is kept: it is made empty, and what goes in it is added there.
+    fn kept_form(&self, ui: &mut Ui, kind: New, folder: &mut String, fresh: &mut bool, error: &mut Option<String>) -> bool {
+        use dialog_ui::note;
+        let Some((list, _)) = kind.list() else { return false };
+        ui.label(RichText::new(t!("Folder of the file")).small().color(look().dim));
+        let (was, near) = (folder.clone(), PathBuf::from(folder.trim()));
+        // The nearest one that is already there.
+        let r = with_button(ui, folder, || files::choose_folder(t!("Folder of the file"), near.ancestors().find(|f| f.is_dir())));
+        if std::mem::take(fresh) {
+            r.request_focus();
+        }
+        if *folder != was {
+            *error = None;
+        }
+        if let Some(e) = error {
+            ui.label(RichText::new(&*e).color(look().bad));
+        }
+        note(ui, &match kind {
+            New::Events => t!("Events is created empty. Which ones are answered, and by what, is chosen in it").to_string(),
+            New::Scenarios => t!("Scenarios is created empty. Its files are written or added in it").into(),
+            New::App => t!("TestedApps is created empty. The programs are added in it").into(),
+            _ => tf!("{list} is created empty. What it has is added in it"; list = list),
+        });
+        r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+    }
+
+    pub(super) fn has_list(&self, p: usize, kind: suite::ExtraKind) -> bool {
+        self.projects().get(p).is_some_and(|p| p.extras.iter().any(|x| x.kind == kind))
+    }
+
+    /// What has been asked for in `kept_form`, and it is shown to fill it.
+    fn create_kept(&mut self, p: usize, kind: New, folder: &str) -> Result<String, String> {
+        let (name, extra) = kind.list().ok_or(t!("it cannot be added here"))?;
+        let folder = PathBuf::from(folder.trim().trim_matches('"').trim());
+        self.rearrange(|s| s.session.create_extra(p, extra, Some(&folder)))?;
+        if let Some(e) = self.projects().get(p).and_then(|x| x.extras.iter().position(|x| x.kind == extra)) {
+            self.choose(Chosen::Extra(p, e));
+        }
+        Ok(tf!("{name} created. It has to be saved"; name = name))
     }
 
     /// Empty, or as another one of the project.
@@ -1108,6 +1038,7 @@ impl Studio {
                 let new = openguitest_studio::dbtable::DbTable { name: name.clone(), connection: connection.trim().into(), query: *query, source: source.trim().into(), ..Default::default() };
                 self.create_database(*project, &new)
             }
+            Asking::Kept { project, kind, folder, .. } => self.create_kept(*project, *kind, folder).map(|s| said = s),
             Asking::Map { project, name, folder, folders, .. } => {
                 let (p, folder) = (*project, folders.get(*folder).cloned().unwrap_or_default());
                 self.rearrange(|s| s.session.create_map(p, name, &folder)).map(|_| {

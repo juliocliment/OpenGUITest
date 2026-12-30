@@ -173,6 +173,11 @@ pub fn with_tags(doc: &Doc, path: &[usize], text: &str) -> P<Vec<Edit>> {
 }
 
 /// An entry that runs a keyword test, with its parameters at their defaults.
+/// An entry that runs a feature, or one of its scenarios.
+pub fn new_scenario(id: &str, feature: &str, one: Option<&str>) -> String {
+    entry(one.unwrap_or(feature), id, false, &escape(&format!("{feature}|{}", one.unwrap_or("*"))), "\t<testParameters />\n\t<environments activeCloud=\"SWT\" />\n\t<children />\n")
+}
+
 pub fn new_item(name: &str, id: &str, test_key: &str, declared: &[Declared]) -> String {
     let parameters: String = declared.iter().enumerate().map(|(i, d)| {
         // Decimals go with the comma of Windows in Spain, and the line breaks as they are.
@@ -249,6 +254,11 @@ pub fn add_apps(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
 /// Puts `Events` in a project that does not have it.
 pub fn add_events(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
     add_part(project, "Events", ("Events", "{E7ABA87F-E873-4452-9921-6F4BAAEB2BCC}", ""), key, file)
+}
+
+/// Puts `Scenarios` in a project that does not have it.
+pub fn add_scenarios(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
+    add_part(project, "Scenarios", ("Scenarios", "{146B1623-3D4E-46FF-A0E5-CC234C212913}", "Gherkin / BDD"), key, file)
 }
 
 /// Puts a map of names in a project that does not have it.

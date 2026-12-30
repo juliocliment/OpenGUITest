@@ -95,6 +95,13 @@ pub struct Runtime {
     pub chakra: std::cell::OnceCell<crate::chakra::Chakra>,
     /// The process of the units of Python.
     pub python: RefCell<Option<Rc<crate::python::Python>>>,
+    /// An error stops only the test, and it is an error what has stopped it: neither its time nor who runs it.
+    pub only_test: Cell<bool>,
+    pub by_error: Cell<bool>,
+    /// How many functions that answer steps the units of each language had so far.
+    pub placed: RefCell<HashMap<&'static str, usize>>,
+    /// The functions that answer the steps of the scenarios, once they are used.
+    pub definitions: std::cell::OnceCell<Rc<Vec<crate::scenarios::Definition>>>,
     globals: RefCell<HashMap<String, Value>>,
     depth: Cell<u32>,
 }
@@ -189,7 +196,7 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), given_back: Default::default(), keyword_frames: Default::default(),
-            options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
+            options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
         }
     }
 

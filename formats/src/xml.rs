@@ -50,8 +50,14 @@ impl Doc {
         Ok(doc)
     }
 
+    /// Whether it is a text of any kind, such as a script, a `.feature` or a file to compare others with, and not one of the documents of TestComplete.
+    fn is_plain(&self, text: &str) -> bool {
+        let extension = self.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        self.is_script() || !(extension.starts_with("tc") || ["mds", "pjs", "xml", ""].contains(&&*extension) || text.trim_start_matches(BOM).trim_start().starts_with("<?xml"))
+    }
+
     fn check(&self, text: &str) -> Result<(), String> {
-        if text.is_empty() || text == GONE || self.is_script() || crate::suite::has_extension(&self.path, "json") {
+        if text.is_empty() || text == GONE || self.is_plain(text) {
             return Ok(());
         }
         if text.contains("<!DOCTYPE Nodes") {

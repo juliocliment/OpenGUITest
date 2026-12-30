@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker", "features",
 ];
 
 /// `aqHttpStatusCode`.
@@ -604,6 +604,7 @@ impl Object for Global {
             "wmi" => crate::wmi::call(rt, &low, a),
             "win32api" => Some(crate::native::win32(rt, name, a)),
             "dotnet" => Some(crate::net::call(rt, name, a)),
+            "features" => Some(crate::scenarios::features(rt, &low, a)),
             "slpacker" => crate::packer::call(rt, &low, a),
             "dll" => crate::native::dll(rt, &low, a),
             "utils" => crate::timers::utils(rt, &low, a).or_else(|| crate::pictures::utils(&low)),

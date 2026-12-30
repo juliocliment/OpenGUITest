@@ -370,6 +370,8 @@ TestComplete. All the units of a project are in the same engine, so what one giv
 - `struct Chakra`
 - `fn call(rt: &Runtime, routine: &Routine, args: &[Value]) -> Res<Value>`: Runs a routine of a unit of JavaScript.
 - `fn eval(rt: &Runtime, text: &str) -> Res<Value>`: What some code of a keyword test gives. It sees all the units of the project by their names.
+- `fn answers(rt: &Runtime, unit: &str) -> Res<Value>`: The functions of a unit that answer steps, after those of the units before it.
+- `fn answer(rt: &Runtime, number: usize, args: &[Value]) -> Res<Value>`
 - `fn variable(rt: &Runtime, unit: &str, name: &str, value: Option<&Value>) -> Res<Value>`: A variable of a unit, or another value for it.
 - `fn syntax(text: &str) -> Option<(u32, String)>`: What a script has that this engine does not understand, with its line. Nothing of it runs.
 - `fn place_of(line: &str) -> Option<(String, u32)>`: `at name (Unit:3:5)`, a line of the stack of an error: the unit and its line.
@@ -569,6 +571,11 @@ These engines do not say where they are while they run. With `--debug`, their co
 - `struct Engine`
 - `fn stopped() -> Option<Flow>`: What stops the run, once.
 - `fn call(rt: &Runtime, routine: &Routine, code: &Foreign, args: &[Value]) -> Res<(Value, Vec<Value>)>`: Runs a routine of another language: what it gives, and its parameters at the end.
+- `const ANSWERING: &str`: How the scripts of JScript and JavaScript say which steps they answer: `Given("the form is open", function () { ... })`.
+- `enum Answer`: Who answers a step.
+- `fn declares(code: &Foreign) -> bool`: Whether a script may have some function that answers steps.
+- `fn answers(rt: &Runtime, unit: &str, code: &Foreign) -> Res<Vec<(String, String, Answer)>>`: The functions of a unit that answer steps: their word, their text and how to call each one. Its code runs, if it has not yet.
+- `fn answer(rt: &Runtime, who: &Answer, args: &[Value]) -> Res<Value>`: Calls one of them.
 - `fn eval(rt: &Runtime, language: Language, text: &str, whole: bool) -> Res<Value>`: What some code of a keyword test gives. It sees all the units of the project.
 - `fn located(rt: &Runtime, unit: &str, line: u32, text: String) -> Flow`: An error with its place, unless it comes from a routine that already said it.
 - `fn syntax(language: Language, text: &str) -> Option<(u32, String)>`: What a script has that its language does not understand, with its line. Nothing of it runs.
@@ -622,6 +629,9 @@ they can change it or keep it out.
 - `fn new_folder(&self, name: &str, more: &str) -> i64`: The same, and nothing goes in it until it is chosen.
 - `fn close_folder(&self)`
 - `fn begin_case(&self, name: &str)`
+- `fn begin_own_case(&self, name: &str) -> Res<()>`: One of a script does not go inside of another one.
+- `fn open_cases(&self) -> usize`: Those that are open. What is begun after them is ended with `end_cases`.
+- `fn end_cases(&self, but: usize)`
 - `fn end_case(&self)`
 - `fn begin_test(&self, name: &str, case: bool) -> Res<()>`: Before the first step of an entry of the plan. A handler can end it here.
 - `fn end_test(&self) -> bool`: After its last one, whatever has happened. Whether nothing else has to run.
@@ -788,6 +798,7 @@ Runs keyword tests (.tcKDTest) operation by operation.
 - `fn from_plan(rt: &Runtime, a: &Arg) -> Value`: The value of something of the plan.
 - `fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) -> Res<Value>`
 - `fn tagged(rt: &Runtime, text: &str) -> Res<()>`: Runs all the tests and routines of the project that fit some tags, each one in its own folder of the log.
+- `fn tagged_entry(rt: &Runtime, text: &str) -> Res<()>`: The same as an entry of the plan: each one of them is a test of the summary.
 - `fn compare_files(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Files.Compare`, and its step: two files, or the names that they have in the project, the difference that is allowed, whether it is said and how: a warning, unless another thing is said.
 - `fn files(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>>`: `Files` in the scripts: `Files.Report.Check(path)` and `Files.Compare(one, other)`. What `Check` finds different is an error of the test.
 - `fn xmls(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>>`: `XML.Name`.
@@ -1046,7 +1057,8 @@ used, and only what is not turned off.
 - `fn load(path: &Path) -> P<Project>`
 - `fn runnable(&self) -> Vec<(String, &TestItem)>`: Runnable items in order, with the names of their groups.
 - `fn group_limits(&self) -> Vec<Vec<(usize, u64)>>`: The groups with a longest time that contain each of those of `runnable`, in the same order: which one, and its minutes.
-- `fn source(&self, moniker: &str) -> crate::report::Source`: What a test item runs: a keyword test, or a routine of a unit. What a test is, as TestComplete says it in its logs.
+- `fn source_of(&self, item: &TestItem) -> crate::report::Source`: What a test is, as TestComplete says it in its logs.
+- `fn source(&self, moniker: &str) -> crate::report::Source`
 - `fn target(&self, moniker: &str) -> Option<Target>`
 
 **In the file**
@@ -1061,6 +1073,8 @@ its standard input and output.
 - `struct Python`
 - `fn registry(root: HKEY, path: &str, name: &str) -> Option<String>`: A text of the registry.
 - `fn call(rt: &Runtime, routine: &Routine, args: &[Value]) -> Res<Value>`: Runs a routine of a unit.
+- `fn answers(rt: &Runtime, unit: &str) -> Res<Value>`: The functions of a unit that answer steps: their kinds and their texts, after those of the units before it.
+- `fn answer(rt: &Runtime, number: usize, args: &[Value]) -> Res<Value>`
 - `fn eval(rt: &Runtime, text: &str, whole: bool) -> Res<Value>`: What some code of a keyword test gives. It sees all the units of the project by their names.
 - `fn variable(rt: &Runtime, unit: &str, name: &str, value: Option<&Value>) -> Res<Value>`: A variable of a unit, or another value for it.
 - `fn found(file: Option<&str>) -> Result<String, String>`: Which one runs the scripts: that of a file or, without it, that of the settings or one that is installed.
@@ -1121,6 +1135,9 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `const FILES: &str`: The same, with the files that the tests leave with `Log.File`.
 - `enum Due`: What has gone over its time.
 - `struct TestResult`
+- `struct Case`: A test inside of an entry of the plan.
+- `struct Counted<'a>`: A test as the summary counts it.
+- `fn counted(results: &[TestResult]) -> Vec<Counted<'_>>`: The tests of a run, as TestComplete counts them. One that has others inside does not have their errors: it says that they failed.
 
 **`TestResult`**
 
@@ -1142,6 +1159,8 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `fn action(&self, said: impl FnOnce() -> Action)`: Something that is going to be done in the program. It has its picture only when each step has it.
 - `fn start(&self, project: &str, name: &str)`
 - `fn start_from(&self, project: &str, name: &str, source: Source)`
+- `fn count_cases(&self)`: From now on, the tests that end are counted, and nothing else.
+- `fn end_case(&self, name: &str, from: usize, begun: f64, seconds: f64)`
 - `fn finish(&self) -> usize`: Closes the test in progress and returns its number of errors.
 - `fn add(&self, level: Level, text: impl Into<String>, detail: impl Into<String>)`
 - `fn found(&self, ending: &str, data: Vec<u8>)`: What the next error has found in the place of something stored, to be able to keep it. One that is too big is not.
@@ -1228,6 +1247,15 @@ for the rest, the log keeps the ones of this program.
 - `fn stored(what: &str, name: &str, ok: bool) -> String`: A stored table, picture or file: `what` is `table`, `region` or `file`.
 - `fn property(name: &str, code: i64, expected: &Value, case: bool, ok: bool) -> Option<String>`: A property that has been checked. `code` is the one of the comparison.
 - `fn compared(code: i64, actual: &Value, expected: &Value, ok: bool, small: bool) -> Option<String>`: Two values that `CompareProperty` has compared. True and false are written as each language does: in small letters, `small`, but for VBScript and Python.
+
+## scenarios.rs
+
+Scenarios of Gherkin: runs their steps with the functions of the scripts that answer them, and `Features`, that has them for a script.
+
+- `struct Definition`: A function that answers some steps, or something that happens.
+- `fn run(rt: &Runtime, name: &str, of: Option<&str>) -> Res<()>`: What an entry of the plan has: `Feature|*` or `Feature|Name of the scenario`.
+- `fn tagged(rt: &Runtime, wanted: &Wanted) -> Res<()>`: Runs all those of the project that have some tags.
+- `fn features(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `Features`, that is a global object.
 
 ## screen.rs
 

@@ -79,6 +79,10 @@ mod guide_ui;
 mod run_ui;
 #[path = "ui_document.rs"]
 mod document_ui;
+#[path = "ui_remove.rs"]
+mod remove_ui;
+#[path = "ui_scenarios.rs"]
+mod scenarios_ui;
 #[path = "ui_script.rs"]
 mod script_ui;
 #[path = "ui_search.rs"]
@@ -307,10 +311,10 @@ pub struct Studio {
     /// Who uses a program: its list, its name and where.
     app_uses: Option<apps_ui::Uses>,
     /// A program to be taken out, that is asked before: its project, its list and its name.
-    app_removing: Option<(usize, PathBuf, String)>,
     regions: regions_ui::Regions,
     stored: files_ui::StoredFiles,
     databases: databases_ui::Databases,
+    scenarios: scenarios_ui::Scenarios,
     answers: events_ui::Answers,
     /// Name of a new header, while it is typed.
     new_header: String,
@@ -343,23 +347,22 @@ pub struct Studio {
     drawers: drawers_ui::Drawers,
     awaiting: Option<Awaiting>,
     /// To be taken out, when it is confirmed.
-    removing: Option<Node>,
+    removing: Option<remove_ui::Removing>,
     /// Which one of the pictures, files or documents has been chosen in the tree.
     stored_at: Option<(usize, usize, usize)>,
     /// What uses the map or the programs that are going to be taken out.
-    whole_users: Vec<String>,
     /// The logs that are going to be deleted, while it is asked: which ones, and how many of the last ones stay.
     erasing: Option<(Node, usize)>,
     /// A log that is being written in another format, and the folder of the last one.
     exporting: Option<std::sync::mpsc::Receiver<(PathBuf, Result<(), String>)>>,
     exported: Option<PathBuf>,
-    /// What uses it, when it is a test.
-    test_users: Option<openguitest_studio::session::TestUsers>,
     app_stopping: Option<(apps_ui::Stopping, std::sync::mpsc::Receiver<Result<(), String>>)>,
     /// When the file of settings was looked at, and when it had been written.
     updates: updates_ui::Updates,
     /// The colours of Windows, looked at with the settings.
     windows_light: bool,
+    /// Those that have been drawn, until the editor is seen.
+    frames: u8,
     settings_seen: Option<(std::time::Instant, Option<std::time::SystemTime>)>,
     /// The window with all of them.
     options: Option<options_ui::Options>,
@@ -546,7 +549,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, whole_users: vec![], erasing: None, exporting: None, exported: None, test_users: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_removing: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -1120,6 +1123,13 @@ fn trouble_color(level: openguitest_studio::health::Level) -> Color32 {
 impl eframe::App for Studio {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.window(ui);
+        // The first one is seen when it is finished: with the second one, it is there.
+        self.frames += 1;
+        match self.frames {
+            1 => ui.ctx().request_repaint(),
+            2 => crate::splash::close(),
+            _ => self.frames = 3,
+        }
     }
 }
 
@@ -1216,7 +1226,6 @@ impl Studio {
         self.guide_window(&ctx);
         self.options_window(&ctx);
         self.stop_window(&ctx);
-        self.remove_app_window(&ctx);
         self.add_events_window(&ctx);
         self.data_window(&ctx);
         self.region_window(&ctx);
@@ -1239,7 +1248,7 @@ impl Studio {
 impl Studio {
     /// Whether there is a small window that takes the keyboard.
     fn is_asking(&self) -> bool {
-        self.removing.is_some() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.app_removing.is_some() || self.regions.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
+        self.removing.is_some() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.regions.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -1813,10 +1822,10 @@ impl Studio {
                     r.line.small(&format!("   {}", x.entries.len()), look().faint);
                     r.hint = x.entries.iter().map(|n| n.name.as_str()).take(20).collect::<Vec<_>>().join("\n");
                     if let Some(level) = wrong.get(&x.path) {
-                        (r.mark, r.icon, r.right, r.tag) = (trouble_color(*level), icon::WARNING, if x.kind == suite::ExtraKind::Events { t!("answers are missing") } else { t!("files are missing") }.into(), Some(trouble_color(*level)));
+                        (r.mark, r.icon, r.right, r.tag) = (trouble_color(*level), icon::WARNING, match x.kind { suite::ExtraKind::Events => t!("answers are missing"), suite::ExtraKind::Scenarios => t!("something is missing"), _ => t!("files are missing") }.into(), Some(trouble_color(*level)));
                     }
                     // Each one below, as TestComplete does with those of XML.
-                    let all: Vec<usize> = (0..x.entries.len()).filter(|&i| stores && (matches(name, wanted) || matches(&x.entries[i].name, wanted))).collect();
+                    let all: Vec<usize> = (0..x.entries.len()).filter(|&i| (stores || x.kind == suite::ExtraKind::Scenarios) && (matches(name, wanted) || matches(&x.entries[i].name, wanted))).collect();
                     let open = !all.is_empty() && is_open(&r.node);
                     r.fold = (!all.is_empty()).then_some(open);
                     out.push(r);
@@ -1866,6 +1875,10 @@ impl Studio {
                 Some(Target::Routine(s, routine)) => {
                     runs("Script - ", &format!("{}.{}", s.name, routine.trim_start_matches(['\\', '.'])));
                     (look().violet, icon::CODE, t!("Runs a script routine").into())
+                }
+                Some(Target::Scenarios(feature, one)) => {
+                    runs("Scenarios - ", &format!("{feature} - {}", one.unwrap_or("[All Scenarios]")));
+                    (look().good, icon::LIST, t!("Runs scenarios written in Gherkin").into())
                 }
                 Some(Target::Tags(tag)) => {
                     runs("Tags - ", if tag.is_empty() { item.tags().unwrap_or("…") } else { tag });
@@ -1960,6 +1973,7 @@ impl Studio {
                         Some(suite::ExtraKind::Db) => self.databases_view(ui, p, e),
                         Some(suite::ExtraKind::Files | suite::ExtraKind::Xml) => self.files_view(ui, p, e),
                         Some(suite::ExtraKind::Events) => self.events_view(ui, p, e),
+                        Some(suite::ExtraKind::Scenarios) => self.scenarios_view(ui, p, e),
                         None => {}
                     }
                 }
@@ -2717,6 +2731,14 @@ impl Studio {
                 self.note_runs();
                 self.ask_to_erase(Node::Logs);
             }
+            "made program" => {
+                self.add(Node::Project(0), self.new_in(&Node::Project(0)), create_ui::New::App, Some(create_ui::Side::New));
+                if let Some(asking) = self.asking.take() {
+                    self.creating = None;
+                    self.message = self.create_asked(&asking).map(|said| (true, said)).or_else(|e| Ok::<_, ()>((false, e))).ok();
+                }
+            }
+            "new program" => self.add(Node::Project(0), self.new_in(&Node::Project(0)), create_ui::New::App, Some(create_ui::Side::New)),
             "map" => self.add(Node::Project(0), vec![create_ui::New::Map], create_ui::New::Map, Some(create_ui::Side::New)),
             "remove" => self.ask_to_remove(Node::Map(0)),
             "news" => self.open_guide(openguitest_studio::guide::CHANGES),
@@ -2740,8 +2762,8 @@ impl Studio {
                 }
             }
             // With a number, that one with what it has: `xml 0`.
-            _ if name.starts_with("files") || name.starts_with("xml") || name.starts_with("databases") => {
-                let kind = if name.starts_with("d") { suite::ExtraKind::Db } else if name.starts_with("xml") { suite::ExtraKind::Xml } else { suite::ExtraKind::Files };
+            _ if name.starts_with("files") || name.starts_with("xml") || name.starts_with("databases") || name.starts_with("scenarios") => {
+                let kind = if name.starts_with("d") { suite::ExtraKind::Db } else if name.starts_with("s") { suite::ExtraKind::Scenarios } else if name.starts_with("xml") { suite::ExtraKind::Xml } else { suite::ExtraKind::Files };
                 let found = self.projects().iter().enumerate().find_map(|(p, x)| Some((p, x.extras.iter().position(|e| e.kind == kind)?)));
                 if let Some((p, e)) = found {
                     self.choose(Chosen::Extra(p, e));
@@ -2749,6 +2771,11 @@ impl Studio {
                         self.see_stored(p, e, i);
                     }
                 }
+            }
+            // The first script, once its file has been asked to go too.
+            "remove used" => {
+                self.ask_to_remove(Node::Part(0, ListKind::Scripts, 0));
+                self.look_who_uses(true);
             }
             "table" => self.change_list(&Node::Project(0), lists_ui::Change::NewPart(ListKind::Tables)),
             _ => self.change_list(&Node::Project(0), lists_ui::Change::NewTest),

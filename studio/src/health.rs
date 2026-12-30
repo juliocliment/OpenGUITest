@@ -334,14 +334,18 @@ impl Session {
                         None => drop(tests.insert(n.to_lowercase())),
                     }
                 },
-                None => {}
+                Some(Target::Scenarios(..)) | None => {}
             });
+            // Those with functions for the scenarios run with them.
+            if project.extras.iter().any(|x| x.kind == ExtraKind::Scenarios) {
+                scripts.extend(self.functions(project).into_iter().map(|f| f.0.to_lowercase()));
+            }
             // What answers an event runs too.
             for h in self.events_of(project).iter().flat_map(|c| &c.handlers) {
                 match project.target_of(&h.moniker) {
                     Some(Target::Keyword(k)) => drop(tests.insert(k.name.to_lowercase())),
                     Some(Target::Routine(s, _)) => drop(scripts.insert(s.name.to_lowercase())),
-                    Some(Target::Tags(_)) | None => {}
+                    Some(Target::Tags(_) | Target::Scenarios(..)) | None => {}
                 }
             }
             // Its own name, as in `KeywordTests.Own.Parameters`, is not a use.
@@ -424,6 +428,7 @@ impl Session {
         // What the project is made of, and what it runs.
         let mut plan: Vec<Trouble> = project.problems.iter().cloned().chain(same).map(|text| Trouble { spot: Spot::Name, level: Level::Error, text, more: vec![] }).collect();
         let mut run: HashSet<String> = HashSet::new();
+        let mut featured: HashSet<String> = HashSet::new();
         project.each_item(&mut |path, item: &TestItem, on| {
             let missing = match project.target(item) {
                 Some(Target::Keyword(k)) => {
@@ -435,6 +440,12 @@ impl Session {
                 Some(Target::Routine(s, r)) => {
                     let has = !catalog.problems.is_empty() || catalog.routines.iter().any(|x| x.unit.eq_ignore_ascii_case(&s.name) && x.name.eq_ignore_ascii_case(r));
                     (!has).then(|| tf!("{}: the script {} does not have the routine {r}", item.name, s.name; r = r))
+                }
+                Some(Target::Scenarios(f, one)) => {
+                    if on {
+                        featured.insert(f.to_lowercase());
+                    }
+                    (!self.scenario_known(project, f, one)).then(|| tf!("{}: there has to be one scenario with that name in {f}, and only one", item.name; f = f))
                 }
                 Some(Target::Tags(_)) => match item.tags().map(|t| (t, self.with_tags(project, t))) {
                     Some((_, Err(e))) => Some(format!("{}: {e}", item.name)),
@@ -576,6 +587,24 @@ impl Session {
                 Trouble { spot: Spot::Program(i), level, text: if files { tf!("The file {} is missing. {used}", r.name; used = used) } else { tf!("The file of the picture {} is missing. {used}", r.name; used = used) }, more: vec![] }
             }).collect();
             add(if files { Of::Files(e) } else { Of::Regions(e) }, if xml { "XML" } else if files { "Files" } else { "Regions" }, &x.path, project.enabled, troubles);
+        }
+        for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Scenarios) {
+            let functions = self.functions(project);
+            let troubles = x.entries.iter().enumerate().filter_map(|(i, r)| {
+                let (level, text) = match self.feature(r.file.as_ref()?) {
+                    Err(e) => (Level::Error, format!("{}: {e}", r.name)),
+                    Ok(f) => {
+                        let left = self.unanswered(&functions, &f);
+                        let first = left.first()?;
+                        let (line, step) = (first.step.line, first.step.written());
+                        let text = if first.functions == 0 { tf!("{}: line {line}: no function answers «{step}»", r.name; line = line, step = step) } else { tf!("{}: line {line}: {n} functions answer «{step}»", r.name; line = line, n = first.functions, step = step) };
+                        let text = if left.len() > 1 { tf!("{text}, and {n} steps more"; text = text, n = left.len() - 1) } else { text };
+                        (if featured.contains(&r.name.to_lowercase()) { Level::Error } else { Level::Warning }, text)
+                    }
+                };
+                Some(Trouble { spot: Spot::Program(i), level, text, more: vec![] })
+            }).collect();
+            add(Of::Files(e), "Scenarios", &x.path, project.enabled, troubles);
         }
         for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Db) {
             let troubles = x.entries.iter().enumerate().filter_map(|(i, r)| {

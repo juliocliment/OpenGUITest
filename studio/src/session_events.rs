@@ -37,17 +37,7 @@ impl Session {
 
     /// Gives a project its list, with nothing yet.
     pub fn create_events(&mut self, p: usize) -> Result<(), String> {
-        let project = self.project(p)?;
-        if list_of(project).is_some() {
-            return Ok(());
-        }
-        let own = project.path.clone();
-        let list = self.free_list(&own.with_file_name("Events").join("Events.tcAX"));
-        self.free_file(&list)?;
-        let key = new_id();
-        self.open_list(&own)?;
-        let edits = lists::add_events(self.doc(&own)?, &key, &list)?;
-        self.apply_new(&[(list, events::new_list(&key))], vec![(own, edits)])
+        self.create_extra(p, suite::ExtraKind::Events, None).map(drop)
     }
 
     fn answered(&mut self, p: usize, event: &str, by: Option<&By>) -> Result<(PathBuf, Vec<Edit>), String> {
@@ -105,7 +95,7 @@ impl Session {
         match project.target_of(&h.moniker) {
             Some(suite::Target::Keyword(_)) => true,
             Some(suite::Target::Routine(s, r)) => routines.iter().any(|x| x.unit.eq_ignore_ascii_case(&s.name) && x.name.eq_ignore_ascii_case(r)),
-            Some(suite::Target::Tags(_)) | None => false,
+            Some(suite::Target::Tags(_) | suite::Target::Scenarios(..)) | None => false,
         }
     }
 
@@ -115,7 +105,7 @@ impl Session {
         let of = |h: &Handler| match project.target_of(&h.moniker) {
             Some(suite::Target::Keyword(k)) => file_id(&k.path) == id,
             Some(suite::Target::Routine(s, r)) => file_id(&s.path) == id && routine.is_none_or(|n| n.eq_ignore_ascii_case(r)),
-            Some(suite::Target::Tags(_)) | None => false,
+            Some(suite::Target::Tags(_) | suite::Target::Scenarios(..)) | None => false,
         };
         let events: Vec<String> = self.events_of(project).into_iter().flat_map(|c| c.handlers).filter(|h| of(h)).map(|h| h.event).collect();
         (!events.is_empty()).then(|| list_of(project).map(|l| (l, events)))?

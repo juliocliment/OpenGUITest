@@ -25,6 +25,7 @@ pub(super) fn extra_name(kind: ExtraKind) -> (&'static str, &'static str) {
         ExtraKind::Files => ("Files", icon::PAGE),
         ExtraKind::Xml => ("XML", icon::CODE),
         ExtraKind::Db => ("DBTables", icon::TABLE),
+        ExtraKind::Scenarios => ("Scenarios", icon::LIST),
     }
 }
 
@@ -255,6 +256,10 @@ impl Studio {
         let to = match project.target(item) {
             Some(Target::Keyword(k)) => project.keywords.iter().position(|x| x.key == k.key).map(|i| Ok(Chosen::Keyword(p, i))),
             Some(Target::Routine(s, routine)) => Some(Err((s.name.clone(), routine.to_string()))),
+            Some(Target::Scenarios(feature, one)) => {
+                let (feature, one) = (feature.to_string(), one.map(String::from));
+                return self.see_scenario(p, &feature, one.as_deref());
+            }
             Some(Target::Tags(_)) => return self.change_list(&Node::Item(p, path.to_vec()), lists_ui::Change::Retag),
             None => None,
         };
@@ -297,8 +302,14 @@ impl Studio {
         }
         let events = project.extras.iter().find(|x| x.kind == ExtraKind::Events).is_none() && !self.session.locked(&project.path)
             && ui.link(t!("Answer its events…")).on_hover_text(t!("A test or a routine that is called when something happens while it runs: a test begins, an error is written…")).clicked();
+        // TestComplete does not have them in DelphiScript.
+        let scenarios = project.language.is_some() && project.extras.iter().all(|x| x.kind != ExtraKind::Scenarios) && !self.session.locked(&project.path)
+            && ui.link(t!("Write scenarios…")).on_hover_text(t!("Tests in Gherkin, in the words of whoever uses the program: Given, When, Then. The functions of the scripts do each step")).clicked();
         ui.add_space(8.0);
         ui.label(RichText::new(t!("Click a test of the list to see and change the values with which it runs")).small().color(look().dim));
+        if scenarios && self.set_aside() {
+            return self.open_scenarios(p);
+        }
         if events && self.set_aside() {
             return self.open_events(p);
         }

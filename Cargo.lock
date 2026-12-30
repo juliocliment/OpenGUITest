@@ -1965,6 +1965,7 @@ name = "openguitest-formats"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "regex",
  "roxmltree",
  "serde_json",
 ]

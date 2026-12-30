@@ -4,7 +4,7 @@
 //!   .htmlx   a ZIP with the page it shows, `index.htm`, and its pictures
 //!   .mht     the same page and its pictures, in a single file that a browser opens
 
-use crate::report::{Entry, Level, Link, Log, Source, TestResult};
+use crate::report::{Counted, Entry, Level, Link, Log, Source, TestResult};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -13,10 +13,14 @@ fn status(r: &TestResult) -> usize {
     if r.count(Level::Error) > 0 { 2 } else { usize::from(r.count(Level::Warning) > 0) }
 }
 
+fn state_of(c: &Counted) -> usize {
+    if !c.errors.is_empty() { 2 } else { usize::from(!c.warnings.is_empty()) }
+}
+
 /// These files have no state for it, and leaving it out or right would hide it: with a warning.
 fn not_run((project, name): &(String, String)) -> TestResult {
     let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false };
-    TestResult { project: project.clone(), name: name.clone(), source: Source::default(), begun: crate::dates::now(), seconds: 0.0, entries: vec![warning] }
+    TestResult { project: project.clone(), name: name.clone(), source: Source::default(), begun: crate::dates::now(), seconds: 0.0, entries: vec![warning], cases: None }
 }
 
 /// The attributes of these files keep line breaks as references.
@@ -60,32 +64,35 @@ pub fn description(results: &[TestResult], title: &str) -> Vec<u8> {
     ].concat())
 }
 
-fn messages(r: &TestResult, level: Level, name: &str) -> String {
-    let list = r.entries.iter().filter(|e| e.level == level).enumerate();
-    let nodes: String = list.map(|(i, e)| node(&format!("{name}{}", i + 1), &prp("msg", 'S', &e.text))).collect();
+fn messages<'a>(list: impl Iterator<Item = &'a String>, name: &str) -> String {
+    let nodes: String = list.enumerate().map(|(i, e)| node(&format!("{name}{}", i + 1), &prp("msg", 'S', e))).collect();
     if nodes.is_empty() { nodes } else { node(&format!("{name}s"), &nodes) }
 }
 
 fn summary(results: &[TestResult]) -> Vec<u8> {
-    let mut projects: Vec<(&str, Vec<&TestResult>)> = Vec::new();
+    let all = crate::report::counted(results);
+    let mut projects: Vec<(&str, Vec<&Counted>, f64, f64)> = Vec::new();
     for r in results {
-        match projects.last_mut().filter(|(p, _)| *p == r.project) {
-            Some((_, tests)) => tests.push(r),
-            None => projects.push((&r.project, vec![r])),
+        match projects.last_mut().filter(|p| p.0 == r.project) {
+            Some(p) => p.3 += r.seconds,
+            None => projects.push((&r.project, vec![], r.begun, r.seconds)),
         }
+    }
+    for c in &all {
+        projects.iter_mut().rfind(|p| p.0 == c.project && c.begun >= p.2 - 1e-6).into_iter().for_each(|p| p.1.push(c));
     }
     let ms = |s: f64| (s * 1000.0).round() as i64;
     // The plugin goes through the nodes from the last one to the first.
-    let nodes: String = projects.iter().enumerate().rev().map(|(i, (name, tests))| {
+    let nodes: String = projects.iter().enumerate().rev().map(|(i, (name, tests, begun, seconds))| {
         let inside: String = tests.iter().enumerate().rev().map(|(i, r)| {
-            let mut t = prp("name", 'S', &r.name) + &prp("status", 'I', status(r)) + &prp("duration", 'I', ms(r.seconds));
-            t += &messages(r, Level::Error, "error");
-            t += &messages(r, Level::Warning, "warning");
+            let mut t = prp("name", 'S', &r.name) + &prp("status", 'I', state_of(r)) + &prp("duration", 'I', ms(r.seconds));
+            t += &messages(r.errors.iter().map(|e| &e.0), "error");
+            t += &messages(r.warnings.iter(), "warning");
             node(&format!("test{}", i + 1), &t)
         }).collect();
-        let mut p = prp("name", 'S', name) + &prp("starttime", 'D', tests[0].begun);
-        p += &prp("duration", 'I', ms(tests.iter().map(|t| t.seconds).sum()));
-        p += &prp("failedtests", 'I', tests.iter().filter(|t| status(t) == 2).count());
+        let mut p = prp("name", 'S', name) + &prp("starttime", 'D', begun);
+        p += &prp("duration", 'I', ms(*seconds));
+        p += &prp("failedtests", 'I', tests.iter().filter(|t| state_of(t) == 2).count());
         node(&format!("project{}", i + 1), &(p + &node("tests", &inside)))
     }).collect();
     document(&node("projects", &nodes))
@@ -424,27 +431,32 @@ impl Keeper {
     fn summary(&self, all: &[TestResult], skipped: &[(String, String)], stop: f64) -> String {
         let ms = |s: f64| (s * 1000.0).round() as i64;
         let mut projects: Vec<(&str, Vec<String>, [usize; 3], f64, f64)> = Vec::new();
+        let every = crate::report::counted(all);
+        // Also those that have run and do not count.
+        for r in all {
+            match projects.iter_mut().find(|p| p.0 == r.project) {
+                Some(p) => p.4 += r.seconds,
+                None => projects.push((&r.project, vec![], [0; 3], r.begun, r.seconds)),
+            }
+        }
         let rest = skipped.iter().map(|(p, n)| (p.as_str(), n.as_str(), None));
-        for (project, name, r) in all.iter().map(|r| (r.project.as_str(), r.name.as_str(), Some(r))).chain(rest) {
+        for (project, name, r) in every.iter().map(|c| (c.project, c.name.as_str(), Some(c))).chain(rest) {
             let at = projects.iter().position(|p| p.0 == project).unwrap_or_else(|| {
                 projects.push((project, vec![], [0; 3], r.map_or(stop, |r| r.begun), 0.0));
                 projects.len() - 1
             });
             let p = &mut projects[at];
-            let state = r.map_or(3, status);
+            let state = r.map_or(3, state_of);
             if state > 0 {
                 // With warnings, with errors and not run.
                 p.2[state - 1] += 1;
             }
             let seconds = r.map_or(0.0, |r| r.seconds);
-            p.4 += seconds;
-            let said = |level: Level, name: &str| {
-                let list = r.into_iter().flat_map(|r| &r.entries).filter(|e| e.level == level).enumerate();
-                node(&format!("{name}s"), &list.map(|(i, e)| node(&format!("{name}{i}"), &prp("msg", 'S', &e.text))).collect::<String>())
-            };
+            let said = |list: Vec<&String>, name: &str| node(&format!("{name}s"), &list.into_iter().enumerate().map(|(i, e)| node(&format!("{name}{i}"), &prp("msg", 'S', e))).collect::<String>());
+            let (warnings, errors) = (r.into_iter().flat_map(|r| &r.warnings).collect(), r.into_iter().flat_map(|r| r.errors.iter().map(|e| &e.0)).collect());
             let n = p.1.len();
             p.1.push(node(&format!("test{n}"), &[
-                said(Level::Warning, "warning"), said(Level::Error, "error"), prp("status", 'I', state), prp("starttime", 'D', r.map_or(stop, |r| r.begun)), prp("duration", 'I', ms(seconds)),
+                said(warnings, "warning"), said(errors, "error"), prp("status", 'I', state), prp("starttime", 'D', r.map_or(stop, |r| r.begun)), prp("duration", 'I', ms(seconds)),
                 prp("name", 'S', name.rsplit(" / ").next().unwrap_or(name)), prp("durationwithoutchildren", 'I', ms(seconds)),
             ].concat()));
         }
@@ -454,7 +466,7 @@ impl Keeper {
         ].concat()))).collect();
         let title = self.title();
         node("projects", &inside) + &[
-            prp("warningtests", 'I', sum(0)), prp("failedtests", 'I', sum(1)), prp("tests", 'I', all.len() + skipped.len()), prp("successtestwithretries", 'I', 0), prp("testname", 'S', &title), prp("incompletedtests", 'I', sum(2)),
+            prp("warningtests", 'I', sum(0)), prp("failedtests", 'I', sum(1)), prp("tests", 'I', every.len() + skipped.len()), prp("successtestwithretries", 'I', 0), prp("testname", 'S', &title), prp("incompletedtests", 'I', sum(2)),
             prp("executionstatus", 'I', all.iter().map(status).max().unwrap_or(0)), prp("host", 'S', std::env::var("COMPUTERNAME").unwrap_or_default()), prp("warningtestwithretries", 'I', 0), prp("user", 'S', std::env::var("USERNAME").unwrap_or_default()),
             prp("name", 'S', &title), prp("starttime", 'D', self.begun), prp("stop", 'D', stop), prp("loadtests", 'I', 0), prp("key", 'S', &self.of),
         ].concat()

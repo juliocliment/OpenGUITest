@@ -60,6 +60,8 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
                 let known = match p.target(&i.moniker) {
                     Some(Target::Keyword(_)) => true,
                     Some(Target::Routine(u, r)) => p.units[&u.to_lowercase()].routines.iter().any(|x| x.name.eq_ignore_ascii_case(&r)),
+                    // One that cannot be read has been said above.
+                    Some(Target::Scenarios(f, one)) => p.features.iter().any(|x| x.0.eq_ignore_ascii_case(&f) && x.1.as_ref().map_or(true, |x| one.as_ref().is_none_or(|n| x.scenarios.iter().filter(|s| s.name == *n).count() == 1))),
                     Some(Target::Tags(_)) | None => false,
                 };
                 if !known {
@@ -75,7 +77,7 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
                 let there = match p.target(&h.moniker) {
                     Some(Target::Keyword(_)) => true,
                     Some(Target::Routine(u, r)) => p.units[&u.to_lowercase()].routines.iter().any(|x| x.name.eq_ignore_ascii_case(&r)),
-                    Some(Target::Tags(_)) | None => false,
+                    Some(Target::Tags(_) | Target::Scenarios(..)) | None => false,
                 };
                 if !there {
                     *all.problems.entry(format!("{}: {}, which answers {}, is missing", p.name, h.name, h.event)).or_default() += 1;

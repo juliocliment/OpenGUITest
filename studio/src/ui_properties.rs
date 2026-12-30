@@ -13,11 +13,13 @@ fn about(id: &str) -> (&'static str, &'static str, &'static str) {
         "Playback_UnexpectedWndHandling_IgnoreUnexpectedWindow" => (t!("Ignore an unexpected window"), "", t!("If not checked, when a modal window prevents an action it is an error and, if the run does not have to stop, it is closed")),
         "Playback_UnexpectedWndHandling_StopExecution" => (t!("Stop if an unexpected window appears"), "", t!("Stops running instead of going on after closing it")),
         "Playback_OverlappingWindow_IgnoreOverlappingWindow" => (t!("Ignore a window that covers another one"), "", t!("If not checked, when something covers the place to be clicked it is an error and the run stops")),
+        openguitest_studio::properties::EXAMPLES_ARE_TESTS => (t!("Each example is a test"), "", t!("In the summary, instead of one for the whole scenario")),
+        openguitest_studio::properties::STOP_OUTLINE => (t!("An example that fails stops the others"), "", t!("When the project stops the test with an error. If not checked, the next examples run all the same")),
         _ => ("", "", ""),
     }
 }
 
-const GROUPS: [(Group, &str); 4] = [(Group::Runtime, n!("During the run")), (Group::Errors, n!("If something fails")), (Group::Unexpected, n!("Unexpected windows")), (Group::Overlapping, n!("Windows that cover others"))];
+const GROUPS: [(Group, &str); 5] = [(Group::Runtime, n!("During the run")), (Group::Errors, n!("If something fails")), (Group::Unexpected, n!("Unexpected windows")), (Group::Overlapping, n!("Windows that cover others")), (Group::Scenarios, "Scenarios")];
 
 impl Studio {
     pub(super) fn properties_view(&mut self, ui: &mut Ui, p: usize) {

@@ -480,9 +480,12 @@ fn programs_are_edited_and_run_by_a_step() {
     s.frame(vec![]);
     assert!(s.sees("Sin usar"), "{:?}", s.texts);
     // It is taken out after asking, and saying who will be without it.
-    s.click("Eliminar…");
+    s.click("Quitar…");
     s.frame(vec![]);
-    assert!(s.sees("Eliminar MyApp") && s.sees("Se usa en 1 sitio, que fallará sin él: First") && names(&s).len() == 2, "{:?}", s.texts);
+    assert!(s.sees("Quitar MyApp") && s.sees("El programa no se toca") && !s.sees("Eliminar también"), "{:?}", s.texts);
+    s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.sees("Se usa en este sitio:") && s.sees("First") && names(&s).len() == 2, "{:?}", s.texts);
     s.click("Cancelar");
     assert_eq!(names(&s).len(), 2);
     s.click("Lonely");
@@ -498,9 +501,10 @@ fn programs_are_edited_and_run_by_a_step() {
         assert_eq!((s.sees("Sin usar"), s.sees("Nadie en este proyecto")), (!uses, !uses), "{line}");
     }
     s.app.session.set_script(&tools, &before).unwrap();
-    s.click("Eliminar…");
+    s.click("Quitar…");
     s.frame(vec![]);
-    s.click("Eliminar");
+    s.click("Quitar");
+    s.frame(vec![]);
     assert_eq!(names(&s), ["MyApp"], "{:?}", s.app.message);
     s.app.session.save_all().unwrap();
     // Another name: the step has to be told.
@@ -3281,7 +3285,7 @@ fn the_tree_is_arranged() {
     s.app.choose(Chosen::Item(0, vec![0, 1]));
     s.frame(vec![]);
     s.app.session.set(&Place::ItemName(0, vec![0, 1]), "Nuevo").unwrap();
-    s.app.change_list(&Node::Item(0, vec![0, 0]), lists_ui::Change::Remove);
+    take(&mut s, &Node::Item(0, vec![0, 0]));
     assert_eq!(listed(&s, 0), ["Group", "  Nuevo", "    First"]);
     for _ in 0..8 {
         s.app.travel(true);
@@ -3325,7 +3329,7 @@ fn projects_enter_and_leave_the_suite() {
     assert_eq!(listed(&s, 1), ["Group", "  First", "Alone"]);
     s.key(Key::S, Modifiers::CTRL);
     assert!(s.file(2).contains("path=\"..\\..\\Q\\K\\Alone.tcKDTest\""), "{}", s.file(2));
-    s.app.change_list(&Node::Project(0), lists_ui::Change::Remove);
+    take(&mut s, &Node::Project(0));
     assert_eq!(names(&s), ["P#"]);
 }
 
@@ -3740,12 +3744,17 @@ fn new_scripts_and_tables() {
     let read = |f: &str| std::fs::read_to_string(s.dir.join(f)).unwrap();
     assert!(read("P/Stores/Tables/Prices_copia.tcTbl").contains(r#"Name="Prices_copia""#));
     assert!(read("P/Script/Script.tcScript").contains(r#"name="Fresh""#) && read("P/Script/Fresh.sd").starts_with('\u{feff}'));
-    // Out of the project: a script that another one uses, no.
+    // Out of the project: a script that another one uses, only after saying who.
     let at = |s: &Screen, kind: ListKind, name: &str| Node::Part(0, kind, s.app.session.suite.as_ref().unwrap().projects[0].files(kind).iter().position(|t| t.name == name).unwrap());
     let (tools, fresh) = (at(&s, ListKind::Scripts, "Tools"), at(&s, ListKind::Scripts, "Fresh"));
     s.app.change_list(&tools, lists_ui::Change::Remove);
-    assert!(matches!(&s.app.message, Some((false, m)) if m == "el script More usa Tools"), "{:?}", s.app.message);
-    s.app.change_list(&fresh, lists_ui::Change::Remove);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.sees("Se usa en este sitio:") && s.sees("More") && s.sees("este proyecto") && s.sees("Quitar de todas formas"), "{:?}", s.texts);
+    s.click("Cancelar");
+    take(&mut s, &fresh);
     assert!(matches!(&s.app.message, Some((true, _))), "{:?}", s.app.message);
     for _ in 0..4 {
         s.key(Key::Z, Modifiers::CTRL);
@@ -3818,7 +3827,7 @@ fn the_window_that_adds_opens_on_what_is_wanted() {
     assert_eq!(adding(&mut s, Node::Parts(0, ListKind::Scripts), Change::New), (vec![New::Script], New::Script, Side::New));
     assert_eq!(adding(&mut s, Node::Stores(0), Change::New), (vec![New::Table, New::Region, New::File, New::Xml, New::Db], New::Table, Side::New));
     // A project has all of it, and it begins with what is being seen.
-    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db];
+    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Events];
     assert_eq!(adding(&mut s, Node::Project(0), Change::New), (all.clone(), New::Test, Side::New));
     assert!(s.app.creating.as_ref().unwrap().plan);
     s.app.choose(Chosen::Part(0, ListKind::Scripts, 0));
@@ -3885,11 +3894,12 @@ fn what_already_exists_is_marked_and_added() {
     s.click("Añadir");
     s.frame(vec![]);
     assert!(s.app.creating.is_some() && s.sees("ya tiene otro que se llama Kit"), "{:?}", s.texts);
-    // A program is always one that exists. Its first one brings the list, that undoing takes away.
+    // Without the list it can be made; the first program that already exists brings it too, and undoing takes it away.
     std::fs::write(far.join("APP.exe"), "").unwrap();
     adding(&mut s, Node::Project(0), Change::New);
     s.click("Tested Application");
-    assert!(!s.sees("Nuevo") && s.app.creating.as_ref().unwrap().side == create_ui::Side::Old, "{:?}", s.texts);
+    assert!(s.sees("Nuevo") && s.sees("Ya existe") && s.app.creating.as_ref().unwrap().side == create_ui::Side::New, "{:?}", s.texts);
+    s.click("Ya existe");
     s.frame(vec![Event::Text(far.join("APP.exe").display().to_string())]);
     s.key(Key::Enter, Modifiers::NONE);
     s.frame(vec![]);
@@ -3903,7 +3913,11 @@ fn what_already_exists_is_marked_and_added() {
     s.key(Key::S, Modifiers::CTRL);
     assert!(s.file(1).contains(r#"type="Tested Applications""#) && s.dir.join("P/TestedApps/TestedApps.tcTAs").exists());
     // The other project can take it from there.
-    assert_eq!(s.app.session.programs_near(1).iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["APP"]);
+    assert_eq!({
+        let mut near = s.app.session.near(Some(1), openguitest_studio::session::near::Near::Programs, vec![], || {});
+        near.wait();
+        near.all().iter().map(|x| x.0.clone()).collect::<Vec<_>>()
+    }, ["APP"]);
     // All the kinds are always there, but those that cannot be here do nothing.
     adding(&mut s, Node::Parts(0, ListKind::Scripts), Change::New);
     assert!(["Project Suite", "Project", "Keyword Test", "Script Unit", "Table", "Tested Application", "Name Mapping"].iter().all(|n| s.texts.iter().any(|(t, _)| t == n)), "{:?}", s.texts);
@@ -3934,7 +3948,7 @@ fn what_already_exists_is_marked_and_added() {
     assert!(tool(&s, "Añadir a la suite") && tool(&s, "Añadir a Near") && !tool(&s, "Añadir a KeywordTests"));
     s.click("Añadir a P");
     s.frame(vec![]);
-    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 8);
+    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 9);
     s.click("Cancelar");
     assert!(s.app.creating.is_none() && s.app.asking.is_none());
 }
@@ -4001,7 +4015,7 @@ fn a_suite_begins_from_nothing() {
     s.frame(vec![]);
     let suite = s.app.session.suite.as_ref().unwrap();
     let p = &suite.projects[0];
-    assert_eq!((suite.name.as_str(), suite.projects.len(), p.name.as_str(), p.maps.len(), p.properties.len()), ("Shop", 1, "Shop", 1, 7));
+    assert_eq!((suite.name.as_str(), suite.projects.len(), p.name.as_str(), p.maps.len(), p.properties.len()), ("Shop", 1, "Shop", 1, 9));
     assert!(p.problems.is_empty() && home.join("Shop/Shop.pjs").exists() && home.join("Shop/Shop.mds").exists(), "{:?}", p.problems);
     // The program is the one that it opens.
     assert_eq!(s.app.session.program(0), None);
@@ -4678,6 +4692,7 @@ fn files_to_compare_with_are_added_and_named() {
     std::fs::write(&source, "one").unwrap();
     adding(&mut s, Node::Project(0), lists_ui::Change::New);
     s.click("File");
+    s.click("Ya existe");
     s.frame(vec![Event::Text(source.display().to_string())]);
     s.key(Key::Enter, Modifiers::NONE);
     s.frame(vec![]);
@@ -4700,12 +4715,17 @@ fn files_to_compare_with_are_added_and_named() {
     assert!(text.contains("<Root signature=\"{AA2F3067-5C9B-4CCF-89D4-1F93CE1C510F}\"") && text.contains(r#"<data signature="{FC92F8D9-8A57-4D74-B8B4-479AA50BF647}" version="15.0" caption="Ticket""#) && text.contains(r#"FileName="Files\File_20_ticket.txt" Update="False""#), "{text}");
     let project = openguitest_studio::suite::Project::load(&s.dir.join("P/P.mds"), true);
     assert!(project.problems.is_empty() && project.extras.iter().any(|x| x.kind == suite::ExtraKind::Files && x.entries[0].file.as_ref().is_some_and(|f| f.is_file())), "{:?}", project.problems);
-    // One that is used is not taken out, and one whose file goes is missed.
+    // It is said who uses it, and one whose file goes is missed.
     let e = s.app.session.suite.as_ref().unwrap().projects[0].extras.iter().position(|x| x.kind == suite::ExtraKind::Files).unwrap();
     s.app.choose(Chosen::Extra(0, e));
     s.frame(vec![]);
     s.click("Quitarlo de la lista");
-    assert!(s.app.message.as_ref().is_some_and(|m| m.1.contains("First")), "{:?}", s.app.message);
+    s.frame(vec![]);
+    s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.sees("Se usa en este sitio:") && s.sees("First"), "{:?}", s.texts);
+    s.click("Cancelar");
+    s.frame(vec![]);
     std::fs::remove_file(s.dir.join("P/Stores/Files/File_20_ticket.txt")).unwrap();
     assert!(s.app.session.troubles().iter().any(|x| x.file == list && x.troubles[0].text.contains("Ticket")));
 }
@@ -4720,6 +4740,7 @@ fn xml_documents_are_added_and_compared_as_they_say() {
     assert!(s.app.session.add_xml(0, &s.dir.join("bad.xml")).unwrap_err().contains("bad.xml"));
     adding(&mut s, Node::Project(0), lists_ui::Change::New);
     s.click("XML");
+    s.click("Ya existe");
     s.frame(vec![Event::Text(source.display().to_string())]);
     s.key(Key::Enter, Modifiers::NONE);
     s.frame(vec![]);
@@ -5085,6 +5106,19 @@ fn what_is_not_seen_of_a_value_is_marked() {
     }
 }
 
+/// Takes something out as whoever says yes to everything.
+fn take(s: &mut Screen, node: &Node) {
+    s.app.change_list(node, lists_ui::Change::Remove);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Quitar");
+    s.frame(vec![]);
+    if s.sees("Quitar de todas formas") {
+        s.click("Quitar de todas formas");
+    }
+    s.frame(vec![]);
+}
+
 /// A test that runs is taken out of its project and of the plan at once, after asking; its file, only when it is asked for, and when it is saved.
 #[test]
 fn a_test_is_taken_out_with_its_entries() {
@@ -5105,13 +5139,18 @@ fn a_test_is_taken_out_with_its_entries() {
     s.app.ask_to_remove(Node::Keyword(0, i));
     s.frame(vec![]);
     s.frame(vec![]);
-    assert!(s.sees("también de la lista de ejecución") && s.sees("Caller") && s.sees("Eliminar también el archivo"), "{:?} {:?}", s.app.message, s.texts.iter().rev().take(12).collect::<Vec<_>>());
+    assert!(s.sees("también de la lista de ejecución") && s.sees("Eliminar también el archivo") && !s.sees("Ctrl+Z vuelve"), "{:?} {:?}", s.app.message, s.texts.iter().rev().take(12).collect::<Vec<_>>());
     s.click("Cancelar");
     assert_eq!((first(&s), runs(&s)), (Some(i), before));
     s.app.ask_to_remove(Node::Keyword(0, i));
     s.frame(vec![]);
     s.frame(vec![]);
+    // Somebody calls it: the window says who, and asks again.
     s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.sees("Se usa en este sitio:") && s.sees("Caller") && s.sees("este proyecto") && first(&s) == Some(i), "{:?}", s.texts);
+    s.click("Quitar de todas formas");
+    s.frame(vec![]);
     assert!(first(&s).is_none(), "{:?}", s.app.message);
     // One change: it comes back with all its entries.
     s.app.travel(true);
@@ -5122,6 +5161,9 @@ fn a_test_is_taken_out_with_its_entries() {
     s.frame(vec![]);
     s.frame(vec![]);
     s.click("Eliminar también el archivo");
+    s.frame(vec![]);
+    s.click("Eliminar de todas formas");
+    s.frame(vec![]);
     assert!(own.is_file() && first(&s).is_none());
     s.app.travel(true);
     s.app.save_all(None);
@@ -5130,6 +5172,9 @@ fn a_test_is_taken_out_with_its_entries() {
     s.frame(vec![]);
     s.frame(vec![]);
     s.click("Eliminar también el archivo");
+    s.frame(vec![]);
+    s.click("Eliminar de todas formas");
+    s.frame(vec![]);
     s.app.save_all(None);
     assert!(!own.exists() && !std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap().contains("First"), "{:?}", s.app.message);
 }
@@ -5374,6 +5419,11 @@ fn events_are_answered_from_the_window() {
     s.frame(vec![]);
     s.click("Quitar OnStartTestCase");
     s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Quitar");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.frame(vec![]);
     assert!(s.sees("1 evento"), "{:?}", s.texts);
     s.click_first("Responder con…");
     s.click("Un test");
@@ -5393,8 +5443,8 @@ fn events_are_answered_from_the_window() {
     s.app.go_to_use(&uses[0]);
     s.frame(vec![]);
     assert!(s.sees("3 eventos") && s.sees(&format!("{}.{name}", script.name)), "{:?}", s.texts);
-    // Neither of them is taken out while it answers, and with another name it is still the answer.
-    assert!(s.app.session.remove_part(0, ListKind::Scripts, 0).unwrap_err().contains("OnLogError"));
+    // It is said that it answers, and with another name it is still the answer.
+    assert!(s.app.session.users_of(0, &openguitest_studio::session::remove::Goes::Part(ListKind::Scripts, 0)).contains(&"el evento OnLogError".to_string()));
     let test = s.dir.join("P/K/First.tcKDTest");
     let (test, _) = s.app.session.rename_file(ListKind::Keywords, &test, "Begin").unwrap();
     assert_eq!(answered(&s)[0].1, "Begin");
@@ -5413,6 +5463,11 @@ fn events_are_answered_from_the_window() {
     assert!(s.sees("ya no está en el proyecto"));
     // Taken out with its answer; the routine stays.
     s.click("Quitar OnStartTest");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Quitar");
+    s.frame(vec![]);
+    s.frame(vec![]);
     assert!(!answered(&s).iter().any(|a| a.0 == "OnStartTest") && s.app.session.script(&script.path).is_some());
     // Undone until there was nothing, the project is as it was.
     while s.app.session.can_undo() {
@@ -5440,7 +5495,8 @@ fn the_first_picture_of_a_project_brings_its_list() {
         let regions = |s: &Screen| s.app.session.suite.as_ref().unwrap().projects[p].extras.iter().filter(|x| x.kind == openguitest_studio::suite::ExtraKind::Regions).flat_map(|x| x.entries.iter().map(|e| e.name.clone())).collect::<Vec<_>>();
         adding(&mut s, Node::Project(p), lists_ui::Change::New);
         s.click("Region");
-        assert!(!s.sees("Nuevo"), "{:?}", s.texts);
+        assert!(s.sees("Nuevo") && s.sees("Ya existe"), "{:?}", s.texts);
+        s.click("Ya existe");
         s.frame(vec![Event::Text(picture.display().to_string())]);
         s.key(Key::Enter, Modifiers::NONE);
         assert_eq!(regions(&s), ["Logo"], "{:?}", s.app.message);
@@ -6214,7 +6270,10 @@ fn the_map_and_the_programs_go_out_of_a_project() {
     s.app.change_list(&Node::Extra(0, e), lists_ui::Change::AskRemove);
     s.frame(vec![]);
     s.frame(vec![]);
-    assert!(s.sees("Quitar TestedApps") && s.texts.iter().any(|(t, _)| t.starts_with("Lo usan estos") && t.contains(&name)), "{:?}", s.texts);
+    assert!(s.sees("Quitar TestedApps"), "{:?}", s.texts);
+    s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.sees("Se usa en este sitio:") && s.sees(&name), "{:?}", s.texts);
     s.click("Cancelar");
     assert!(apps(&s).is_some());
     s.app.ask_to_remove(Node::Extra(0, e));
@@ -6222,12 +6281,16 @@ fn the_map_and_the_programs_go_out_of_a_project() {
     s.frame(vec![]);
     s.click("Quitar");
     s.frame(vec![]);
+    s.click("Quitar de todas formas");
+    s.frame(vec![]);
     assert!(apps(&s).is_none() && list.is_file() && s.app.chosen == Some(Chosen::Project(0)), "{:?} {:?}", s.app.message, s.app.chosen);
     s.app.ask_to_remove(Node::Map(0));
     s.frame(vec![]);
     s.frame(vec![]);
-    assert!(s.texts.iter().any(|(t, _)| t.starts_with("Lo usan estos") && t.contains(&name)), "{:?}", s.texts);
     s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.sees("Se usa en este sitio:") && s.sees(&name), "{:?}", s.texts);
+    s.click("Quitar de todas formas");
     s.frame(vec![]);
     assert!(s.app.projects()[0].maps.is_empty() && map.is_file());
     s.key(Key::S, Modifiers::CTRL);
@@ -6262,15 +6325,24 @@ fn the_file_of_a_map_goes_too() {
         s.frame(vec![]);
     };
     ask(&mut s);
-    assert!(s.texts.iter().any(|(t, _)| t.contains("otros proyectos") && t.ends_with("Q")), "{:?}", s.texts);
     s.click("Eliminar también el archivo");
-    assert!(s.app.projects()[0].maps.len() == 1 && s.app.session.remove_whole(0, &map, true).unwrap_err().ends_with("Q"));
+    s.frame(vec![]);
+    assert!(s.sees("Q") && s.sees("cercano, en Q") && s.sees("Lo tiene en su lista") && s.app.projects()[0].maps.len() == 1, "{:?}", s.texts);
+    s.frame(vec![]);
     s.click("Cancelar");
+    // The tests of the project name what it has.
+    let sure = |s: &mut Screen, text: &str| {
+        s.frame(vec![]);
+        s.frame(vec![]);
+        assert!(s.sees("Se usa en este sitio:") && s.sees("este proyecto"), "{:?}", s.texts);
+        s.click(text);
+        s.frame(vec![]);
+    };
     // Without it, the file goes when saving.
     std::fs::remove_file(&other).unwrap();
     ask(&mut s);
     s.click("Eliminar también el archivo");
-    s.frame(vec![]);
+    sure(&mut s, "Eliminar de todas formas");
     assert!(s.app.projects()[0].maps.is_empty() && map.is_file(), "{:?}", s.app.message);
     s.app.save_all(None);
     assert!(!map.exists() && !std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap().contains("tcNM"), "{:?}", s.app.message);
@@ -6281,15 +6353,17 @@ fn the_file_of_a_map_goes_too() {
     // Before saving, its name and its place are free.
     ask(&mut s);
     s.click("Eliminar también el archivo");
+    sure(&mut s, "Eliminar de todas formas");
     s.app.session.create_map(0, "Map", &s.dir.join("P")).unwrap();
     s.app.save_all(None);
     assert!(std::fs::read_to_string(&map).unwrap() != before && s.app.projects()[0].maps == [map.clone()]);
     // One that stays does not let another one be made there, but it does in another folder.
     ask(&mut s);
     s.click("Quitar");
+    sure(&mut s, "Quitar de todas formas");
     s.app.save_all(None);
     assert!(s.app.session.create_map(0, "Map", &s.dir.join("P")).is_err() && map.is_file());
-    assert!(s.app.session.folders_of_maps(0).iter().map(|f| file_id(f)).eq([s.dir.join("P"), s.dir.join("S")].iter().map(|f| file_id(f))));
+    assert!(s.app.session.folders_of_maps(0, &[]).iter().map(|f| file_id(f)).eq([s.dir.join("P"), s.dir.join("S")].iter().map(|f| file_id(f))));
     let Ok(mut asking) = s.app.lists_asking(&Node::Project(0), create_ui::New::Map, "Map".into()) else { panic!() };
     if let lists_ui::Asking::Map { folder, .. } = &mut asking {
         *folder = 1;
@@ -6502,7 +6576,7 @@ fn the_plan_chooses_by_tags() {
     s.frame(vec![]);
     assert!(s.app.session.troubles().iter().all(|t| !t.troubles.iter().any(|x| x.text.contains("@fast"))));
     // The plan no longer names the test, and it is still used.
-    s.app.change_list(&Node::Item(0, vec![0, 0]), lists_ui::Change::Remove);
+    take(&mut s, &Node::Item(0, vec![0, 0]));
     assert!(!s.app.session.idle_files().contains(&(0, file_id(&test))));
     s.app.open_item(0, &[0, 0]);
     s.frame(vec![]);
@@ -6591,9 +6665,14 @@ fn rows_of_a_database_are_kept() {
     s.click("Leer sus datos ahora");
     came(&mut s);
     assert!(s.app.message.as_ref().is_some_and(|m| !m.0 && m.1.contains("no such provider")), "{:?}", s.app.message);
-    // One that is used stays.
+    // It is said who uses it.
     s.click("Quitarlo de la lista");
-    assert!(s.app.message.as_ref().is_some_and(|m| m.1.contains("First")), "{:?}", s.app.message);
+    s.frame(vec![]);
+    s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.sees("Se usa en este sitio:") && s.sees("First"), "{:?}", s.texts);
+    s.click("Cancelar");
+    s.frame(vec![]);
     // What there was in a run takes its place.
     let folder = s.dir.join("results/one");
     std::fs::create_dir_all(folder.join("new")).unwrap();
@@ -6632,9 +6711,9 @@ fn whole_parts_are_taken_out_of_a_project() {
     s.app.change_list(&Node::Extra(0, e), lists_ui::Change::AskRemove);
     s.frame(vec![]);
     s.frame(vec![]);
-    assert!(s.sees("Quitar Files") && s.sees("Borrar también sus archivos"), "{:?}", s.texts);
+    assert!(s.sees("Quitar Files") && s.sees("Eliminar también sus archivos"), "{:?}", s.texts);
     s.key(Key::Escape, Modifiers::NONE);
-    s.app.change_list(&Node::Extra(0, e), lists_ui::Change::Remove);
+    take(&mut s, &Node::Extra(0, e));
     assert!(s.app.projects()[0].extras.iter().all(|x| x.kind != suite::ExtraKind::Files) && stores(&s).is_some(), "{:?}", s.app.message);
     // Another one is made next to the one that stays on the disk.
     let (new, _) = s.app.session.add_file(0, &picture).unwrap();
@@ -6656,9 +6735,15 @@ fn whole_parts_are_taken_out_of_a_project() {
     s.app.change_list(&Node::Tests(0), lists_ui::Change::AskRemove);
     s.frame(vec![]);
     s.frame(vec![]);
-    assert!(s.sees("Quitar KeywordTests") && s.sees("Lo usan estos, y fallarán: First"), "{:?}", s.texts);
+    assert!(s.sees("Quitar KeywordTests"), "{:?}", s.texts);
     s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.sees("Se usa en este sitio:") && s.sees("First"), "{:?}", s.texts);
+    s.click("Quitar de todas formas");
+    s.frame(vec![]);
     assert!(s.app.projects()[0].keywords.is_empty() && s.app.projects()[0].list(ListKind::Keywords).is_none() && first.is_file(), "{:?}", s.app.message);
+    s.frame(vec![]);
+    s.app.message = None;
     s.frame(vec![]);
     assert!(!s.sees("KeywordTests"));
     // A new test gives the project its list again, and both things are undone together.
@@ -6684,4 +6769,366 @@ fn whole_parts_are_taken_out_of_a_project() {
     assert!(events(&s).is_none() && was.is_file());
     s.app.session.create_events(0).unwrap();
     assert!(events(&s).unwrap().ends_with("Events_2/Events.tcAX"), "{:?}", events(&s));
+}
+
+/// Scenarios of Gherkin, from nothing: the list, a file, the functions of its steps and its entry in the plan.
+#[test]
+fn scenarios_are_written_with_their_functions() {
+    use openguitest_studio::languages::Language;
+    let mut s = Screen::new("scenarios");
+    let project = s.app.session.create_project_in(None, "Js", None, Some(Language::JavaScript)).unwrap();
+    let p = s.app.projects().iter().position(|x| file_id(&x.path) == file_id(&project)).unwrap();
+    // One of DelphiScript is not offered them.
+    s.app.choose(Chosen::Project(0));
+    s.frame(vec![]);
+    assert!(!s.sees("Escribir escenarios…"));
+    s.app.choose(Chosen::Project(p));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Escribir escenarios…");
+    let e = s.app.scenarios_at(p).unwrap();
+    assert!(s.app.chosen == Some(Chosen::Extra(p, e)) && s.sees("Aún no hay escenarios"), "{:?}", s.texts);
+    s.app.scenarios.typed = "Login".into();
+    s.frame(vec![]);
+    s.click("Crear");
+    assert_eq!(s.app.stored_at, Some((p, e, 0)), "{:?}", s.app.message);
+    let file = s.app.projects()[p].extras[e].entries[0].file.clone().unwrap();
+    s.app.session.open_script(&file).unwrap();
+    s.app.session.set_script(&file, "Feature: Login\n\n  @fast\n  Scenario: Right\n    Given the user \"ann\" is there\n    When it signs in\n      | a |\n    Then it says 3.5\n\n  Scenario: Again\n    Given the user \"bob\" is there\n").unwrap();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("4 pasos sin función") && s.sees("Then it says 3.5") && s.sees("Right"), "{:?}", s.texts);
+    // It can be written before it is saved.
+    assert!(!file.exists() && s.sees("Scenario: Again"), "{:?}", s.texts);
+    // Its functions, once each one. With no script yet, it is made first.
+    if s.sees("Crear un script para ellas") {
+        s.click("Crear un script para ellas");
+        s.app.choose(Chosen::Extra(p, e));
+        s.app.see_stored(p, e, 0);
+        s.frame(vec![]);
+    }
+    let unit = s.app.projects()[p].scripts[0].clone();
+    s.click(&format!("Escribir sus funciones en {}", unit.name));
+    let text = s.app.session.script_text(&unit.path).unwrap();
+    assert!(text.contains("Given(\"the user {arg} is there\", function (param1){") && text.contains("When(\"it signs in\", function (param1){") && text.matches("Not implemented").count() == 3, "{text} {:?}", s.app.message);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees(&format!("Todos sus pasos tienen función: ver {}", unit.name)), "{:?}", s.texts);
+    // Into the plan: one of them, and all.
+    s.app.session.plan_scenario(p, "Login", Some("Right")).unwrap();
+    s.app.session.plan_scenario(p, "Login", None).unwrap();
+    s.app.choose(Chosen::Project(p));
+    s.frame(vec![]);
+    assert!(s.sees("Login - Right") || s.texts.iter().any(|t| t.0.contains("Login - Right")), "{:?}", s.texts);
+    let sick = |s: &Screen| s.app.session.troubles().iter().filter(|t| t.project == p).flat_map(|t| t.troubles.iter().map(|x| x.text.clone())).collect::<Vec<_>>();
+    assert!(!sick(&s).iter().any(|t| t.contains("Login") || t.contains("Right")), "{:?}", sick(&s));
+    assert_eq!(s.app.session.with_tags(&s.app.projects()[p], "@fast").unwrap(), ["Login: Right"]);
+    assert!(!s.app.session.idle_files().contains(&(p, file_id(&unit.path))));
+    let n = s.app.projects()[p].items.len();
+    s.app.open_item(p, &[n - 2]);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.app.stored_at == Some((p, e, 0)) && s.app.stored.go.is_none(), "it goes to its line: {:?} {:?}", s.app.stored_at, s.app.stored.go);
+    // The cursor went to its scenario: from there it is run, or its functions are seen.
+    s.frame(vec![]);
+    assert!(s.sees("Ejecutar este escenario"), "{:?}", s.texts);
+    s.app.stored.go = Some((file.clone(), 5));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Ir a su función");
+    let line = text.lines().position(|l| l.contains("the user {arg} is there")).unwrap() + 1;
+    assert!(matches!(s.app.chosen, Some(Chosen::Part(q, ListKind::Scripts, 0)) if q == p), "{:?} {:?}", s.app.message, s.app.chosen);
+    let seen = s.app.session.functions(&s.app.projects()[p]);
+    let feature = s.app.session.feature(&file).unwrap();
+    let step = openguitest_studio::session::Session::step_at(&feature, 5).unwrap();
+    assert_eq!(s.app.session.function_of(&seen, &step), Some((unit.name.clone(), line)));
+    s.app.choose(Chosen::Project(p));
+    s.app.side = declared_ui::Side::Properties;
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Cada ejemplo es un test") && s.sees("Un ejemplo que falla para a los demás"), "{:?}", s.texts);
+    s.app.side = declared_ui::Side::Steps;
+    // What is wrong is said: a step without a function, a scenario that is not there and a file that is not understood.
+    s.app.session.set_script(&file, "Feature: Login\n  Scenario: Other\n    Given nobody knows\n").unwrap();
+    let said = sick(&s);
+    assert!(said.iter().any(|t| t.contains("ninguna función hace «Given nobody knows»")) && said.iter().any(|t| t.contains("un escenario con ese nombre")), "{said:?}");
+    s.app.session.set_script(&file, "Feature: Login\n  Scenario: Other\n    Given a\n    what is this\n").unwrap();
+    assert!(sick(&s).iter().any(|t| t.contains("línea 4")), "{:?}", sick(&s));
+    (0..2).for_each(|_| drop(s.app.session.undo()));
+    s.key(Key::S, Modifiers::CTRL);
+    let list = file.with_file_name("Scenarios.tcTestCases");
+    let kept = [&project, &list, &file].map(|f| std::fs::read_to_string(f).unwrap());
+    assert!(kept[0].contains("pluginName=\"Gherkin / BDD\" path=\"Scenarios\\Scenarios.tcTestCases\"") && kept[0].contains("testMoniker=\"Login|Right\"") && kept[0].contains("testMoniker=\"Login|*\""), "{}", kept[0]);
+    assert!(kept[1].contains("<Feature Path=\"Login.feature\" />") && kept[2].contains("Scenario: Right"), "{} {}", kept[1], kept[2]);
+    // Out of the project, and its file stays; and in again, from the disk.
+    s.app.session.remove_feature(p, 0).unwrap();
+    assert!(s.app.projects()[p].extras[e].entries.is_empty() && file.is_file());
+    s.app.session.add_feature(p, "Login", Some(&file)).unwrap();
+    assert!(s.app.projects()[p].extras[e].entries.len() == 1 && s.app.session.add_feature(p, "login", None).is_err());
+}
+
+/// A text of `Files` is not a document of TestComplete: it can be changed, whatever it has.
+#[test]
+fn a_plain_text_is_changed() {
+    let mut s = Screen::new("plain");
+    let file = s.dir.join("one.txt");
+    std::fs::write(&file, "just a < text").unwrap();
+    s.app.session.add_file(0, &file).unwrap();
+    let kept = s.app.projects()[0].extras.iter().find(|x| x.kind == suite::ExtraKind::Files).unwrap().entries[0].file.clone().unwrap();
+    s.app.save_all(None);
+    s.app.session.open_script(&kept).unwrap();
+    s.app.session.set_script(&kept, "another & one").unwrap();
+    s.app.save_all(None);
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "another & one");
+}
+
+/// The window does not wait for what there is around: it is seen at once, and the rest comes later.
+#[test]
+fn what_is_around_comes_later() {
+    use create_ui::{New, SLOW, Side};
+    use lists_ui::Change;
+    use openguitest_studio::session::near::{Near, Search};
+    let mut s = Screen::new("around");
+    let map = std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap();
+    for i in 0..40 {
+        // Each one with its test, its map and the same map of the first one.
+        let home = s.dir.join(format!("Q{i}"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(format!("Q{i}.mds")), "<Root><children><child name=\"K\" key=\"{K}\" path=\"K.tcKDT\" /><child name=\"M\" key=\"{M}\" path=\"M.tcNM\" /><child name=\"N\" key=\"{N}\" path=\"..\\Q0\\M.tcNM\" /></children></Root>").unwrap();
+        std::fs::write(home.join("K.tcKDT"), format!("<Root><children><child name=\"T{:02}\" key=\"{{T}}\" path=\"T.tcKDTest\" /><child name=\"Lost\" key=\"{{L}}\" path=\"L.tcKDTest\" /></children></Root>", 39 - i)).unwrap();
+        std::fs::write(home.join("T.tcKDTest"), "").unwrap();
+        std::fs::write(home.join("M.tcNM"), "").unwrap();
+    }
+    assert!(!map.is_empty());
+    let look = |s: &Screen, what: Near| -> Search {
+        let mut found = s.app.session.near(Some(0), what, vec![], || {});
+        found.wait();
+        found
+    };
+    // Each file once, in the same order whoever comes first, and only what is on the disk.
+    let tests = look(&s, Near::Parts(ListKind::Keywords));
+    assert_eq!(tests.all().iter().map(|x| x.0.clone()).collect::<Vec<_>>(), (0..40).map(|i| format!("T{i:02}")).collect::<Vec<_>>());
+    let maps = look(&s, Near::Maps);
+    assert_eq!(maps.all().len(), 40);
+    assert!(maps.is_over() && look(&s, Near::Maps).all() == maps.all() && look(&s, Near::Programs).all().is_empty());
+    // The first time that the window is painted nothing has come, and it says so.
+    SLOW.set(true);
+    s.app.change_list(&Node::Tests(0), Change::New);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Ya existe");
+    assert!(s.sees("Buscando") || s.sees("40 de 40"), "{:?}", s.texts);
+    let finish = |s: &mut Screen, text: &str| {
+        let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !s.sees(text) {
+            assert!(std::time::Instant::now() < limit, "«{text}» does not come: {:?}", s.texts);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            s.frame(vec![]);
+        }
+    };
+    finish(&mut s, "40 de 40");
+    assert!(s.sees("T00") && s.app.creating.as_ref().unwrap().side == Side::Old);
+    // A new map is offered the folders of the others, that come while it is being made.
+    (s.app.creating, s.app.asking) = (None, None);
+    s.app.add(Node::Project(0), vec![New::Map], New::Map, Some(Side::New));
+    let folders = |s: &Screen| if let Some(lists_ui::Asking::Map { folders, folder, .. }) = &s.app.asking { (folders.len(), folders[*folder].clone()) } else { panic!() };
+    assert_eq!(folders(&s).0, 2, "those that are known");
+    let limit = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while folders(&s).0 < 42 {
+        assert!(std::time::Instant::now() < limit, "{:?}", folders(&s));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        s.frame(vec![]);
+    }
+    assert_eq!(file_id(&folders(&s).1), file_id(&s.dir.join("P")));
+    // To add a project it opens on those that there are and, when there is none, on a new one.
+    (s.app.creating, s.app.asking) = (None, None);
+    s.app.add(Node::Suite, vec![New::Project], New::Project, None);
+    finish(&mut s, "40 de 40");
+    (0..40).for_each(|i| std::fs::remove_dir_all(s.dir.join(format!("Q{i}"))).unwrap());
+    (s.app.creating, s.app.asking) = (None, None);
+    s.app.add(Node::Suite, vec![New::Project], New::Project, None);
+    finish(&mut s, "Crear");
+    assert!(s.app.creating.as_ref().unwrap().side == Side::New);
+    SLOW.set(false);
+}
+
+/// With its file it is looked for in the rest of the suite and around too; without it, only in its project, that is the only one that loses it.
+#[test]
+fn who_uses_something_is_said_before_deleting_it() {
+    use openguitest_studio::session::remove::Goes;
+    let mut s = Screen::new("whouses");
+    // `Near` is of another suite, and has a script of this project and a test that calls it. `Far` has nothing of it.
+    let write = |s: &Screen, f: &str, text: &str| {
+        let path = s.dir.join(f);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let list = |name: &str, key: &str, path: &str| format!("<Root><children><child name=\"{name}\" key=\"{key}\" path=\"{path}\" /></children></Root>");
+    write(&s, "Near/Near.mds", "<Root><children><child name=\"Script\" key=\"{S}\" path=\"Script.tcScript\" /><child name=\"K\" key=\"{K}\" path=\"K.tcKDT\" /></children></Root>");
+    write(&s, "Near/Script.tcScript", "<Root><children><child name=\"Tools\" key=\"{T}\" path=\"..\\P\\Script\\Tools.sd\" /><child name=\"Own\" key=\"{O}\" path=\"Own.sd\" /></children></Root>");
+    write(&s, "Near/Own.sd", "uses Tools;\nprocedure A;\nbegin\n  Tools.Do;\nend;\n");
+    write(&s, "Near/K.tcKDT", "<Root><children /></Root>");
+    write(&s, "Far/Far.mds", &list("Script", "{S}", "None.tcScript"));
+    write(&s, "S2/S2.pjs", &list("Near", "{N}", "..\\Near\\Near.mds"));
+    write(&s, "S3/S3.pjs", &list("P", "{P}", "..\\P\\P.mds"));
+    s.app.open_suite(&s.dir.join("S/S.pjs"));
+    let i = s.app.projects()[0].scripts.iter().position(|x| x.name == "Tools").unwrap();
+    let file = s.app.projects()[0].scripts[i].path.clone();
+    let goes = Goes::Part(ListKind::Scripts, i);
+    // Only its project; and with the file, the other one with its suite.
+    let own = s.app.session.places_of(0, &goes, false);
+    assert!(own.len() == 1 && own[0].own && own[0].uses.contains(&"More".to_string()), "{own:?}");
+    let all = s.app.session.places_of(0, &goes, true);
+    assert_eq!(all.iter().map(|x| (x.project.as_str(), x.own, x.here, x.suites.join(","))).collect::<Vec<_>>(), [("P", true, true, "S3".into()), ("Near", false, false, "S2".into())], "{all:?}");
+    assert_eq!(all[1].uses, ["Own"]);
+    // A test that another project runs: its plan is left with it.
+    let first = s.app.projects()[0].keywords.iter().position(|k| k.name == "First").unwrap();
+    let test = s.app.projects()[0].keywords[first].path.clone();
+    let test = test.strip_prefix(&s.dir).unwrap().display().to_string();
+    write(&s, "Runs/Runs.mds", "<Root><children><child name=\"K\" key=\"{K}\" path=\"K.tcKDT\" /></children><testItems><children><testItem name=\"One\" key=\"{I}\" enabled=\"True\" testMoniker=\"KDT\\{F}\" /></children></testItems></Root>");
+    write(&s, "Runs/K.tcKDT", &list("First", "{F}", &format!("..\\{test}")));
+    let all = s.app.session.places_of(0, &Goes::Test(first), true);
+    assert!(all.iter().any(|x| x.project == "Runs" && x.uses == ["el plan de ejecución"]), "{all:?}");
+    // The window grows with them, and nothing is done until it is said again.
+    s.app.ask_to_remove(Node::Part(0, ListKind::Scripts, i));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Quitar Tools") && !s.sees("Se usa en"), "{:?}", s.texts);
+    s.click("Eliminar también el archivo");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("su archivo va a la papelera") && !s.sees("sigue en el disco") && s.sees("Se usa en 2 sitios:") && s.sees("cercano, en Near") && s.sees("También en las suites: S2") && s.sees("Own") && s.app.projects()[0].scripts.len() > i, "{:?}", s.texts);
+    s.click("Cancelar");
+    s.frame(vec![]);
+    assert_eq!((s.app.removing.is_none(), s.app.projects()[0].scripts[i].name.as_str(), s.app.session.can_undo()), (true, "Tools", false), "{:?}", s.app.message);
+    // Said twice, it goes, although another one has it; undone before saving, it stays.
+    for undone in [true, false] {
+        s.app.ask_to_remove(Node::Part(0, ListKind::Scripts, i));
+        s.frame(vec![]);
+        s.frame(vec![]);
+        s.click("Eliminar también el archivo");
+        s.frame(vec![]);
+        s.frame(vec![]);
+        s.click("Eliminar de todas formas");
+        s.frame(vec![]);
+        assert!(!s.app.projects()[0].scripts.iter().any(|x| x.name == "Tools") && file.is_file(), "{:?}", s.app.message);
+        if undone {
+            s.app.travel(true);
+        }
+        s.app.save_all(None);
+        assert_eq!(file.is_file(), undone, "{:?}", s.app.message);
+    }
+    // Nobody uses this one: once is enough, and a file of `Files` goes too.
+    write(&s, "note.txt", "x");
+    s.app.session.add_file(0, &s.dir.join("note.txt")).unwrap();
+    s.app.save_all(None);
+    let e = s.app.projects()[0].extras.iter().position(|x| x.kind == suite::ExtraKind::Files).unwrap();
+    let kept = s.app.projects()[0].extras[e].entries[0].file.clone().unwrap();
+    s.app.ask_to_remove(Node::Stored(0, e, 0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Eliminar también el archivo");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.app.save_all(None);
+    assert!(!kept.exists() && s.dir.join("note.txt").is_file() && s.app.projects()[0].extras[e].entries.is_empty(), "{:?}", s.app.message);
+    // The project itself: another suite has it. Its files are those of its folder.
+    let files = s.app.session.files_of_goes(0, &Goes::Project);
+    assert!(file_id(&files[0]) == file_id(&s.dir.join("P/P.mds")) && files.iter().all(|f| file_id(f).starts_with(file_id(&s.dir.join("P")))), "{files:?}");
+    s.app.ask_to_remove(Node::Project(0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Se quita de la suite") && s.sees("Eliminar también sus archivos"), "{:?}", s.texts);
+    s.click("Eliminar también sus archivos");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("También en las suites: S3"), "{:?}", s.texts);
+    s.click("Cancelar");
+    s.frame(vec![]);
+    // An entry of the plan has no file of its own, and nobody to ask for it: once is enough.
+    let entries = s.app.projects()[0].items.len();
+    s.app.ask_to_remove(Node::Item(0, vec![0]));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Lo que ejecuta sigue en el proyecto") && !s.sees("Eliminar también"), "{:?}", s.texts);
+    s.click("Quitar");
+    s.frame(vec![]);
+    assert!(s.app.removing.is_none() && s.app.projects()[0].items.len() == entries - 1, "{:?}", s.app.message);
+}
+
+/// What goes in a list of the project is not made here, but the list is: empty, in the folder that is chosen.
+#[test]
+fn the_lists_of_a_project_are_made_empty() {
+    use create_ui::{New, Side};
+    let mut s = Screen::new("lists");
+    let project = s.app.session.create_project_in(None, "Js", None, Some(openguitest_studio::languages::Language::JavaScript)).unwrap();
+    let p = s.app.projects().iter().position(|x| file_id(&x.path) == file_id(&project)).unwrap();
+    s.app.save_all(None);
+    // Without its programs, to make them.
+    if let Some(e) = s.app.projects()[p].extras.iter().position(|x| x.kind == suite::ExtraKind::Apps) {
+        let list = s.app.projects()[p].extras[e].path.clone();
+        s.app.session.remove_whole(p, &list, true).unwrap();
+        s.app.save_all(None);
+    }
+    let open = |s: &mut Screen, kind: New, side: Option<Side>| {
+        let kinds = s.app.new_in(&Node::Project(p));
+        s.app.add(Node::Project(p), kinds, kind, side);
+        s.frame(vec![]);
+        s.frame(vec![]);
+    };
+    let entries = |s: &Screen, kind: suite::ExtraKind| s.app.projects()[p].extras.iter().find(|x| x.kind == kind).map(|x| x.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>());
+    // Each one empty, with one step back, and it is there after reading it again.
+    for kind in [New::App, New::Region, New::File, New::Xml, New::Db, New::Events, New::Scenarios] {
+        let (name, extra) = kind.list().unwrap();
+        open(&mut s, kind, None);
+        assert!(s.app.creating.as_ref().unwrap().side == Side::New && entries(&s, extra).is_none(), "{name}");
+        assert!(s.sees("Carpeta del archivo") || kind == New::Db, "{name}");
+        assert_eq!(s.sees("Ya existe"), !matches!(kind, New::Db | New::Events | New::Scenarios), "{name}");
+        s.click("Crear");
+        s.frame(vec![]);
+        s.frame(vec![]);
+        assert_eq!(entries(&s, extra), Some(vec![]), "{name}: {:?} {:?}", s.app.message, s.app.asking.is_some());
+        // It is seen at once, to fill it.
+        assert!(matches!(s.app.chosen, Some(Chosen::Extra(q, e)) if q == p && s.app.projects()[p].extras[e].kind == extra) && s.app.creating.is_none(), "{name}");
+        s.app.travel(true);
+        assert_eq!(entries(&s, extra), None, "{name}");
+        s.app.travel(false);
+        s.app.save_all(None);
+        let read = openguitest_studio::suite::Project::load(&project, true);
+        assert!(read.problems.is_empty() && read.extras.iter().any(|x| x.kind == extra && x.entries.is_empty() && x.path.is_file()), "{name}: {:?}", read.problems);
+    }
+    // There is only one of these; and the others open on what there is around.
+    let kinds = s.app.new_in(&Node::Project(p));
+    assert!(!kinds.contains(&New::Events) && !kinds.contains(&New::Scenarios));
+    // With its list there is nothing new to make: the calculator is added from the disk, and it is called as its file.
+    open(&mut s, New::App, None);
+    assert!(s.app.creating.as_ref().unwrap().side == Side::Old && !s.sees("Nuevo") && s.sees("Elegir del disco…"), "{:?}", s.texts);
+    let calc = s.dir.join("7 calc.exe");
+    std::fs::write(&calc, "").unwrap();
+    s.frame(vec![Event::Text(calc.display().to_string())]);
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    assert_eq!(entries(&s, suite::ExtraKind::Apps), Some(vec!["App_7_calc".to_string()]), "{:?}", s.app.message);
+    // The folder can be another one, that has to be whole and without another list.
+    let kind = suite::ExtraKind::Apps;
+    let list = s.app.projects()[p].extras.iter().find(|x| x.kind == kind).unwrap().path.clone();
+    s.app.session.remove_whole(p, &list, false).unwrap();
+    for wrong in ["loose".to_string(), r"C:\AC:\B".into(), calc.display().to_string()] {
+        assert!(s.app.session.create_extra(p, kind, Some(std::path::Path::new(&wrong))).unwrap_err().contains("ruta completa"), "{wrong}");
+    }
+    assert!(s.app.session.create_extra(p, kind, list.parent()).unwrap_err().contains("ya existe"));
+    open(&mut s, New::App, None);
+    let far = s.dir.join("Shared programs");
+    let Some(lists_ui::Asking::Kept { folder, .. }) = &mut s.app.asking else { panic!() };
+    assert!(folder.ends_with("TestedApps_2"), "{folder}");
+    *folder = far.display().to_string();
+    s.click("Crear");
+    s.frame(vec![]);
+    s.app.save_all(None);
+    assert!(far.join("TestedApps.tcTAs").is_file() && entries(&s, kind) == Some(vec![]) && std::fs::read_to_string(&project).unwrap().contains("Shared programs"), "{:?}", s.app.message);
+    // From what already exists to something that is only made: it is seen as that.
+    open(&mut s, New::File, Some(Side::Old));
+    s.click("DB Table");
+    s.frame(vec![]);
+    assert!(s.app.creating.as_ref().unwrap().side == Side::New && !s.sees("Elegir del disco…"), "{:?}", s.texts);
 }

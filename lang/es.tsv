@@ -375,8 +375,6 @@ the project already has another one called {name}: {}	el proyecto ya tiene otro 
 {} cannot be read	{} no se puede leer
 {} uses {old}, and is also in the project {}: changing it here would break it there	{} usa {old}, y también está en el proyecto {}: cambiarlo aquí lo rompería allí
 type the whole folder, with its drive	escribe la carpeta entera, con su unidad
-{} uses {}	{} usa {}
-the script {} uses {}	el script {} usa {}
 the project {} has no name mapping	el proyecto {} no tiene mapa de nombres
 the project has no name mapping	el proyecto no tiene mapa de nombres
 in {name} it was not possible: {e}	en {name} no se ha podido: {e}
@@ -559,7 +557,7 @@ It is not on this computer	No está en este equipo
 Looking for it	Buscándolo
 Run¦button	Ejecutar
 Runs the application	Ejecuta la aplicación
-Remove…	Eliminar…
+Remove…	Quitar…
 Removes it from TestedApps. Its file is not touched	Lo quita de TestedApps. Su archivo no se toca
 It has no window in view	No tiene ninguna ventana a la vista
 Close¦button	Cerrar
@@ -578,14 +576,7 @@ Nobody in this project: no step or script names it	Nadie en este proyecto: ning�
    line {}	   línea {}
 steps	pasos
 Go there	Ir allí
-Remove {name}	Eliminar {name}
-It is removed from TestedApps in {project}. Its file is not touched, and Ctrl+Z brings it back.	Se quita de TestedApps en {project}. Su archivo no se toca, y con Ctrl+Z vuelve a estar.
- and {} more	 y {} más
-It is used in {} without it: {list}{more}	Se usa en {} sin él: {list}{more}
-place, which will fail	sitio, que fallará
-places, which will fail	sitios, que fallarán
 Remove	Eliminar
-{name} removed from TestedApps. It has to be saved	{name} eliminado de TestedApps. Falta guardarlo
 Save the changes first: what is on the disk is opened	Guarda antes los cambios: se abre lo que hay en el disco
 Not opened: {why}	No se ha abierto: {why}
 Not opened: the runner did not answer	No se ha abierto: el ejecutor no ha contestado
@@ -868,12 +859,9 @@ Nothing to change here	Nada que cambiar aquí
 from the project {}	del proyecto {}
 from the suite	de la suite
 Remove {}	Quitar {}
-It is removed {from}. Its file stays on the disk, and Ctrl+Z brings it back.	Se quita {from}. Su archivo sigue en el disco, y con Ctrl+Z vuelve a estar.
 Remove¦button	Quitar
 choose a project first	elige antes un proyecto
 this cannot be renamed	esto no se puede renombrar
-Removed from the project. Its file stays on the disk	Quitado del proyecto. Su archivo sigue en el disco
-it is always a file that already exists	siempre es un archivo que ya existe
 this project has no scripts	este proyecto no tiene scripts
 the project already has it	el proyecto ya lo tiene
 Added, but the project has no list of scripts: some of its steps are in red	Añadido, pero el proyecto no tiene lista de scripts: algunos de sus pasos salen en rojo
@@ -1343,12 +1331,8 @@ Who uses it¦picture	Quién la usa
 Nobody in this project: no step or script names {name}	Nadie en este proyecto: ningún paso ni script nombra {name}
 {name} added. The list has to be saved	{name} añadida. Falta guardar la lista
 New picture for {}	Imagen nueva para {}
-Remove {name}¦picture	Quitar {name}
-It is removed from the list of the project. Its file is not deleted, and Ctrl+Z brings it back.	Se quita de la lista del proyecto. Su archivo no se borra, y con Ctrl+Z vuelve a estar.
 Replace the picture of {name}	Sustituir la imagen de {name}
 {} is written with {}. The change is immediate and cannot be undone with Ctrl+Z.	{} se escribe con {}. El cambio es inmediato y no se puede deshacer con Ctrl+Z.
-It is used in {} without it	Se usa en {} sin ella
-{name} removed. The list has to be saved	{name} quitada. Falta guardar la lista
 {name} has the new picture	{name} tiene la imagen nueva
 Update: TestComplete takes the picture again instead of comparing it. OpenGUITest does not change it: it always compares	Update: TestComplete vuelve a tomar la imagen en vez de compararla. OpenGUITest no la cambia: siempre compara
 In pixels	En píxeles
@@ -1622,7 +1606,6 @@ other	otro
 Drag	Arrastrar
 Empty it	Vaciar
 Bring to the front	Traer al frente
-File	Archivo
 picture	imagen
 table	tabla
 Routine	Rutina
@@ -2086,7 +2069,6 @@ where its rows come from	de dónde salen sus filas
 line {line}: the '{s}' is not closed	línea {line}: falta cerrar «{s}»
 line {line}: {what} was expected and the code ends there	línea {line}: se esperaba {what} y el código se acaba ahí
 the end of the code	el final del código
-It is removed {from}, and also from its execution plan. Its file stays on the disk, and Ctrl+Z brings it back.	Se quita {from}, y también de la lista de ejecución. Su archivo se queda en el disco, y Ctrl+Z lo trae de vuelta.
 These tests call it, and will fail: {}	Estos tests lo llaman, y fallarán: {}
 It answers these events, that nobody will answer: {}	Responde a estos eventos, que se quedarán sin respuesta: {}
 Its file cannot be deleted from here: other projects have it too: {}	Su archivo no se puede eliminar desde aquí: también lo tienen otros proyectos: {}
@@ -2357,6 +2339,99 @@ The rows of a database, to compare them with what it has later	Las filas de una 
 the rows of a database	las filas de una base de datos
 New rows of a database	Nuevas filas de una base de datos
 See its rows	Ver sus filas
-Delete also its files	Borrar también sus archivos
+Delete also its files	Eliminar también sus archivos
 They go to the Recycle Bin when the suite is saved: {}	Van a la papelera al guardar la suite: {}
 the project has no rows of databases in DBTables	el proyecto no tiene filas de bases de datos en DBTables
+'{line}' is not understood	'{line}' no se entiende
+A .feature file. It is copied next to the others	Un archivo .feature. Se copia junto a los demás
+A description of the scenario	Una descripción del escenario
+Add one that exists…	Añadir uno que ya existe…
+Add scenarios	Añadir escenarios
+All its scenarios, as an entry of the execution plan	Todos sus escenarios, como una entrada del plan de ejecución
+All its steps have a function: see {name}	Todos sus pasos tienen función: ver {name}
+Create a script for them	Crear un script para ellas
+It is taken out of the project. Its file stays on the disk	Se quita del proyecto. Su archivo sigue en el disco
+Name of the new one	Nombre del nuevo
+No function of the scripts answers it	Ninguna función de los scripts lo hace
+One for each step, that only says that it is not done yet	Una por cada paso, que solo dice que aún no está hecha
+Runs scenarios written in Gherkin	Ejecuta escenarios escritos en Gherkin
+TestComplete does not have scenarios in DelphiScript: the project has to be of another language	TestComplete no tiene escenarios en DelphiScript: el proyecto tiene que ser de otro lenguaje
+Tests in Gherkin, in the words of whoever uses the program: Given, When, Then. The functions of the scripts do each step	Tests en Gherkin, con las palabras de quien usa el programa: Dado, Cuando, Entonces. Las funciones de los scripts hacen cada paso
+Tests written in Gherkin	Tests escritos en Gherkin
+There are no scenarios yet	Aún no hay escenarios
+To the plan	Al plan
+Write scenarios…	Escribir escenarios…
+Write their functions in {name}	Escribir sus funciones en {name}
+a feature was expected, and there is '{line}'	se esperaba una característica (Feature), y pone '{line}'
+line {number}: {what}	línea {number}: {what}
+scenario	escenario
+scenarios	escenarios
+something is missing	falta algo
+step with several functions	paso con varias funciones
+step without a function	paso sin función
+steps with several functions	pasos con varias funciones
+steps without a function	pasos sin función
+the language '{name}' of Gherkin is not known	no se conoce el idioma '{name}' de Gherkin
+the step '{line}' is not in a scenario	el paso '{line}' no está en un escenario
+the text that begins with {mark} does not end	el texto que empieza con {mark} no termina
+there is no feature in the file	el archivo no tiene ninguna característica (Feature)
+without a name	sin nombre
+{n} functions answer it: there has to be only one	Lo hacen {n} funciones: tiene que haber solo una
+{n} functions written in {}. They have to be filled in	{n} funciones escritas en {}. Hay que rellenarlas
+{text}, and {n} steps more	{text}, y {n} pasos más
+{} added to the plan	{} añadido al plan
+{} is no longer in the project. Its file stays on the disk	{} ya no está en el proyecto. Su archivo sigue en el disco
+{}: line {line}: no function answers «{step}»	{}: línea {line}: ninguna función hace «{step}»
+{}: line {line}: {n} functions answer «{step}»	{}: línea {line}: {n} funciones hacen «{step}»
+{}: there has to be one scenario with that name in {f}, and only one	{}: tiene que haber un escenario con ese nombre en {f}, y solo uno
+Run this scenario	Ejecutar este escenario
+Run this file	Ejecutar este archivo
+The scenario where the cursor is or, out of all of them, the whole file	El escenario donde está el cursor o, fuera de todos, el archivo entero
+Go to its function	Ir a su función
+The one that does the step where the cursor is	La que hace el paso donde está el cursor
+Run it	Ejecutarlo
+Each example is a test	Cada ejemplo es un test
+In the summary, instead of one for the whole scenario	En el resumen, en vez de uno para todo el escenario
+An example that fails stops the others	Un ejemplo que falla para a los demás
+When the project stops the test with an error. If not checked, the next examples run all the same	Cuando el proyecto para el test con un error. Sin marcar, los siguientes ejemplos se ejecutan igual
+Looking for what there is around…	Buscando lo que hay alrededor…
+{} so far. Looking for more…	{} hasta ahora. Buscando más…
+Also in the suites: {}	También en las suites: {}
+Delete all the same	Eliminar de todas formas
+It could not be known who uses it: nothing has been removed	No se ha podido saber quién lo usa: no se ha quitado nada
+It has it in its list	Lo tiene en su lista
+It is removed from Events in {project}. What answers it stays in the project.	Se quita de Events en {project}. Lo que lo responde sigue en el proyecto.
+It is removed from TestedApps in {project}. The program is not touched.	Se quita de TestedApps en {project}. El programa no se toca.
+It is removed from the execution plan of {project}. What it runs stays in the project.	Se quita del plan de ejecución de {project}. Lo que ejecuta sigue en el proyecto.
+It is removed {from}, and also from its execution plan. Its file stays on the disk.	Se quita {from}, y también de la lista de ejecución. Su archivo sigue en el disco.
+It is removed {from}. Its file stays on the disk.	Se quita {from}. Su archivo sigue en el disco.
+It is removed {from}. Its files stay on the disk.	Se quita {from}. Sus archivos siguen en el disco.
+It is used in this place:	Se usa en este sitio:
+It is used in {} places:	Se usa en {} sitios:
+Looking for who uses it…	Buscando quién lo usa…
+Remove all the same	Quitar de todas formas
+Without it, they will fail. Do you want to remove it all the same?	Sin ello, fallarán. ¿Quieres quitarlo de todas formas?
+Without the file, they will fail or they will not open it. Do you want to delete it all the same?	Sin el archivo, fallarán o no podrán abrirlo. ¿Quieres eliminarlo de todas formas?
+nearby, in {}	cercano, en {}
+of this suite	de esta suite
+the event {}	el evento {}
+the execution plan	el plan de ejecución
+this project	este proyecto
+{} removed. It has to be saved	{} quitado. Falta guardar
+{} removed. Its file goes to the Recycle Bin when the suite is saved	{} quitado. Su archivo irá a la papelera al guardar la suite
+{} removed. Its files go to the Recycle Bin when the suite is saved	{} quitado. Sus archivos irán a la papelera al guardar la suite
+It is removed {from}, and its file goes to the Recycle Bin when the suite is saved.	Se quita {from}, y su archivo va a la papelera al guardar la suite.
+It is removed {from}, and its files go to the Recycle Bin when the suite is saved.	Se quita {from}, y sus archivos van a la papelera al guardar la suite.
+Events is created empty. Which ones are answered, and by what, is chosen in it	Events se crea vacío. Dentro se elige a qué eventos se responde y con qué
+Scenarios is created empty. Its files are written or added in it	Scenarios se crea vacío. Dentro se escriben o se añaden sus archivos
+{list} is created in the project. Without a connection it is empty, and more can be added later	Se crea {list} en el proyecto. Sin conexión queda vacío, y luego se le puede añadir
+There can only be one {} in each project, and {} already has its own	Solo puede haber un {} en cada proyecto, y {} ya tiene el suyo
+TestComplete does not have scenarios in the projects of DelphiScript	TestComplete no tiene escenarios en los proyectos de DelphiScript
+the events	los eventos
+the scenarios	los escenarios
+Opening {}…	Abriendo {}…
+write the whole path of the folder	escribe la ruta completa de la carpeta
+TestedApps is created empty. The programs are added in it	TestedApps se crea vacío. Los programas se añaden dentro
+{list} is created empty. What it has is added in it	{list} se crea vacío. Lo que tenga se añade dentro
+{name} created. It has to be saved	{name} creado. Falta guardarlo
+File	Archivo

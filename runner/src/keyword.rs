@@ -634,27 +634,52 @@ fn table(rt: &Runtime, name: &str) -> Res<Table> {
 
 /// Runs all the tests and routines of the project that fit some tags, each one in its own folder of the log.
 pub fn tagged(rt: &Runtime, text: &str) -> Res<()> {
+    all_tagged(rt, text, false)
+}
+
+/// The same as an entry of the plan: each one of them is a test of the summary.
+pub fn tagged_entry(rt: &Runtime, text: &str) -> Res<()> {
+    all_tagged(rt, text, true)
+}
+
+fn all_tagged(rt: &Runtime, text: &str, counts: bool) -> Res<()> {
     let wanted = openguitest_formats::tags::Wanted::read(&text).map_err(|e| Flow::Error(format!("The \"{text}\" expression is invalid: {e}")))?;
     // As TestComplete: a routine that needs a value is left out, and without an expression everything runs. One that is already running is not begun again.
     let running: Vec<String> = rt.keyword_frames.borrow().iter().map(|f| format!("KeywordTests|{}", f.test)).collect();
-    let fits = |l: &&crate::project::Loose| l.needs.is_none() && wanted.fits(&l.tags) && !running.iter().any(|r| r.eq_ignore_ascii_case(&l.path));
+    let fits = |l: &&crate::project::Loose| l.needs.is_none() && !l.path.starts_with("Scenarios|") && wanted.fits(&l.tags) && !running.iter().any(|r| r.eq_ignore_ascii_case(&l.path));
     let all: Vec<&str> = rt.project.loose.iter().filter(fits).map(|l| l.path.as_str()).collect();
-    if all.is_empty() {
+    let scenarios = rt.project.features.iter().flat_map(|f| &f.1).any(|f| f.scenarios.iter().any(|s| f.fits(s, &wanted)));
+    if all.is_empty() && !scenarios {
         return fail(format!("There are no tests that match the \"{text}\" tag expression."));
     }
     // Each one with its parameters at their defaults. They give nothing back.
     for path in all {
         rt.over()?;
         let parts: Vec<&str> = path.split('|').collect();
+        let open = rt.open_cases();
+        if counts {
+            rt.begin_case(parts[parts.len() - 1]);
+        }
         rt.log.push_folder(parts[parts.len() - 1]);
         let done = match parts[..] {
             [_, unit, routine] => rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist"))).and_then(|r| rt.call(&r, vec![])),
             _ => run(rt, parts[parts.len() - 1], vec![]),
         };
         rt.log.pop_folder();
+        // What goes wrong in it is its own.
+        let done = match done {
+            Err(Flow::Error(e)) if counts => {
+                rt.log.add(Level::Error, e, "");
+                rt.over()
+            }
+            done => done.map(drop),
+        };
+        if counts {
+            rt.end_cases(open);
+        }
         done?;
     }
-    Ok(())
+    crate::scenarios::tagged(rt, &wanted)
 }
 
 /// Compares a stored table with the control it was taken from.

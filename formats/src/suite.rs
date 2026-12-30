@@ -69,6 +69,8 @@ pub enum ExtraKind {
     Xml,
     /// Rows of databases, see `dbtable`.
     Db,
+    /// Files with scenarios, see `gherkin`.
+    Scenarios,
 }
 
 /// A part of a project that is shown as it is.
@@ -142,6 +144,8 @@ pub enum Target<'a> {
     Routine(&'a Listed, &'a str),
     /// All those that fit a tag; without it, those of the expression of its parameter.
     Tags(&'a str),
+    /// A file with scenarios, by its name, and one of them; without it, all of them.
+    Scenarios(&'a str, Option<&'a str>),
 }
 
 impl TestItem {
@@ -209,6 +213,10 @@ fn extra(kind: ExtraKind, path: &Path) -> Result<Extra, String> {
 /// What there is in one of the parts that are not lists of files.
 pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
     let path = &doc.path;
+    if kind == ExtraKind::Scenarios {
+        let all = crate::gherkin::listed(path, doc.text()).unwrap_or_default();
+        return all.into_iter().map(|(name, file)| Entry { name, fields: vec![], whole: None, file: Some(file), launch: false }).collect();
+    }
     if kind == ExtraKind::Events {
         return crate::events::names(&crate::events::of(doc)).into_iter().map(|name| Entry { name, fields: vec![], whole: None, file: None, launch: false }).collect();
     }
@@ -219,7 +227,7 @@ pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
                 Some(Entry { name: fields[crate::apps::NAME].value.clone(), whole: Some(crate::apps::whole(&fields)), fields, file: None, launch: crate::apps::launched(n) })
             }
             // They are read below.
-            ExtraKind::Events => None,
+            ExtraKind::Events | ExtraKind::Scenarios => None,
             ExtraKind::Xml | ExtraKind::Db => {
                 let fields = crate::keyword::Field::attribute(n, offset, "name", "name", crate::keyword::Format::Text).into_iter().collect();
                 Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)), launch: false })
@@ -354,6 +362,44 @@ pub fn order(doc: &Doc) -> Vec<Placed> {
             Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError"), timeout: minutes(n), limit: Field::attribute(n, offset, "timeout", "timeout", Format::Int), description: n.attribute("description").unwrap_or("").into() })
         }).collect()
     })
+}
+
+/// The lists of tests, scripts and tables of a project, without reading the rest of it.
+pub fn lists_of(project: &Path) -> Vec<(ListKind, PathBuf)> {
+    let kind = |f: &Path| [("tcKDT", ListKind::Keywords), ("tcScript", ListKind::Scripts), ("tcTbls", ListKind::Tables)].into_iter().find(|k| has_extension(f, k.0)).map(|k| k.1);
+    parts(project).unwrap_or_default().into_iter().flat_map(|part| {
+        if has_extension(&part, "tcStores") {
+            return listed(&part).unwrap_or_default().into_iter().filter(|l| has_extension(&l.path, "tcTbls")).map(|l| (ListKind::Tables, l.path)).collect::<Vec<_>>();
+        }
+        kind(&part).filter(|k| *k != ListKind::Tables).map(|k| (k, part)).into_iter().collect()
+    }).collect()
+}
+
+/// All the files that a project names, those of its lists and what they have, without the programs that it opens.
+pub fn files_of(project: &Path) -> Vec<PathBuf> {
+    let (mut out, mut pending): (Vec<PathBuf>, Vec<PathBuf>) = (vec![], vec![project.into()]);
+    while let Some(f) = pending.pop() {
+        let is = |e: &[&str]| e.iter().any(|e| has_extension(&f, e));
+        let inside: Vec<PathBuf> = if is(&["mds", "tcKDT", "tcScript", "tcStores", "tcTbls"]) {
+            listed(&f).unwrap_or_default().into_iter().map(|l| l.path).collect()
+        } else {
+            let kind = [("tcRegions", ExtraKind::Regions), ("tcFiles", ExtraKind::Files), ("tcXmls", ExtraKind::Xml), ("tcDB", ExtraKind::Db), ("tcTestCases", ExtraKind::Scenarios)].into_iter().find(|k| has_extension(&f, k.0));
+            let Some((_, kind)) = kind else { continue };
+            let entries = Doc::open(&f).map(|d| extra_entries(kind, &d)).unwrap_or_default();
+            entries.into_iter().filter_map(|e| e.file).flat_map(|f| match kind {
+                ExtraKind::Xml => vec![crate::xmls::document(&f), f],
+                ExtraKind::Db => vec![crate::dbtable::data(&f), f],
+                _ => vec![f],
+            }).collect()
+        };
+        for f in inside {
+            if !out.contains(&f) {
+                out.push(f.clone());
+                pending.push(f);
+            }
+        }
+    }
+    out
 }
 
 /// Every project near a suite: those that are around it, and those that it names wherever they are.
@@ -509,6 +555,8 @@ impl Project {
                 p.add_extra(ExtraKind::Apps, &part);
             } else if has_extension(&part, "tcAX") {
                 p.add_extra(ExtraKind::Events, &part);
+            } else if has_extension(&part, "tcTestCases") {
+                p.add_extra(ExtraKind::Scenarios, &part);
             } else if has_extension(&part, "tcStores") {
                 let stores = listed(&part).unwrap_or_default();
                 for l in &stores {
@@ -607,6 +655,10 @@ impl Project {
     pub fn target_of<'a>(&'a self, moniker: &'a str) -> Option<Target<'a>> {
         if let Some(tag) = crate::tags::of_entry(moniker) {
             return Some(Target::Tags(tag));
+        }
+        if let Some((feature, one)) = crate::gherkin::of_entry(moniker) {
+            let known = |x: &Extra| x.kind == ExtraKind::Scenarios && x.entries.iter().any(|e| e.name.eq_ignore_ascii_case(feature));
+            return self.extras.iter().any(known).then_some(Target::Scenarios(feature, one));
         }
         let (start, end) = (moniker.find('{')?, moniker.find('}')?);
         let key = moniker.get(start..=end)?.to_uppercase();

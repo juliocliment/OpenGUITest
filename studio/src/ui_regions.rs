@@ -51,7 +51,6 @@ pub(super) struct Regions {
 }
 
 enum Asking {
-    Remove(PathBuf, String),
     /// Another picture, for its file.
     Replace(PathBuf, String, PathBuf),
 }
@@ -309,7 +308,9 @@ impl Studio {
                 Ok(())
             }
             Do::Remove(i) => {
-                self.regions.asking = Some(Asking::Remove(list, all[i].0.clone()));
+                if let Some(e) = self.extra_at(p, &list) {
+                    self.ask_to_remove(Node::Stored(p, e, i));
+                }
                 Ok(())
             }
             Do::Update(i) => self.session.set(&Place::App(list, i, regions::UPDATE), if all[i].2 { "False" } else { "True" }),
@@ -323,31 +324,21 @@ impl Studio {
         }
     }
 
-    /// Before taking a picture out, or writing over its file.
+    /// Before writing over the file of a picture.
     pub(super) fn region_window(&mut self, ctx: &egui::Context) {
         let Some(asking) = &self.regions.asking else { return };
-        let (Asking::Remove(list, name) | Asking::Replace(list, name, _)) = asking;
+        let Asking::Replace(list, name, new) = asking;
         let place = self.session.programs(list).and_then(|l| l.iter().position(|e| e.name == *name).map(|i| (i, l[i].file.clone().unwrap_or_default())));
         let Some((i, file)) = place else {
             self.regions.asking = None;
             return;
         };
-        let users = self.regions.uses.as_ref().filter(|_| self.regions.list == *list).and_then(|u| u.1.get(i)).map_or(0, Vec::len);
-        let (title, about, yes) = match asking {
-            Asking::Remove(..) => (tf!("Remove {name}¦picture"; name = name), t!("It is removed from the list of the project. Its file is not deleted, and Ctrl+Z brings it back.").to_string(), t!("Remove¦button")),
-            Asking::Replace(_, _, new) => (
-                tf!("Replace the picture of {name}"; name = name),
-                tf!("{} is written with {}. The change is immediate and cannot be undone with Ctrl+Z.", file.display(), new.display()), t!("Replace¦picture"),
-            ),
-        };
-        let removing = matches!(asking, Asking::Remove(..));
+        let title = tf!("Replace the picture of {name}"; name = name);
+        let about = tf!("{} is written with {}. The change is immediate and cannot be undone with Ctrl+Z.", file.display(), new.display());
         let mut answer = None;
-        let (_, leave) = dialog_ui::dialog(ctx, "region", 560.0, dialog_ui::Head { icon: if removing { icon::DELETE } else { icon::PICTURE }, shade: if removing { look().bad } else { look().warn }, title: &title, about: &about }, |ui| {
-            if removing && users > 0 {
-                ui.add(egui::Label::new(RichText::new(tf!("It is used in {} without it", plan_ui::count(users, t!("place, which will fail"), t!("places, which will fail")))).color(look().warn)).wrap());
-            }
+        let (_, leave) = dialog_ui::dialog(ctx, "region", 560.0, dialog_ui::Head { icon: icon::PICTURE, shade: look().warn, title: &title, about: &about }, |ui| {
             dialog_ui::foot(ui, |_| {}, |ui| {
-                if ui.add(if removing { dialog_ui::danger(yes) } else { dialog_ui::main(yes) }).clicked() {
+                if ui.add(dialog_ui::main(t!("Replace¦picture"))).clicked() {
                     answer = Some(true);
                 }
                 if ui.add(dialog_ui::other(t!("Cancel"))).clicked() {
@@ -358,11 +349,8 @@ impl Studio {
         if answer.is_none() && !leave {
             return;
         }
-        let Some(asking) = self.regions.asking.take().filter(|_| answer == Some(true)) else { return };
-        let said = match &asking {
-            Asking::Remove(list, name) => self.session.remove_region(list, i).map(|_| tf!("{name} removed. The list has to be saved"; name = name)),
-            Asking::Replace(list, name, new) => self.session.replace_region(list, i, new).map(|_| tf!("{name} has the new picture"; name = name)),
-        };
+        let Some(Asking::Replace(list, name, new)) = self.regions.asking.take().filter(|_| answer == Some(true)) else { return };
+        let said = self.session.replace_region(&list, i, &new).map(|_| tf!("{name} has the new picture"; name = name));
         self.message = Some(match said {
             Ok(s) => (true, s),
             Err(e) => (false, e),

@@ -108,7 +108,29 @@ pub fn prepare(folder: &Path, version: &str, progress: &Progress) -> Result<(), 
     if hash(&zip) != right {
         return Err(t!("what has been downloaded is not what was published: it is not used").into());
     }
-    leave(folder, &files(&zip, version)?)
+    leave(folder, &files(&zip, version)?)?;
+    begin_once(&folder.join(WAITING), std::time::Duration::from_secs(30));
+    Ok(())
+}
+
+/// The first time that Windows sees a program, its antivirus looks at it before letting it begin: it is done now, while the editor can be used, and not when it is
+/// opened again. With `--version` they do nothing. It is only to save time: what goes wrong here is not said.
+fn begin_once(folder: &Path, most: std::time::Duration) {
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    for name in [PROGRAM, "runner.exe"] {
+        let Ok(mut program) = Command::new(folder.join(name)).arg("--version").creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { continue };
+        let begun = std::time::Instant::now();
+        while matches!(program.try_wait(), Ok(None)) {
+            if begun.elapsed() > most {
+                let _ = program.kill();
+                let _ = program.wait();
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
 }
 
 /// What is inside of a folder, from it.
@@ -263,6 +285,20 @@ mod tests {
             assert_eq!(told(page(bad).as_bytes(), V), None, "{bad}");
         }
         assert_eq!(told(page(&format!("\"sha256:{}\"", "a".repeat(64))).as_bytes(), "0.9.1"), None);
+    }
+
+    /// One that ends, one that does not and one that is not there: it always goes on, and the files can be moved then.
+    #[test]
+    fn the_new_programs_begin_once() {
+        let home = std::env::temp_dir().join(format!("openguitest-once-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        begin_once(&home, std::time::Duration::from_secs(5));
+        let windows = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("System32");
+        std::fs::copy(windows.join("whoami.exe"), home.join(PROGRAM)).unwrap();
+        std::fs::write(home.join("runner.exe"), "not a program").unwrap();
+        begin_once(&home, std::time::Duration::from_secs(20));
+        std::fs::rename(home.join(PROGRAM), home.join("moved.exe")).unwrap();
+        std::fs::remove_dir_all(&home).unwrap();
     }
 
     /// The last one of develop, in a folder of its own.

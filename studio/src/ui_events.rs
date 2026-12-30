@@ -155,7 +155,7 @@ impl Studio {
                         let (symbol, shade, text, to) = match project.target_of(&h.moniker) {
                             Some(suite::Target::Keyword(k)) => (icon::TEST, look().accent, k.name.clone(), project.keywords.iter().position(|x| x.key == k.key).map(Do::See)),
                             Some(suite::Target::Routine(s, r)) => (icon::CODE, look().violet, format!("{}.{r}", s.name), Some(Do::Open(s.name.clone(), r.into()))),
-                            Some(suite::Target::Tags(_)) | None => (icon::WARNING, look().warn, h.name.clone(), None),
+                            Some(suite::Target::Tags(_) | suite::Target::Scenarios(..)) | None => (icon::WARNING, look().warn, h.name.clone(), None),
                         };
                         ui.label(theme::symbol(if there { symbol } else { icon::WARNING }, 13.0, if there { shade } else { look().warn }));
                         if there {
@@ -199,7 +199,13 @@ impl Studio {
         let done = match what {
             Do::By(by) => self.session.answer(p, &event, Some(&by)),
             Do::Nothing => self.session.answer(p, &event, None),
-            Do::Remove => self.session.remove_event(p, &event).map(|_| self.message = Some((true, tf!("{} removed from Events. What answered it is still in the project", event)))),
+            Do::Remove => {
+                let at = self.projects()[p].extras.get(e).and_then(|x| x.entries.iter().position(|n| n.name.eq_ignore_ascii_case(&event)));
+                if let Some(i) = at {
+                    self.ask_to_remove(Node::Stored(p, e, i));
+                }
+                Ok(())
+            }
             Do::New(script) => {
                 let unit = self.projects()[p].scripts[script].name.clone();
                 // Straight to it: it has nothing inside yet.

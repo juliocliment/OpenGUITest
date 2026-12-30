@@ -299,6 +299,32 @@ def _failed(e):
     return out
 
 
+# The functions that answer the steps of the scenarios: `@given("the form is open")`, `@beforescenario`.
+_answers = []
+
+
+def _step(kind):
+    def one(text):
+        def keep(f):
+            _answers.append((kind, text, f))
+            return f
+        return keep
+    return one
+
+
+def _hook(kind):
+    def keep(f):
+        _answers.append((kind, "", f))
+        return f
+    return keep
+
+
+for _n in ("given", "when", "then", "step"):
+    setattr(builtins, _n, _step(_n))
+for _n in ("beforefeature", "afterfeature", "beforescenario", "afterscenario"):
+    setattr(builtins, _n, _hook(_n))
+
+
 def _run(m):
     what = m["do"]
     if what == "begin":
@@ -312,6 +338,15 @@ def _run(m):
             _marks(True)
     elif what == "call":
         v = getattr(importlib.import_module(m["unit"]), m["name"])(*[_read(a) for a in m["args"]])
+        return asyncio.run(v) if inspect.iscoroutine(v) else v
+    elif what == "answers":
+        importlib.import_module(m["unit"])
+        return [[kind, text] for kind, text, _ in _answers]
+    elif what == "answer":
+        # A process that has been cut begins again without them: in the same order, they have the same places.
+        for unit in m["units"]:
+            importlib.import_module(unit)
+        v = _answers[m["number"]][2](*[_read(a) for a in m["args"]])
         return asyncio.run(v) if inspect.iscoroutine(v) else v
     elif what == "variable":
         unit = importlib.import_module(m["unit"])

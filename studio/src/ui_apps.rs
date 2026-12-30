@@ -216,6 +216,9 @@ impl Studio {
         let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(list)) else { return };
         self.app_row = self.projects()[p].extras[e].entries.len().saturating_sub(1);
         self.choose(Chosen::Extra(p, e));
+        if self.projects()[p].extras[e].entries.is_empty() {
+            return;
+        }
         self.stand_out(list, vec![vec![self.app_row]]);
     }
 
@@ -393,45 +396,9 @@ impl Studio {
         });
     }
 
-    /// Before taking a program out: who will be left without it.
-    pub(super) fn remove_app_window(&mut self, ctx: &egui::Context) {
-        let Some((p, file, name)) = self.app_removing.clone() else { return };
-        let Some(i) = self.session.programs(&file).and_then(|l| l.iter().position(|e| e.name == name)) else {
-            self.app_removing = None;
-            return;
-        };
-        let uses = self.app_uses.as_ref().filter(|u| u.file == file).map(|u| u.of(&name).iter().map(|u| u.name.clone()).collect::<Vec<_>>()).unwrap_or_default();
-        let project = self.session.suite.as_ref().and_then(|s| s.projects.get(p)).map(|p| p.name.clone()).unwrap_or_default();
-        let title = tf!("Remove {name}"; name = name);
-        let about = tf!("It is removed from TestedApps in {project}. Its file is not touched, and Ctrl+Z brings it back."; project = project);
-        let mut yes = None;
-        let (_, leave) = dialog_ui::dialog(ctx, "remove program", 520.0, dialog_ui::Head { icon: icon::DELETE, shade: look().bad, title: &title, about: &about }, |ui| {
-            if !uses.is_empty() {
-                // With many, the first ones are enough.
-                const SEEN: usize = 6;
-                let more = if uses.len() > SEEN { tf!(" and {} more", uses.len() - SEEN) } else { String::new() };
-                let list = uses.iter().take(SEEN).cloned().collect::<Vec<_>>().join(", ");
-                ui.add(egui::Label::new(RichText::new(tf!("It is used in {} without it: {list}{more}", plan_ui::count(uses.len(), t!("place, which will fail"), t!("places, which will fail")); list = list, more = more)).color(look().warn)).wrap());
-            }
-            dialog_ui::foot(ui, |_| {}, |ui| {
-                if ui.add(dialog_ui::danger(t!("Remove"))).clicked() {
-                    yes = Some(true);
-                }
-                if ui.add(dialog_ui::other(t!("Cancel"))).clicked() {
-                    yes = Some(false);
-                }
-            });
-        });
-        if yes.is_none() && !leave {
-            return;
-        }
-        self.app_removing = None;
-        if yes == Some(true) {
-            self.message = Some(match self.session.remove_program(&file, i) {
-                Ok(()) => (true, tf!("{name} removed from TestedApps. It has to be saved"; name = name)),
-                Err(e) => (false, e),
-            });
-        }
+    /// The place of a part of a project, by its file.
+    pub(super) fn extra_at(&self, p: usize, file: &Path) -> Option<usize> {
+        self.projects().get(p)?.extras.iter().position(|x| file_id(&x.path) == file_id(file))
     }
 
     fn app_done(&mut self, p: usize, file: &Path, programs: &[(String, String, PathBuf)], what: Do) {
@@ -448,7 +415,9 @@ impl Studio {
             // It goes below the one that is copied.
             Do::Copy(i) => self.session.copy_program(file, i).map(|_| self.app_row = i + 1),
             Do::Remove(i) => {
-                self.app_removing = programs.get(i).map(|x| (p, file.to_path_buf(), x.0.clone()));
+                if let Some(e) = self.extra_at(p, file) {
+                    self.ask_to_remove(Node::Stored(p, e, i));
+                }
                 Ok(())
             }
             Do::Shorten(i, short) => self.session.set(&Place::AppPath(file.into(), i), &short),

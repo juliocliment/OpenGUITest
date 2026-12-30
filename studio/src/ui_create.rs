@@ -4,6 +4,7 @@
 use super::*;
 use eframe::egui::vec2;
 use lists_ui::{Asking, Change};
+use openguitest_studio::session::near::{Item, Near, Search};
 use openguitest_studio::suite::ExtraKind;
 
 /// What can be created, as TestComplete calls it.
@@ -20,6 +21,8 @@ pub(super) enum New {
     Xml,
     Db,
     Map,
+    Events,
+    Scenarios,
 }
 
 impl New {
@@ -37,8 +40,40 @@ impl New {
             New::Xml => (icon::CODE, look().accent, "XML", t!("An XML document to compare others with, node by node"), ""),
             New::Db => (icon::TABLE, look().good, "DB Table", t!("The rows of a database, to compare them with what it has later"), "DBTable"),
             New::Map => (icon::CONTROL, look().accent, "Name Mapping", t!("The name mapping: how the controls that the tests use are recognised"), "NameMapping"),
+            New::Events => (icon::ACT, look().accent, "Events", t!("A test or a routine that is called when something happens while it runs: a test begins, an error is written…"), ""),
+            New::Scenarios => (icon::LIST, look().good, "Scenarios", t!("Tests in Gherkin, in the words of whoever uses the program: Given, When, Then. The functions of the scripts do each step"), ""),
         }
     }
+
+    /// The list of the project in which it goes, that is made with the first one or empty.
+    pub fn list(self) -> Option<(&'static str, ExtraKind)> {
+        Some(match self {
+            New::App => ("TestedApps", ExtraKind::Apps),
+            New::Region => ("Stores > Regions", ExtraKind::Regions),
+            New::File => ("Stores > Files", ExtraKind::Files),
+            New::Xml => ("Stores > XML", ExtraKind::Xml),
+            New::Db => ("Stores > DBTables", ExtraKind::Db),
+            New::Events => ("Events", ExtraKind::Events),
+            New::Scenarios => ("Scenarios", ExtraKind::Scenarios),
+            _ => return None,
+        })
+    }
+
+    /// Those whose list is made here, and what goes in it is always a file that is already there.
+    fn is_file(self) -> bool {
+        matches!(self, New::App | New::Region | New::File | New::Xml)
+    }
+
+    /// Those that are only made here, without anything to choose of what already exists.
+    fn only_new(self) -> bool {
+        matches!(self, New::Db | New::Events | New::Scenarios)
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The tests wait for what is looked for, but for those of what is seen meanwhile.
+    pub(super) static SLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The two sides of the window.
@@ -59,7 +94,9 @@ pub(super) struct Adding {
     /// Why nothing new of this kind can be made here.
     refused: Option<String>,
     /// What there is around of each kind, looked for when it is seen.
-    found: HashMap<New, Vec<(String, PathBuf)>>,
+    found: HashMap<New, Search>,
+    /// It has been opened on what already exists, that may be nothing: then it is something new.
+    unsure: bool,
     search: String,
     at: usize,
     fresh: bool,
@@ -96,6 +133,13 @@ impl Studio {
         let Some(project) = self.projects().get(p) else { return vec![] };
         let mut out = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db];
         // Only what it does not have: there is one for the whole project.
+        if !self.has_list(p, ExtraKind::Events) {
+            out.push(New::Events);
+        }
+        // TestComplete does not have them in DelphiScript.
+        if project.language.is_some() && !self.has_list(p, ExtraKind::Scenarios) {
+            out.push(New::Scenarios);
+        }
         if project.maps.is_empty() {
             out.push(New::Map);
         }
@@ -128,15 +172,22 @@ impl Studio {
     pub(super) fn add(&mut self, node: Node, kinds: Vec<New>, kind: New, side: Option<Side>) {
         self.message = None;
         let plan = matches!(node, Node::Project(_) | Node::Item(..));
-        let mut a = Adding { node, kinds, now: kind, side: Side::New, given: String::new(), refused: None, found: HashMap::new(), search: String::new(), at: 0, fresh: true, marked: vec![], pointed: None, plan, error: None };
+        let mut a = Adding { node, kinds, now: kind, side: Side::New, given: String::new(), refused: None, found: HashMap::new(), search: String::new(), at: 0, fresh: true, marked: vec![], pointed: None, plan, error: None, unsure: false };
         self.asking = self.begin(&mut a, None);
         a.side = side.unwrap_or(match kind {
             // The projects are usually there already.
-            New::Project if !self.around(&mut a).is_empty() => Side::Old,
-            k if exists(k) => Side::Old,
+            New::Project => Side::Old,
+            // The list is made first; with it, what the others have is at hand.
+            k if self.only_old(&a.node, k) => Side::Old,
             _ => Side::New,
         });
+        a.unsure = side.is_none() && kind == New::Project;
         self.creating = Some(a);
+    }
+
+    /// The list is already there, and there is only one in each project: only what goes in it can be added.
+    fn only_old(&self, node: &Node, kind: New) -> bool {
+        kind.is_file() && lists_ui::project_of(node).is_some_and(|p| kind.list().is_some_and(|l| self.has_list(p, l.1)))
     }
 
     /// The window with something that is made from another one.
@@ -148,35 +199,66 @@ impl Studio {
         self.asking = Some(asking);
     }
 
-    /// What is asked for to make one of the chosen kind, with a name that has been typed or one that is free. A program is not made here.
+    /// What is asked for to make one of the chosen kind, with a name that has been typed or one that is free.
     fn begin(&self, a: &mut Adding, typed: Option<String>) -> Option<Asking> {
         a.given = self.free_new_name(a.now, lists_ui::project_of(&a.node));
         a.refused = None;
-        if exists(a.now) {
-            return None;
-        }
-        self.lists_asking(&a.node, a.now, typed.unwrap_or_else(|| a.given.clone())).map_err(|e| a.refused = Some(e)).ok()
+        self.lists_asking(&a.node, a.now, typed.filter(|_| a.now.list().is_none_or(|_| a.now == New::Db)).unwrap_or_else(|| a.given.clone())).map_err(|e| a.refused = Some(e)).ok()
     }
 
-    /// What there is around of the chosen kind and is not here yet.
-    fn around<'a>(&self, a: &'a mut Adding) -> &'a [(String, PathBuf)] {
+    /// Looks apart for what there is around of the chosen kind and is not here yet, and takes what has come.
+    fn look_around(&self, ctx: &egui::Context, a: &mut Adding, asking: &mut Option<Asking>) {
+        // The folders of the other maps are offered for a new one.
+        if a.side == Side::New && a.now != New::Map {
+            return;
+        }
+        let what = match a.now {
+            New::Suite => Near::Suites,
+            New::Project => Near::Projects,
+            New::App => Near::Programs,
+            New::Region => Near::Pictures,
+            New::Map => Near::Maps,
+            kind => match list_of(kind) {
+                Some(k) => Near::Parts(k),
+                None => return,
+            },
+        };
         let p = lists_ui::project_of(&a.node);
-        a.found.entry(a.now).or_insert_with(|| match (a.now, p) {
-            (New::Suite, _) => {
-                let mut all = self.recent.suites.clone();
-                all.extend(self.session.suite.iter().flat_map(|s| suite::siblings(&s.path)).chain(self.offered.iter().cloned()));
+        let search = a.found.entry(a.now).or_insert_with(|| {
+            let mut known: Vec<Item> = vec![];
+            if a.now == New::Suite {
                 // The one that is open is already here.
-                let mut seen: HashSet<PathBuf> = self.session.suite.iter().map(|s| file_id(&s.path)).collect();
-                all.retain(|f| seen.insert(file_id(f)));
-                all.into_iter().map(|f| (name_of(&f), f)).collect()
+                let own = self.session.suite.as_ref().map(|s| file_id(&s.path));
+                known.extend(self.recent.suites.iter().chain(&self.offered).filter(|f| own != Some(file_id(f))).map(|f| (name_of(f), f.clone())));
             }
-            (New::Project, _) => self.session.projects_near().into_iter().map(|f| (name_of(&f), f)).collect(),
-            (New::App, Some(p)) => self.session.programs_near(p),
-            (New::Region, Some(p)) => self.session.pictures_near(p),
-            (New::Map, Some(_)) => self.session.maps_near(),
-            (kind, Some(p)) => list_of(kind).map(|k| self.session.parts_near(p, &[k]).into_iter().map(|x| (x.1, x.2)).collect()).unwrap_or_default(),
-            _ => vec![],
-        })
+            let ctx = ctx.clone();
+            self.session.near(p, what, known, move || ctx.request_repaint())
+        });
+        #[cfg(test)]
+        if !SLOW.get() {
+            search.wait();
+        }
+        let news = search.take();
+        if let (Some(Asking::Map { project, folder, folders, .. }), true) = (asking, news || search.is_over()) {
+            // The one that is chosen stays where it is.
+            let chosen = folders.get(*folder).cloned();
+            for f in self.session.folders_of_maps(*project, search.all()) {
+                if !folders.iter().any(|x| file_id(x) == file_id(&f)) {
+                    folders.push(f);
+                }
+            }
+            *folder = chosen.and_then(|c| folders.iter().position(|f| *f == c)).unwrap_or(0);
+        }
+        if news && a.at > 0 {
+            // What comes later may go before.
+            a.at = a.pointed.as_ref().and_then(|p| search.all().iter().position(|x| x.1 == *p)).filter(|_| a.search.is_empty()).unwrap_or(a.at);
+        }
+        if a.unsure && search.is_over() {
+            a.unsure = false;
+            if search.all().is_empty() {
+                (a.side, a.fresh) = (Side::New, true);
+            }
+        }
     }
 
     /// `Test1`, or the first one that is free.
@@ -185,7 +267,7 @@ impl Studio {
         let project = p.and_then(|p| self.projects().get(p));
         let of = |list: fn(&Project) -> Vec<&str>| project.map(list).unwrap_or_default();
         let taken: Vec<&str> = match kind {
-            New::Suite | New::App | New::Region | New::File | New::Xml => vec![],
+            New::Suite | New::App | New::Region | New::File | New::Xml | New::Events | New::Scenarios => vec![],
             New::Map => return base.into(),
             New::Db => of(|p| p.extras.iter().filter(|x| x.kind == ExtraKind::Db).flat_map(|x| &x.entries).map(|e| e.name.as_str()).collect()),
             New::Project => self.projects().iter().map(|p| p.name.as_str()).collect(),
@@ -197,6 +279,7 @@ impl Studio {
     }
 
     pub(super) fn adding_window(&mut self, ctx: &egui::Context, mut a: Adding, mut asking: Option<Asking>) {
+        self.look_around(ctx, &mut a, &mut asking);
         let suite = a.now == New::Suite;
         let title = match lists_ui::project_of(&a.node).and_then(|p| self.projects().get(p)) {
             _ if suite => t!("Open or create a suite").to_string(),
@@ -222,8 +305,7 @@ impl Studio {
                     ui.set_width(width);
                     ui.set_min_height(high);
                     ui.spacing_mut().item_spacing.x = 8.0;
-                    // A program and a picture are always one that exists.
-                    if !exists(a.now) && a.now != New::Db {
+                    if !a.now.only_new() && !self.only_old(&a.node, a.now) {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 18.0;
                             for (s, name) in [(Side::New, if suite { t!("New¦fem") } else { t!("New") }), (Side::Old, t!("Existing"))] {
@@ -265,6 +347,7 @@ impl Studio {
         });
         if let Some(s) = side {
             (a.side, a.fresh, a.error) = (s, true, None);
+            a.unsure = false;
             if let Some(asking) = &mut asking {
                 asking.refresh();
             }
@@ -272,8 +355,10 @@ impl Studio {
         if let Some(k) = kind {
             let typed = asking.as_ref().map(|q| q.name().to_string()).filter(|n| *n != a.given && !n.is_empty() && !asking.as_ref().is_some_and(Asking::is_copy));
             a.now = k;
-            if exists(k) {
+            if self.only_old(&a.node, k) {
                 a.side = Side::Old;
+            } else if k.only_new() {
+                a.side = Side::New;
             }
             (a.search, a.at, a.fresh, a.error) = (String::new(), 0, true, None);
             asking = self.begin(&mut a, typed);
@@ -328,6 +413,8 @@ impl Studio {
             (New::Project, _) if a.now == New::Suite => t!("A project is added to the open suite, with its \"+\" in the tree").into(),
             (New::Project, _) => t!("A project does not go inside another one: it is added with the \"+\" of the suite").into(),
             (New::Map, Some(p)) if !p.maps.is_empty() => tf!("There can only be one name mapping in each project, and {} already has its own", p.name),
+            (New::Events | New::Scenarios, Some(p)) if kind.list().is_some_and(|l| p.extras.iter().any(|x| x.kind == l.1)) => tf!("There can only be one {} in each project, and {} already has its own", kind.about().2, p.name),
+            (New::Scenarios, Some(p)) if p.language.is_none() => t!("TestComplete does not have scenarios in the projects of DelphiScript").into(),
             (_, Some(p)) => tf!("Only {} can be added here. To add {what}, use the \"+\" of {}", singular(a.now), p.name; what = what),
             _ if self.session.suite.is_none() => tf!("A suite with a project has to be opened or created first: {what} goes inside it"; what = what),
             _ if self.projects().is_empty() => tf!("A project has to be added first: {what} goes inside it"; what = what),
@@ -359,7 +446,7 @@ impl Studio {
         let typed = PathBuf::from(a.search.trim().trim_matches('"'));
         let whole = typed.is_absolute() && typed.is_file() && (a.now == New::File || extensions(a.now).iter().any(|e| suite::has_extension(&typed, e)));
         let suite = a.now == New::Suite;
-        let all = self.around(a).to_vec();
+        let (all, over) = a.found.get(&a.now).map_or((vec![], true), |s| (s.all().to_vec(), s.is_over()));
         let found: Vec<(String, PathBuf)> = if whole { vec![(name_of(&typed), typed)] } else {
             all.iter().filter(|(name, f)| {
                 let t = folded(&format!("{name} {}", way(f)));
@@ -373,7 +460,7 @@ impl Studio {
             New::Project => tf!("in {} that the suite does not have", home.display()),
             _ => tf!("that other projects of {} have and this one does not", home.display()),
         };
-        ui.add(egui::Label::new(RichText::new(if found.is_empty() && all.is_empty() { t!("There is none nearby. Choose it from disk").into() } else { tf!("{} of {}, {what}", found.len(), all.len().max(found.len()); what = what) }).small().color(look().dim)).truncate());
+        ui.add(egui::Label::new(RichText::new(if !over && all.is_empty() { t!("Looking for what there is around…").into() } else if !over { tf!("{} so far. Looking for more…", found.len()) } else if found.is_empty() && all.is_empty() { t!("There is none nearby. Choose it from disk").into() } else { tf!("{} of {}, {what}", found.len(), all.len().max(found.len()); what = what) }).small().color(look().dim)).truncate());
         let test = a.now == New::Test;
         // Room for what goes below.
         let below = if test { 34.0 } else { 0.0 } + if a.error.is_some() { 24.0 } else { 0.0 };
@@ -432,7 +519,7 @@ impl Studio {
         let near = |f: Option<&Path>| f.and_then(Path::parent).map(Path::to_path_buf);
         let folder = match (a.now, p) {
             (New::Suite, _) => return files::choose_suite(near(self.session.suite.as_ref().map(|s| s.path.as_path()).or(self.recent.suites.first().map(PathBuf::as_path))).as_deref()).into_iter().collect(),
-            (New::App, _) => return files::choose_program(near(a.found.get(&New::App).and_then(|l| l.first()).map(|x| x.1.as_path())).as_deref()).into_iter().collect(),
+            (New::App, _) => return files::choose_program(near(a.found.get(&New::App).and_then(|l| l.all().first()).map(|x| x.1.as_path())).as_deref()).into_iter().collect(),
             (New::File, _) => return files::choose_any(t!("Add a file"), self.session.home().as_deref()).into_iter().collect(),
             (New::Xml, _) => return files::choose_existing(t!("Add an XML document"), &[("XML", "xml")], self.session.home().as_deref()).into_iter().take(1).collect(),
             (New::Region, _) => return files::choose_picture(t!("Add a picture"), self.session.home().as_deref()).into_iter().collect(),
@@ -549,7 +636,7 @@ impl Studio {
     }
 
     /// Any file, or an XML document, to compare others with it.
-    fn add_file(&mut self, p: usize, file: &Path, xml: bool) -> Result<(), String> {
+    pub(super) fn add_file(&mut self, p: usize, file: &Path, xml: bool) -> Result<(), String> {
         self.message = None;
         let (list, name) = self.rearrange(|s| if xml { s.session.add_xml(p, file) } else { s.session.add_file(p, file) })?;
         if let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(&list)) {
@@ -573,10 +660,13 @@ impl Studio {
 /// is another.
 fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Option<New> {
     let mut out = None;
-    for kind in [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Map] {
+    let all = [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Map, New::Events, New::Scenarios];
+    // All of them are seen, also in a low window.
+    let high = (ui.available_height() / all.len() as f32 - ui.spacing().item_spacing.y).floor().clamp(18.0, 33.0);
+    for kind in all {
         let (symbol, shade, name, about, _) = kind.about();
         let (on, now) = (a.kinds.contains(&kind), kind == a.now);
-        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), if on { egui::Sense::click() } else { egui::Sense::hover() });
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), high), if on { egui::Sense::click() } else { egui::Sense::hover() });
         if now || on && r.hovered() {
             ui.painter().rect_filled(rect, 5.0, if now { look().selected } else { look().hover });
         }
@@ -594,11 +684,6 @@ fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Opt
     out
 }
 
-/// Whether it is always a file that is already there: it is not made here.
-fn exists(kind: New) -> bool {
-    matches!(kind, New::App | New::Region | New::File | New::Xml)
-}
-
 /// Extensions of the files of each kind.
 fn extensions(kind: New) -> &'static [&'static str] {
     match kind {
@@ -613,7 +698,7 @@ fn extensions(kind: New) -> &'static [&'static str] {
         New::File => &[],
         New::Xml => &["xml"],
         New::Map => &["tcNM"],
-        New::Db => &[],
+        New::Db | New::Events | New::Scenarios => &[],
     }
 }
 
@@ -639,5 +724,7 @@ fn singular(kind: New) -> &'static str {
         New::Xml => t!("an XML document"),
         New::Map => t!("a name mapping"),
         New::Db => t!("the rows of a database"),
+        New::Events => t!("the events"),
+        New::Scenarios => t!("the scenarios"),
     }
 }

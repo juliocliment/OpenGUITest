@@ -10,6 +10,8 @@ pub(super) struct StoredFiles {
     uses: Option<(PathBuf, u64, Vec<Vec<Use>>)>,
     /// The one that is chosen in the tree has to be seen.
     follow: bool,
+    /// The line of a file that has to be seen.
+    pub(super) go: Option<(PathBuf, usize)>,
     /// The one whose content is seen.
     pub(super) seen: Option<document_ui::Seen>,
     /// The texts of the PDF that are open, of the same moment.
@@ -190,11 +192,8 @@ impl Studio {
                 None => Ok(()),
             }
         } else if let Some(i) = remove {
-            // One that is used stays: without it, those steps would fail.
-            match uses.get(i).and_then(|u| u.first()) {
-                Some(u) => Err(tf!("{} is used in {}: change it there first", all[i].0, u.name)),
-                None => self.session.remove_region(&list, i).map(|_| self.message = Some((true, tf!("{} removed from the list. Its file is still in its folder", all[i].0)))),
-            }
+            self.ask_to_remove(Node::Stored(p, e, i));
+            Ok(())
         } else {
             go.iter().for_each(|u| self.go_to_use(u));
             Ok(())

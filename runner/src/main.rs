@@ -67,6 +67,7 @@ mod tclog;
 #[cfg(test)]
 mod tests;
 mod said;
+mod scenarios;
 mod turn;
 mod uia;
 mod value;
@@ -110,8 +111,8 @@ What runs:
   --exact <name>        Only that test, or those of that group, by its whole name (\"Group / Test\")
   --skip <text>         Without the tests whose name contains it (it can be repeated)
   --whole <text>        The projects whose name contains it run whole even with --test (it can be repeated)
-  --item <path>         Instead of the plan of the project, that test or that routine, by its path: \"KeywordTests|Name\" or
-                        \"Script|Unit|Routine\". With their parameters at their defaults (it can be repeated)
+  --item <path>         Instead of the plan of the project, that test, that routine or those scenarios: \"KeywordTests|Name\",
+                        \"Script|Unit|Routine\", \"Scenarios|Feature\" or \"Scenarios|Feature|Name\". With their parameters at their defaults (it can be repeated)
   --tags <expression>   Instead of the plan of the project, the tests and the routines with those tags:
                         \"@fast and not (@web or @slow)\"
   --variable <n=value>  Value of a variable of the projects during the run: user=john. If they do not have it, they do during
@@ -504,9 +505,12 @@ fn chosen(o: &Options) -> Result<Vec<SuiteItem>, String> {
 fn load(o: &Options, path: &Path) -> Result<Project, String> {
     let mut p = Project::load(path)?;
     if !o.items.is_empty() || o.tags.is_some() {
+        // All the scenarios of a file: they are chosen one by one.
+        let whole = |l: &project::Loose| l.path.starts_with("Scenarios|") && l.path.matches('|').count() == 1;
         let named = o.items.iter().filter_map(|n| p.loose.iter().find(|l| l.path.eq_ignore_ascii_case(n)));
-        let tagged = p.loose.iter().filter(|l| o.tags.as_ref().is_some_and(|t| t.fits(&l.tags)) && !o.items.iter().any(|n| l.path.eq_ignore_ascii_case(n)));
+        let tagged = p.loose.iter().filter(|l| l.needs.is_none() && !whole(l) && o.tags.as_ref().is_some_and(|t| t.fits(&l.tags)) && !o.items.iter().any(|n| l.path.eq_ignore_ascii_case(n)));
         p.items = named.chain(tagged).map(|l| l.item.clone()).collect();
+        p.chosen = o.tags.clone().filter(|_| o.items.is_empty());
     }
     Ok(p)
 }
@@ -518,7 +522,7 @@ fn look_over(o: &Options) -> Result<(), String> {
     for n in &o.items {
         let having: Vec<_> = projects.iter().filter_map(|p| Some((p, p.loose.iter().find(|l| l.path.eq_ignore_ascii_case(n))?))).collect();
         match &having[..] {
-            [] => return Err(format!("there is no {n}: it has to be KeywordTests|Name or Script|Unit|Routine, of an enabled project")),
+            [] => return Err(format!("there is no {n}: it has to be KeywordTests|Name, Script|Unit|Routine, Scenarios|Feature or Scenarios|Feature|Scenario, of an enabled project")),
             [(_, l)] => if let Some(needed) = &l.needs {
                 return Err(format!("{n} cannot be run alone: it needs the parameter {needed}"));
             },
@@ -527,10 +531,10 @@ fn look_over(o: &Options) -> Result<(), String> {
     }
     if let Some(t) = &o.tags {
         let found: Vec<_> = projects.iter().flat_map(|p| &p.loose).filter(|l| t.fits(&l.tags)).collect();
-        if let Some(l) = found.iter().find(|l| l.needs.is_some()) {
+        if let Some(l) = found.iter().find(|l| l.needs.is_some() && !l.tags.is_empty()) {
             return Err(format!("{} cannot be run by its tags: it needs the parameter {}", l.path, l.needs.as_deref().unwrap_or("")));
         }
-        if found.is_empty() {
+        if found.iter().all(|l| l.needs.is_some()) {
             return Err("no test and no routine have those tags".into());
         }
     }
@@ -842,16 +846,17 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             let on_error = settings.on_error.or(playback.map(|p| item.on_error.unwrap_or(p.on_error))).unwrap_or_default();
             // In TestComplete, what stops the project stops the test too.
             rt.log.stops.set(matches!(on_error, settings::OnError::Test | settings::OnError::Suite) || on_error == settings::OnError::Project && settings.on_error.is_none() && follow);
+            rt.only_test.set(on_error == settings::OnError::Test);
             for time in 1..=item.count.max(1) {
                 *rt.now.borrow_mut() = plan::place(&rt.project.items, item).map(|path| plan::Now { path, time: time.into() });
                 println!("\n── {name} · {test}");
                 // Saved test by test: a run that is cut keeps what it did.
                 let _ = rt.log.save(results, &suite);
-                rt.log.start_from(&name, &test, rt.project.source(&item.moniker));
+                rt.log.start_from(&name, &test, rt.project.source_of(item));
                 rt.log.until.set(minutes(longest));
                 rt.log.item.set(minutes(item.timeout).filter(|_| follow));
                 status::test(&format!("{suite} · {name}"), &item.name);
-                match rt.begin_test(&item.name, item.case).and_then(|_| execute(&rt, item, keyword::Part { from: &o.from, to: &o.to })) {
+                match rt.begin_test(&item.name, item.case && !matches!(rt.project.target(&item.moniker), Some(Target::Scenarios(..) | Target::Tags(_)))).and_then(|_| execute(&rt, item, keyword::Part { from: &o.from, to: &o.to })) {
                     Ok(_) | Err(Flow::Exit | Flow::Break | Flow::Continue | Flow::Jump(_)) => {}
                     Err(Flow::Error(m)) => rt.log.add(Level::Error, m, ""),
                     Err(Flow::Stop { all }) => over |= all,
@@ -945,10 +950,12 @@ fn execute(rt: &Runtime, item: &project::TestItem, part: keyword::Part) -> Res<V
             let r = rt.find_routine(Some(&unit), &name).ok_or_else(|| Flow::Error(format!("{unit}.{name} does not exist")))?;
             rt.call(&r, item.params.iter().map(|(_, a)| keyword::from_plan(rt, a)).collect())
         }
+        Some(Target::Scenarios(..)) if !(part.from.is_empty() && part.to.is_empty()) => fail("they are scenarios: they can only be run whole"),
+        Some(Target::Scenarios(feature, one)) => scenarios::run(rt, &feature, one.as_deref()).map(|()| Value::Empty),
         Some(Target::Tags(_)) if !(part.from.is_empty() && part.to.is_empty()) => fail("it runs several tests: only one of them can be begun in a step"),
         Some(Target::Tags(tag)) => {
             let given = item.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(openguitest_formats::tags::EXPRESSION)).map(|(_, a)| keyword::from_plan(rt, a).text());
-            keyword::tagged(rt, &if tag.is_empty() { given.unwrap_or_default() } else { tag }).map(|()| Value::Empty)
+            keyword::tagged_entry(rt, &if tag.is_empty() { given.unwrap_or_default() } else { tag }).map(|()| Value::Empty)
         }
         None => fail(format!("what '{}' runs was not found", item.name)),
     }

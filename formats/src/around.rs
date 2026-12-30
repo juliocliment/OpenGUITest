@@ -82,14 +82,24 @@ pub fn home(file: &Path) -> PathBuf {
     static KNOWN: Mutex<Option<HashMap<PathBuf, (Instant, PathBuf)>>> = Mutex::new(None);
     // It is asked for many times in a row, and what there is may change.
     const LASTS: Duration = Duration::from_secs(5);
+    fn keep(id: PathBuf, home: PathBuf) {
+        KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(id, (Instant::now(), home));
+    }
     let id = file_id(file);
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    let known = known.get_or_insert_default();
-    if let Some((_, home)) = known.get(&id).filter(|k| k.0.elapsed() < LASTS) {
-        return home.clone();
+    if let Some((since, home)) = known.get_or_insert_default().get_mut(&id) {
+        let home = home.clone();
+        if since.elapsed() >= LASTS {
+            // It is looked for again apart: who asks may be drawing a window, and it can take long.
+            *since = Instant::now();
+            let file = file.to_path_buf();
+            std::thread::spawn(move || keep(id, find_home(&file)));
+        }
+        return home;
     }
+    drop(known);
     let home = find_home(file);
-    known.insert(id, (Instant::now(), home.clone()));
+    keep(id, home.clone());
     home
 }
 

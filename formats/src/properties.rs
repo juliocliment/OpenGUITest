@@ -14,6 +14,8 @@ pub enum Group {
     Runtime,
     Unexpected,
     Overlapping,
+    /// Of the scenarios of Gherkin.
+    Scenarios,
 }
 
 /// One of them: how it is called in the file and in TestComplete, and its place in its window.
@@ -32,7 +34,10 @@ const fn known(id: &'static str, name: &'static str, group: Group, also: Option<
 
 pub const AUTO_WAIT: &str = "Playback_Runtime_AutoWaitTimeout";
 
-pub const KNOWN: [Known; 7] = [
+pub const EXAMPLES_ARE_TESTS: &str = "Gherkin_ExamplesAreTestCases";
+pub const STOP_OUTLINE: &str = "Gherkin_StopScenarioOutlineIfExampleFails";
+
+pub const KNOWN: [Known; 9] = [
     known(AUTO_WAIT, "Auto-wait timeout", Group::Runtime, None),
     known("Playback_Runtime_DelayBetweenEvents", "Delay between events", Group::Runtime, None),
     known("Playback_ErrHandling_OnError", "On error", Group::Errors, Some("Playback_StopOnError")),
@@ -40,6 +45,8 @@ pub const KNOWN: [Known; 7] = [
     known("Playback_UnexpectedWndHandling_IgnoreUnexpectedWindow", "Ignore unexpected window", Group::Unexpected, None),
     known("Playback_UnexpectedWndHandling_StopExecution", "Stop execution", Group::Unexpected, None),
     known("Playback_OverlappingWindow_IgnoreOverlappingWindow", "Ignore overlapping window", Group::Overlapping, None),
+    known(EXAMPLES_ARE_TESTS, "Treat each example in Scenario Outline as a separate test case", Group::Scenarios, None),
+    known(STOP_OUTLINE, "Stop the entire Scenario Outline if any example fails", Group::Scenarios, None),
 ];
 
 #[derive(Debug, Clone)]

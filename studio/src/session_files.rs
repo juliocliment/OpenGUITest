@@ -55,63 +55,27 @@ impl Session {
     /// The lists of all the projects next to the suite: a file may be of several.
     pub(super) fn belongings(&self) -> Vec<Belongings> {
         let Some(suite) = &self.suite else { return vec![] };
-        suite::projects_near(&suite.path).into_iter().map(|project| {
-            let lists = Project::load(&project, true).lists.into_iter().map(|(kind, list)| {
-                let files = match self.files.get(&file_id(&list)) {
-                    Some(open) if !open.doc.is_empty() => suite::list_of(&open.doc),
-                    _ => suite::listed(&list).unwrap_or_default(),
-                };
-                (kind, list, files)
-            }).collect();
-            let mut lists: Vec<_> = lists;
-            // The list of tables may have been made here, and not be saved yet.
-            if self.files.contains_key(&file_id(&project)) && !lists.iter().any(|l| l.0 == ListKind::Tables) {
-                lists.extend(self.tables_of(&project).map(|(list, files)| (ListKind::Tables, list, files)));
-            }
-            Belongings { project, lists }
-        }).collect()
+        suite::projects_near(&suite.path).iter().map(|project| self.belonging(project)).collect()
     }
 
-    /// Tests, scripts or tables that some project next to the suite has and this one does not, each one once: name and file.
-    pub fn parts_near(&self, p: usize, kinds: &[ListKind]) -> Vec<(ListKind, String, PathBuf)> {
-        let Ok(project) = self.project(p) else { return vec![] };
-        let mut seen: std::collections::HashSet<PathBuf> = kinds.iter().flat_map(|k| project.files(*k)).map(|l| file_id(&l.path)).collect();
-        let mut out = Vec::new();
-        for b in self.belongings() {
-            for (kind, _, files) in b.lists.into_iter().filter(|l| kinds.contains(&l.0)) {
-                out.extend(files.into_iter().filter(|f| seen.insert(file_id(&f.path)) && f.path.is_file()).map(|f| (kind, f.name, f.path)));
-            }
+    pub(super) fn belonging(&self, project: &Path) -> Belongings {
+        let mut lists: Vec<_> = suite::lists_of(project).into_iter().map(|(kind, list)| {
+            let files = match self.files.get(&file_id(&list)) {
+                Some(open) if !open.doc.is_empty() => suite::list_of(&open.doc),
+                _ => suite::listed(&list).unwrap_or_default(),
+            };
+            (kind, list, files)
+        }).collect();
+        // The list of tables may have been made here, and not be saved yet.
+        if self.files.contains_key(&file_id(project)) && !lists.iter().any(|l| l.0 == ListKind::Tables) {
+            lists.extend(self.tables_of(project).map(|(list, files)| (ListKind::Tables, list, files)));
         }
-        let place = |k: ListKind| kinds.iter().position(|x| *x == k);
-        out.sort_by_key(|(k, name, _)| (place(*k), name.to_lowercase()));
-        out
+        Belongings { project: project.into(), lists }
     }
 
     /// The folder that has the suite and what goes with it.
     pub fn home(&self) -> Option<PathBuf> {
         self.suite.as_ref().map(|s| crate::around::home(&s.path))
-    }
-
-    /// Programs that other projects next to the suite open and this one does not, that are in this computer.
-    pub fn programs_near(&self, p: usize) -> Vec<(String, PathBuf)> {
-        let of = |project: &Project| -> Vec<(String, PathBuf)> {
-            project.extras.iter().filter(|x| x.kind == suite::ExtraKind::Apps).flat_map(|x| x.entries.iter().map(move |e| (x, e))).map(|(x, e)| {
-                let field = |i: usize| e.fields.get(i).map_or("", |f| f.value.as_str());
-                (e.name.clone(), crate::apps::located(&x.path, project.path.parent(), field(crate::apps::FOLDER), field(crate::apps::PROGRAM), None))
-            }).collect()
-        };
-        let (Some(suite), Ok(own)) = (&self.suite, self.project(p)) else { return vec![] };
-        let mut seen: std::collections::HashSet<PathBuf> = of(own).iter().map(|x| file_id(&x.1)).collect();
-        let mut out: Vec<_> = suite::projects_near(&suite.path).iter().flat_map(|f| of(&Project::load(f, true))).filter(|x| seen.insert(file_id(&x.1)) && x.1.is_file()).collect();
-        out.sort_by_key(|x| x.0.to_lowercase());
-        out
-    }
-
-    /// The maps of names of the projects next to the suite.
-    pub fn maps_near(&self) -> Vec<(String, PathBuf)> {
-        let Some(suite) = &self.suite else { return vec![] };
-        let mut seen = std::collections::HashSet::new();
-        suite::projects_near(&suite.path).iter().flat_map(|f| Project::load(f, true).maps).filter(|m| seen.insert(file_id(m)) && m.is_file()).map(|m| (stem(&m), m)).collect()
     }
 
     /// Projects next to the suite that are not in it.
@@ -789,21 +753,6 @@ impl Session {
         let project = self.project(p)?;
         let part = project.files(kind).get(index).ok_or(t!("it is no longer there"))?.clone();
         let list = project.list(kind).ok_or(t!("it is no longer there"))?.clone();
-        if let Some((_, events)) = self.answered_by(project, &part.path, None) {
-            return Err(tf!("{} answers {} in Events", part.name, events.join(", ")));
-        }
-        let (tests, scripts) = (project.keywords.clone(), project.scripts.clone());
-        for t in tests {
-            self.open_test(&t.path)?;
-            if !rename::in_test(self.doc(&t.path)?, self.test(&t.path).ok_or(t!("a test cannot be read"))?, kind, &part.name, "_")?.is_empty() {
-                return Err(tf!("{} uses {}", t.name, part.name));
-            }
-        }
-        for s in scripts.iter().filter(|s| file_id(&s.path) != file_id(&part.path)) {
-            if self.script_text(&s.path).is_some_and(|t| rename::in_code(&t, kind, &part.name, "_").is_some()) {
-                return Err(tf!("the script {} uses {}", s.name, part.name));
-            }
-        }
         self.open_list(&list)?;
         let edits = lists::remove_file(self.doc(&list)?, &part.key)?;
         self.apply(vec![(list, edits)])

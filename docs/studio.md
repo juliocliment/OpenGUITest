@@ -47,13 +47,14 @@ The **Add** button, next to the search box, and the right button on the tree:
 - **Groups**, and repeating, renaming, enabling or removing items. They are sorted by dragging them or with **Up** and **Down**.
 - **Projects:** adding them to the suite, sorting, disabling or removing them.
 
-**Add** is always the same window: on the left, all the kinds of item, in grey those that cannot be added there, with the reason when the mouse is over them; on the right, the tabs **New** and **Existing**. It opens on what fits
+**Add** is always the same window: on the left, all the kinds of item, in grey those that cannot be added there, with the reason when the mouse is over them; on the right, the tabs **New** and **Existing**. **New** also makes the list where the item goes, when the project does not have it: `TestedApps`, `Regions`, `Files`, `XML`, `DBTables`, `Events` or `Scenarios`, empty and in the folder that is chosen, and opens it to fill it. It opens on what fits
 the place from which it is asked for:
 
-- With the **+** of a project or its right button, all the kinds: test, script, table, program, and name mapping if it has none. With **Add**, above the tree, the same, beginning with the kind of what is being seen.
+- With the **+** of a project or its right button, all the kinds: test, script, table, program, picture, file, XML document and rows of a database, and the name mapping, `Events` and `Scenarios` if it has none. With **Add**, above the tree, the same, beginning with the kind of what is being seen.
 - In `KeywordTests`, `Script`, `Tables` or `TestedApps`, with the right button, only what belongs to each one.
-- **Any part of a project is taken out of it** with its menu or with `Del`: the name mapping, `TestedApps`, `KeywordTests`, `Script`, `Events`, `Stores` or one of its lists. Studio says before what uses it. Its files stay on the disk or, with **Delete also its files**, go to the Recycle Bin when the suite is
-  saved: the list and what it names inside of its folder, and never the programs of `TestedApps`. Not if another project near the suite has any of them. `Ctrl+Z` brings the part back. A project without `KeywordTests` or `Script` gets it again with its first test or script.
+- **Taking something out asks always in the same window**: a test, a script, a table, a file, a picture, a program, an event, an entry of the plan, a whole part or a project. **Remove** looks for who uses it in its project, that is the only one that loses it. **Delete also the file** looks in the rest of the suite and in the suites and projects around too. If nobody uses it, it is done. If somebody does, the window says where and asks again.
+- **Any part of a project is taken out of it** with its menu or with `Del`: the name mapping, `TestedApps`, `KeywordTests`, `Script`, `Events`, `Stores` or one of its lists. Its files stay on the disk or, with **Delete also its files**, go to the Recycle Bin when the suite is
+  saved: the list and what it names inside of its folder, and never the programs of `TestedApps`. `Ctrl+Z` brings the part back. A project without `KeywordTests` or `Script` gets it again with its first test or script.
 - A new name mapping asks for its folder: that of the project, that of the suite, those where other projects have theirs, or any other.
 - In the suite, a project: in **Existing**, if there is one nearby that it does not have.
 - A program is always a file that already exists, so it has no **New**.
@@ -106,7 +107,7 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
   to the test the step that compares it. Everything is undone together.
 - **Updating a table:** **Update from the application**, on the right. The window of the control has to be open. It only changes the rows that the table already looks at (those with the same key, or the first
   ones) and respects the cells in which anything is valid. **Bring all the rows** also adds the others and removes those that the control no longer has.
-- **Creating:** with the right button on `Script` or `Tables`, or with **Add**. Also as a copy of another one. **Remove from the project** only works with those that nobody uses, and does not delete the file. **Language of the scripts** is chosen when creating a project, a suite, or the first script of an empty project: DelphiScript, JavaScript, Python, VBScript or JScript. After that all of them are of that one, because TestComplete only admits one in each project.
+- **Creating:** with the right button on `Script` or `Tables`, or with **Add**. Also as a copy of another one. **Remove from the project…** takes one out. **Language of the scripts** is chosen when creating a project, a suite, or the first script of an empty project: DelphiScript, JavaScript, Python, VBScript or JScript. After that all of them are of that one, because TestComplete only admits one in each project.
 
 ### Events
 
@@ -114,6 +115,16 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
 all those that there are, with their description, to mark one or several. An event can be in the table without an answer: then nothing is called. **Answer it with…** chooses a keyword test, a routine, or a
 new routine in one of the scripts, that is written with its parameters and shown. In a project without `Events`, **Answer its events…**, at the right of its plan, adds it. Another name for a test is changed here too. A test or a script that
 answers an event is not removed from the project, and a handler that no longer exists is an error of the project. What each event receives is in the [runner guide](runner.md#events).
+
+### Scenarios
+
+Tests written in Gherkin, with the words of whoever uses the program: `Given`, `When`, `Then`. The language of the project cannot be DelphiScript, as in TestComplete.
+
+- **Write scenarios…**, at the right of a project, gives it its `Scenarios`. There, **Create** makes a file, and **Add one that exists…** copies a `.feature`.
+- A file is seen with its text, that can be changed, and at its right its scenarios, that go to the plan with their `+`, and **the steps that no function of the scripts does**, or that several do. **Write their functions in …** adds one for each step, with `{arg}` where it has a value, that only says that it is not done yet.
+- **Run this scenario**, or **Run this file** when the cursor is out of all of them, runs it without the plan, and **Go to its function** opens the script where the step of the cursor is done. To go step by step, a breakpoint goes in that function: as in TestComplete, the lines of Gherkin do not have them.
+- In the settings of the project, whether each example counts as a test, and whether one that fails stops the others.
+- `Problems` says them too, with the files that are not understood and the entries of the plan whose scenario is no longer there.
 
 ### Running
 
@@ -206,7 +217,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 - **Longest time**, in minutes: at the right of an entry or a group of the plan and, with its suite, of a project. 0 is without it.
 - **An entry of the plan can choose its tests by their tags**, as `@fast` or `@fast and not @web`: **Tests with some tags…**, in the menu to add to a project. The window says which ones they are now. **Change its tags…**, in the menu of the entry, or a double click on it, gives it others.
 - **Browse…**, the folder next to a value, chooses the file of the steps that work with one: PDF, Excel, pictures, or any other.
-- **Taking a test out** (`Del`, or its menu) asks first, takes it also out of the execution plan and says which tests and events use it. **Delete also the file** sends it to the Recycle Bin when the suite is saved, unless another project has it.
+- **Taking a test out** (`Del`, or its menu) asks first and takes it also out of the execution plan. **Delete also the file** sends it to the Recycle Bin when the suite is saved.
 - **Find Object** has a value for each property that is looked for, and more can be added by their name. What is done with what is found is chosen in **Operation**, and so is what **Process Action** asks to a program.
 - **Headers and columns:** "Send Request" has as many headers as are added in its form, by their name, and "Excel - Add Row", as many columns.
 - **Tags** of a test: at the right of its name. They are typed with or without `@`, and choose what runs with `--tags`.

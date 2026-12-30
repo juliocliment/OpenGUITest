@@ -134,6 +134,64 @@ pub struct TestResult {
     pub begun: f64,
     pub seconds: f64,
     pub entries: Vec<Entry>,
+    /// What counts as a test in the summary of TestComplete, in the order in which they ended: the entry of the plan, those that a script begins with `aqTestCase`, and
+    /// the scenarios. Without a list, only the entry does.
+    pub cases: Option<Vec<Case>>,
+}
+
+/// A test inside of an entry of the plan.
+#[derive(Clone)]
+pub struct Case {
+    pub name: String,
+    /// Its entries of the log.
+    pub range: std::ops::Range<usize>,
+    pub begun: f64,
+    pub seconds: f64,
+}
+
+/// A test as the summary counts it.
+pub struct Counted<'a> {
+    pub project: &'a str,
+    pub name: String,
+    pub begun: f64,
+    pub seconds: f64,
+    /// As this program says them, and as TestComplete does.
+    pub errors: Vec<(String, String)>,
+    pub warnings: Vec<String>,
+}
+
+/// The tests of a run, as TestComplete counts them. One that has others inside does not have their errors: it says that they failed.
+pub fn counted(results: &[TestResult]) -> Vec<Counted<'_>> {
+    let mut out = Vec::new();
+    for r in results {
+        let whole = [Case { name: r.name.clone(), range: 0..r.entries.len(), begun: r.begun, seconds: r.seconds }];
+        let cases = r.cases.as_deref();
+        let all = cases.unwrap_or(&whole);
+        let failed = |c: &Case| r.entries[c.range.clone()].iter().any(|e| e.level == Level::Error);
+        for (i, c) in all.iter().enumerate() {
+            // Those that ended before it and began after it, but for those that are inside of another one.
+            let inside: Vec<&Case> = all[..i].iter().filter(|x| x.range.start >= c.range.start && x.range.end <= c.range.end && x.begun >= c.begun).collect();
+            let children: Vec<&Case> = inside.iter().copied().filter(|x| !inside.iter().any(|y| !std::ptr::eq(*x, *y) && y.range.start <= x.range.start && y.range.end >= x.range.end && !y.range.is_empty())).collect();
+            // The entry goes without its groups.
+            let mut one = Counted { project: &r.project, name: if cases.is_some() { c.name.clone() } else { r.name.rsplit(" / ").next().unwrap_or(&r.name).into() }, begun: c.begun, seconds: c.seconds, errors: vec![], warnings: vec![] };
+            for (at, e) in r.entries.iter().enumerate().take(c.range.end).skip(c.range.start) {
+                if let Some(child) = children.iter().find(|x| x.range.contains(&at)) {
+                    if at == child.range.start && failed(child) {
+                        let said = format!("The child test {} failed", child.name);
+                        one.errors.push((said.clone(), said));
+                    }
+                    continue;
+                }
+                match e.level {
+                    Level::Error => one.errors.push((e.text.clone(), e.said.clone().unwrap_or_else(|| e.text.clone()))),
+                    Level::Warning => one.warnings.push(e.text.clone()),
+                    _ => {}
+                }
+            }
+            out.push(one);
+        }
+    }
+    out
 }
 
 impl TestResult {
@@ -280,7 +338,19 @@ impl Log {
         self.steps.borrow_mut().clear();
         self.failed.take();
         self.stopping.set(false);
-        self.results.borrow_mut().push(TestResult { project: project.into(), name: name.into(), source, begun: crate::dates::now(), seconds: 0.0, entries: vec![] });
+        self.results.borrow_mut().push(TestResult { project: project.into(), name: name.into(), source, begun: crate::dates::now(), seconds: 0.0, entries: vec![], cases: None });
+    }
+
+    /// From now on, the tests that end are counted, and nothing else.
+    pub fn count_cases(&self) {
+        self.results.borrow_mut().last_mut().into_iter().for_each(|r| r.cases = Some(vec![]));
+    }
+
+    pub fn end_case(&self, name: &str, from: usize, begun: f64, seconds: f64) {
+        if let Some(r) = self.results.borrow_mut().last_mut() {
+            let range = from..r.entries.len();
+            r.cases.get_or_insert_default().push(Case { name: name.into(), range, begun, seconds });
+        }
     }
 
     /// Closes the test in progress and returns its number of errors.
@@ -695,26 +765,24 @@ fn table_path(test: usize, entry: usize) -> String {
 /// The summary that TestComplete makes with `/ExportSummary`: JUnit, with each project apart and only the errors. The tests that did not run are not in it.
 pub fn short(results: &[TestResult], title: &str) -> String {
     let esc = |s: &str| esc(s).replace('\'', "&apos;");
-    let failed = |all: &[&TestResult]| all.iter().filter(|r| r.count(Level::Error) > 0).count();
-    let time = |all: &[&TestResult]| all.iter().map(|r| r.seconds).sum::<f64>().round();
-    let mut projects: Vec<(&str, Vec<&TestResult>)> = Vec::new();
+    let failed = |all: &[&Counted]| all.iter().filter(|c| !c.errors.is_empty()).count();
+    let every = counted(results);
+    let mut projects: Vec<(&str, Vec<&Counted>, f64, f64)> = Vec::new();
     for r in results {
         match projects.iter_mut().find(|p| p.0 == r.project) {
-            Some(p) => p.1.push(r),
-            None => projects.push((&r.project, vec![r])),
+            Some(p) => p.3 += r.seconds,
+            None => projects.push((&r.project, every.iter().filter(|c| c.project == r.project).collect(), r.begun, r.seconds)),
         }
     }
-    let all: Vec<&TestResult> = results.iter().collect();
-    let mut out = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"{}\" tests=\"{}\"  failures=\"{}\" errors=\"0\" time=\"{}\" >\n", esc(title), all.len(), failed(&all), time(&all));
+    let all: Vec<&Counted> = every.iter().collect();
+    let mut out = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"{}\" tests=\"{}\"  failures=\"{}\" errors=\"0\" time=\"{}\" >\n", esc(title), all.len(), failed(&all), results.iter().map(|r| r.seconds).sum::<f64>().round());
     let host = std::env::var("COMPUTERNAME").unwrap_or_default();
-    for (name, tests) in projects {
-        out += &format!("  <testsuite name=\"{0}\" tests=\"{1}\" failures=\"{2}\" errors=\"0\" hostname=\"{3}\" time=\"{4}\" timestamp=\"{5}\">\n", esc(name), tests.len(), failed(&tests), esc(&host), time(&tests), crate::dates::iso_here(tests[0].begun));
+    for (name, tests, begun, seconds) in projects {
+        out += &format!("  <testsuite name=\"{0}\" tests=\"{1}\" failures=\"{2}\" errors=\"0\" hostname=\"{3}\" time=\"{4}\" timestamp=\"{5}\">\n", esc(name), tests.len(), failed(&tests), esc(&host), seconds.round(), crate::dates::iso_here(begun));
         for t in tests {
-            // Without its groups.
-            let own = t.name.rsplit(" / ").next().unwrap_or(&t.name);
-            out += &format!("    <testcase name=\"{}\" time=\"{}\" classname=\"{}\">\n", esc(own), t.seconds.round(), esc(name));
-            for e in t.entries.iter().filter(|e| e.level == Level::Error) {
-                out += &format!("      <failure message=\"{}\"></failure>\n", esc(e.said.as_ref().unwrap_or(&e.text)));
+            out += &format!("    <testcase name=\"{}\" time=\"{}\" classname=\"{}\">\n", esc(&t.name), t.seconds.round(), esc(name));
+            for (_, said) in &t.errors {
+                out += &format!("      <failure message=\"{}\"></failure>\n", esc(said));
             }
             out += "    </testcase>\n";
         }

@@ -257,6 +257,26 @@ Seen in 15.86, with a database of Access and the 32-bit TestComplete.
 - **`DBTables.X`** has `Check()`, `Compare(ReportDifference, MessageType)`, `Name`, `Description`, `ColumnCount`, `RowCount`, `ColumnIndex(name)`, `Values(row, column)`, only by number, `ValuesSelected`, `ConnectionString`, `Login` and `Password`. `DBTables` has nothing else than its elements, not even `Count`. A row that is not there is *The row index is out of bounds.*
 - **A `DB Table` variable of a database** keeps the user in `Login`, next to `ConnectionString` and `Query`, in `ConnectionInfo`. How the password is kept has not been seen. The window does not go on if it cannot connect.
 
+## Scenarios
+
+Measured in TestComplete 15.86 with `private/tests/ask_bdd.py`, `ask_bdd2.py` and `ask_bdd3.py`, in the four languages. They do not work in DelphiScript.
+
+- **`Scenarios`** is a part of the project of the type `{146B1623-3D4E-46FF-A0E5-CC234C212913}`, with the plug-in `Gherkin / BDD`: a `Scenarios.tcTestCases` with a `<Feature Path="X.feature" />` for each file. An entry of the plan has `X|*` or `X|Name of the scenario` as its `testMoniker`, with the name of the file and not that of the feature, and is called `Scenarios\X - [All Scenarios]` in the log.
+- **The text of a function has to be the whole step.** Without `{arg}` it is an expression, and also itself: `it costs 5.00 (or more)` is found. `{arg}`, `{int}`, `{float}` and `{string}` are the same: `"…"`, `'…'` or a number, with `+5`, `.5`, `5.`, `007`, `1e5` and `0x10`, and without `1,5`, `12%` or a word. A whole number is an `int` in Python and a `Long` in VBScript.
+- `And` and `But` are of the sort of the step before, or `Given` when there is none; `*` looks among all of them. There is a function `Step`, for any of them. There is neither `And`, `But` nor `BeforeStep`.
+- **What goes wrong in a step does not end the scenario**: *Missing step definition: '…'.*, *2 step definitions match the step '…'.*, an exception or an error of the log. `Stop on exception` of the entry changes nothing. Only `Stop on error` stops it, and `AfterScenario` and `AfterFeature` run all the same. With *Stop current item*, an example only stops itself: the next ones run, and the scenarios after them too, unless `Gherkin_StopScenarioOutlineIfExampleFails` is on; a scenario without examples ends the feature. `Gherkin_StopScenarioIfStepFails` and `Gherkin_StopFeatureIfScenarioFailss` change nothing (`ask_bdd4.py`).
+- `BeforeFeature` and `AfterFeature` are not called for an entry with only one scenario, but they are with tags.
+- `Rule` is a line of the description, and the `Background` that it has, that of the feature. A `#` after a step is a part of it. The description keeps its margins and its empty lines.
+- In a table, a cell between quotes goes without them, and `\|` is a bar. The long text goes without the margin of its quotes, with `\n`; ` ``` ` is good too.
+- **The run of a row of the examples** is called `Name [column: value, …]`, inside of a folder with the name of the scenario, whose `<…>` is not changed there. An outline without rows does nothing.
+- **`Tags` of a scenario** are only its own. To choose, they go with those of the feature and those of all its examples: `@a and @c` takes an outline that has each one in a table, and then runs no table, without an error. `not @a` takes also what has no tags, scripts and tests too.
+- **In `Summary.dat` and in `/ExportSummary`**, the tests are those that begin and end while it runs, in the order in which they end: the scenarios, or the examples with `Gherkin_ExamplesAreTestCases`, that then have no folder for all of them; each test and each routine that some tags choose; what is between `aqTestCase.Begin` and `End`; and the entry itself when it is of a test or of a routine and `testCase` is `True`. One with others inside does not have their errors, but *The child test X failed*. To begin an `aqTestCase` inside of another one is an error: *Unable to start a nested test case from script code, because another test case has already started.*
+- Its debugger is only for scripts and keyword tests, says its documentation: nothing is said of the lines of a `.feature`. Its editor runs the feature, the scenario or the step of the cursor. What comes with a step alone, as its `Background`, has not been seen.
+- An entry with an expression is called in the log as the expression, without *Tags - *.
+- Two scenarios with the same name run with the feature, and by their name give *Ambiguous scenario name: X.*
+- `Features`, `Scenarios`, `Tags` and `Examples` have `Count` and `Item(i)`, and no `Items`, whatever its help says. A feature and a scenario have `StopOnError`, and an example `Tags` and `Run`.
+- **In JScript, running a feature from a script** says that all the functions are repeated, and runs none. Here they run.
+
 ## Longest times
 
 **That of a group** counts from its first test, and is said once, in the test that is running then; that test and the others go on.
@@ -265,7 +285,7 @@ When an entry of the plan goes over its `timeout` there is an error, `OnTimeout`
 
 ## The plan and the parts of a project
 
-- **An entry that chooses by tags** has `*|@tag` as its `testMoniker`; one with an expression, `*|*`, and the expression in its parameter `Expression`. In the window *Select Test*, *Tags* is one more kind, with *[Tag Expression]* the first. It is not a test case until it is said. In the log it is called `Name [Tags - @tag]` or
+- **An entry that chooses by tags** has `*|@tag` as its `testMoniker`; one with an expression, `*|*`, and the expression in its parameter `Expression`. In the window *Select Test*, *Tags* is one more kind, with *[Tag Expression]* the first. In the log it is called `Name [Tags - @tag]` or
   `Name [the expression]`, and each test that it runs is inside, with its own log.
 - **The default value of a parameter** is copied to an entry of the plan when it is added. Changing it later does not change the entry.
 - **`KeywordTests`, `Script`, `Stores`, `Events`… are taken out of a project** with *Remove* of their menu. It asks: *Remove* only takes it out of the list, when the project is saved, and *Delete*, after asking again, deletes its folder at once, and it cannot be undone.

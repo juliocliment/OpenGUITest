@@ -46,7 +46,7 @@ fn given(text: &str) -> Result<Given, String> {
                 link: e["link"].as_str().map(|l| report::Link::To(l.into())), id, look: Default::default(), drawn: false,
             }
         }).collect();
-        out.results.push(TestResult { project: of(t, "project"), name: of(t, "name"), source: Default::default(), begun: dates::parse(&of(t, "begun")).unwrap_or(0.0), seconds: t["seconds"].as_f64().unwrap_or(0.0), entries });
+        out.results.push(TestResult { project: of(t, "project"), name: of(t, "name"), source: Default::default(), begun: dates::parse(&of(t, "begun")).unwrap_or(0.0), seconds: t["seconds"].as_f64().unwrap_or(0.0), entries, cases: None });
     }
     Ok(out)
 }

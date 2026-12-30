@@ -15,6 +15,10 @@ What is new for who uses OpenGUITest.
 - **A log can be exported from Studio**, with its menu in the tree, in **Export**: a web page in a single file, PDF, `.mht`, `.htmlx`, `.tclogx`, JUnit or text. Also those of TestComplete, and without Studio, with `runner export`.
 - Adding a program to `TestedApps` from the inspector goes there, and the new one stands out for a moment.
 - **The path of a program that is added is written with a variable of Windows**, such as `%LocalAppData%`, when there is one that fits. Below a fixed path that could have it, a link changes it.
+- **Taking anything out of a project or of the suite asks in the same window**: tests, scripts, tables, files, pictures, programs, events, scenarios, entries of the plan, whole parts and projects. Before doing it, it looks for who uses it in the project and says where. When its file is deleted too, it also looks in the rest of the suite and in the suites and projects around, and asks again.
+- **`TestedApps`, `Regions`, `Files`, `XML`, `DBTables`, `Events` and `Scenarios` are created from the window to add something**, empty and in the folder that is chosen, and opened to fill them.
+- **Studio opens a little sooner**: the suite is read while its window is made. After updating from Studio, the new version does not have to wait for the antivirus of Windows the first time.
+- **The window to add something opens at once**: what other projects have around is looked for apart, and its list fills by itself. With many projects it took seconds, and more with the name mapping.
 - **Any part of a project can be taken out of it**, with its menu in the tree or `Del`: the name mapping, `TestedApps`, `KeywordTests`, `Script`, `Events`, `Stores` or one of its lists. Studio says before what uses it. Its files stay on the disk, or go to the Recycle Bin if no other project has them.
 - The folder of a new name mapping is chosen.
 - Adding a program to a project whose `TestedApps` had been taken out made a list with a name that TestComplete does not open.
@@ -31,6 +35,10 @@ What is new for who uses OpenGUITest.
 - Giving another name to a label changes it also in the steps that jump to it.
 - Studio warns of what works here and not in TestComplete: giving values in a code snippet of Python or VBScript, and `ClickButton` with a state in a check box of WinForms.
 - **The step Run Test with tags**, one of them or an expression, `@fast and not @web`. **An entry of the plan can choose its tests in the same way.**
+- **Scenarios written in Gherkin**, as in TestComplete: the runner does their steps with the functions of the scripts, with their examples, tables, tags and hooks, and Studio writes them, says which steps have no function and adds the ones that are missing. `Features` has them for the scripts.
+- **The summary counts the tests as TestComplete does**: each scenario or each example, each test chosen by a tag, and what `aqTestCase` begins and ends. One of `aqTestCase` inside of another one is an error, as there.
+- `not @tag` takes also what has no tags, as TestComplete does.
+- A text of `Files` could not be changed in Studio: it was taken for an XML.
 - **The step Database Table Checkpoint**, and `DBTables` in the scripts: a table or a query of a database is compared with the rows that the project keeps. Studio reads them, says which columns tell one row from another, and accepts those of a run.
 - **More objects for the scripts, as in TestComplete**: `Storages`, with files of INI, XML and binary, and the registry; `TestedApps`, that can be changed; the tables, sets of data and stored procedures of `ADO`; all of `Sys.OSInfo`; what `WMI` writes in the log and `CreateProcess`; `Log.CustomMessage`, and `aqObject.SaveObjectSnapshotToFile`.
 - **`Win32API` and `DLL`**: the scripts can call the functions of Windows and those of any library, of 32 or of 64 bits, with their structures. A library that fails does not end the run: it is in a program of its own.

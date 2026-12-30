@@ -79,7 +79,7 @@ All of this can be fixed in `conf\runner.ini`, in the folder of the program. Whi
 
 `--project`, `--test` and `--skip` choose projects and tests of the plan. What is not in it can be run too:
 
-- `--item "KeywordTests|Name"` or `--item "Script|Unit|Routine"`: that test or that routine, instead of the plan. It can be repeated. Parameters take their default value; a routine that needs one is not run.
+- `--item "KeywordTests|Name"`, `--item "Script|Unit|Routine"`, `--item "Scenarios|Feature"` or `--item "Scenarios|Feature|Name"`: that test, that routine or those scenarios, instead of the plan. It can be repeated. Parameters take their default value; a routine that needs one is not run.
 - `--tags "@fast and not (@web or @slow)"`: the tests and the routines with those tags. As in TestComplete, those of a routine are in the comments right above it, `// @fast @web`, and capital letters count. A `not` only chooses among those
   that have some tag.
 - `--variable name=value` and `--suite-variable name=value`: another value for a variable of the projects or of the suite, only during that run. It has to fit the type of the variable; if the variable does not exist, it does
@@ -224,8 +224,8 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - `Log.Picture(picture, text, details)` keeps the picture in the log, whatever `--pictures` says, and returns the path of its file. It accepts a control, `Sys.Desktop` (everything on the screens, of any program) or the result of
   their `Picture(x, y, width, height)`. With the session locked there may be no desktop to capture: an error is logged and the script goes on.
 - **Two copies of the same program:** `Sys.Process('App')` is the one that was opened first, and `Sys.Process('App', 2)` the next one; `Sys.WaitProcess('App', 1000, 2)` waits for it. When the first one ends, the other one takes its place. What `TestedApps.App.Run` gives is always the one that it has opened.
-- **The step `Run Test` with tags**, one or an expression such as `@fast and not @web`, runs the tests and the routines of the project that fit, each one in its own folder of the log: first the tests or first the scripts, as the project has them. A routine that needs a value is left out. If none fits, it is an error; without an expression, everything runs.
-- **An entry of the plan that chooses by tags** does the same. It is one test case, with a folder of the log for each test. Without any test that fits, or with a wrong expression, it is an error, and `runner check` says it before.
+- **The step `Run Test` with tags**, one or an expression such as `@fast and not @web`, runs the tests and the routines of the project that fit, each one in its own folder of the log: first the tests or first the scripts, as the project has them. A routine that needs a value is left out. `not @slow` takes also what has no tags. If none fits, it is an error; without an expression, everything runs.
+- **An entry of the plan that chooses by tags** does the same, with a folder of the log for each test, and each one counts in the summary of TestComplete. Without any test that fits, or with a wrong expression, it is an error, and `runner check` says it before.
 - The `Process Action` step does what it says on a process: `Close`, `Terminate`, `WaitProperty`, `Exists`…, or gives what it asks for: `Path`, `CommandLine`, `FileVersionInfo`, `MemUsage`, `CPUUsage`, `Priority`, `ProcessType`, `UserName`… Anything not implemented is an error of the test and does not touch the program; `check` says so without running.
 - **Find Object** looks inside an object, at any depth, for the first one with all the values that it is given, with wildcards, and does something with it. When it is not there after the longest wait, the test ends, unless a `Try` catches it. `Find` and `FindChild` accept the same in a script: a name and a value, or an
   array of each.
@@ -234,6 +234,19 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - `PDF.ConvertToText(file)` returns the text of a PDF, each part of it in its own line, and `PDF.GetTextContent(file)` a JSON that says also where each one is. The steps "PDF to Text" and "PDF Checkpoint" are done here, without sending the file anywhere.
 - In `Keys`, `^` is Ctrl, `~` is Alt and `!` is Shift, with whatever follows: `^a`, `![End]`, `^![F4]`.
 - The names of the keys are case-sensitive, as in TestComplete: `[Tab]` is sent; `[TAB]` and `[tab]` are not, and a warning is logged. `check` and the problems of Studio also say so, without running.
+
+### Scenarios
+
+The scenarios written in Gherkin run as in TestComplete: the entries of the plan with a feature or with one of its scenarios, those with tags, and `Features` in the scripts.
+
+- **Each step is done by a function** of the scripts of the project, in JavaScript, JScript, VBScript or Python; TestComplete does not have them in DelphiScript. `Given("I buy {arg} of {arg}", function (n, what) { ... })` and, with the same text, `@given("...")` in Python and `'[Given ...]` above a routine of VBScript. There is `Step` too, for any word.
+- **All the text has to fit**, with its capital letters. `{arg}` is something between quotes, that arrives without them, or a number, that arrives as a number: `12`, `-3.5`, `1e5`, `0x10`. A word without quotes is not one. Without `{arg}`, the text is a regular expression, and its groups are the values. A table or a long text is the last value: `RowCount`, `ColumnCount` and `Value(row, column)`, from 0 and with the names in the row 0.
+- **`And` and `But` are what the step before them is**, and `*` is any of them. A step without a function, or with several, is an error, and the next one runs, unless the project stops with an error. An example that stops does not stop the other ones, if the project does not ask for it.
+- `Background`, `Scenario Outline` with its `Examples`, comments, and the words of English, Spanish, Catalan, Galician, French, German, Italian, Portuguese, Dutch, Swedish, Danish and Polish, with `# language: es`. As in TestComplete, `Rule` is only a line of the description, and what follows a step in its line belongs to it, also a `#`.
+- **`BeforeFeature`, `AfterFeature`, `BeforeScenario` and `AfterScenario`** run around them, the last ones also when an error stops the test. Those of the feature are not called when only one scenario of the plan runs, but they are when it is chosen by its tags.
+- **In the summary of TestComplete** (`--export-summary`, `/ExportSummary` and the log in its format), each scenario is a test, and not the entry of the plan. With `Treat each example in Scenario Outline as a separate test case` in the project, each example is. With tags, each test that they choose, and what `aqTestCase` begins and ends, is one too: whoever has it inside says *The child test X failed*. The `junit.xml` and the page of this program still go by the entries of the plan.
+- A breakpoint in the function of a step stops there, as in any other script.
+- **With tags**, a scenario has its own ones, those of its feature and those of its examples. When it is chosen, only the tables of examples whose tags fit run.
 
 ### Stopping and going step by step
 

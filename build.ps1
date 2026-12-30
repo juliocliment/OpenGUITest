@@ -44,4 +44,10 @@ if ($App -and -not (Test-Path "$dist\conf\runner.ini")) { Copy-Item (Join-Path $
 # The languages of the editor. Those of others stay.
 New-Item -ItemType Directory -Force "$dist\lang" | Out-Null
 Copy-Item "$PSScriptRoot\lang\*.tsv" "$dist\lang"
+# The first time that Windows sees a program, its antivirus looks at it before letting it begin, and that takes some seconds: now, and not when it is opened.
+foreach ($f in 'OpenGUITestStudio.exe', 'runner.exe') {
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    Start-Process "$dist\$f" '--version' -Wait -WindowStyle Hidden
+    Write-Output "$f begins in $($t.ElapsedMilliseconds) ms"
+}
 Write-Output "Done: $dist"

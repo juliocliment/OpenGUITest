@@ -388,7 +388,7 @@ impl Studio {
         let Some(suite) = &self.session.suite else { return };
         let (port, calm, mut results) = self.run_setup();
         // What is run of a project goes with it.
-        if let Some(p) = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Part { project: p, .. } => suite.projects.get(*p) }.filter(|_| results == suite.path.with_file_name("Log")) {
+        if let Some(p) = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Scenarios(p, ..) | Scope::Part { project: p, .. } => suite.projects.get(*p) }.filter(|_| results == suite.path.with_file_name("Log")) {
             results = p.path.with_file_name("Log");
         }
         let first: Vec<String> = [Some(self.stops_told()), self.running.stopped.then(|| "pause".into())].into_iter().flatten().collect();

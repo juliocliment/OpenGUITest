@@ -186,10 +186,15 @@ pub fn call(rt: &Runtime, routine: &Routine, code: &Foreign, args: &[Value]) -> 
     if code.language == Language::JavaScript {
         return crate::chakra::call(rt, routine, args).map(|v| (v, args.to_vec()));
     }
+    named(rt, &routine.unit, code, &routine.name, args, &routine.params.iter().map(|p| p.by_ref).collect::<Vec<_>>())
+}
+
+/// Calls something of a unit of JScript or VBScript.
+fn named(rt: &Runtime, unit: &str, code: &Foreign, name: &str, args: &[Value], by_ref: &[bool]) -> Res<(Value, Vec<Value>)> {
     let _inside = Inside::new(rt, false);
-    let engine = of_unit(rt, &routine.unit, code)?;
+    let engine = of_unit(rt, unit, code)?;
     let running = Running::new(rt, engine.target());
-    let done = engine.own.run(&routine.name, args, &routine.params.iter().map(|p| p.by_ref).collect::<Vec<_>>());
+    let done = engine.own.run(name, args, by_ref);
     drop(running);
     let done = engine.after(rt, done);
     let said = engine.said.take();
@@ -201,9 +206,86 @@ pub fn call(rt: &Runtime, routine: &Routine, code: &Foreign, args: &[Value]) -> 
         return Err(stop);
     }
     done.map_err(|e| match (said, e) {
-        (Some((line, text)), _) => located(rt, &routine.unit, line, text),
+        (Some((line, text)), _) => located(rt, unit, line, text),
         (None, e) => e,
     })
+}
+
+/// How the scripts of JScript and JavaScript say which steps they answer: `Given("the form is open", function () { ... })`.
+pub const ANSWERING: &str = r#"var $answers = [];
+function Given(t, f) { $answers.push(["Given", t, f]); }
+function When(t, f) { $answers.push(["When", t, f]); }
+function Then(t, f) { $answers.push(["Then", t, f]); }
+function Step(t, f) { $answers.push(["Step", t, f]); }
+function BeforeFeature(f) { $answers.push(["BeforeFeature", "", f]); }
+function AfterFeature(f) { $answers.push(["AfterFeature", "", f]); }
+function BeforeScenario(f) { $answers.push(["BeforeScenario", "", f]); }
+function AfterScenario(f) { $answers.push(["AfterScenario", "", f]); }
+function $said() { var all = []; for (var i = 0; i < $answers.length; i++) all.push($answers[i][0] + "\u0001" + $answers[i][1]); return all.join("\u0002"); }
+function $answer(i) { var a = []; for (var k = 1; k < arguments.length; k++) a.push(arguments[k]); return $answers[i][2].apply(null, a); }
+"#;
+
+/// Who answers a step.
+#[derive(Clone)]
+pub enum Answer {
+    Routine { unit: String, routine: String },
+    /// A function without a name: the unit where it is, and its place among those of its language or, in JScript, of its unit.
+    Placed { unit: String, number: usize },
+}
+
+/// Whether a script may have some function that answers steps.
+pub fn declares(code: &Foreign) -> bool {
+    let python = code.language == Language::Python;
+    openguitest_formats::gherkin::ANSWERS.iter().any(|(word, _)| {
+        let word = if python { format!("@{}", word.to_lowercase()) } else { word.to_string() };
+        code.text.match_indices(&word).any(|(i, w)| {
+            let rest = code.text[i + w.len()..].trim_start_matches([' ', '\t']);
+            rest.starts_with('(') || python && rest.starts_with(['\r', '\n', '#'])
+        })
+    })
+}
+
+/// The functions of a unit that answer steps: their word, their text and how to call each one. Its code runs, if it has not yet.
+pub fn answers(rt: &Runtime, unit: &str, code: &Foreign) -> Res<Vec<(String, String, Answer)>> {
+    watched(rt, unit, code.language)?;
+    let _called = Called::new(rt);
+    let said: Vec<(String, String)> = match code.language {
+        Language::Python => match crate::python::answers(rt, unit)? {
+            Value::List(all) => all.iter().filter_map(|v| if let Value::List(two) = v { Some((two.first()?.text(), two.get(1)?.text())) } else { None }).collect(),
+            _ => vec![],
+        },
+        _ => {
+            let own = if code.language == Language::JavaScript { crate::chakra::answers(rt, unit)? } else { named(rt, unit, code, "$said", &[], &[])?.0 };
+            own.text().split('\u{2}').filter_map(|l| l.split_once('\u{1}')).map(|(a, b)| (a.into(), b.into())).collect()
+        }
+    };
+    // Each unit of JScript has its own engine; those of the others are together.
+    let first = if code.language == Language::JScript { 0 } else { rt.placed.borrow_mut().insert(code.language.name(), said.len()).unwrap_or(0) };
+    Ok(said.into_iter().enumerate().skip(first).map(|(number, (word, text))| (word, text, Answer::Placed { unit: unit.into(), number })).collect())
+}
+
+/// Calls one of them.
+pub fn answer(rt: &Runtime, who: &Answer, args: &[Value]) -> Res<Value> {
+    let (unit, number) = match who {
+        Answer::Routine { unit, routine } => {
+            let r = rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist")))?;
+            return rt.call(&r, args.to_vec());
+        }
+        Answer::Placed { unit, number } => (unit, *number),
+    };
+    let own = rt.project.units.get(&unit.to_lowercase()).cloned();
+    let Some(code) = own.as_ref().and_then(|u| u.foreign.as_ref()) else { return fail(format!("'{unit}' is not a unit of this project")) };
+    let calls = rt.calls.borrow().len();
+    rt.calls.borrow_mut().push((format!("{unit}."), 0));
+    let called = Called::new(rt);
+    let done = rt.within(false, || match code.language {
+        Language::JavaScript => crate::chakra::answer(rt, number, args),
+        Language::Python => crate::python::answer(rt, number, args),
+        _ => named(rt, unit, code, "$answer", &[&[Value::Int(number as i64)], args].concat(), &[]).map(|r| r.0),
+    });
+    drop(called);
+    rt.calls.borrow_mut().truncate(calls);
+    done
 }
 
 /// What some code of a keyword test gives. It sees all the units of the project.
@@ -255,11 +337,7 @@ pub fn located(rt: &Runtime, unit: &str, line: u32, text: String) -> Flow {
     if text.contains(" [") {
         return Flow::Error(text);
     }
-    let routine = rt.project.units.get(&unit.to_lowercase()).and_then(|u| {
-        let i = u.foreign.as_ref()?.lines.iter().rposition(|l| *l <= line)?;
-        Some(u.routines.get(i)?.name.clone())
-    });
-    Flow::Error(format!("{text} [{unit}.{}:{line}]", routine.as_deref().unwrap_or("")))
+    Flow::Error(format!("{text} [{unit}.{}:{line}]", routine_with(rt, unit, line).unwrap_or_default()))
 }
 
 /// What a script has that its language does not understand, with its line. Nothing of it runs.
@@ -336,6 +414,9 @@ fn begin(unit: &str, code: &Foreign, marked: bool) -> Res<Engine> {
             // By their own name: `Log` is also a function of VBScript, and only this goes before it.
             for name in objects() {
                 script.AddNamedItem(&HSTRING::from(name), SCRIPTITEM_ISVISIBLE)?;
+            }
+            if code.language == Language::JScript && declares(code) {
+                parse.ParseScriptText(&HSTRING::from(ANSWERING), PCWSTR::null(), None, PCWSTR::null(), 0, 1, SCRIPTTEXT_ISVISIBLE, std::ptr::null_mut(), std::ptr::null_mut())?;
             }
             let text = HSTRING::from(marked.as_deref().unwrap_or(&code.text));
             parse.ParseScriptText(PCWSTR(text.as_ptr()), PCWSTR::null(), None, PCWSTR::null(), 0, 1, SCRIPTTEXT_ISVISIBLE, std::ptr::null_mut(), std::ptr::null_mut())?;
@@ -687,11 +768,17 @@ fn arrives(rt: &Runtime, unit: &str, line: u32) {
 
 /// The routine that has a line.
 fn routine_at(rt: &Runtime, unit: &str, line: u32) -> String {
-    let named = rt.project.units.get(&unit.to_lowercase()).and_then(|u| {
-        let i = u.foreign.as_ref()?.lines.iter().rposition(|l| *l <= line)?;
-        Some(u.routines.get(i)?.name.clone())
-    });
-    format!("{unit}.{}", named.unwrap_or_default())
+    format!("{unit}.{}", routine_with(rt, unit, line).unwrap_or_default())
+}
+
+fn routine_with(rt: &Runtime, unit: &str, line: u32) -> Option<String> {
+    let u = rt.project.units.get(&unit.to_lowercase())?;
+    let code = u.foreign.as_ref()?;
+    let i = code.lines.iter().rposition(|l| *l <= line)?;
+    // A function that answers a step is not in the routine before it.
+    let from = code.lines[i] as usize;
+    let apart = code.language != Language::Python && code.text.lines().skip(from).take((line as usize).saturating_sub(from)).any(|l| !l.starts_with([' ', '\t']) && openguitest_formats::gherkin::begins(l));
+    if apart { None } else { Some(u.routines.get(i)?.name.clone()) }
 }
 
 fn text_of(rt: &Runtime, unit: &str) -> Option<(Language, String)> {
@@ -720,7 +807,8 @@ fn script_at(rt: &Runtime, unit: &str, line: u32, ask: &Value, function: Option<
         // `at name (Unit:3:5)`
         said.lines().filter_map(crate::chakra::place_of).filter(|p| rt.project.units.contains_key(&p.0.to_lowercase())).map(|(u, l)| (routine_at(rt, &u, l), l)).collect()
     } else {
-        said.split('|').filter(|n| !n.is_empty()).map(|n| (format!("{unit}.{}", n.trim_start_matches('?')), 0)).collect()
+        // Without ours.
+        said.split('|').filter(|n| !n.is_empty() && !n.starts_with('$')).map(|n| (format!("{unit}.{}", n.trim_start_matches('?')), 0)).collect()
     };
     inside.reverse();
     let base = base();

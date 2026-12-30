@@ -347,12 +347,12 @@ What is open and what has been changed: everything the window does, without the 
 - `enum Place`: Where a value is, so that it can be found again after the file changes.
 - `struct Session`
 - `type Defaults = HashMap<PathBuf, HashMap<String, String>>`: The defaults of the parameters of each test, by its file and their names in lower case.
-- `struct TestUsers`: What uses a test of a project.
 - `fn recycle(files: &[PathBuf]) -> Result<(), String>`: Sends some files, or folders, to the Recycle Bin of Windows. It asks before deleting what the Recycle Bin does not take, such as that of a network.
 - `struct Use`: A test or a script that uses something.
 - `struct Added`: What has been added to a project with a test.
 - `enum Problem`: Why something was not saved.
 - `fn some_of(names: &[String]) -> String`: The first names of a list, and how many more there are.
+- `fn read_before(path: &Path)`: Begins to read a suite that is going to be opened at once: meanwhile, the window is made.
 
 **`Session`**
 
@@ -427,11 +427,10 @@ What is open and what has been changed: everything the window does, without the 
 - `fn programs(&self, file: &Path) -> Option<&[suite::Entry]>`: Programs of a `.tcTAs`.
 - `fn add_program_to(&mut self, p: usize, program: &Path) -> Result<PathBuf, String>`: Adds a program to a project, that gets its list of programs when it has none. Returns the list.
 - `fn add_map(&mut self, p: usize, file: &Path) -> Result<(), String>`: The same, with one that is already in the disk.
-- `fn others_with(&self, p: usize, part: &Path) -> Vec<String>`: The other projects near the suite that have a file as their map of names or their programs, saved or not.
 - `fn remove_whole(&mut self, p: usize, part: &Path, file: bool) -> Result<(), String>`: Takes a whole part out of a project: its map of names, its programs, its scripts, its `Stores` or one of the lists of these. With `file`, its file goes to the Recycle Bin when the suite is saved, and also what it names, as long as it is in its folder.
 - `fn files_inside(&self, part: &Path) -> Vec<PathBuf>`: The files that a part of a project names and that are in its folder, also those of the lists that it has inside. Not the programs of `TestedApps`.
 - `fn users_of_whole(&self, p: usize, part: &Path) -> Vec<String>`: Entries of the plan, tests and scripts that use something of a part of a project, that will fail without it.
-- `fn folders_of_maps(&self, p: usize) -> Vec<PathBuf>`: Where the map of names of a project can be: next to it, next to its suite, or with those of others.
+- `fn folders_of_maps(&self, p: usize, near: &[near::Item]) -> Vec<PathBuf>`: Where the map of names of a project can be: next to it, next to its suite, or with those of others.
 - `fn users_of_map(&self, p: usize) -> Vec<String>`: Tests, scripts and tables of a project that name something of its map.
 - `fn create_map(&mut self, p: usize, name: &str, folder: &Path) -> Result<PathBuf, String>`: Gives a map of names to a project that has none.
 - `fn add_program(&mut self, file: &Path, program: &Path) -> Result<(), String>`: Adds a program, that takes its name from its file.
@@ -447,6 +446,8 @@ What is open and what has been changed: everything the window does, without the 
 - `fn xml_options(&self, checkpoint: &Path) -> Vec<Field>`: How an XML document is compared, as it is now, saved or not.
 - `fn set_xml_option(&mut self, checkpoint: &Path, option: usize, on: bool) -> Result<(), String>`
 - `fn uses_of_xmls(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`
+- `fn place_of_extra(&self, p: usize, kind: suite::ExtraKind) -> Result<PathBuf, String>`: Where a list of a project goes when nobody says another place: next to it or in its `Stores`, and where there is no other one.
+- `fn create_extra(&mut self, p: usize, kind: suite::ExtraKind, folder: Option<&Path>) -> Result<PathBuf, String>`: Gives a project one of its lists, with nothing yet: its programs, its events, its scenarios or one of `Stores`. In a folder or, without it, in its place. Returns it, also when it was there.
 - `fn replace_region(&mut self, list: &Path, index: usize, picture: &Path) -> Result<(), String>`: Another picture in the file of one of the list, that may have been missing. At once: it cannot be undone.
 - `fn replace_stored(&mut self, list: &Path, index: usize, source: &Path) -> Result<(), String>`: Another file in the place of one that is kept, or of the document of an XML one: those that use it, and how it is compared, stay. At once, and the old one goes to the Recycle Bin.
 - `fn remove_region(&mut self, list: &Path, index: usize) -> Result<(), String>`: Takes it out of the list. Its file stays, so that it can be undone.
@@ -465,8 +466,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn create_test(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>, at: Option<(&[usize], usize)>) -> Result<PathBuf, String>`: Creates a keyword test, empty or as a copy of another one, in a project. `at` is where it goes in the list of tests; without it, only other tests can use it. Returns its file.
 - `fn all_tests(&self) -> Vec<(String, PathBuf)>`: Every keyword test next to the suite: name and file.
 - `fn add_test(&mut self, p: usize, test: &Path, at: Option<(&[usize], usize)>) -> Result<Added, String>`: Puts in the list of a project a test that exists. When the project does not have it, it is added with the tests, scripts and tables that it uses and that the project does not have either.
-- `fn users_of_test(&mut self, p: usize, index: usize) -> Result<TestUsers, String>`: What would miss a test if it were taken out of its project.
-- `fn remove_test(&mut self, p: usize, index: usize, file: bool) -> Result<(), String>`: Takes a test out of a project and of its plan. With `file`, its file goes to the Recycle Bin when the suite is saved, if nothing has it then.
+- `fn remove_test(&mut self, p: usize, index: usize) -> Result<(), String>`: Takes a test out of a project and of its plan.
 - `fn move_project(&mut self, from: usize, to: usize) -> Result<(), String>`: Puts a project before the one at `to`.
 - `fn add_project(&mut self, project: &Path) -> Result<(), String>`
 - `fn same_keys(&self, project: &Path, others: &[&Path]) -> Vec<(usize, Vec<String>)>`: Elements of a project whose key is also in some of the others: which one, and their names. TestComplete does not open a suite with them.
@@ -532,10 +532,8 @@ Files of the projects: other names for them, and new scripts and tables.
 **`Session`**
 
 - `fn belongings(&self) -> Vec<Belongings>`: The lists of all the projects next to the suite: a file may be of several.
-- `fn parts_near(&self, p: usize, kinds: &[ListKind]) -> Vec<(ListKind, String, PathBuf)>`: Tests, scripts or tables that some project next to the suite has and this one does not, each one once: name and file.
+- `fn belonging(&self, project: &Path) -> Belongings`
 - `fn home(&self) -> Option<PathBuf>`: The folder that has the suite and what goes with it.
-- `fn programs_near(&self, p: usize) -> Vec<(String, PathBuf)>`: Programs that other projects next to the suite open and this one does not, that are in this computer.
-- `fn maps_near(&self) -> Vec<(String, PathBuf)>`: The maps of names of the projects next to the suite.
 - `fn projects_near(&self) -> Vec<PathBuf>`: Projects next to the suite that are not in it.
 - `fn list_now(&self, list: &Path) -> Vec<Listed>`: What a list has now, saved or not.
 - `fn tables_of(&self, project: &Path) -> Option<(PathBuf, Vec<Listed>)>`: The list of tables of a project, and what is in it, as its files are now.
@@ -602,6 +600,42 @@ The name mappings of the projects: controls that a test needs and they do not ha
 - `fn programs_of(projects: &[Project]) -> Vec<String>`: The programs that some projects open, as the maps call them.
 - `fn opens(project: &Project, program: &str) -> bool`: Whether a project opens a program from its `TestedApps`. They have consoles and scripts too: only an `.exe` counts.
 
+## session_near.rs
+
+What there is around the suite that can be added to it. It may be a lot: it is looked for apart, and comes little by little.
+
+- `enum Near`
+- `type Item = (String, PathBuf)`: Its name and its file.
+- `struct Search`: What has been found so far.
+
+**`Search`**
+
+- `fn all(&self) -> &[Item]`: All that is known now, each file once.
+- `fn is_over(&self) -> bool`
+- `fn take(&mut self) -> bool`: Takes what has come since the last time. Whether there is something.
+- `fn wait(&mut self)`: Until it is over.
+
+**`Session`**
+
+- `fn near(&self, p: Option<usize>, what: Near, known: Vec<Item>, wake: impl Fn() + Send + Sync + 'static) -> Search`: Begins to look for something, with what is already known. `wake` is called when there is something more, and at the end.
+
+## session_remove.rs
+
+Taking things out of a project or of the suite, with their files or without them: what goes, and who uses it.
+
+- `enum Goes`: Something of a project, that is known by its place.
+- `struct Place`: Who uses something that is going to go.
+
+**`Session`**
+
+- `fn name_of_goes(&self, p: usize, goes: &Goes) -> Option<String>`: Its name, as it is asked for.
+- `fn files_of_goes(&self, p: usize, goes: &Goes) -> Vec<PathBuf>`: The files that go with it when they are deleted too. The first one is its own.
+- `fn users_of(&self, p: usize, goes: &Goes) -> Vec<String>`: The tests, the scripts, the events and the plan of a project that name something of it, and that will fail without it.
+- `fn places_of(&self, p: usize, goes: &Goes, near: bool) -> Vec<Place>`: Who uses something: in its project and, with `near`, that is when its files go too, also in the rest of the suite and in what is around.
+- `fn look_for_places(&self, p: usize, goes: &Goes, near: bool, wake: impl FnOnce() + Send + 'static) -> Receiver<Vec<Place>>`: The same, looked for apart: it may take a while. `wake` is called when it is known.
+- `fn take_out(&mut self, p: usize, goes: &Goes, files: bool) -> Result<(), String>`: Takes it out. With `files`, they go to the Recycle Bin when the suite is saved, although others have them: who asks has been told.
+- `fn still_has(&self, project: &Path, file: &Path) -> bool`: Whether a project of the suite has a file, once everything is saved: it has come back, or it never went.
+
 ## session_replace.rs
 
 Changing what a search has found. What is a name of something else (a test, a routine, a table) is not touched here:
@@ -617,6 +651,26 @@ it has its own way to be renamed, that follows it everywhere.
 - `fn preview(&self, q: &Query, with: &str, g: &Group) -> Vec<Fate>`: What replacing would do with each result of a file.
 - `fn replace(&mut self, q: &Query, with: &str, chosen: &[(&Group, Vec<(Spot, Vec<Change>)>)]) -> Result<Replaced, String>`: Changes the chosen results of each file, all of it as a single step to undo. `seen` is what the preview said: what is not like that any more is not touched.
 - `fn sharers(&self, groups: &[Group]) -> Vec<(usize, usize)>`: Projects that have each file, and how many of them are not in the suite: what they have is not looked at.
+
+## session_scenarios.rs
+
+The scenarios of a project, see `gherkin`: their files, the functions of the scripts that answer them, and their entries in the plan.
+
+- `struct Unanswered`: A step that nobody answers, or that several functions do.
+
+**`Session`**
+
+- `fn feature(&self, file: &Path) -> Result<Feature, String>`: One of its files, as it is now, saved or not.
+- `fn create_scenarios(&mut self, p: usize) -> Result<PathBuf, String>`: Gives a project its list of files, with nothing yet.
+- `fn add_feature(&mut self, p: usize, name: &str, from: Option<&Path>) -> Result<PathBuf, String>`: A new file, with a scenario to begin with; or one that exists, that is copied when it is in another folder.
+- `fn remove_feature(&mut self, p: usize, index: usize) -> Result<(), String>`: Takes a file out of the project. It stays on the disk.
+- `fn plan_scenario(&mut self, p: usize, feature: &str, one: Option<&str>) -> Result<(), String>`: Puts a feature, or one of its scenarios, at the end of the plan.
+- `fn scenario_known(&self, project: &suite::Project, feature: &str, one: Option<&str>) -> bool`: Whether a scenario can be run by its name: there is one, and only one.
+- `fn functions(&self, project: &suite::Project) -> Vec<(String, Written)>`: The functions of the scripts of a project that answer steps, with their unit.
+- `fn unanswered(&self, functions: &[(String, Written)], feature: &Feature) -> Vec<Unanswered>`: The steps of a feature that have no function, or more than one.
+- `fn function_of(&self, functions: &[(String, Written)], step: &Step) -> Option<(String, usize)>`: Where the only function that answers a step is: its unit and its line.
+- `fn step_at(feature: &Feature, line: usize) -> Option<Step>`: The step that a line has. In an outline, with the values of its first example.
+- `fn write_functions(&mut self, script: &Path, file: &Path, lines: &[usize]) -> Result<usize, String>`: Writes at the end of a script the functions that some steps of a feature lack. How many of them.
 
 ## settings.rs
 
@@ -672,6 +726,14 @@ How the tests are run is not here, but in `runner.ini`: they run in the same way
 
 - `const FORMATS: [(&str, &str); 6]`: What a run may leave, as the runner calls it, and what it is.
 - `fn formats(text: &str) -> Vec<&'static str>`: Those of a list, in the order of `FORMATS`.
+
+## splash.rs
+
+The small window that is seen while the editor opens. It is of Windows itself and has its own thread: it is there before anything else is read, and it goes when the
+first frame of the editor is seen. For now it is only shown with `OPENGUITEST_STUDIO_SPLASH`.
+
+- `fn show(title: &str, about: &str, light: bool, icon: &'static [u8])`: Shows it, with what is being opened. It does not wait for it.
+- `fn close()`: The editor is seen: it is no longer needed.
 
 ## tclog.rs
 
@@ -931,7 +993,7 @@ Programs that the tests of a project open: `TestedApps`.
 - `fn apps_view(&mut self, ui: &mut Ui, p: usize, e: usize)`: The programs at the left and, at the right, the values of the chosen one.
 - `fn show_added_program(&mut self, p: usize, list: &Path)`: Goes to the programs of a project, to the one that has just been added, that is the last one and stands out for a moment.
 - `fn stop_window(&mut self, ctx: &egui::Context)`: Before ending a process, that may have something without saving.
-- `fn remove_app_window(&mut self, ctx: &egui::Context)`: Before taking a program out: who will be left without it.
+- `fn extra_at(&self, p: usize, file: &Path) -> Option<usize>`: The place of a part of a project, by its file.
 - `fn follow_program(&mut self, ctx: &egui::Context)`: Every frame: whether the program that was asked for is open.
 - `fn app_names(&self) -> Vec<String>`: Names of the programs of the project of the test.
 - `fn picture_names(&self) -> Vec<String>`: The same, of its pictures.
@@ -1003,9 +1065,11 @@ depend on where it is asked for.
 **`New`**
 
 - `fn about(self) -> (&'static str, Color32, &'static str, &'static str, &'static str)`: Its icon, its colour, its name, what it is, and how the first one is called.
+- `fn list(self) -> Option<(&'static str, ExtraKind)>`: The list of the project in which it goes, that is made with the first one or empty.
 
 **In the file**
 
+- `static SLOW: std::cell::Cell<bool>`: The tests wait for what is looked for, but for those of what is seen meanwhile.
 - `enum Side`: The two sides of the window.
 - `struct Adding`: The window, from where it has been opened, and what is chosen in it.
 
@@ -1021,6 +1085,7 @@ depend on where it is asked for.
 - `fn new_button(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> bool`: The `+` at the end of a row of the tree. Whether it has been pressed.
 - `fn add_menu(&self, ui: &mut Ui, node: &Node, all: bool) -> Option<Change>`: `Añadir`, in the menu of a place of the tree: what it is, when there is only one thing.
 - `fn add_existing(&mut self, node: &Node, files: &[PathBuf], plan: bool) -> Result<(), (usize, String)>`: Files that already exist, each one by what it is. How many have entered, and why not the next one, when one cannot.
+- `fn add_file(&mut self, p: usize, file: &Path, xml: bool) -> Result<(), String>`: Any file, or an XML document, to compare others with it.
 
 ## ui_data.rs
 
@@ -1131,6 +1196,7 @@ What a stored file has inside: an XML by its nodes and as a text, the cells of a
 changed here.
 
 - `struct Seen`
+- `fn cursor_line(ctx: &egui::Context, file: &Path, text: &str) -> usize`: The line where the cursor of the box of a file is, from 1.
 
 **`Studio`**
 
@@ -1312,8 +1378,7 @@ Creating and arranging tests, groups and projects in the tree.
 - `fn node_menu(&self, ui: &mut Ui, node: &Node) -> Option<(Node, Change)>`
 - `fn below_node(&self, node: &Node) -> (Vec<usize>, usize)`: Where something new goes: below an entry, or inside when it is an open group; at the end of a project.
 - `fn ready_for(&mut self, change: &Change) -> bool`: What is half typed only stops what changes the file that it is in.
-- `fn ask_to_remove(&mut self, node: Node)`: Before taking out what was clicked in the tree, with the keyboard. What is used is not, and it is said.
-- `fn remove_window(&mut self, ctx: &egui::Context)`
+- `fn whole(&self, node: &Node) -> Option<(PathBuf, String)>`: The map of names or the list of programs of a node: what goes out of a project as a whole. With its name.
 - `fn change_list(&mut self, node: &Node, change: Change)`
 - `fn ask_for_new_suite(&mut self)`
 - `fn choose_suite(&mut self)`: To open one or, if it is not there, to make it.
@@ -1324,6 +1389,7 @@ Creating and arranging tests, groups and projects in the tree.
 - `fn drag_node(&mut self, ui: &mut Ui, visible: &[(Node, Rect)])`: Shows where the entry or the project would go and takes it there when the button is released.
 - `fn asked(&mut self, ctx: &egui::Context)`: Window that asks for what a new test or a new group needs.
 - `fn form(&self, ui: &mut Ui, asking: &mut Asking, given: Option<&mut String>) -> bool`: The boxes of what is asked for. `given` is the name that the window gave, when it is the one that adds things. Whether `Intro` has been pressed in the name.
+- `fn has_list(&self, p: usize, kind: suite::ExtraKind) -> bool`
 - `fn create_asked(&mut self, asking: &Asking) -> Result<String, String>`: Makes what has been asked for, and says it.
 
 **In the file**
@@ -1555,7 +1621,20 @@ Pictures that the screen is compared with: the list at the left and, at the righ
 **`Studio`**
 
 - `fn regions_view(&mut self, ui: &mut Ui, p: usize, e: usize)`
-- `fn region_window(&mut self, ctx: &egui::Context)`: Before taking a picture out, or writing over its file.
+- `fn region_window(&mut self, ctx: &egui::Context)`: Before writing over the file of a picture.
+
+## ui_remove.rs
+
+The window that asks before taking something out of a project or of the suite. It is the same for everything: before doing it, it looks for who uses it and, when
+somebody does, it says where and asks again.
+
+- `struct Removing`
+
+**`Studio`**
+
+- `fn ask_to_remove(&mut self, node: Node)`: Before taking something out, wherever it is asked for.
+- `fn remove_window(&mut self, ctx: &egui::Context)`
+- `fn look_who_uses(&mut self, files: bool)`: As if its button had been pressed, for the captures.
 
 ## ui_run.rs
 
@@ -1598,6 +1677,20 @@ Running tests from the window: what to run, how it goes and what went wrong.
 - `fn run_panel(&mut self, ui: &mut Ui)`
 - `fn go_to_line(&mut self, result: &TestResult, line: usize) -> Result<(), String>`: The step that a line of the log of a test is about.
 
+## ui_scenarios.rs
+
+The scenarios of a project: its files, what is written in one of them, and the steps that no function answers.
+
+- `struct Scenarios`
+- `fn coloured(text: &str) -> egui::text::LayoutJob`: The words of Gherkin, the comments, the tags and the values, each one with its colour.
+
+**`Studio`**
+
+- `fn open_scenarios(&mut self, p: usize)`: Makes the list of a project that does not have it, and shows it.
+- `fn scenarios_at(&self, p: usize) -> Option<usize>`
+- `fn see_scenario(&mut self, p: usize, feature: &str, one: Option<&str>)`: Shows what an entry of the plan runs.
+- `fn scenarios_view(&mut self, ui: &mut Ui, p: usize, e: usize)`
+
 ## ui_script.rs
 
 Script editor.
@@ -1615,6 +1708,7 @@ Script editor.
 
 - `fn show_script(&mut self, project: usize, file: &Path)`
 - `fn open_routine(&mut self, project: usize, unit: &str, routine: &str)`: Opens a script of a project on one of its routines.
+- `fn open_line(&mut self, project: usize, unit: &str, line: usize)`: The same, at one of its lines, from 1.
 - `fn fold_script(&mut self)`: Folds the first routines of the script, for the captures.
 - `fn offer_names(&mut self)`: Opens the list of names in the script, for the captures.
 - `fn script_changed(&self) -> bool`

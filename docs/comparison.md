@@ -12,7 +12,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Section | ✅ | 🟡 | ❌ | Total | Full | Full or partly | |
 |---|--:|--:|--:|--:|--:|--:|---|
 | Technologies | 3 | 7 | 6 | 16 | **19 %** | 63 % | ██▒▒▒▒░░░░ |
-| Project items | 4 | 3 | 11 | 18 | **22 %** | 39 % | ██▒▒░░░░░░ |
+| Project items | 5 | 3 | 10 | 18 | **28 %** | 44 % | ███▒░░░░░░ |
 | Steps: running them | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Steps: creating them in the editor | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Languages | 5 | 0 | 2 | 7 | **71 %** | 71 % | ███████░░░ |
@@ -67,7 +67,7 @@ To find out whether a suite uses unsupported features, `runner check <suite>` re
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. The other ways of launching them, such as with another user, are not there |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
 | Image Repository | ❌ | |
-| Scenarios (BDD, Gherkin) | ❌ | |
+| Scenarios (BDD, Gherkin) | ✅ | In JavaScript, JScript, VBScript and Python, as there. The words of 12 languages. They are not taken from CucumberStudio |
 | User Forms | ❌ | |
 | Low-Level Procedures Collection | ❌ | |
 | Network Suite | ❌ | TestComplete says that it will be removed |
@@ -312,8 +312,8 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | file_name | ✅ | `.pjs` and `.mds` |
 | /run | ✅ | |
 | /project | ✅ | |
-| /projectitem | 🟡 | Keyword tests and routines |
-| /test | 🟡 | Those of the plan, loose keyword tests and routines, and `@tags`. Not those of other kinds, such as scenarios |
+| /projectitem | 🟡 | Keyword tests, routines and scenarios |
+| /test | 🟡 | Those of the plan, loose keyword tests, routines and scenarios, and `@tags`. Not those of other kinds, such as unit tests |
 | /unit | ✅ | |
 | /routine | ✅ | |
 | /tags | ✅ | |

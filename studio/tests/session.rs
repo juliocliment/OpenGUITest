@@ -168,3 +168,20 @@ fn a_project_has_scripts_of_its_language() {
     assert!(s.add_part(0, openguitest_studio::suite::ListKind::Scripts, &dir.join("Loose.sj")).unwrap_err().contains("JScript"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The suite that is read while the window opens is the one that is opened, and only once.
+#[test]
+fn a_suite_is_read_before_it_is_opened() {
+    let f = Fixture::new("before", false);
+    let suite = f.dir.join("S/S.pjs");
+    openguitest_studio::session::read_before(&suite);
+    // The one that was asked for, although another one is opened: that one is read as always.
+    let mut s = Session::new(Settings::default());
+    assert!(s.open_suite(&f.dir.join("S/None.pjs")).is_err());
+    openguitest_studio::session::read_before(&suite);
+    s.open_suite(&suite).unwrap();
+    assert_eq!(s.suite.as_ref().unwrap().projects.len(), 1);
+    // Later it is read again, with what there is then.
+    std::fs::remove_file(&suite).unwrap();
+    assert!(s.open_suite(&suite).is_err());
+}

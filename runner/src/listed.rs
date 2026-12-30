@@ -11,7 +11,7 @@ use std::rc::Rc;
 const READ: &[(&str, &str)] = &[
     ("aqString", "ListSeparator QuoteSymbol StAll StLeading StTrailing"), ("aqFile", "ctANSI ctUnicode ctUTF8 faRead faReadWrite faWrite"),
     ("aqFileSystem", "Drives faArchive faHidden faNormal faNotContentIndexed faOffline faReadOnly faSystem faTemporary fattrFree fattrInvert fattrSet"),
-    ("aqObject", "EmptyObject EmptyVariant"), ("aqTestCase", "CurrentTestCase"), ("Indicator", "Text"), ("DDT", "CurrentDriver"), ("Options", "Run"), ("WshShell", "CurrentDirectory Environment SpecialFolders"), ("TestedApps", "Count"),
+    ("aqObject", "EmptyObject EmptyVariant"), ("aqTestCase", "CurrentTestCase"), ("Indicator", "Text"), ("DDT", "CurrentDriver"), ("Options", "Run"), ("Features", "Count Item"), ("WshShell", "CurrentDirectory Environment SpecialFolders"), ("TestedApps", "Count"),
     ("Log", "CheckpointCount Enabled ErrCount EvnCount FileCount FolderCheckpointCount FolderErrCount FolderEvnCount FolderFileAndLinkCount FolderImgCount FolderMsgCount FolderWrnCount ImgCount LinkCount MsgCount Path WrnCount"),
     ("Project", "ConfigPath FileName Name Path Variables"), ("ProjectSuite", "ConfigPath FileName Path Variables"), ("Sys", "Clipboard CPU CPUCount CPUUsage Desktop DomainName Exists FullName HostName Id MemUsage Name OleObject OSInfo UserName"),
 ];
@@ -20,11 +20,14 @@ const READ: &[(&str, &str)] = &[
 const CHANGED: [&str; 5] = ["ListSeparator", "QuoteSymbol", "Enabled", "Clipboard", "CurrentDirectory"];
 
 /// An object that is given to a script, with its properties and its methods.
-const MADE: [(&str, &str, &str); 6] = [
+const MADE: [(&str, &str, &str); 13] = [
     ("LogAttributes", "FontColor BackColor Bold Italic Underline StrikeOut ExtendedMessageAsPlainText", ""),
     ("Options.Run", "CaseSensitive ClickOnButton Delay ErrorDialog IgnoreOverWindow ObjectSearchStrategy PressEnter PressEsc SendWMClose StopOnUnexpWindow Timeout", ""),
     ("aqObjIterator", "Count", "HasNext Next Reset Skip Item"), ("aqObjProperty", "Access Name ParamCount ParamName ParamType Value ValueType", ""),
     ("aqObjMethod", "Name ParamCount ParamName ParamType ValueType", "HasRetValue"), ("aqObjField", "Category Name Value", ""),
+    // With the names of their parameters.
+    ("Feature", "Name Description Scenarios Tags StopOnError", "Run"), ("Scenario", "Name Description Tags Examples StopOnError", "Run"), ("Scenarios", "Count Item(Index)", ""), ("Tags", "Count Item(Index)", "Contains(Tag)"),
+    ("Examples", "Count Item(Index)", ""), ("Example", "Tags", "Run"), ("DataTable", "ColumnCount RowCount Value(RowIndex,ColumnIndex)", ""),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -62,7 +65,10 @@ fn is_read(name: &str) -> bool {
 
 pub fn list(rt: &Runtime, of: &Rc<dyn Object>, kind: Kind) -> Res<Value> {
     let named = of.describe();
-    let known = |name: &str, kind: Kind, writable: bool| Known { of: of.clone(), kind, name: name.into(), sort: String::new(), params: vec![], writable, category: String::new() };
+    let known = |name: &str, kind: Kind, writable: bool| {
+        let (name, params) = name.strip_suffix(')').and_then(|n| n.split_once('(')).unwrap_or((name, ""));
+        Known { of: of.clone(), kind, name: name.into(), sort: String::new(), params: params.split(',').filter(|p| !p.is_empty()).map(|p| (p.into(), String::new())).collect(), writable, category: String::new() }
+    };
     let own = HELPERS.iter().chain(OBJECTS).find(|o| crate::host::is_global(&**of) && o.0.eq_ignore_ascii_case(&named)).map(|o| (o.0, o.1));
     if let Some(all) = crate::net::members(rt, of) {
         let letter = match kind { Kind::Method => 'M', Kind::Property => 'P', Kind::Field => 'F' };
