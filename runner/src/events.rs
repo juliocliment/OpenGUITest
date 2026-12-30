@@ -317,6 +317,12 @@ impl Runtime {
     /// What somebody has asked in a handler, or the end of the time of the test.
     pub fn over(&self) -> Res<()> {
         self.look_at_session(false);
+        if self.log.hold.take_stop() {
+            self.log.add(Level::Error, format!("{}: the run ends here, and nothing else is run", crate::hold::ABORTED), "");
+            // It is not that error what ends it.
+            self.log.stopping();
+            return Err(Flow::Stop { all: true });
+        }
         if let Some(all) = self.events.stop.take() {
             return Err(Flow::Stop { all });
         }

@@ -18,8 +18,8 @@ fn state_of(c: &Counted) -> usize {
 }
 
 /// These files have no state for it, and leaving it out or right would hide it: with a warning.
-fn not_run((project, name): &(String, String)) -> TestResult {
-    let warning = Entry { level: Level::Warning, text: "not run: another test failed before".into(), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false, from: vec![], stacked: false };
+fn not_run((project, name): &(String, String), why: &str) -> TestResult {
+    let warning = Entry { level: Level::Warning, text: format!("not run: {why}"), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false, from: vec![], stacked: false };
     TestResult { project: project.clone(), name: name.clone(), source: Source::default(), begun: crate::dates::now(), seconds: 0.0, entries: vec![warning], cases: None }
 }
 
@@ -102,7 +102,8 @@ fn summary(results: &[TestResult]) -> Vec<u8> {
 pub fn export(log: &Log, title: &str, file: &Path, folder: &Path, summed: bool) -> Result<(), String> {
     let mut results = log.results.borrow().clone();
     let skipped = log.skipped.borrow();
-    results.extend(skipped.iter().map(not_run));
+    let why = crate::report::why_not_run(&results);
+    results.extend(skipped.iter().map(|s| not_run(s, why)));
     let entries = match file.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
         Some("tclogx") => vec![("Description.tcLog".to_string(), description(&results, title)), ("Summary.dat".into(), summary(&results))],
         Some("htmlx") => crate::report::page(&log.results.borrow(), &skipped, title, folder, summed),
@@ -373,7 +374,7 @@ impl Keeper {
         }
         let ids: Vec<&String> = projects.iter().map(|p| &p.id).collect();
         let mut tree = if self.whole { vec![item(0, &title, (&self.id, ""), &self.of, (NOTHING, SUITE_DATA), total, &ids)] } else { vec![] };
-        let why = format!("The run stopped because a test failed: {} not run.", skipped.len());
+        let why = format!("The run stopped because {}: {} not run.", match crate::report::why_not_run(all) { "another test failed before" => "a test failed", why => why }, skipped.len());
         let mut rows = String::new();
         for (n, p) in projects.iter().enumerate() {
             let state = worst(&p.tests);

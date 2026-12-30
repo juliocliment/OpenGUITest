@@ -124,6 +124,8 @@ pub struct Status {
     /// Tests that have finished: name, errors and seconds.
     pub finished: Vec<(String, usize, f64)>,
     pub recent: Vec<String>,
+    /// Somebody has paused it in its window, without Studio: it is not known where it is, nor can it go on from here.
+    pub held: bool,
     /// How it is, when it is stopped between two steps.
     pub paused: Option<Halt>,
 }
@@ -165,6 +167,7 @@ pub fn status(port: u16) -> Option<Status> {
         action_seconds: v["action_seconds"].as_f64().unwrap_or(0.0), total_seconds: v["total_seconds"].as_f64().unwrap_or(0.0),
         number: count("number"), total: count("total"), passed: count("passed"), failed: count("failed"),
         finished: list("finished").iter().map(|f| (text(f, "test"), f["errors"].as_u64().unwrap_or(0) as usize, f["seconds"].as_f64().unwrap_or(0.0))).collect(),
+        held: v["held"].as_bool().unwrap_or(false),
         paused: halt(&v["paused"]),
         recent: list("recent").iter().filter_map(|l| l.as_str().map(Into::into)).collect(),
     })
@@ -234,16 +237,19 @@ fn collect(from: impl std::io::Read, lines: &Mutex<Vec<String>>) {
     }
 }
 
-/// The runner of a folder, or a script with its name that does the same.
+/// The runner, in its folder.
+pub const PROGRAM: &str = "OpenGUITestRunner.exe";
+
+/// The runner of a folder, or a script, `runner.ps1`, that does the same.
 pub(crate) fn program(folder: &Path) -> Result<Order, String> {
     if let Some(p) = opened::player(folder) {
         return Ok(Order::played(p));
     }
-    let file = |extension: &str| Some(folder.join(format!("runner.{extension}"))).filter(|f| f.is_file());
-    if let Some(exe) = file("exe") {
+    let file = |name: &str| Some(folder.join(name)).filter(|f| f.is_file());
+    if let Some(exe) = file(PROGRAM) {
         return Ok(Order::new(exe));
     }
-    let script = file("ps1").ok_or_else(|| tf!("the runner is not in {}", folder.display()))?;
+    let script = file("runner.ps1").ok_or_else(|| tf!("the runner is not in {}", folder.display()))?;
     Ok(Order::new("powershell.exe").args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(script))
 }
 

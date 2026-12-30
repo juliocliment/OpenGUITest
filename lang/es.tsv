@@ -667,7 +667,9 @@ A project has to be added first: {what} goes inside it	Hay que añadir antes un 
 To add {what}, use the "+" of the project where it goes	Para añadir {what}, usa el «+» del proyecto en el que va
 Search by name or folder, or paste a path	Buscar por el nombre o la carpeta, o pegar una ruta
 Choose from disk…	Elegir del disco…
-recent, and those nearby	recientes, y las que hay cerca
+recent, nearby and examples	recientes, cercanas y ejemplos
+Example	Ejemplo
+Examples	Ejemplos
 in {} that the suite does not have	que hay en {} y la suite no tiene
 that other projects of {} have and this one does not	que tienen otros proyectos de {} y este no
 There is none nearby. Choose it from disk	No hay ninguno cerca. Elígelo del disco
@@ -934,7 +936,7 @@ Only those with errors	Solo los que tienen errores
 \nUnstable: it went well when repeated	\nInestable: ha ido bien al repetirlo
 \nIt failed when repeated too	\nHa fallado también al repetirlo
    with picture	   con imagen
-Not run: another test failed before	No se ejecutó: falló otro test antes
+Not run: another test failed before, or the run was aborted	No se ejecutó: falló otro test antes, o se detuvo la ejecución
 This test left nothing in the log	Este test no ha dejado nada en el registro
 Nothing of this test is like that	Nada de este test es así
 Time	Hora
@@ -1122,7 +1124,7 @@ Opens, edits and records TestComplete suites, without TestComplete.	Abre, edita 
 Open in the browser	Abrir en el navegador
 GNU GPL, version 3	GNU GPL, versión 3
 Runner	Ejecutor
-See runner.exe in its folder\n{place}	Ver runner.exe en su carpeta\n{place}
+See OpenGUITestRunner.exe in its folder\n{place}	Ver OpenGUITestRunner.exe en su carpeta\n{place}
 It is not in {}	No está en {}
 Personal project, not related to SmartBear Software. TestComplete is a trademark of SmartBear Software.	Proyecto personal, sin relación con SmartBear Software. TestComplete es una marca de SmartBear Software.
 Size of the interface	Tamaño de la interfaz
@@ -1184,7 +1186,7 @@ Where each test says	Donde diga cada test
 Do not leave this computer	No salir de este equipo
 The tests do not reach databases or services of others. What the program does by itself is not prevented.	Los tests no llegan a bases de datos ni servicios de otros. Lo que haga el programa por su cuenta no se impide.
 Folder of the runner	Carpeta del ejecutor
-Where runner.exe is, with its settings.	Donde está runner.exe, con sus ajustes.
+Where OpenGUITestRunner.exe is, with its settings.	Donde está OpenGUITestRunner.exe, con sus ajustes.
 The same as Studio	La misma de Studio
 Folder of the suites	Carpeta de las suites
 Only for the console, when a suite is given by its name. It can have variables, such as %Work%.	Solo para la consola, al dar una suite por su nombre. Puede llevar variables, como %Desarrollo%.
@@ -1377,6 +1379,8 @@ Checking that there is no other run…	Comprobando que no hay otra ejecución…
 Another run in progress · 	Otra ejecución en marcha · 
 {r}, line {n}	{r}, línea {n}
 Paused at {at}	En pausa en {at}
+{who}{} · paused in test {} of {}	{who}{} · en pausa en el test {} de {}
+Paused in the window of the run	En pausa desde el recuadro de la ejecución
 {who}{} · test {} of {}{} · {}	{who}{} · test {} de {}{} · {}
  · {} with errors	 · {} con errores
 {}: everything right, {}	{}: todo correcto, {}
@@ -1388,6 +1392,7 @@ There is no run in progress	No hay ninguna ejecución en marcha
 See the log	Ver el registro
    not run¦row	   sin ejecutar
    running	   en marcha
+   paused	   en pausa
 Click an error to go to its step	Pulsa un error para ir a su paso
 that error is no longer there	ese error ya no está
 those errors are of another suite	esos errores son de otra suite

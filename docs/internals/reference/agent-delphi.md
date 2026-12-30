@@ -87,6 +87,9 @@ Named pipe that receives the requests, and their execution on the program's main
 Windows functions used by the agent.
 
 - `type Hwnd = usize`
+- `const READ_WRITE: u32`: What can be done with a piece of memory: PAGE_READWRITE, PAGE_EXECUTE_READ and PAGE_EXECUTE_READWRITE.
+- `const EXECUTE_READ: u32`
+- `const EXECUTE_READ_WRITE: u32`
 - `struct Rect`
 - `struct Point`
 - `struct WndClass`

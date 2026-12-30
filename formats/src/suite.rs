@@ -448,6 +448,14 @@ pub fn siblings(suite: &Path) -> Vec<PathBuf> {
     around(suite).suites
 }
 
+/// The suites to begin with, that are in `examples`, next to the programs: each one in its folder.
+pub fn examples(programs: &Path) -> Vec<PathBuf> {
+    let inside = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()).collect::<Vec<_>>();
+    let mut out: Vec<PathBuf> = inside(&programs.join("examples")).iter().flat_map(|f| inside(f)).filter(|f| has_extension(f, "pjs") && f.is_file()).collect();
+    out.sort();
+    out
+}
+
 /// Suites that have a project, among those that are near it.
 pub fn suites_with(project: &Path) -> Vec<PathBuf> {
     let id = file_id(project);

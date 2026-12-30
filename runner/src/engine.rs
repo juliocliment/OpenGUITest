@@ -545,7 +545,7 @@ impl IDispatch_Impl for Bridge_Impl {
         let given = unsafe { &*params };
         let mut args: Vec<Value> = (0..given.cArgs as usize).rev().map(|i| read(unsafe { &*given.rgvarg.add(i) })).collect();
         let name = (id >= FIRST).then(|| NAMES.with_borrow(|n| n.get((id - FIRST) as usize).cloned())).flatten();
-        let done = if has_stopped() { fail("the run is over") } else { rt.over().and_then(|_| self.what.invoke(rt, name.as_deref(), &mut args, flags)) };
+        let done = if has_stopped() { fail("the run is over") } else { rt.between().and_then(|_| self.what.invoke(rt, name.as_deref(), &mut args, flags)) };
         // Those that a routine has changed, in the variables of who called it.
         for (i, v) in args.iter().rev().enumerate().filter(|_| matches!(self.what, What::Unit(_) | What::Globals { .. }) || name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case("CallMethod"))) {
             unsafe {

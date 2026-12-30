@@ -639,7 +639,7 @@ fn log_lines(ui: &mut Ui, v: &mut LogView, t: usize, go: &mut Option<(usize, usi
     let free = v.find.trim().is_empty() && v.filter.is_whole();
     let lines = v.seen(t);
     if lines.is_empty() {
-        let text = if r.skipped { t!("Not run: another test failed before") } else if r.log.is_empty() { t!("This test left nothing in the log") } else { t!("Nothing of this test is like that") };
+        let text = if r.skipped { t!("Not run: another test failed before, or the run was aborted") } else if r.log.is_empty() { t!("This test left nothing in the log") } else { t!("Nothing of this test is like that") };
         ui.label(RichText::new(text).color(look().dim));
         return;
     }

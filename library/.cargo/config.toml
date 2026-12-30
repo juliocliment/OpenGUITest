@@ -3,4 +3,4 @@ target = "i686-pc-windows-msvc"
 
 [target.i686-pc-windows-msvc]
 linker = "rust-lld"
-rustflags = ["-Clinker-flavor=lld-link", "-Clink-arg=/NODEFAULTLIB", "-Clink-arg=/ENTRY:start", "-Clink-arg=/SUBSYSTEM:WINDOWS", "-Clink-arg=/SAFESEH:NO", "-Ctarget-feature=+crt-static"]
+rustflags = ["-Clinker-flavor=lld-link", "-Clink-arg=/NODEFAULTLIB", "-Clink-arg=/ENTRY:start", "-Clink-arg=/SUBSYSTEM:WINDOWS", "-Clink-arg=/SAFESEH:NO", "-Clink-arg=/RELEASE", "-Ctarget-feature=+crt-static"]

@@ -58,5 +58,5 @@ for those of 64 bits, in the runner. The questions and the answers go through th
 ## main.rs
 
 `library32.exe`: where the libraries of 32 bits that a script uses are loaded, because a program of 64, as the runner, cannot. The runner opens it and asks it for each call; it has no
-window. Those of 64 bits go in the same way, in another `runner.exe`. As the agent, without standard library or C runtime.
+window. Those of 64 bits go in the same way, in another `OpenGUITestRunner.exe`. As the agent, without standard library or C runtime.
 

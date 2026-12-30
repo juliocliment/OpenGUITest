@@ -14,7 +14,7 @@ JScript and DelphiScript. Neither TestComplete nor TestExecute has to be install
 
 - **OpenGUITest Studio** (`OpenGUITestStudio.exe`) edits suites: tests, scripts, tables, name mapping and tested applications. It records and debugs
   tests, inspects the controls of a program and shows the logs. When it saves, only what you changed changes in the file.
-- **OpenGUITest Runner** (`runner.exe`) runs them from the editor, from the command line or in CI. It leaves JUnit, HTML and TestComplete logs, and
+- **OpenGUITest Runner** (`OpenGUITestRunner.exe`) runs them from the editor, from the command line or in CI. It leaves JUnit, HTML and TestComplete logs, and
   understands the command line of TestExecute.
 
 > **Status:** a personal project, still in its 0.x versions, used with a large set of real suites. Not affiliated with, endorsed by or related to SmartBear
@@ -54,20 +54,20 @@ The windows of the editor are in **English** and **Spanish**: that of Windows, u
 
 Each one has an installer and a zip:
 
-- **`-setup.exe`** installs it for your user, without an administrator, in `%LocalAppData%\Programs\OpenGUITest`, with Studio in the Start menu.
+- **`-setup.exe`** installs it for your user, without an administrator, in `%LocalAppData%\Programs\OpenGUITest`, with Studio in the Start menu and, unless it is unchecked, on the desktop.
 - **`.zip`** is extracted anywhere: there is nothing to install.
 
 With both, a new version can go over the old one: your settings, in the `conf` folder, stay. [What is new in each one](CHANGELOG.md). The programs are not signed, so Windows may warn the first time.
 
 ```powershell
 .\OpenGUITestStudio.exe
-.\runner.exe run C:\path\to\Suite.pjs
+.\OpenGUITestRunner.exe run C:\path\to\Suite.pjs
 ```
 
 **No suite at hand?** The zip has [a small one with its application](examples/CoffeeShop/README.md), that runs in about a minute:
 
 ```powershell
-.\runner.exe run examples\CoffeeShop\CoffeeShop.pjs
+.\OpenGUITestRunner.exe run examples\CoffeeShop\CoffeeShop.pjs
 ```
 
 ## Build

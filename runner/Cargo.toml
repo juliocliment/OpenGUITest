@@ -7,7 +7,7 @@ publish.workspace = true
 edition = "2024"
 
 [[bin]]
-name = "runner"
+name = "OpenGUITestRunner"
 path = "src/main.rs"
 
 [dependencies]

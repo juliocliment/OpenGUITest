@@ -170,17 +170,23 @@ unsafe fn divert(module: &str, function: &core::ffi::CStr, to: usize, original: 
             0xff8b => at + 2,
             // jmp [address]
             0x25ff => {
-                let copy = win::VirtualAlloc(0, 16, 0x3000, 0x40);
+                // It is written first and only then can it run: never both at once.
+                let copy = win::VirtualAlloc(0, 16, 0x3000, win::READ_WRITE);
                 if copy == 0 {
                     return false;
                 }
                 core::ptr::copy_nonoverlapping(at as *const u8, copy as *mut u8, 6);
+                if win::VirtualProtect(copy, 16, win::EXECUTE_READ, &mut 0) == 0 {
+                    return false;
+                }
+                win::FlushInstructionCache(usize::MAX, copy, 6);
                 copy
             }
             _ => return false,
         };
         let mut before = 0;
-        if win::VirtualProtect(at - 5, 7, 0x40, &mut before) == 0 {
+        // Here both are needed for a moment: other threads of the program may be running what is in the same page.
+        if win::VirtualProtect(at - 5, 7, win::EXECUTE_READ_WRITE, &mut before) == 0 {
             return false;
         }
         original.store(rest, SeqCst);

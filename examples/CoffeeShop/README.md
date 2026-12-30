@@ -9,7 +9,7 @@ A small till made with WinForms, and the suite that tests it, in the format of T
 From the folder of OpenGUITest:
 
 ```powershell
-.\runner.exe run examples\CoffeeShop\CoffeeShop.pjs
+.\OpenGUITestRunner.exe run examples\CoffeeShop\CoffeeShop.pjs
 ```
 
 It takes about a minute, and the mouse stays free. At the end it says where the report is. In Studio: open `CoffeeShop.pjs` and press **Run**.
@@ -30,7 +30,7 @@ With the code instead of the zip, the application has to be compiled first, with
 To see the one that fails without changing the plan:
 
 ```powershell
-.\runner.exe run examples\CoffeeShop\CoffeeShop.pjs --item "KeywordTests|OpenShop" --item "KeywordTests|WrongTotal" --item "KeywordTests|CloseShop"
+.\OpenGUITestRunner.exe run examples\CoffeeShop\CoffeeShop.pjs --item "KeywordTests|OpenShop" --item "KeywordTests|WrongTotal" --item "KeywordTests|CloseShop"
 ```
 
 ## Try

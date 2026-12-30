@@ -237,6 +237,10 @@ pub struct Log {
     /// A test ends at its first error.
     pub stops: Cell<bool>,
     stopping: Cell<bool>,
+    /// How many tests are going to run.
+    pub total: Cell<usize>,
+    /// What somebody asks of the run with the buttons of its window.
+    pub hold: std::sync::Arc<crate::hold::Hold>,
     /// When the test in progress has to end.
     pub until: Cell<Option<Instant>>,
     /// When the whole run has to end, and whether it has been said.
@@ -267,7 +271,7 @@ pub struct Log {
 
 impl Log {
     pub fn new(quiet: bool) -> Log {
-        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), from: Default::default(), new: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
+        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), from: Default::default(), new: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), total: Cell::new(0), hold: Default::default(), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
     }
 
     /// Changes the texts of the indicator, that the status window shows.
@@ -504,9 +508,9 @@ impl Log {
         self.with(at, |e| e.link = link);
     }
 
-    /// Whether the test in progress, or the whole run, has gone over its longest time.
+    /// Whether the test in progress, or the whole run, has gone over its longest time, or somebody wants it to end.
     pub fn late(&self) -> bool {
-        self.until.get().is_some_and(|t| Instant::now() > t) || self.expired()
+        self.until.get().is_some_and(|t| Instant::now() > t) || self.expired() || self.hold.stops()
     }
 
     /// Whether the whole run has gone over its longest time.
@@ -635,7 +639,7 @@ impl Log {
         }
         let skipped = self.skipped.borrow();
         if formats.log {
-            std::fs::write(folder.join("log.txt"), plain(&results, &skipped))?;
+            std::fs::write(folder.join("log.txt"), plain(&results, &skipped, self.total.get()))?;
         }
         if formats.html {
             std::fs::write(folder.join("report.html"), page::html(&results, &skipped, title, &self.how.borrow()))?;
@@ -696,17 +700,24 @@ pub fn save_as(log: &Log, title: &str, to: &Path, format: i64, only_this: bool) 
     }
 }
 
-/// The same as on the console.
-pub fn plain(results: &[TestResult], skipped: &[(String, String)]) -> String {
+/// Why the others did not run: the last one that did says it.
+pub fn why_not_run(results: &[TestResult]) -> &'static str {
+    let aborted = results.last().is_some_and(|r| r.entries.iter().any(|e| e.level == Level::Error && e.text.contains(crate::hold::ABORTED)));
+    if aborted { "the run was aborted by the user" } else { "another test failed before" }
+}
+
+/// The same as on the console. `total`: how many were going to run, when it is known; one that is cut has fewer.
+pub fn plain(results: &[TestResult], skipped: &[(String, String)], total: usize) -> String {
     let mut out = String::new();
-    for r in results {
+    let total = total.max(results.len() + skipped.len());
+    for (i, r) in results.iter().enumerate() {
         let errors = r.count(Level::Error);
-        out += &format!("── {} · {}\n", r.project, r.name);
+        out += &format!("── ({}/{total}) {} · {}\n", i + 1, r.project, r.name);
         r.entries.iter().for_each(|e| out += &(line(e) + "\n"));
         out += &(if errors == 0 { "── right\n\n".to_string() } else { format!("── {errors} errors\n\n") });
     }
-    for (project, name) in skipped {
-        out += &format!("── {project} · {name}\n── not run: another test failed before\n\n");
+    for (i, (project, name)) in skipped.iter().enumerate() {
+        out += &format!("── ({}/{total}) {project} · {name}\n── not run: {}\n\n", results.len() + i + 1, why_not_run(results));
     }
     out
 }
@@ -861,7 +872,7 @@ pub fn junit(results: &[TestResult], skipped: &[(String, String)], title: &str, 
         out += &format!("    <system-out>{}</system-out>\n  </testcase>\n", esc(&log));
     }
     for (project, name) in skipped {
-        out += &format!("  <testcase classname=\"{}.{}\" name=\"{}\" time=\"0\"><skipped message=\"not run because another one failed\"/></testcase>\n", esc(title), esc(project), esc(name));
+        out += &format!("  <testcase classname=\"{}.{}\" name=\"{}\" time=\"0\"><skipped message=\"not run: {}\"/></testcase>\n", esc(title), esc(project), esc(name), why_not_run(results));
     }
     out + "</testsuite>\n"
 }
@@ -914,7 +925,10 @@ mod tests {
         assert!(junit(&all, &[("p".into(), "later".into())], "s", Path::new("x")).contains("name=\"error.1.steps\" value=\"Outer 2/3\""));
         let page = page::html(&all, &[], "s", "With the real mouse");
         assert!(page.contains("in Outer 3.4") && page.contains("<td>With the real mouse</td>"));
-        assert!(plain(&all, &[("p".into(), "later".into())]).contains("✗ here\n") && plain(&all, &[]).contains("── 2 errors"));
+        assert!(plain(&all, &[("p".into(), "later".into())], 0).contains("✗ here\n") && plain(&all, &[], 0).contains("── 2 errors"));
+        // Each one with its number: of all that there are, also of those that did not run or, when it was cut, of those that were going to.
+        let text = plain(&all, &[("p".into(), "later".into())], 0);
+        assert!(text.starts_with("── (1/2) ") && text.contains("── (2/2) p · later\n── not run") && plain(&all, &[], 7).starts_with("── (1/7) "), "{text}");
         let when = crate::dates::iso(all[0].begun);
         assert!(junit(&all, &[("q".into(), "later".into())], "s", Path::new("x")).contains(&format!("timestamp=\"{when}\" projects=\"p|q\" runner=\"{}\">", env!("OPENGUITEST_VERSION"))));
         assert!(junit(&all, &[("p".into(), "later".into())], "s", Path::new("x")).contains("tests=\"2\" failures=\"1\" errors=\"0\" skipped=\"1\""));

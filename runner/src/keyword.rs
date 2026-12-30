@@ -251,7 +251,7 @@ fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
         if part.to.first().is_some_and(|last| i > *last) {
             break;
         }
-        rt.over()?;
+        rt.between()?;
         rt.log.step(i);
         // Only what has gone wrong is caught: neither the end of the test nor that of the run.
         let caught = matches!(op.kind, Kind::Catch(_)) && matches!(pending, Some(Flow::Error(_)));

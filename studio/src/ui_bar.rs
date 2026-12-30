@@ -419,6 +419,10 @@ impl Studio {
             say(left, t!("Starting…").into(), look().dim, LEFT);
         } else {
             let so_far = if self.busy() { tf!("{} of {}", s.number, s.total) } else { tf!("Application in use: {} · {} of {}", s.suite, s.number, s.total) };
+            // First of all: with little room, what goes after is not seen.
+            if s.held || s.paused.is_some() {
+                left += say(left, t!("Paused").into(), look().warn, LEFT);
+            }
             left += say(left, so_far, look().text, LEFT);
             if s.failed > 0 {
                 right -= say(right, plan_ui::count(s.failed, t!("failure"), t!("failures")), look().bad, egui::Align2::RIGHT_CENTER);

@@ -1,4 +1,6 @@
 //! Runs TestComplete suites against the program without TestComplete or TestExecute.
+// The program is called as the product.
+#![allow(non_snake_case)]
 
 extern crate alloc;
 
@@ -34,6 +36,7 @@ mod xmlcheck;
 mod filling;
 mod format;
 mod guard;
+mod hold;
 mod host;
 mod inspect;
 mod java;
@@ -87,21 +90,21 @@ use std::time::Duration;
 use value::{Flow, Res, Value, fail};
 
 const HELP: &str = "\
-Usage:
-  runner check <suite.pjs | project.mds>...      Reads everything and says what is missing, without opening the program
-  runner list  <suite.pjs | project.mds>         Tests that would run, in order
-  runner run   <suite.pjs | project.mds>         Runs the tests, and nothing else
-  runner open  <project.mds> <program>           Opens a program of TestedApps
-  runner logs  <suite.pjs | project.mds>...      Puts again its runs in the list of TestComplete, that may have lost them
-  runner export <folder of a run> <file>         Takes a run to another format, by the ending of the file: html (all in one file), pdf,
+Usage: OpenGUITestRunner, and:
+  check <suite.pjs | project.mds>...      Reads everything and says what is missing, without opening the program
+  list  <suite.pjs | project.mds>         Tests that would run, in order
+  run   <suite.pjs | project.mds>         Runs the tests, and nothing else
+  open  <project.mds> <program>           Opens a program of TestedApps
+  logs  <suite.pjs | project.mds>...      Puts again its runs in the list of TestComplete, that may have lost them
+  export <folder of a run> <file>         Takes a run to another format, by the ending of the file: html (all in one file), pdf,
                                                  mht, htmlx, tclogx or xml (JUnit)
-  runner tree  <process> [--all]                 Controls of an open program (with --all, the hidden ones too)
-  runner try   <project.mds> <process> <code>...  Runs loose DelphiScript in an open program
-  runner inspect <process>                       For other programs: controls and properties, in JSON lines
-  runner calls <process>                         What a program that does not answer is doing
-  runner java <process>                          Which Java a program uses, and what its windows are made with
-  runner python [python.exe]                     Which Python runs the scripts of Python, and its version
-  runner syntax <js | sj | svb | py>             Says what is not right in the script that it reads, without running it
+  tree  <process> [--all]                 Controls of an open program (with --all, the hidden ones too)
+  try   <project.mds> <process> <code>...  Runs loose DelphiScript in an open program
+  inspect <process>                       For other programs: controls and properties, in JSON lines
+  calls <process>                         What a program that does not answer is doing
+  java <process>                          Which Java a program uses, and what its windows are made with
+  python [python.exe]                     Which Python runs the scripts of Python, and its version
+  syntax <js | sj | svb | py>             Says what is not right in the script that it reads, without running it
 
 The program is opened by the tests, if they say so, or by whoever runs them: a test that needs it and does not find it fails.
 A suite can be given only by its name: it is looked for around the current folder, or in --suites.
@@ -661,13 +664,14 @@ fn run(o: &Options) -> Result<bool, String> {
         debug::open();
     }
     if !o.quiet {
-        overlay::open(settings.place);
+        // With the real mouse they would be in its way, and there moving it already stops the run.
+        overlay::open(settings.place, !settings.physical);
     }
     let done = passes(o, &settings);
     // Only where the run has been kept.
     if let Some(of) = log_of(o).filter(|f| f.with_file_name("Log").is_dir()) {
         if tclog::open_in_testcomplete(&of) {
-            println!("TestComplete has {} open: to see this run there, close it, execute \"runner logs\" with it and open it again.", of.display());
+            println!("TestComplete has {} open: to see this run there, close it, execute \"OpenGUITestRunner logs\" with it and open it again.", of.display());
         } else if let Err(e) = tclog::relist(&of) {
             println!("{e}");
         }
@@ -716,6 +720,9 @@ fn passes(o: &Options, settings: &settings::Settings) -> Result<bool, String> {
             println!("\nThe time of the run is over: nothing else is repeated");
             break;
         }
+        if hold::shared().aborted() {
+            break;
+        }
         println!("\n══ Repeating {}", f.name);
         let folder: String = f.name.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
         let (_, again) = pass(o, settings, Some(&f.again), &results.join("repeated").join(format!("{}-{folder}", f.at + 1)), limit)?;
@@ -734,6 +741,7 @@ fn passes(o: &Options, settings: &settings::Settings) -> Result<bool, String> {
 fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize>>, results: &Path, limit: Option<std::time::Instant>) -> Result<(bool, Vec<Failed>), String> {
     let mut log = Log::new(false);
     log.limit.set(limit);
+    log.hold = hold::shared();
     let mut open_app: Option<agent::Agent> = None;
     let follow = settings.follow == settings::Follow::Projects;
     let paths = chosen(o)?;
@@ -759,6 +767,7 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
         open_app = Some(agent);
     }
     status::begin(total);
+    log.total.set(total);
     if let Some(a) = &open_app {
         status::app(a.pid, &a.name);
     }
@@ -829,6 +838,7 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
                 continue;
             }
             // Also when it ends between two tests.
+            stop |= rt.log.hold.aborted() && !rt.log.hold.stops();
             if rt.log.expired() {
                 CUT.store(true, std::sync::atomic::Ordering::Relaxed);
                 (over, stop) = (true, true);
@@ -851,7 +861,7 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             rt.only_test.set(on_error == settings::OnError::Test);
             for time in 1..=item.count.max(1) {
                 *rt.now.borrow_mut() = plan::place(&rt.project.items, item).map(|path| plan::Now { path, time: time.into() });
-                println!("\n── {name} · {test}");
+                println!("\n── ({}/{total}) {name} · {test}", rt.log.results.borrow().len() + 1);
                 // Saved test by test: a run that is cut keeps what it did.
                 let _ = rt.log.save(results, &suite);
                 rt.log.start_from(&name, &test, rt.project.source_of(item));
@@ -937,6 +947,9 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
     let cut = CUT.load(std::sync::atomic::Ordering::Relaxed);
     if cut {
         println!("The run went over its longest time and was cut");
+    }
+    if log.hold.aborted() {
+        println!("The run was {}", hold::ABORTED);
     }
     Ok((failed == 0 && !results.is_empty() && !cut, failures))
 }

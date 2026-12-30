@@ -58,7 +58,7 @@ the place from which it is asked for:
 - A new name mapping asks for its folder: that of the project, that of the suite, those where other projects have theirs, or any other.
 - In the suite, a project: in **Existing**, if there is one nearby that it does not have.
 - A program is always a file that already exists, so it has no **New**.
-- `Ctrl+O` opens the same window for suites: the recent ones and those nearby, or a new one.
+- `Ctrl+O` opens the same window for suites: the recent ones, those nearby and the examples that come with the program, or a new one.
 
 In **New**, **Start from** makes an empty one or one like another that already exists.
 
@@ -128,7 +128,7 @@ Tests written in Gherkin, with the words of whoever uses the program: `Given`, `
 
 ### Running
 
-**Run** launches the chosen test, its project or the whole suite with `runner.exe`, which is in the same folder. What is on the disk is what runs, so changes have to be saved first. The application has to be open, or be opened by the test itself.
+**Run** launches the chosen test, its project or the whole suite with `OpenGUITestRunner.exe`, which is in the same folder. What is on the disk is what runs, so changes have to be saved first. The application has to be open, or be opened by the test itself.
 
 - There can only be one run on each computer. If there is another one in progress, whoever launched it, nothing is touched and Studio says so.
 - **Run** opens the panel to follow it: tests, step in progress, picture of the application and log. It also shows a run that was not launched from Studio.
@@ -149,7 +149,7 @@ expected comes from a variable or from code, or if the step has already changed.
 
 ### Log
 
-**Logs of the suite**, below it in the tree, has the runs made with Studio, with `runner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
+**Logs of the suite**, below it in the tree, has the runs made with Studio, with `OpenGUITestRunner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
 kept in its `Log` folder; below are those of the suite, which are in its own. When a run made from Studio ends, its log opens by itself, and what was being seen keeps its tab; **See the log**, in the panel of the run, goes back to it. Those from elsewhere are opened with **Run** → **Open a log…**, choosing
 their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with `Del`, and that of the list or of a project, all of them but the last ones. They go to the Recycle Bin, and out of the list that TestComplete shows. The bin of **Logs of the suite** also deletes them, asking which ones. There are two views, changed at the bottom.
 In the menu of one, **Export** writes it in another format, in the file that is chosen: a web page (`.html`) or a web archive (`.mht`), both a single file with its pictures; `.htmlx`, as TestExecute; `.tclogx`, only if the run left the log of TestComplete; JUnit (`.xml`); or text (`.txt`); and a PDF, with all the tests one after another, that Microsoft Edge makes. Those of TestComplete are exported too. The two views:
@@ -165,7 +165,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 
 ### The window
 
-- **At the start** the last suite is opened, at the last test. It is kept in `conf\OpenGUITestStudio.ini`. Without any, Studio offers the recent ones and those near them.
+- **At the start** the last suite is opened, at the last test. It is kept in `conf\OpenGUITestStudio.ini`. Without any, Studio offers the recent ones, those near them and the examples.
 - **At the bottom** is the last thing that has happened, whether something is read-only and whether there is another run in progress. Clicking that notice shows it.
 - **Form of a step**, on the right: the kind of action and, depending on it, its object, the operation and the values. A comment, a code snippet and the information of a message have several lines (`Enter` goes to the next one) and grow
   as they are typed. Changing the operation keeps the object and what both have in common; changing the kind also keeps the steps inside, whether it was disabled and its wait. The object is typed, chosen in the tree of the name mapping
@@ -197,7 +197,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
   what the runner does with it.
 - **`TestedApps`:** on the left, the programs of the project, with their icon and path; on the right, the name, path, parameters and working folder of the chosen one, whether it is on this computer and which steps and scripts use it. One that
   nobody uses in the project has **unused** in red. They are added, duplicated and removed with the buttons above; **Remove…**, also next to **Run**, asks first and says where it is used. **Run** opens it with the
-  runner (`runner open`), if there is no run in progress. If it is already open, the list says so, and on the right there is a table with its processes, updated every second: their window or the parameters with which they were opened, since
+  runner (`OpenGUITestRunner open`), if there is no run in progress. If it is already open, the list says so, and on the right there is a table with its processes, updated every second: their window or the parameters with which they were opened, since
   when, and the processor, memory, threads and Windows objects that they use; the rest, when the mouse is over them. The chosen one can be brought to the front, closed as with its cross, stopped at once or restarted, which ask first, and
   its folder can be shown. It is searched by the name of the `.exe`, and there is a warning if the open one is from another folder. This cannot be known for a `.bat`.
   A program that is added is written from the variable that the others use, from the project if it is inside or, if not, from the variable of Windows that says the most of its path (`%LocalAppData%`, `%ProgramW6432%`, or one of yours).

@@ -259,7 +259,9 @@ pub fn parse_wait(text: &str) -> Result<Duration, String> {
 
 pub fn path() -> PathBuf {
     let own = std::env::current_exe().unwrap_or_default();
-    ini::place(own.parent().unwrap_or(Path::new("")), &own.file_stem().unwrap_or_default().to_string_lossy())
+    let name = own.file_stem().unwrap_or_default().to_string_lossy();
+    // It was called `runner` before: the settings that somebody has go on being those.
+    ini::place(own.parent().unwrap_or(Path::new("")), if name.eq_ignore_ascii_case("OpenGUITestRunner") { "runner" } else { &name })
 }
 
 /// Leaves a value in the file, or takes it away. It is only a convenience: when it cannot be written, nothing happens.

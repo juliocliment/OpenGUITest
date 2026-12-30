@@ -2,6 +2,7 @@
 //! program and, when it is going to be opened again, put in its place. If something cannot be changed, everything goes back to how it was.
 //! When it was installed, what is taken is the installer of that version, so that Windows also knows which one there is.
 
+use crate::runner::PROGRAM as RUNNER;
 use crate::updates::{self, REPOSITORY};
 use openguitest_formats::spreadsheet::unzip;
 use std::path::{Component, Path, PathBuf};
@@ -10,6 +11,8 @@ use windows_sys::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryp
 
 /// The program that has to be in a version, and is opened again.
 pub const PROGRAM: &str = "OpenGUITestStudio.exe";
+/// How the runner was called up to the version 0.3.0 and the first ones of 0.4.0. Their editors only take a zip that has it, so it is still there, and goes when the new one is opened.
+const OLD_RUNNER: &str = "runner.exe";
 /// Where the new files wait, inside of the folder of the program: in the same disk they only have to be moved.
 const WAITING: &str = ".update";
 /// The installer of the new version, in `WAITING`.
@@ -81,7 +84,7 @@ fn files(zip: &[u8], version: &str) -> Result<Files, String> {
     if !of("docs/version.txt").or(of("version.txt")).is_some_and(|t| String::from_utf8_lossy(t).trim().ends_with(&format!(" {version}"))) {
         return Err(bad("version.txt"));
     }
-    if let Some(missing) = [PROGRAM, "runner.exe"].iter().find(|n| of(n).is_none_or(|d| !d.starts_with(b"MZ"))) {
+    if let Some(missing) = [PROGRAM, RUNNER].iter().find(|n| of(n).is_none_or(|d| !d.starts_with(b"MZ"))) {
         return Err(bad(missing));
     }
     out.sort();
@@ -148,7 +151,7 @@ fn begin_once(folder: &Path, most: std::time::Duration) {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    for name in [PROGRAM, "runner.exe"] {
+    for name in [PROGRAM, RUNNER] {
         let Ok(mut program) = Command::new(folder.join(name)).arg("--version").creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else { continue };
         let begun = std::time::Instant::now();
         while matches!(program.try_wait(), Ok(None)) {
@@ -227,7 +230,7 @@ fn run_setup(setup: &Path, folder: &Path) -> Result<(), String> {
 /// The same as `install`, with the installer. The programs and what they load may be open, also in other windows: they are moved before, and go back if it fails.
 fn install_with(folder: &Path, run: impl Fn(&Path, &Path) -> Result<(), String>) -> Result<(), String> {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    let mut open = vec![PathBuf::from(PROGRAM), PathBuf::from("runner.exe")];
+    let mut open = vec![PathBuf::from(PROGRAM), PathBuf::from(RUNNER), PathBuf::from(OLD_RUNNER)];
     for f in std::fs::read_dir(folder.join("libs")).into_iter().flatten().flatten() {
         let name = f.file_name();
         if !name.to_string_lossy().ends_with(".old") {
@@ -265,7 +268,7 @@ pub fn clean(folder: &Path) {
     for part in ["", "conf", "docs", "lang", "libs"] {
         for f in std::fs::read_dir(folder.join(part)).into_iter().flatten().flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
-            let ours = name.strip_suffix(".old").and_then(|n| n.rsplit_once('.')).is_some_and(|(before, stamp)| stamp.len() == 13 && stamp.bytes().all(|b| b.is_ascii_digit()) && folder.join(part).join(before).is_file());
+            let ours = name.strip_suffix(".old").and_then(|n| n.rsplit_once('.')).is_some_and(|(before, stamp)| stamp.len() == 13 && stamp.bytes().all(|b| b.is_ascii_digit()) && (folder.join(part).join(before).is_file() || part.is_empty() && before == OLD_RUNNER));
             if ours {
                 let _ = std::fs::remove_file(f.path());
             }
@@ -284,6 +287,10 @@ fn tidy(folder: &Path) {
         for old in names.iter().filter(|n| folder.join(part).join(n).is_file()).map(|n| folder.join(n)).filter(|f| f.is_file()) {
             left |= std::fs::remove_file(old).is_err();
         }
+    }
+    let old = folder.join(OLD_RUNNER);
+    if folder.join(RUNNER).is_file() && old.is_file() {
+        left |= std::fs::remove_file(old).is_err();
     }
     // The last one: with something still open, it is done another time.
     if !left && folder.join("docs").join("version.txt").is_file() {
@@ -313,7 +320,7 @@ mod tests {
     }
 
     fn version(more: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut all: Vec<(&str, &[u8])> = vec![("O/OpenGUITestStudio.exe", b"MZ new"), ("O/runner.exe", b"MZ same"), ("O/version.txt", b"OpenGUITest 0.9.0\r\n"), ("O/lang/es.tsv", b"new"), ("O/conf/runner.example.ini", b"new")];
+        let mut all: Vec<(&str, &[u8])> = vec![("O/OpenGUITestStudio.exe", b"MZ new"), ("O/OpenGUITestRunner.exe", b"MZ same"), ("O/version.txt", b"OpenGUITest 0.9.0\r\n"), ("O/lang/es.tsv", b"new"), ("O/conf/runner.example.ini", b"new")];
         all.extend(more);
         zip(&all)
     }
@@ -322,7 +329,7 @@ mod tests {
         let home = std::env::temp_dir().join(format!("openguitest-install-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join("conf")).unwrap();
-        for (f, t) in [(PROGRAM, "MZ old"), ("runner.exe", "MZ same"), ("version.txt", "OpenGUITest 0.8.0"), ("conf/runner.ini", "mine"), ("conf/runner.example.ini", "old"), ("mine.txt", "mine")] {
+        for (f, t) in [(PROGRAM, "MZ old"), (RUNNER, "MZ same"), ("version.txt", "OpenGUITest 0.8.0"), ("conf/runner.ini", "mine"), ("conf/runner.example.ini", "old"), ("mine.txt", "mine")] {
             std::fs::write(home.join(f), t).unwrap();
         }
         home
@@ -334,11 +341,11 @@ mod tests {
         let read = |f: &str| std::fs::read_to_string(home.join(f)).unwrap_or_default();
         leave(&home, &files(&version(&[]), V).unwrap()).unwrap();
         // Until it is installed nothing changes, and what is the same does not come.
-        assert!(read(PROGRAM) == "MZ old" && home.join(".update/lang/es.tsv").is_file() && !home.join(".update/runner.exe").exists());
+        assert!(read(PROGRAM) == "MZ old" && home.join(".update/lang/es.tsv").is_file() && !home.join(".update/OpenGUITestRunner.exe").exists());
         // One that is running, as any that is open, can only be moved.
         let open = std::fs::OpenOptions::new().read(true).open(home.join("version.txt")).unwrap();
         install(&home).unwrap();
-        assert_eq!([PROGRAM, "runner.exe", "version.txt", "lang/es.tsv", "conf/runner.example.ini"].map(read), ["MZ new", "MZ same", "OpenGUITest 0.9.0\r\n", "new", "new"]);
+        assert_eq!([PROGRAM, RUNNER, "version.txt", "lang/es.tsv", "conf/runner.example.ini"].map(read), ["MZ new", "MZ same", "OpenGUITest 0.9.0\r\n", "new", "new"]);
         assert!(read("conf/runner.ini") == "mine" && read("mine.txt") == "mine" && !home.join(".update").exists());
         drop(open);
         // What is not of an update stays.
@@ -385,18 +392,18 @@ mod tests {
             Err("no".into())
         });
         assert_eq!(failed, Err("no".into()));
-        assert_eq!([PROGRAM, "runner.exe", "libs/agent.dll", "conf/runner.ini"].map(read), ["MZ old", "MZ same", "old", "mine"]);
+        assert_eq!([PROGRAM, RUNNER, "libs/agent.dll", "conf/runner.ini"].map(read), ["MZ old", "MZ same", "old", "mine"]);
         // One that says that it went well without having put the program.
         assert!(install_with(&home, |_, _| Ok(())).is_err() && read(PROGRAM) == "MZ old");
         // It can be tried again.
         install_with(&home, |_, folder| {
-            for f in [PROGRAM, "runner.exe", "libs/agent.dll"] {
+            for f in [PROGRAM, RUNNER, "libs/agent.dll"] {
                 std::fs::write(folder.join(f), "MZ new").unwrap();
             }
             Ok(())
         })
         .unwrap();
-        assert!([PROGRAM, "runner.exe", "libs/agent.dll"].map(read) == ["MZ new"; 3] && !home.join(WAITING).exists());
+        assert!([PROGRAM, RUNNER, "libs/agent.dll"].map(read) == ["MZ new"; 3] && !home.join(WAITING).exists());
         clean(&home);
         let left = |part: &str| std::fs::read_dir(home.join(part)).unwrap().filter(|f| f.as_ref().unwrap().file_name().to_string_lossy().ends_with(".old")).count();
         assert_eq!((left(""), left("libs")), (0, 0));
@@ -445,10 +452,29 @@ mod tests {
         std::fs::remove_dir_all(&home).unwrap();
     }
 
+    /// The runner had another name: the old one goes, also what was left of it while it was open, and only once the new one is there.
+    #[test]
+    fn the_runner_of_before_goes() {
+        let home = home("renamed");
+        let there = |f: &str| home.join(f).is_file();
+        std::fs::remove_file(home.join(RUNNER)).unwrap();
+        for f in ["docs/version.txt", OLD_RUNNER, "runner.exe.1234567890123.old"] {
+            std::fs::create_dir_all(home.join(f).parent().unwrap()).unwrap();
+            std::fs::write(home.join(f), "MZ").unwrap();
+        }
+        clean(&home);
+        assert!(there(OLD_RUNNER) && !there("runner.exe.1234567890123.old"));
+        std::fs::write(home.join("version.txt"), "OpenGUITest 0.8.0").unwrap();
+        std::fs::write(home.join(RUNNER), "MZ").unwrap();
+        clean(&home);
+        assert!(!there(OLD_RUNNER) && there(RUNNER) && !there("version.txt") && there("conf/runner.ini"));
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     /// The version may only be said in its folder.
     #[test]
     fn a_version_says_which_one_it_is() {
-        let programs: [(&str, &[u8]); 2] = [("O/OpenGUITestStudio.exe", b"MZ"), ("O/runner.exe", b"MZ")];
+        let programs: [(&str, &[u8]); 2] = [("O/OpenGUITestStudio.exe", b"MZ"), ("O/OpenGUITestRunner.exe", b"MZ")];
         let with = |name: &'static str| zip(&[&programs[..], &[(name, b"OpenGUITest 0.9.0")]].concat());
         assert!(files(&with("O/docs/version.txt"), V).is_ok() && files(&with("O/version.txt"), V).is_ok() && files(&with("O/other.txt"), V).is_err());
     }
@@ -461,7 +487,7 @@ mod tests {
         begin_once(&home, std::time::Duration::from_secs(5));
         let windows = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("System32");
         std::fs::copy(windows.join("whoami.exe"), home.join(PROGRAM)).unwrap();
-        std::fs::write(home.join("runner.exe"), "not a program").unwrap();
+        std::fs::write(home.join(RUNNER), "not a program").unwrap();
         begin_once(&home, std::time::Duration::from_secs(20));
         std::fs::rename(home.join(PROGRAM), home.join("moved.exe")).unwrap();
         std::fs::remove_dir_all(&home).unwrap();

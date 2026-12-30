@@ -8,7 +8,7 @@
 4. **`pass()`**, in `main.rs`, goes through the projects and their entries. For each one it starts a result in the log, sets the longest times, calls `begin_test`, runs it, calls `end_test`, and decides what the errors stop.
 5. The log is saved after each entry: a run that is cut keeps what it did.
 
-`runner check` does the first three steps and then `check.rs` goes through everything that was read, to say what is not implemented, what is missing and what is not in the name mapping.
+`OpenGUITestRunner check` does the first three steps and then `check.rs` goes through everything that was read, to say what is not implemented, what is missing and what is not in the name mapping.
 
 ## State: `Runtime`
 
@@ -57,7 +57,7 @@ runner leaves in `$code` and asks again (`basic_at`). If the changed code cannot
 - With `Stop on error`, the run stops at the next line, as with any other error of the log.
 - What a step of a keyword test needs to know, as its condition or its parameters, is not a script (`Runtime::asking`): there it is still an error that comes back, because the step waits for the object, or knows what to do without it. The routine that such a step calls is a script again. Neither is what is looked at in a pause.
 
-The steps of a keyword test say their language too (`LangId`): what is not only the path to an object is an `Expr::Foreign`, and `engine::eval` asks its engine. `engine::syntax` says what is not right in a text without running it, for `check`, and for the editor with `runner syntax`.
+The steps of a keyword test say their language too (`LangId`): what is not only the path to an object is an `Expr::Foreign`, and `engine::eval` asks its engine. `engine::syntax` says what is not right in a text without running it, for `check`, and for the editor with `OpenGUITestRunner syntax`.
 A script like these can make objects of Windows that nobody watches, so it is not run with `only_local` nor with `files`.
 
 | File | Objects |
@@ -142,7 +142,7 @@ test: `Project::group_limits` says in which groups each test is.
 
 | File | What it is |
 |---|---|
-| `api.rs`, `status.rs`, `overlay.rs` | What the run is doing now, through HTTP and in the small window over the others. The texts of `Indicator` are in `Log`, because they last the whole run; the window has a copy of the last one |
+| `api.rs`, `status.rs`, `overlay.rs` | What the run is doing now, through HTTP and in the small window over the others. The texts of `Indicator` are in `Log`, because they last the whole run; the window has a copy of the last one. What its buttons ask for is in `hold.rs`: a pause is only done between two steps or two lines, in `Runtime::between`, and the end of the run where the limits of time are looked at, in `Runtime::over` |
 | `debug.rs` | Stopping between two steps or two lines |
 | `inspect.rs`, `record.rs` | The object inspector and the recording, for the editor |
 | `filling.rs` | Controls that are used and are not in the map: they are added at the end |

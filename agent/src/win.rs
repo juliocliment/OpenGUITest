@@ -2,6 +2,11 @@
 
 pub type Hwnd = usize;
 
+/// What can be done with a piece of memory: PAGE_READWRITE, PAGE_EXECUTE_READ and PAGE_EXECUTE_READWRITE.
+pub const READ_WRITE: u32 = 0x04;
+pub const EXECUTE_READ: u32 = 0x20;
+pub const EXECUTE_READ_WRITE: u32 = 0x40;
+
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Rect {

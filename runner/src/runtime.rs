@@ -304,7 +304,7 @@ impl Runtime {
             (Err(Flow::Error(m)), Some(r)) if !m.contains(" [") => Err(Flow::Error(format!("{m} [{}.{}:{line}]", r.unit, r.name))),
             (r, _) => r,
         };
-        self.over()?;
+        self.between()?;
         if let (Stmt::Expr(_, line) | Stmt::Assign(_, _, line) | Stmt::At(line, _), Some(r)) = (s, f.routine) {
             if let Some(last) = self.calls.borrow_mut().last_mut() {
                 last.1 = *line;

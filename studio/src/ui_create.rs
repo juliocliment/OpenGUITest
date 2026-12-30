@@ -229,7 +229,7 @@ impl Studio {
             if a.now == New::Suite {
                 // The one that is open is already here.
                 let own = self.session.suite.as_ref().map(|s| file_id(&s.path));
-                known.extend(self.recent.suites.iter().chain(&self.offered).filter(|f| own != Some(file_id(f))).map(|f| (name_of(f), f.clone())));
+                known.extend(self.recent.suites.iter().chain(&self.offered).chain(&self.examples).filter(|f| own != Some(file_id(f))).map(|f| (name_of(f), f.clone())));
             }
             let ctx = ctx.clone();
             self.session.near(p, what, known, move || ctx.request_repaint())
@@ -456,7 +456,7 @@ impl Studio {
         a.at = a.at.saturating_add_signed(by).min(found.len().saturating_sub(1));
         ui.add_space(4.0);
         let what = match a.now {
-            New::Suite => t!("recent, and those nearby").into(),
+            New::Suite => t!("recent, nearby and examples").into(),
             New::Project => tf!("in {} that the suite does not have", home.display()),
             _ => tf!("that other projects of {} have and this one does not", home.display()),
         };
@@ -486,7 +486,10 @@ impl Studio {
                     let mut path = Line::default();
                     // Its folder: the file is called as it is.
                     let shown = file.parent().filter(|f| **f != home && file.file_stem().is_some_and(|s| s.eq_ignore_ascii_case(name.as_str()))).map_or_else(|| way(file), way);
-                    path.small(&plan_ui::end_of_path(&shown, |t| size(t, 12.0) <= whole - start - 14.0), look().dim);
+                    // Those that come with the program say so.
+                    let kind = if suite && self.examples.iter().any(|e| file_id(e) == file_id(file)) { format!("{} · ", t!("Example")) } else { String::new() };
+                    path.small(&kind, look().accent);
+                    path.small(&plan_ui::end_of_path(&shown, |t| size(t, 12.0) <= whole - start - 14.0 - size(&kind, 12.0)), look().dim);
                     let on = a.marked.contains(file);
                     let done = theme::row(ui, Row { check: (!suite).then_some(on), selected: n == a.at, cells: vec![(start, path)], ..Row::flat(symbol, shade, line) });
                     if done.response.double_clicked() {

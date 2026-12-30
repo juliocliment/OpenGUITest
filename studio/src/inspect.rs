@@ -196,7 +196,7 @@ pub struct Inspector {
 impl Inspector {
     /// With the the runner of a folder, on an open the program.
     pub fn attach(runner: &Path, pid: u32, wake: impl Fn() + Send + 'static) -> Result<Inspector, String> {
-        let exe = runner.join("runner.exe");
+        let exe = runner.join("OpenGUITestRunner.exe");
         if !exe.is_file() {
             return Err(tf!("{} does not exist", exe.display()));
         }

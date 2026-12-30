@@ -47,7 +47,7 @@ calculated, and is calculated again when that changes.
 
 ## Using the runner
 
-`runner.rs` makes the command line and follows the run through its API. `trace.rs` and `tclog.rs` read the results, those of the runner and those of TestComplete, and go from an error to its step. `inspect.rs` talks to `runner inspect`: the questions have a number, nobody waits
+`runner.rs` makes the command line and follows the run through its API. `trace.rs` and `tclog.rs` read the results, those of the runner and those of TestComplete, and go from an error to its step. `inspect.rs` talks to `OpenGUITestRunner inspect`: the questions have a number, nobody waits
 for the answers, and each one is taken when it arrives.
 
 The logs of the tree are what `log.rs` finds in the `Log` folders. A log is of the suite, or of the project, whose file is next to that folder, and not of the name of the folder. Deleting some (`log::delete`) also takes them out of the `.tcLogs` lists, that TestComplete numbers without gaps.

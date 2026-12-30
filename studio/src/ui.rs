@@ -386,6 +386,8 @@ pub struct Studio {
     titled: String,
     /// Suites offered at the beginning: those that there are around the last ones.
     offered: Vec<PathBuf>,
+    /// The suites to begin with, that come with the program.
+    examples: Vec<PathBuf>,
     /// Those of the copy to be changed.
     /// What is chosen in the tree has to be brought into view.
     follow_tree: bool,
@@ -551,7 +553,7 @@ impl Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
             in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
-            save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], follow_tree: false, follow_plan: false, follow: false,
+            save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], examples: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
         if let Some(path) = open {
             s.open_file(path);
@@ -582,6 +584,7 @@ impl Studio {
 
     /// What is known from other times. Without a suite, it goes on where it was.
     pub fn remember_from(&mut self, recent: Recent) {
+        self.examples = std::env::current_exe().ok().and_then(|e| Some(suite::examples(e.parent()?))).unwrap_or_default();
         // What there is around the last ones, for who begins without any.
         for suite in recent.suites.iter().take(3) {
             for other in suite::siblings(suite) {
@@ -1433,8 +1436,10 @@ impl Studio {
                 ui.add_space(18.0);
                 ScrollArea::vertical().id_salt("start").auto_shrink(false).show(ui, |ui| {
                     let known: HashSet<PathBuf> = self.recent.suites.iter().map(|s| file_id(s)).collect();
-                    let others: Vec<PathBuf> = self.offered.iter().filter(|s| !known.contains(&file_id(s))).cloned().collect();
-                    for (title, list) in [(t!("Recent"), &self.recent.suites), (t!("Near the recent ones"), &others)] {
+                    let is_example = |s: &PathBuf| self.examples.iter().any(|e| file_id(e) == file_id(s));
+                    let others: Vec<PathBuf> = self.offered.iter().filter(|s| !known.contains(&file_id(s)) && !is_example(s)).cloned().collect();
+                    let examples: Vec<PathBuf> = self.examples.iter().filter(|s| !known.contains(&file_id(s))).cloned().collect();
+                    for (title, list) in [(t!("Recent"), &self.recent.suites), (t!("Near the recent ones"), &others), (t!("Examples"), &examples)] {
                         if list.is_empty() {
                             continue;
                         }

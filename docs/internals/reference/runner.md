@@ -1,6 +1,6 @@
 # Reference: runner
 
-`runner.exe`: runs the suites.
+`OpenGUITestRunner.exe`: runs the suites.
 
 Made from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand. Only what a file offers to the others.
 
@@ -526,6 +526,9 @@ nobody would let it go on.
 - `fn new() -> Debugger`
 - `fn is_asking(&self) -> bool`: Whether something that was asked for in a pause is running.
 - `fn paused(&self) -> Option<Paused>`
+- `fn listens(&self) -> bool`: Whether somebody is still at the other side: if not, it does not stop.
+- `fn now(&self) -> Now`: How it is, for the window of the run.
+- `fn turn(&self)`: The button of that window: whoever is at the other side sees the same pause as if it were theirs, and either of both can go on.
 - `fn tell(&self, line: Option<&str>)`: A line of the input; `None`, that it has ended.
 
 **In the file**
@@ -678,6 +681,35 @@ the program itself does is a matter of the firewall of Windows.
 
 - `fn check_url(url: &str) -> Result<(), String>`
 - `fn check_connection(text: &str) -> Result<(), String>`: A connection string without a server, or whose server is not this computer, is rejected.
+
+## hold.rs
+
+What somebody asks of a run with the buttons of its window: to wait between two steps, to go on, or to end it there.
+
+- `const ABORTED: &str`: How the log says it, and how those that did not run are told from those that another one stopped.
+- `struct Hold`
+- `enum Now`: How it is, for its window.
+- `fn now() -> Now`: How this run is, and what its button does. With somebody that follows it step by step, as Studio, the pause is theirs.
+- `fn turn()`
+- `fn shared() -> Arc<Hold>`: That of this run.
+
+**`Hold`**
+
+- `fn now(&self) -> Now`
+- `fn turn(&self)`: Waits, or goes on.
+- `fn stop(&self)`
+- `fn stops(&self) -> bool`: Whether it has to end and has not done it yet.
+- `fn take_stop(&self) -> bool`: The same, once: what a test does to clean up afterwards still runs.
+- `fn aborted(&self) -> bool`
+
+**`Log`**
+
+- `fn paused(&self, time: Duration)`: Once it goes on: a handler of the messages would find it still waiting.
+- `fn longer(&self, by: Duration)`: The time that somebody looks at a run that waits is not of the test.
+
+**`Runtime`**
+
+- `fn between(&self) -> Res<()>`: Between two steps, or two lines: the only places where it waits. In the middle of one, the time of what it looks for would go by.
 
 ## host.rs
 
@@ -852,6 +884,7 @@ It is the only thing that can be asked of them from another thread.
 
 - `fn counts(rt: &Runtime, yes: bool)`: While somebody looks at a pause, the time does not count.
 - `fn soon()`: The run is over, and nothing answers to the scripts any more: one that catches its errors and does not end is cut.
+- `fn all_soon()`: Somebody wants the run to end. A script that calls something of ours knows it then; one in a loop that calls nothing is cut.
 - `fn was_cut() -> bool`: Whether something has been cut, once.
 
 ## listed.rs
@@ -917,10 +950,10 @@ first time that a script asks for it. Here is what is asked to it; each thing of
 ## overlay.rs
 
 Small window, always on top, that tells what is being run. It never takes the focus and lets
-clicks through, so it disturbs neither the program nor whoever is using the computer. Only with Ctrl
-held over it can it be dragged; it is remembered for the next time.
+clicks through, so it disturbs neither the program nor whoever is using the computer. Only its two buttons
+take them, to pause the run and to end it, and with Ctrl held over it, it can be dragged; it is remembered for the next time.
 
-- `fn open(place: Place)`
+- `fn open(place: Place, buttons: bool)`: `buttons`: whether it has those that pause and end the run.
 - `fn blink(at: RECT, times: u32, color: u32)`: A frame that blinks around a place of the screen, as many times as it is told. It lets clicks through, and it does not take the focus.
 
 ## packer.rs
@@ -1189,7 +1222,7 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `fn add_picture_as(&self, level: Level, text: String, detail: String, picture: &crate::screen::Picture) -> String`
 - `fn place_of(&self, source: &Path) -> Option<(String, PathBuf)>`: Where the next file of the test would be kept, from the folder of the results and whole; nothing when this run keeps none.
 - `fn add_link(&self, text: String, detail: String, link: Option<Link>)`: A message that points to something.
-- `fn late(&self) -> bool`: Whether the test in progress, or the whole run, has gone over its longest time.
+- `fn late(&self) -> bool`: Whether the test in progress, or the whole run, has gone over its longest time, or somebody wants it to end.
 - `fn expired(&self) -> bool`: Whether the whole run has gone over its longest time.
 - `fn due(&self) -> Option<Due>`: What has gone over its time. Only once each: what the test does to clean up afterwards still runs.
 - `fn stopping(&self) -> bool`: Whether an error has to end the test. Once.
@@ -1209,7 +1242,8 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 **In the file**
 
 - `fn save_as(log: &Log, title: &str, to: &Path, format: i64, only_this: bool) -> std::io::Result<()>`: `Log.SaveResultsAs`: what there is until now, in the format of that number.
-- `fn plain(results: &[TestResult], skipped: &[(String, String)]) -> String`: The same as on the console.
+- `fn why_not_run(results: &[TestResult]) -> &'static str`: Why the others did not run: the last one that did says it.
+- `fn plain(results: &[TestResult], skipped: &[(String, String)], total: usize) -> String`: The same as on the console. `total`: how many were going to run, when it is known; one that is cut has fewer.
 - `fn page(results: &[TestResult], skipped: &[(String, String)], title: &str, folder: &Path, summed: bool) -> Vec<(String, Vec<u8>)>`: The page and its pictures, to keep them together in another file. `folder` is where the pictures are.
 - `fn web_archive(files: &[(String, Vec<u8>)]) -> String`: A page and what it needs in a single file, as mail does it. The first one is the page. It has no address, or its own links would leave the file to go there; and the others are called by their number, because without an address only that finds them.
 - `fn esc(s: &str) -> String`: Escaped for HTML and XML. Control characters are not valid XML.

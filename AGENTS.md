@@ -11,8 +11,8 @@ OpenGUITest edits and runs TestComplete projects without TestComplete. Windows o
 | Folder | What it is |
 |---|---|
 | `formats` | Library that both programs share: reads and changes the files of TestComplete, and parses DelphiScript |
-| `runner` | `runner.exe`, 64-bit: runs suites from the command line |
-| `studio` | `OpenGUITestStudio.exe`, 64-bit: the editor, made with `egui`. It runs tests by calling `runner.exe` |
+| `runner` | `OpenGUITestRunner.exe`, 64-bit: runs suites from the command line |
+| `studio` | `OpenGUITestStudio.exe`, 64-bit: the editor, made with `egui`. It runs tests by calling `OpenGUITestRunner.exe` |
 | `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace. In `agent/java`, the same for applications with JavaFX, Swing and AWT: `agent.jar`. In `agent/net`, what `dotNET` of the scripts reaches, in C#: `net.dll`, that `runner/build.rs` compiles |
 | `library` | `library32.exe`, 32-bit, `no_std`: it loads the 32-bit libraries that a script calls with `DLL`. Its `host.rs` is also in the runner, that does the same for those of 64. It is a separate workspace |
 | `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, `notes.ps1` what is new in it, `toolchain.ps1` installs the version of Rust, `installer.ps1` makes the installer from `dist` with `installer.iss`, and `notices.ps1` gathers the licenses of the libraries |
@@ -28,7 +28,7 @@ cargo fetch                                      # once: the scripts work offlin
 .\build.ps1 -Installer                           # and the installer, in target\installer\, with Inno Setup 6
 cargo test --profile testing                     # all the tests; some minutes the first time
 cargo test --profile testing -p openguitest-runner
-.\dist\runner.exe check <suite.pjs>              # reads a suite and says what is not supported, without running it
+.\dist\OpenGUITestRunner.exe check <suite.pjs>              # reads a suite and says what is not supported, without running it
 ```
 
 - `windres`, from MinGW-w64, has to be in the `PATH`. The toolchain, that of `rust-toolchain.toml`, is installed as the README says.

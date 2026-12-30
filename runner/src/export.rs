@@ -197,7 +197,7 @@ pub fn export(folder: &Path, file: &Path, messages: &str) -> Result<(), String> 
                 return Err(nothing("its messages in text"));
             }
             // For the programs of Windows that do not know UTF-8 by themselves.
-            format!("\u{feff}{}", report::plain(&given.results, &given.skipped)).replace("\r\n", "\n").replace('\n', "\r\n").into_bytes()
+            format!("\u{feff}{}", report::plain(&given.results, &given.skipped, 0)).replace("\r\n", "\n").replace('\n', "\r\n").into_bytes()
         }
         _ => return Err(format!("{}: it can be exported to .{}", file.display(), KINDS.join(", ."))),
     };

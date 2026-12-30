@@ -21,8 +21,8 @@ foreach ($part in "$PSScriptRoot\agent", "$PSScriptRoot\library", $PSScriptRoot)
     } finally { Pop-Location }
 }
 Get-ChildItem "$dist\*.old" | Remove-Item -ErrorAction SilentlyContinue
-$built = 'runner.exe', 'library32.exe', 'net.dll', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
-$programs = 'OpenGUITestStudio.exe', 'runner.exe'
+$built = 'OpenGUITestRunner.exe', 'library32.exe', 'net.dll', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
+$programs = 'OpenGUITestStudio.exe', 'OpenGUITestRunner.exe'
 New-Item -ItemType Directory -Force "$dist\libs", "$dist\docs" | Out-Null
 Get-ChildItem "$dist\libs\*.old" | Remove-Item -ErrorAction SilentlyContinue
 foreach ($f in $built + "$PSScriptRoot\LICENSE.txt", "$PSScriptRoot\CHANGELOG.md") {
@@ -58,7 +58,7 @@ foreach ($example in Get-ChildItem "$PSScriptRoot\examples" -Directory) {
     Get-ChildItem $example.FullName | Where-Object { $_.Name -ne 'Log' -and $_.Name -notlike '*.tcLogs' } | Copy-Item -Destination "$dist\examples\$($example.Name)" -Recurse -Force
 }
 # Up to the version 0.3.0 all of it was next to the programs.
-foreach ($f in 'agent.dll', 'agent.jar', 'library32.exe', 'net.dll', 'LICENSE.txt', 'CHANGELOG.md', 'THIRD-PARTY.txt', 'version.txt') { Remove-Item "$dist\$f" -ErrorAction SilentlyContinue }
+foreach ($f in 'runner.exe', 'agent.dll', 'agent.jar', 'library32.exe', 'net.dll', 'LICENSE.txt', 'CHANGELOG.md', 'THIRD-PARTY.txt', 'version.txt') { Remove-Item "$dist\$f" -ErrorAction SilentlyContinue }
 # The first time that Windows sees a program, its antivirus looks at it before letting it begin, and that takes some seconds: now, and not when it is opened.
 foreach ($f in $programs) {
     $t = [Diagnostics.Stopwatch]::StartNew()

@@ -102,7 +102,7 @@ const PAGES: [Page; 7] = [
         run("Isolation", "only_local", n!("Do not leave this computer"), n!("The tests do not reach databases or services of others. What the program does by itself is not prevented."), "no", How::Yes),
     ] },
     Page { icon: icon::SLIDERS, name: n!("Advanced"), about: "", list: &[
-        own("runner", n!("Folder of the runner"), n!("Where runner.exe is, with its settings."), "", How::Folder(n!("The same as Studio"))),
+        own("runner", n!("Folder of the runner"), n!("Where OpenGUITestRunner.exe is, with its settings."), "", How::Folder(n!("The same as Studio"))),
         run("Run", "suites", n!("Folder of the suites"), n!("Only for the console, when a suite is given by its name. It can have variables, such as %Work%."), "", How::Folder(n!("Around where it is run"))),
         own("graphics", n!("How the window is drawn"), n!("It is noticed when Studio is opened again."), "auto", How::Choice(&[("auto", n!("Automatic")), ("opengl", "OpenGL"), ("directx", "DirectX 12"), ("software", n!("DirectX 12, without a graphics card"))])),
     ] },

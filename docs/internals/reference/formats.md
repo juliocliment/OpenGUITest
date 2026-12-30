@@ -879,6 +879,7 @@ Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind ea
 - `fn keys(project: &Path, text: &dyn Fn(&Path) -> Option<String>) -> Vec<(String, String)>`: Keys of what a project is made of, with the name of each thing: its lists, and what is in them. `text` gives what a file has now. TestComplete wants them different in the whole suite, also when two projects share a file.
 - `fn project_key(suite: &Path, project: &Path) -> Option<String>`: Key that other suites give to a project.
 - `fn siblings(suite: &Path) -> Vec<PathBuf>`: Suites near this one, itself included.
+- `fn examples(programs: &Path) -> Vec<PathBuf>`: The suites to begin with, that are in `examples`, next to the programs: each one in its folder.
 - `fn suites_with(project: &Path) -> Vec<PathBuf>`: Suites that have a project, among those that are near it.
 - `fn project_with(file: &Path) -> Option<PathBuf>`: The project that has a file: a test, a script or a table. It is looked for in the folders above it, the nearest first: a project has its own ones inside.
 - `fn variables(doc: &Doc) -> Vec<Declared>`: Variables of a project or of a suite.

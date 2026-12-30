@@ -1,17 +1,17 @@
 # OpenGUITest Runner guide
 
-OpenGUITest Runner (`runner.exe`) runs TestComplete suites as they are, without TestComplete or TestExecute.
+OpenGUITest Runner (`OpenGUITestRunner.exe`) runs TestComplete suites as they are, without TestComplete or TestExecute.
 
 ## Usage
 
-`runner.exe` does everything, with what it needs in `libs`: `agent.dll`, the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
+`OpenGUITestRunner.exe` does everything, with what it needs in `libs`: `agent.dll`, the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
 from the defaults. The file is not needed.
 
 ```powershell
-.\runner.exe run My_Suite      # by its name, or the path of a .pjs or a .mds
-.\runner.exe list My_Suite     # the tests that would run
-.\runner.exe check My_Suite    # what is missing, without opening the application
-.\runner.exe --help
+.\OpenGUITestRunner.exe run My_Suite      # by its name, or the path of a .pjs or a .mds
+.\OpenGUITestRunner.exe list My_Suite     # the tests that would run
+.\OpenGUITestRunner.exe check My_Suite    # what is missing, without opening the application
+.\OpenGUITestRunner.exe --help
 ```
 
 `run` runs the tests, and nothing else. It does not reset databases, start services, or open or close the application: the tests do that, if they say so, or whoever launches them.
@@ -20,7 +20,7 @@ from the defaults. The file is not needed.
 - **If the application is already open** and a test opens it, it is opened again, as in TestComplete, and the first one is still used.
 - **`TestedApps` opens what it says:** programs, with their working folder, and `.bat` files, which are waited for at most as long as a control.
 - **Scripts of JavaScript, JScript and VBScript** (`.js`, `.sj`, `.svb`) run with the engines of Windows: nothing has to be installed. A Windows that does not have one says so, and runs the rest. JavaScript is that of 2017: classes, `=>`, `async` and `require("Unit")`, but not `?.` nor `{...object}`.
-- **Scripts of Python** (`.py`) run with the Python that is installed, 3.8 or later: the one that `--python` says or, without it, the last version that is installed. The last 3.x is the best one; TestComplete brings 3.13, in case a script needs the same. `runner python` says which one is used. The units are modules: `import Tools`. What an installed package has can be used too. The one inside of TestComplete is not used.
+- **Scripts of Python** (`.py`) run with the Python that is installed, 3.8 or later: the one that `--python` says or, without it, the last version that is installed. The last 3.x is the best one; TestComplete brings 3.13, in case a script needs the same. `OpenGUITestRunner python` says which one is used. The units are modules: `import Tools`. What an installed package has can be used too. The one inside of TestComplete is not used.
 - **In all of them:** the expressions and the code inside a keyword test are of the language of its project; a pause can be made inside, with `--debug`; and a loop without end is cut when the time of the test is over. an object that does not exist is an error in the log and the script goes on, as in TestComplete: a `try` does not see it; an `async` routine that fails is a warning, where TestComplete says nothing. A unit with a syntax error is a warning, and the rest runs: in TestComplete nothing would run. They are not run with `only_local` nor with `files`, because what they do cannot be watched.
 - **Scripts do everything they say:** close other programs, copy and delete files, connect to databases and services. With Excel installed, Excel is used; without it, workbooks can still be read, but not saved.
 - `--retry`, or `retry=yes` in `runner.ini`, runs the tests with errors again at the end, preceded by the one of the project that opened the application. It says which ones always fail and which ones are unstable; the exit
@@ -53,7 +53,7 @@ If the run goes on after a failure, the windows that the test left open stay as 
 The messages of that log are the sentences of TestComplete, so that two runs can be compared line by line. Those of OpenGUITest, which say on which control, are in the details, and are what the console, the report and Studio show.
 
 **If TestComplete has the suite open meanwhile**, the run does not appear there: TestComplete writes its list as it had it in memory, and removes what has been added. The runner warns about it. To see the run, close the suite in
-TestComplete, execute `runner logs <suite>`, which adds the missing ones again, and open it again. The log is not lost: it is still in its folder.
+TestComplete, execute `OpenGUITestRunner logs <suite>`, which adds the missing ones again, and open it again. The log is not lost: it is still in its folder.
 
 **Time limit of a test**, with `--max-test <minutes>` (no limit by default): after it, the test fails and the next one runs. Some loops in tests never end if the application is waiting for something. When the settings of the projects are
 followed, the one that an entry of the plan has in TestComplete also counts, and that of each project in its suite. As there, going over one of those is only an error: the test goes on, unless `OnTimeout` says that it ends. That of a group of the plan is for all that it has inside, and counts from its first test.
@@ -73,6 +73,8 @@ before its first error if it happens in the middle, and there is a message when 
 %Home% is not defined on this computer*. In the parameters it is a warning, and the program is opened. After defining it, the program from which the tests are run has to be opened again.
 
 **Status window**: it appears at the top right. It turns red with the first error of the test in progress, and says how many there are. With Ctrl pressed it can be dragged, and it stays there for the next times; Ctrl and a double
+
+It has two buttons. **Pause** waits before the next step, or the next line of a script, and **Resume** goes on: that time does not count for the limits of the test, of the project nor of the run, but it does in how long the test has taken. In a run of Studio it is the same pause as that of its bar: it shows the step and the values, and it goes on from any of both. Of a run that Studio did not begin, it only says that it is paused. The one that **aborts the run** asks for a second click, because the window is over others: the test in progress ends with the error `aborted by the user`, the others do not run, and the exit code is 1. The rest of the window lets clicks through. With `--input physical` there are no buttons: moving the mouse already stops the run.
 click return it to its place. `--window` chooses a corner (`top-right`, `top-left`, `bottom-right`, `bottom-left`), a point (`x,y`) or `no`.
 
 All of this can be fixed in `conf\runner.ini`, in the folder of the program. While it is not there, it is a copy of `conf\runner.example.ini`, which explains each setting and says which option it corresponds to. It can also be changed in the settings window of Studio, which runs the tests with the same ones.
@@ -123,20 +125,20 @@ There are two outputs, that can be asked for together:
 - `junit.xml` also says when the run and each test began (`timestamp`), and which projects ran (`projects`, separated by `|`).
 - **That of TestExecute:** `--formats testexecute`, the files that its Jenkins plugin reads (format of version 14.10 and later). Tests that did not run appear with a warning, because that format has no such state.
   `--export-log <file>` chooses the name and, with `.mht`, leaves the page and its pictures in a single file, that a browser opens; `--no-summary` leaves the summary out of the `.htmlx` or the `.mht`, as `/NoSummary`.
-- **A run that has already ended:** `runner export <folder of the run> <file>`, in the format of the ending of the file: `.html` (a single file, with its pictures), `.pdf` (Microsoft Edge makes it, or Google Chrome), `.mht`, `.htmlx`, `.tclogx`, `.xml` (JUnit) or `.txt`. It uses what the run left; what is missing is made by Studio, that gives it the messages (`--messages`).
+- **A run that has already ended:** `OpenGUITestRunner export <folder of the run> <file>`, in the format of the ending of the file: `.html` (a single file, with its pictures), `.pdf` (Microsoft Edge makes it, or Google Chrome), `.mht`, `.htmlx`, `.tclogx`, `.xml` (JUnit) or `.txt`. It uses what the run left; what is missing is made by Studio, that gives it the messages (`--messages`).
 - **A short summary:** `--export-summary <file>`, as `/ExportSummary`: the JUnit of TestComplete, with each project apart, its tests and their errors, and without those that did not run.
 
 The runner also accepts the command line of TestExecute, with its exit codes (0 right, 1 with warnings, 2 with errors, 3 could not run, 4 cut by `/Timeout`), and its own options can be added:
 
 ```powershell
-runner.exe Suite.pjs /run /exit /project:P /test:"Group|Test" /ExportLog:r.tclogx --results r
-runner.exe Suite.pjs /run /exit /project:P /unit:Tools /routine:Clean /PrjVar:user=john
+OpenGUITestRunner.exe Suite.pjs /run /exit /project:P /test:"Group|Test" /ExportLog:r.tclogx --results r
+OpenGUITestRunner.exe Suite.pjs /run /exit /project:P /unit:Tools /routine:Clean /PrjVar:user=john
 ```
 
 **In a freestyle job that has the step "TestComplete Test"**, an "Execute Windows batch command" takes its place. The steps before and after it stay as they are:
 
 ```bat
-"C:\OpenGUITest\runner.exe" run "%WORKSPACE%\MyProjects\Suite.pjs" --quiet --results "%WORKSPACE%\openguitest\%BUILD_NUMBER%"
+"C:\OpenGUITest\OpenGUITestRunner.exe" run "%WORKSPACE%\MyProjects\Suite.pjs" --quiet --results "%WORKSPACE%\openguitest\%BUILD_NUMBER%"
 ```
 
 - In its **Advanced**, "ERRORLEVEL to set build unstable" has to be `1`: a test that fails makes the build unstable and the next steps run, as with the plugin. Without it the job ends there. With this order the warnings are 0; with `/run`, as TestExecute, they are 1.
@@ -155,7 +157,7 @@ with a longer pause, does not wait for anything else. `--pace`, or `pace` in `ru
 To continue a test half way, with the application already open at the right point:
 
 ```powershell
-.\runner.exe run <suite> --project <project> --exact "<test>" --attach <process> --from 4/1 --to 6
+.\OpenGUITestRunner.exe run <suite> --project <project> --exact "<test>" --attach <process> --from 4/1 --to 6
 ```
 
 `--attach` is only needed if several are open. `4/1` is step 1 inside step 4, counting from 0, as in `error.N.steps` of `junit.xml`. `--to` is optional. A test cannot begin or end inside a loop, and the variables have their
@@ -186,7 +188,7 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - **XML Checkpoint** and `XML.Name.Check` compare a stored document with a file, an address or an object with its `xml`. It follows the options of the stored one, except the longer log. The order of the attributes, the comments and the declaration count, as in TestComplete; the spaces between the
   nodes do not. While they are not the same the file is looked at again, until the longest wait is over.
 - **Database Table Checkpoint** and `DBTables.Name.Check` read a table or a query again, through ADO, and compare it with the stored rows: by the key columns or, without them, in their order. Numbers are compared as such. A row that is only in the database is said by the number of rows. The provider has to be of
-  64 bits: that of Access of Windows (`Microsoft.Jet.OLEDB.4.0`) is only of 32, and also fails in the 64-bit TestComplete. `runner rows` reads the data of one that comes through its input, and is what Studio uses.
+  64 bits: that of Access of Windows (`Microsoft.Jet.OLEDB.4.0`) is only of 32, and also fails in the 64-bit TestComplete. `OpenGUITestRunner rows` reads the data of one that comes through its input, and is what Studio uses.
 - `DDT.ExcelDriver` and `DDT.CSVDriver` go through the rows of a sheet or of a `.csv`, whose first row has the names of the columns. In a `.csv`, the separator is the most frequent one in that row: comma, semicolon or tab. A
   project variable created with the type `Table` is filled from the script.
 - Variables of type `Password` only give their value to `SetText`, to `Keys` and with `DecryptedValue`; in the log and everywhere else their name appears. The value is read from the project, where it is as TestComplete 15 writes it;
@@ -208,7 +210,7 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - **`WMI`** starts a process and writes in the log the variables, the disks, the processors, the programs or the last events of this computer.
 - **`aqObject.SaveObjectSnapshotToFile`** saves a program, a window or a control in the XML of TestComplete, with what it has inside if it is asked for. Their methods and the level of the last value are not used.
 - **`Win32API`** has the constants, the functions and the structures of Windows, and **`DLL`** calls any other library: `DefineDLL`, `DefineProc`, `DefineAlias`, `DefineType`, `Load` and `New`. Functions that call back are not supported, and those of Windows that end the program or the session are refused.
-- **The libraries of `DLL` can be of 32 or of 64 bits:** it is seen when they are loaded, and the script is the same. Each kind is loaded in a program of its own, without a window: `library32.exe`, next to the runner, and another `runner.exe`. If one fails, the test has an error and goes on, and the library is loaded again when it is
+- **The libraries of `DLL` can be of 32 or of 64 bits:** it is seen when they are loaded, and the script is the same. Each kind is loaded in a program of its own, without a window: `library32.exe`, next to the runner, and another `OpenGUITestRunner.exe`. If one fails, the test has an error and goes on, and the library is loaded again when it is
   needed, without what it had. Of those of Windows, that are in both kinds, the one of 64 is loaded, unless the script says `DLL.DefineEnvironment(True)`. A structure is given with its texts and with the other ones that it says where they are, and what the function leaves in them comes back when it ends; a place that a library
   gives as a number is only good for that library, and not for `Win32API`.
 - **`dotNET`** has the types of .NET Framework 4, that comes with Windows: `dotNET.System_IO.Path.Combine('a', 'b').OleValue`. As in TestComplete, the points of a namespace are `_`, the constructors are `zctor`, and several methods with the same name end in `_2`, `_3`… A text, a date or a decimal is
@@ -225,7 +227,7 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
   their `Picture(x, y, width, height)`. With the session locked there may be no desktop to capture: an error is logged and the script goes on.
 - **Two copies of the same program:** `Sys.Process('App')` is the one that was opened first, and `Sys.Process('App', 2)` the next one; `Sys.WaitProcess('App', 1000, 2)` waits for it. When the first one ends, the other one takes its place. What `TestedApps.App.Run` gives is always the one that it has opened.
 - **The step `Run Test` with tags**, one or an expression such as `@fast and not @web`, runs the tests and the routines of the project that fit, each one in its own folder of the log: first the tests or first the scripts, as the project has them. A routine that needs a value is left out. `not @slow` takes also what has no tags. If none fits, it is an error; without an expression, everything runs.
-- **An entry of the plan that chooses by tags** does the same, with a folder of the log for each test, and each one counts in the summary of TestComplete. Without any test that fits, or with a wrong expression, it is an error, and `runner check` says it before.
+- **An entry of the plan that chooses by tags** does the same, with a folder of the log for each test, and each one counts in the summary of TestComplete. Without any test that fits, or with a wrong expression, it is an error, and `OpenGUITestRunner check` says it before.
 - The `Process Action` step does what it says on a process: `Close`, `Terminate`, `WaitProperty`, `Exists`…, or gives what it asks for: `Path`, `CommandLine`, `FileVersionInfo`, `MemUsage`, `CPUUsage`, `Priority`, `ProcessType`, `UserName`… Anything not implemented is an error of the test and does not touch the program; `check` says so without running.
 - **Find Object** looks inside an object, at any depth, for the first one with all the values that it is given, with wildcards, and does something with it. When it is not there after the longest wait, the test ends, unless a `Try` catches it. `Find` and `FindChild` accept the same in a script: a name and a value, or an
   array of each.
@@ -273,16 +275,16 @@ The routines and keyword tests that `Events` gives to each event are called when
 - A routine can have fewer parameters. A keyword test receives those that it has with those names.
 - What a handler does can call it again. After ten times, one inside of another, the run ends. If it goes wrong, it is an error of the test, that goes on. `Runner.Stop` ends the test, or the run.
 - `OnLogError` is not called for an exception of a script, as in TestComplete, nor for the runner's own notices.
-- `runner check` says which handlers are missing, and which events of a suite are not called.
+- `OpenGUITestRunner check` says which handlers are missing, and which events of a suite are not called.
 
 ### Debugging a test
 
 With the application open:
 
 ```powershell
-.\runner.exe tree <process>                            # visible controls
-.\runner.exe inspect <process>                         # the same and their properties, in JSON (runner/src/inspect.rs)
-.\runner.exe try  <project.mds> <process> 'Aliases.MyProgram.MainForm.OkButton.Click'
+.\OpenGUITestRunner.exe tree <process>                            # visible controls
+.\OpenGUITestRunner.exe inspect <process>                         # the same and their properties, in JSON (runner/src/inspect.rs)
+.\OpenGUITestRunner.exe try  <project.mds> <process> 'Aliases.MyProgram.MainForm.OkButton.Click'
 ```
 
 ## Applications with JavaFX

@@ -64,6 +64,8 @@ jobs:
           $version = (Get-Content dist\docs\version.txt).Split(' ')[-1]
           # The versions up to 0.3.0 look for it there to change themselves for this one, that takes it away.
           Copy-Item dist\docs\version.txt dist
+          # And the runner, with the name that it had then: without it they take the zip for a wrong one.
+          Copy-Item dist\OpenGUITestRunner.exe dist\runner.exe
           $name = "OpenGUITest-$version-windows-x64"
           Move-Item dist $name
           Compress-Archive $name "$name.zip"

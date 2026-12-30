@@ -12,6 +12,7 @@
 //! In a value, `\t`, `\n` and `\\` are a tabulator, a new line and a bar. When the input ends it does not stop any more, and if it was stopped it ends there:
 //! nobody would let it go on.
 
+use crate::hold::Now;
 use crate::runtime::Runtime;
 use crate::status;
 use crate::value::{Flow, Res, Value};
@@ -62,6 +63,8 @@ struct State {
     gone: bool,
     /// Something asked for in a pause is running: it does not stop.
     asking: bool,
+    /// The pause was asked for in the window of the run, and the log says it.
+    window: bool,
     /// How many times something has changed in a pause.
     turn: u64,
 }
@@ -154,7 +157,7 @@ fn order(line: &str) -> Option<Order> {
 
 impl Debugger {
     pub fn new() -> Debugger {
-        let state = State { watched: vec![], breaks: vec![], to: None, mode: Mode::Go, orders: Default::default(), gone: false, asking: false, turn: 0 };
+        let state = State { watched: vec![], breaks: vec![], to: None, mode: Mode::Go, orders: Default::default(), gone: false, asking: false, window: false, turn: 0 };
         Debugger { state: Mutex::new(state), signal: Condvar::new(), paused: Mutex::new(None) }
     }
 
@@ -173,6 +176,33 @@ impl Debugger {
 
     fn show(&self, p: Option<Paused>) {
         *self.paused.lock().unwrap_or_else(|e| e.into_inner()) = p;
+    }
+
+    /// Whether somebody is still at the other side: if not, it does not stop.
+    pub fn listens(&self) -> bool {
+        !self.state().gone
+    }
+
+    /// How it is, for the window of the run.
+    pub fn now(&self) -> Now {
+        match () {
+            _ if self.paused().is_some() => Now::Paused,
+            _ if self.state().window => Now::Pausing,
+            _ => Now::Runs,
+        }
+    }
+
+    /// The button of that window: whoever is at the other side sees the same pause as if it were theirs, and either of both can go on.
+    pub fn turn(&self) {
+        let paused = self.paused().is_some();
+        let mut s = self.state();
+        if paused {
+            s.orders.push_back(Order::Go);
+        } else {
+            s.window = !s.window;
+            s.mode = if s.window { Mode::Into } else { Mode::Go };
+        }
+        self.signal.notify_all();
     }
 
     /// A line of the input; `None`, that it has ended.
@@ -331,7 +361,12 @@ impl Pause {
             if let Some(o) = s.orders.pop_front() {
                 break o;
             }
-            s = d.signal.wait(s).unwrap_or_else(|e| e.into_inner());
+            // The buttons of its window do not go through here.
+            if rt.log.hold.stops() {
+                drop(s);
+                return Next::End(rt.over());
+            }
+            s = d.signal.wait_timeout(s, std::time::Duration::from_millis(200)).unwrap_or_else(|e| e.into_inner()).0;
         };
         s.mode = match o {
             Order::Go => Mode::Go,
@@ -355,10 +390,13 @@ impl Pause {
 
     /// It goes on. The time that somebody looks at it is not of the test.
     pub fn end(self, rt: &Runtime) {
-        for clock in [&rt.log.until, &rt.log.item, &rt.log.project, &rt.log.limit] {
-            clock.set(clock.get().map(|t| t + self.begun.elapsed()));
-        }
+        let time = self.begun.elapsed();
+        rt.log.longer(time);
         self.debugger.show(None);
+        let window = std::mem::take(&mut self.debugger.state().window);
+        if window {
+            rt.log.paused(time);
+        }
     }
 }
 

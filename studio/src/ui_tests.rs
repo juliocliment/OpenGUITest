@@ -997,6 +997,47 @@ fn it_goes_on_where_it_was() {
     assert!(s.sees("KeywordTests") || s.sees("1 proyecto · 1 se ejecutan"), "{:?}", s.texts);
 }
 
+/// The examples that come with the program are offered to who begins, after what is recent, and each suite only once.
+#[test]
+fn the_examples_are_offered_to_begin_with() {
+    let mut s = Screen::new("examples");
+    let recent = s.dir.join("S/S.pjs");
+    let home = s.dir.join("program");
+    let make = |name: &str| {
+        let folder = home.join("examples").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::copy(&recent, folder.join(format!("{name}.pjs"))).unwrap();
+        folder.join(format!("{name}.pjs"))
+    };
+    let (coffee, tea) = (make("Coffee"), make("Tea"));
+    // A log of a run is not one of them, nor is a loose file.
+    std::fs::create_dir_all(home.join("examples/Coffee/Log")).unwrap();
+    std::fs::write(home.join("examples/loose.pjs"), "").unwrap();
+    assert_eq!(suite::examples(&home), [coffee.clone(), tea.clone()]);
+    assert!(suite::examples(&home.join("nowhere")).is_empty());
+    s.app = Studio::new(&s.ctx, Settings::default(), None);
+    s.app.examples = suite::examples(&home);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Ejemplos") && !s.sees("Recientes") && s.texts.iter().any(|(t, _)| t.starts_with("Coffee   ")), "{:?}", s.texts);
+    s.click("Abrir una suite o un proyecto…");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("2 de 2, recientes, cercanas y ejemplos") && s.sees("Ejemplo · "), "{:?}", s.texts);
+    // Those that are recent go first; one that is an example too is only once.
+    (s.app.creating, s.app.asking) = (None, None);
+    s.app.recent.suites = vec![recent.clone(), tea.clone()];
+    s.app.choose_suite();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let top = |s: &Screen, name: &str| s.texts.iter().filter(|(t, _)| t == name).map(|t| t.1.top()).fold(0.0, f32::max);
+    assert!(s.sees("3 de 3, recientes, cercanas y ejemplos") && top(&s, "S") < top(&s, "Tea") && top(&s, "Tea") < top(&s, "Coffee"), "{:?}", s.texts);
+    s.frame(vec![Event::Text("coffee".into())]);
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    assert_eq!(s.app.session.suite.as_ref().map(|x| file_id(&x.path)), Some(file_id(&coffee)), "{:?}", s.app.message);
+}
+
 #[test]
 fn it_goes_to_a_step_by_name_and_number() {
     let mut s = Screen::new("goto");
@@ -1916,6 +1957,13 @@ fn it_does_not_run_when_there_is_another_run() {
     // It is still seen after giving way to it.
     s.frame(vec![]);
     assert!(s.sees("Otra ejecución en marcha · Another"));
+    // Paused in its window: it is known, although it was not begun here.
+    let told = |held: bool| format!(r#"{{"program":"openguitest","ended":false,"suite":"Another","test":"Long","number":2,"total":5,"action":"x","held":{held},"finished":[],"recent":[]}}"#);
+    *status.lock().unwrap() = told(true);
+    wait_for(&mut s, "Otra ejecución en marcha · Another · en pausa en el test 2 de 5");
+    assert!(s.sees("En pausa desde el recuadro de la ejecución") && s.sees("en pausa"), "{:?}", s.texts);
+    *status.lock().unwrap() = told(false);
+    wait_for(&mut s, "Otra ejecución en marcha · Another · test 2 de 5");
     let folder = std::fs::read_dir(s.dir.join("results")).unwrap().next().unwrap().unwrap().path();
     assert!(!folder.join("touched.txt").exists());
     // There is no log of it to open.

@@ -4,8 +4,11 @@ What is new for who uses OpenGUITest.
 
 ## 0.4.0
 
-- **An installer**, besides the zip: for your user, without asking for an administrator, with its entry in the Start menu and in the installed apps of Windows. Uninstalling leaves the settings. Studio updates what was installed with the installer of the new version.
-- **An example to begin with**, in `examples\CoffeeShop`: a small application of WinForms and its suite, with keyword tests, a table, data of a CSV and scenarios with JavaScript.
+- **The runner is now `OpenGUITestRunner.exe`**, instead of `runner.exe`: whoever calls it from a script or from Jenkins has to change its name. Its settings go on in `conf\runner.ini`. The old one is taken away when Studio of the new version is opened.
+- **An installer**, besides the zip: for your user, without asking for an administrator, with its entry in the Start menu and in the installed apps of Windows. Uninstalling leaves the settings. `HKCU\Software\OpenGUITest` says where it is, its version, and when it was installed first and last. It asks before going back to an older version. Studio updates what was installed with the installer of the new version.
+- **A run can be paused and aborted from its window**, with two buttons. It waits between two steps, and that time does not count for the limits of the test. Studio knows it: a run of its own stops as with its **Pause**, with the step and the values, and goes on from any of both; of another one, it says that it is paused. The log says that it was aborted by the user, and the tests that were left, that they did not run for it.
+- The log of the runner says which test it is and how many there are: `(1/7) CoffeeShop · OpenShop`.
+- **An example to begin with**, in `examples\CoffeeShop`: a small application of WinForms and its suite, with keyword tests, a table, data of a CSV and scenarios with JavaScript. Studio offers it at the beginning and in the window to open a suite.
 - **Only the two programs are at first sight in the folder**: what they need is in `libs`, and the licenses, these notes and the version are in `docs`. A new version over an old one takes away what was loose.
 - **Messages say who called them**, as in TestComplete: the routines, with what they were given, and the step of the test. Those of the errors, and with `Log.CallStackSettings` the others. The log of TestComplete goes to the line of the script, and to none when it is not known, as in VBScript and JScript, instead of to the second one.
 - **`Call Object Method` in Studio**: the object, its methods and their parameters are chosen from lists. `Process Action` also creates `SaveDumpToFile`, and the runner does that step.

@@ -105,10 +105,11 @@ pub(super) fn log_line(ui: &mut Ui, l: &str, whole: bool) {
 
 /// What it is doing now, and its last messages: one line each.
 fn run_log(ui: &mut Ui, s: &Status) {
-    let slow = s.action_seconds > 20.0;
+    let slow = s.held || s.action_seconds > 20.0;
+    let action = if s.held { t!("Paused in the window of the run") } else { &s.action };
     ui.horizontal(|ui| {
         ui.label(theme::symbol(icon::POINTER, 13.0, if slow { look().warn } else { look().accent }));
-        ui.add(egui::Label::new(RichText::new(format!("{} ({})", s.action, time(s.action_seconds))).color(if slow { look().warn } else { look().text })).truncate());
+        ui.add(egui::Label::new(RichText::new(format!("{action} ({})", time(s.action_seconds))).color(if slow { look().warn } else { look().text })).truncate());
     });
     ScrollArea::vertical().id_salt("run log").auto_shrink(false).stick_to_bottom(true).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -525,6 +526,8 @@ impl Studio {
                 if let Some(h) = self.halt_shown() {
                     let at = match h.stack.last() { Some(runner::Here::Step(t, _)) => t.clone(), Some(runner::Here::Line(r, n)) => tf!("{r}, line {n}"; r = r, n = n), None => String::new() };
                     (tf!("Paused at {at}"; at = at), look().warn)
+                } else if s.held {
+                    (tf!("{who}{} · paused in test {} of {}", s.suite, s.number, s.total; who = who), look().warn)
                 } else {
                 (tf!("{who}{} · test {} of {}{} · {}", s.suite, s.number, s.total, if s.failed > 0 { tf!(" · {} with errors", s.failed) } else { String::new() }, time(s.total_seconds); who = who), if mine { look().strong } else { look().warn })
                 }
@@ -619,8 +622,9 @@ impl Studio {
             }
             if let Some(s) = live {
                 let mut line = Line::default();
-                line.strong(&s.test, look().strong).small(t!("   running"), look().accent);
-                theme::row(ui, Row::flat(icon::PLAY, look().accent, line));
+                let (symbol, shade, how) = if s.held { (icon::PAUSE, look().warn, t!("   paused")) } else { (icon::PLAY, look().accent, t!("   running")) };
+                line.strong(&s.test, look().strong).small(how, shade);
+                theme::row(ui, Row::flat(symbol, shade, line));
             }
         });
     }

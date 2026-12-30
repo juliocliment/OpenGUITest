@@ -31,7 +31,7 @@ OpenGUITest is intended for TestComplete suites of **Windows desktop application
 It sees Java (JavaFX, Swing and AWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. The others, such as those of .NET and Win32, are tested through UI Automation: their controls, texts and values.
 It does not support web or mobile testing.
 
-To find out whether a suite uses unsupported features, `runner check <suite>` reports them without running anything. A keyword test with an unknown kind of step does not run. Studio shows that step and keeps it unchanged when saving.
+To find out whether a suite uses unsupported features, `OpenGUITestRunner check <suite>` reports them without running anything. A keyword test with an unknown kind of step does not run. Studio shows that step and keeps it unchanged when saving.
 
 ## Applications that can be tested
 
@@ -261,7 +261,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | AQtimeIntegration | ❌ | |
 | ManualTestBuilder | ❌ | |
 
-The exact list of what there is of the `aq…` objects is in `formats/src/members.rs`, and `runner check` says what a script uses and is missing.
+The exact list of what there is of the `aq…` objects is in `formats/src/members.rs`, and `OpenGUITestRunner check` says what a script uses and is missing.
 
 ## Creating, running and seeing results
 
@@ -301,7 +301,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | tcLogX | ✅ | |
 | MHT | ✅ | A single file, with its pictures. All of them, also from the menu of a log in Studio |
 | XML | ✅ | The folder of files that TestComplete calls so. Every run leaves it, unless `--formats` says otherwise |
-| PDF | ✅ | From the menu of a log in Studio, or with `runner export`. Microsoft Edge makes it |
+| PDF | ✅ | From the menu of a log in Studio, or with `OpenGUITestRunner export`. Microsoft Edge makes it |
 
 ## Command line
 
@@ -390,7 +390,7 @@ An argument with a ❌ is not ignored: the run does not begin, and says which on
 
 These features are not part of the comparison. TestComplete may have similar ones.
 
-- **Checking a suite without running it:** `runner check`, and the list of problems of the editor.
+- **Checking a suite without running it:** `OpenGUITestRunner check`, and the list of problems of the editor.
 - **Leaving the computer alone:** redirecting printers and files, not opening documents and not reaching other computers.
 - **Slow computers:** `--patience` multiplies the waits, and `--cpu` imitates a slow computer.
 - **Following a run from outside**, with a local, read-only API.

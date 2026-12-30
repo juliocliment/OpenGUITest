@@ -345,7 +345,8 @@ Only one run fits in the computer, whoever started it.
 - `fn decode(png: &[u8]) -> Option<Picture>`
 - `enum End`
 - `struct Run`: A run started from here.
-- `fn program(folder: &Path) -> Result<Order, String>`: The runner of a folder, or a script with its name that does the same.
+- `const PROGRAM: &str`: The runner, in its folder.
+- `fn program(folder: &Path) -> Result<Order, String>`: The runner of a folder, or a script, `runner.ps1`, that does the same.
 
 **`Run`**
 

@@ -541,7 +541,7 @@ impl Studio {
         });
         let logo = egui::load::SizedTexture::new(logo.id(), egui::vec2(96.0, 96.0));
         let folder = self.session.settings.runner_folder();
-        let runner = folder.join("runner.exe").is_file();
+        let runner = folder.join("OpenGUITestRunner.exe").is_file();
         let (mut close, mut license) = (false, false);
         let (_, leave) = dialog_ui::bare(ctx, "about", 460.0, |ui| {
             ui.vertical_centered(|ui| {
@@ -582,8 +582,8 @@ impl Studio {
                     if runner {
                         let place = folder.display().to_string();
                         let link = egui::Label::new(RichText::new(&place).color(look().accent)).truncate().selectable(false).sense(egui::Sense::click());
-                        if ui.add(link).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tf!("See runner.exe in its folder\n{place}"; place = place)).clicked() {
-                            run_ui::show_in_folder(&folder.join("runner.exe"));
+                        if ui.add(link).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tf!("See OpenGUITestRunner.exe in its folder\n{place}"; place = place)).clicked() {
+                            run_ui::show_in_folder(&folder.join("OpenGUITestRunner.exe"));
                         }
                     } else {
                         ui.add(egui::Label::new(RichText::new(tf!("It is not in {}", folder.display())).color(look().bad)).wrap());

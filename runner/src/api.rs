@@ -91,9 +91,9 @@ fn status_json() -> String {
         let finished = s.finished.iter().map(|f| format!("{{\"test\":{},\"errors\":{},\"seconds\":{:.1}}}", text(&f.test), f.errors, f.seconds));
         format!(
             "{{\"program\":\"{}\",\"ended\":{},\"suite\":{},\"test\":{},\"number\":{},\"total\":{},\"passed\":{},\"failed\":{},\"action\":{},\"action_seconds\":{:.1},\
-             \"test_seconds\":{:.1},\"total_seconds\":{:.1},\"app_pid\":{},\"finished\":{},\"recent\":{},\"paused\":{}}}",
+             \"test_seconds\":{:.1},\"total_seconds\":{:.1},\"app_pid\":{},\"finished\":{},\"recent\":{},\"held\":{},\"paused\":{}}}",
             openguitest_formats::NAME, s.ended, text(&s.suite), text(&s.test), s.number, s.total, s.passed, s.failed, text(&s.action), s.action_begun.elapsed().as_secs_f64(),
-            s.test_begun.elapsed().as_secs_f64(), s.begun.elapsed().as_secs_f64(), s.pid, list(finished), list(s.recent.iter().map(|l| text(l))), crate::debug::current().and_then(|d| d.paused()).as_ref().map_or("null".into(), paused_json),
+            s.test_begun.elapsed().as_secs_f64(), s.begun.elapsed().as_secs_f64(), s.pid, list(finished), list(s.recent.iter().map(|l| text(l))), crate::hold::shared().now() == crate::hold::Now::Paused, crate::debug::current().and_then(|d| d.paused()).as_ref().map_or("null".into(), paused_json),
         )
     }).unwrap_or_else(|| "null".into())
 }

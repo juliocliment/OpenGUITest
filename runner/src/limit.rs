@@ -4,7 +4,7 @@
 use crate::runtime::Runtime;
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Diagnostics::Debug::ActiveScript::IActiveScript;
@@ -55,6 +55,9 @@ struct State {
 
 type Shared = Arc<(Mutex<State>, Condvar)>;
 
+/// Those of every thread, for who asks from another one that the run ends.
+static ALL: Mutex<Vec<Weak<(Mutex<State>, Condvar)>>> = Mutex::new(Vec::new());
+
 thread_local! {
     static CLOCK: RefCell<Option<Shared>> = const { RefCell::new(None) };
 }
@@ -84,6 +87,7 @@ fn change(what: impl FnOnce(&mut State)) {
     CLOCK.with_borrow_mut(|c| {
         let all = c.get_or_insert_with(|| {
             let all = Shared::default();
+            ALL.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::downgrade(&all));
             let own = all.clone();
             std::thread::spawn(move || watch(own));
             all
@@ -131,6 +135,18 @@ pub fn counts(rt: &Runtime, yes: bool) {
 pub fn soon() {
     let soon = Instant::now() + Duration::from_secs(1);
     change(|s| s.end = Some(s.end.map_or(soon, |e| e.min(soon))));
+}
+
+/// Somebody wants the run to end. A script that calls something of ours knows it then; one in a loop that calls nothing is cut.
+pub fn all_soon() {
+    let soon = Instant::now() + Duration::from_secs(1);
+    for all in ALL.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(Weak::upgrade) {
+        let mut s = held(&all);
+        if !s.running.is_empty() {
+            s.end = Some(s.end.map_or(soon, |e| e.min(soon)));
+        }
+        all.1.notify_all();
+    }
 }
 
 /// Whether something has been cut, once.

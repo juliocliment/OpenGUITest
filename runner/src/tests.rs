@@ -752,6 +752,39 @@ fn a_script_stops_at_its_lines() {
     });
 }
 
+/// The button of the window of a run that somebody follows makes the same pause as theirs, and both can go on.
+#[test]
+fn the_window_and_who_follows_the_run_share_the_pause() {
+    use crate::hold::Now;
+    for ends in ["window", "other"] {
+        let mut rt = runtime(&[("U", "function f;\nvar i;\nbegin\n  result := 0;\n  while result < 1 do begin\n    Delay(1);\n    if Project.Variables.Go = 1 then result := 1;\n  end;\nend;")]);
+        rt.variables.borrow_mut().insert("go".into(), Value::Int(0));
+        let d = std::sync::Arc::new(crate::debug::Debugger::new());
+        d.tell(Some("breaks"));
+        rt.debug = Some(d.clone());
+        let other = std::thread::spawn(move || {
+            // Asked for and taken back.
+            d.turn();
+            d.turn();
+            d.turn();
+            let limit = std::time::Instant::now() + Duration::from_secs(120);
+            while d.now() != Now::Paused {
+                assert!(std::time::Instant::now() < limit);
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let seen = !d.paused().unwrap().stack.is_empty();
+            d.tell(Some("set\tproject\tGo\t1"));
+            if ends == "window" { d.turn() } else { d.tell(Some("go")) }
+            seen
+        });
+        rt.log.start("p", "f");
+        assert_eq!(rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap().text(), "1");
+        assert!(other.join().unwrap() && rt.debug.as_ref().unwrap().now() == Now::Runs);
+        rt.log.finish();
+        assert_eq!(rt.log.results.borrow()[0].entries.iter().filter(|e| e.text.starts_with("paused by the user for")).count(), 1);
+    }
+}
+
 #[test]
 fn without_anybody_it_does_not_stop() {
     let mut rt = runtime(&[("U", "function f;\nbegin\n  result := 1;\nend;")]);
@@ -2012,7 +2045,7 @@ fn what_is_checked_in_a_program_of_delphi() {
     use crate::record::{Delphi, Raw, Recorder};
     let pid = crate::process::find(&std::env::var("OPENGUITEST_PROCESS").expect("OPENGUITEST_PROCESS")).expect("closed");
     // First, as the editor asks: to the runner, in another process.
-    let runner = std::env::current_exe().unwrap().ancestors().map(|f| f.join("runner.exe")).find(|f| f.is_file()).expect("runner.exe");
+    let runner = std::env::current_exe().unwrap().ancestors().map(|f| f.join("OpenGUITestRunner.exe")).find(|f| f.is_file()).expect("OpenGUITestRunner.exe");
     let mut inspector = std::process::Command::new(runner).args(["inspect", &pid.to_string()]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
     std::io::Write::write_all(&mut inspector.stdin.take().unwrap(), b"{\"id\":1,\"do\":\"tree\"}\n").unwrap();
     let said = String::from_utf8(inspector.wait_with_output().unwrap().stdout).unwrap();
@@ -2155,6 +2188,49 @@ procedure Again; begin Log.Message('again'); end;";
     rt.end_test();
     let said: Vec<String> = rt.log.results.borrow().last().unwrap().entries.iter().map(|e| e.text.clone()).collect();
     assert!(said.len() < 20 && said.iter().filter(|s| s.contains("again and again")).count() == 1, "{said:?}");
+}
+
+/// With the buttons of its window: what is asked for is done between two lines, and it is said in the log.
+#[test]
+fn who_looks_at_a_run_can_pause_it_and_end_it() {
+    use crate::hold::Now;
+    for (name, script) in [("dl", "procedure f; var i; begin Log.Message('first'); for i := 1 to 100000000 do Delay(1); Log.Message('never'); end;"), ("wait", "procedure f; begin Log.Message('first'); Delay(100000000); Log.Message('never'); end;")] {
+        let rt = runtime(&[("U", script)]);
+        let hold = rt.log.hold.clone();
+        // The time that it waits is not of the test.
+        rt.log.until.set(Some(std::time::Instant::now() + Duration::from_secs(3600)));
+        let until = rt.log.until.get();
+        let pauses = name == "dl";
+        let other = std::thread::spawn(move || {
+            if pauses {
+                hold.turn();
+                while hold.now() != Now::Paused {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                std::thread::sleep(Duration::from_millis(30));
+                hold.turn();
+                while hold.now() != Now::Runs {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            hold.stop();
+        });
+        rt.log.start("p", "f");
+        let done = rt.begin_test("f", false).and_then(|_| rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).map(drop));
+        other.join().unwrap();
+        rt.end_test();
+        assert!(matches!(done, Err(Flow::Stop { all: true })), "{name}");
+        assert_eq!(rt.log.until.get() > until, pauses);
+        assert!(rt.log.finish() == 1);
+        let results = rt.log.results.borrow();
+        let said: Vec<&str> = results[0].entries.iter().map(|e| e.text.as_str()).collect();
+        assert!(said.iter().filter(|s| s.contains("aborted by the user")).count() == 1 && !said.contains(&"never"), "{said:?}");
+        assert_eq!(said.contains(&"paused by the user for 0 s"), pauses, "{said:?}");
+        // Those that come later say why they have not run.
+        let later = [("p".to_string(), "later".to_string())];
+        assert!(crate::report::plain(&results, &later, 0).contains("not run: the run was aborted by the user") && crate::report::junit(&results, &later, "s", std::path::Path::new("x")).contains("not run: the run was aborted by the user"));
+    }
 }
 
 #[test]

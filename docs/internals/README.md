@@ -13,7 +13,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 ## The parts
 
 ```text
- OpenGUITestStudio.exe ──starts──> runner.exe ──named pipe──> agent.dll, inside a Delphi program (32 bits)
+ OpenGUITestStudio.exe ──starts──> OpenGUITestRunner.exe ──named pipe──> agent.dll, inside a Delphi program (32 bits)
    (studio, 64 bits)   <──HTTP───  (runner, 64 bits)
             │                           │      ──named pipe──> agent.jar, inside a program with JavaFX, Swing or AWT
             │                           │      ──UI Automation──> any other Windows program
@@ -24,7 +24,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 - **`formats`** knows neither of the programs. It reads the files, says where each value is, and gives the changes as a list of `Edit`.
 - **`runner`** turns what `formats` reads into something that can be run (`project.rs`), and runs it.
 - **`studio`** has two halves: a library without a window (`session*.rs`, `health.rs`, `search.rs`…), and the window (`ui*.rs`), made with `egui`.
-- **`agent`** is a DLL of 32 bits without the standard library. It goes next to `runner.exe`. It is another workspace because it is built for another architecture.
+- **`agent`** is a DLL of 32 bits without the standard library. It goes next to `OpenGUITestRunner.exe`. It is another workspace because it is built for another architecture.
 - **`library`** is `library32.exe`, also of 32 bits and without the standard library: the runner opens it to load the libraries of 32 bits that a script calls. The runner opens itself, with `--library`, for those of 64. `library/src/host.rs` is the same code in both.
 - **`agent/net`** is `net.dll`, in C#, for `dotNET` in the scripts. `runner/build.rs` compiles it with the compiler of the .NET Framework of Windows, and the runner loads it in itself the first time that a script asks for it (`runner/src/net.rs`).
 
@@ -34,7 +34,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 |---|---|---|
 | Studio | Runner, to run tests | Its command line. Meanwhile, `GET /status` of the local API (port 11437, or the free one that the runner says when it is taken; only this computer), that also gives the open windows and their picture. An answer that does not say `openguitest` is not of a runner |
 | Studio | Runner, to stop between two steps | Orders through the standard input with `--debug`, described in `runner/src/debug.rs` |
-| Studio | Runner, to look at a program | `runner inspect <process>`: JSON objects, one per line, described in `runner/src/inspect.rs`. Recording goes the same way |
+| Studio | Runner, to look at a program | `OpenGUITestRunner inspect <process>`: JSON objects, one per line, described in `runner/src/inspect.rs`. Recording goes the same way |
 | Studio | Runner, after a run | `junit.xml` and its attachments, or the log of TestComplete in the `Log` folder |
 | Runner | Agent | A named pipe. A message is its length and a list of values (`agent/src/protocol.rs`), whose first one is the name of the request |
 | Runner | `library32.exe`, or another runner | Its standard input and output. Each question and each answer goes with its length before (`library/src/host.rs`) |
