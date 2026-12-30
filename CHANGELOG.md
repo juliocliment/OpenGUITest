@@ -2,7 +2,7 @@
 
 What is new for who uses OpenGUITest.
 
-## 0.3.0
+## 0.3.0 - 2026-12-30
 
 - **A new version can be extracted over the old one** without losing the settings. The zip only has an example of each file, `runner.example.ini` and `OpenGUITestStudio.example.ini`, with every setting explained; the real one is made with the first change.
 - What is new in each version is in its page, in the zip and in Studio, in **Help** → **What is new**.
