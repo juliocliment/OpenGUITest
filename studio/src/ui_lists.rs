@@ -20,6 +20,9 @@ pub(super) enum Change {
     /// A new test with the steps of this one.
     CopyTest,
     NewGroup,
+    /// An entry that chooses its tests by their tags, and other tags for one of them.
+    Tagged,
+    Retag,
     /// The same test again in the list.
     Repeat,
     Up,
@@ -45,6 +48,8 @@ pub(super) enum Change {
 pub(super) enum Asking {
     Test { project: usize, copy_of: Option<PathBuf>, name: String, folder: usize, folders: Vec<PathBuf>, listed: bool, at: (Vec<usize>, usize), fresh: bool, error: Option<String> },
     Group { project: usize, name: String, at: (Vec<usize>, usize), fresh: bool, error: Option<String> },
+    /// Its name is what it looks for. `old` is the entry that is changed.
+    Tagged { project: usize, name: String, at: (Vec<usize>, usize), old: Option<Vec<usize>>, fresh: bool, error: Option<String> },
     Rename { project: usize, kind: ListKind, file: PathBuf, name: String, fresh: bool, error: Option<String> },
     Part { project: usize, kind: ListKind, language: Option<Language>, copy_of: Option<PathBuf>, name: String, folder: usize, folders: Vec<PathBuf>, object: String, size: (usize, usize), taken: Option<Taken>, fresh: bool, error: Option<String> },
     /// A project like another one of the suite, or empty.
@@ -53,18 +58,20 @@ pub(super) enum Asking {
     Suite { language: Option<Language>, name: String, home: String, projects: Vec<bool>, fresh: bool, error: Option<String> },
     /// The map of names of a project that has none.
     Map { project: usize, name: String, folder: usize, folders: Vec<PathBuf>, fresh: bool, error: Option<String> },
+    /// The rows of a database.
+    Rows { project: usize, name: String, connection: String, query: bool, source: String, fresh: bool, error: Option<String> },
 }
 
 impl Asking {
     /// What is wrong is said, and the name can be typed again.
     pub(super) fn fail(&mut self, why: String) {
-        let (Asking::Test { error, fresh, .. } | Asking::Group { error, fresh, .. } | Asking::Rename { error, fresh, .. } | Asking::Part { error, fresh, .. } | Asking::Project { error, fresh, .. } | Asking::Suite { error, fresh, .. } | Asking::Map { error, fresh, .. }) = self;
+        let (Asking::Test { error, fresh, .. } | Asking::Group { error, fresh, .. } | Asking::Tagged { error, fresh, .. } | Asking::Rename { error, fresh, .. } | Asking::Part { error, fresh, .. } | Asking::Project { error, fresh, .. } | Asking::Suite { error, fresh, .. } | Asking::Map { error, fresh, .. } | Asking::Rows { error, fresh, .. }) = self;
         (*error, *fresh) = (Some(why), true);
     }
 
     /// Its box takes the focus again.
     pub(super) fn refresh(&mut self) {
-        let (Asking::Test { fresh, .. } | Asking::Group { fresh, .. } | Asking::Rename { fresh, .. } | Asking::Part { fresh, .. } | Asking::Project { fresh, .. } | Asking::Suite { fresh, .. } | Asking::Map { fresh, .. }) = self;
+        let (Asking::Test { fresh, .. } | Asking::Group { fresh, .. } | Asking::Tagged { fresh, .. } | Asking::Rename { fresh, .. } | Asking::Part { fresh, .. } | Asking::Project { fresh, .. } | Asking::Suite { fresh, .. } | Asking::Map { fresh, .. } | Asking::Rows { fresh, .. }) = self;
         *fresh = true;
     }
 
@@ -74,7 +81,7 @@ impl Asking {
     }
 
     pub fn name(&self) -> &str {
-        let (Asking::Test { name, .. } | Asking::Group { name, .. } | Asking::Rename { name, .. } | Asking::Part { name, .. } | Asking::Project { name, .. } | Asking::Suite { name, .. } | Asking::Map { name, .. }) = self;
+        let (Asking::Test { name, .. } | Asking::Group { name, .. } | Asking::Tagged { name, .. } | Asking::Rename { name, .. } | Asking::Part { name, .. } | Asking::Project { name, .. } | Asking::Suite { name, .. } | Asking::Map { name, .. } | Asking::Rows { name, .. }) = self;
         name
     }
 }
@@ -341,6 +348,8 @@ impl Studio {
             Node::Tests(_) | Node::Project(_) => {
                 if matches!(node, Node::Project(_)) {
                     list.extend([(t!("Up"), Change::Up), (t!("Down"), Change::Down), (t!("New project like this one…"), Change::NewProject), (if project.enabled { t!("Disable in the suite") } else { t!("Enable in the suite") }, Change::Toggle), (t!("Remove from the suite"), Change::Remove)]);
+                } else {
+                    list.extend(self.whole(node).map(|_| (t!("Remove from the project…"), Change::AskRemove)));
                 }
             }
             Node::Item(_, path) => {
@@ -348,17 +357,20 @@ impl Studio {
                 if matches!(project.target(item), Some(Target::Keyword(_))) {
                     list.push((t!("New test with the same steps…"), Change::CopyTest));
                 }
+                if matches!(project.target(item), Some(Target::Tags(_))) {
+                    list.push((t!("Change its tags…"), Change::Retag));
+                }
                 list.extend([
                     (t!("Repeat in the list"), Change::Repeat), (t!("Up"), Change::Up), (t!("Down"), Change::Down),
                     (if item.is_enabled() { t!("Disable") } else { t!("Enable") }, Change::Toggle), (t!("Remove from the list"), Change::Remove),
                 ]);
             }
-            Node::Parts(..) | Node::Stores(_) | Node::Stored(..) => {}
+            Node::Stored(..) => {}
             Node::Part(_, kind, _) => list.extend([
                 (t!("Rename…"), Change::Rename), (if *kind == ListKind::Tables { t!("New table like this one…") } else { t!("New script like this one…") }, Change::CopyPart), (t!("Remove from the project"), Change::Remove),
             ]),
             Node::Suite | Node::Logs | Node::LogsOf(_) | Node::Live | Node::Log(_) | Node::Folder(..) => {}
-            Node::Map(_) | Node::Extra(..) => list.extend(self.whole(node).map(|_| (t!("Remove from the project…"), Change::AskRemove))),
+            Node::Map(_) | Node::Extra(..) | Node::Parts(..) | Node::Stores(_) => list.extend(self.whole(node).map(|_| (t!("Remove from the project…"), Change::AskRemove))),
             Node::Keyword(..) => list.extend([(t!("Rename…"), Change::Rename), (t!("Add to the execution plan"), Change::Repeat), (t!("New test with the same steps…"), Change::CopyTest), (t!("Remove from the project"), Change::Remove)]),
         }
         if list.is_empty() && self.new_in(node).is_empty() {
@@ -398,7 +410,10 @@ impl Studio {
         let project = self.projects().get(project_of(node)?)?;
         match node {
             Node::Map(_) => project.maps.last().map(|m| (m.clone(), name_of(m))),
-            Node::Extra(_, e) => project.extras.get(*e).filter(|x| x.kind == suite::ExtraKind::Apps).map(|x| (x.path.clone(), "TestedApps".into())),
+            Node::Extra(_, e) => project.extras.get(*e).map(|x| (x.path.clone(), plan_ui::extra_name(x.kind).0.into())),
+            Node::Tests(_) => project.list(ListKind::Keywords).map(|l| (l.clone(), "KeywordTests".into())),
+            Node::Parts(_, kind) => project.list(*kind).map(|l| (l.clone(), if *kind == ListKind::Tables { "Tables" } else { "Script" }.into())),
+            Node::Stores(p) => self.session.stores_of(*p).map(|l| (l, "Stores".into())),
             _ => None,
         }
     }
@@ -415,15 +430,8 @@ impl Studio {
         if let (Some((file, _)), Some(p)) = (self.whole(&node), project_of(&node)) {
             self.test_users = Some(openguitest_studio::session::TestUsers { projects: self.session.others_with(p, &file), ..Default::default() });
         }
-        self.whole_users = match &node {
-            Node::Map(p) => self.session.users_of_map(*p),
-            Node::Extra(p, e) => {
-                let names: Vec<&str> = self.projects()[*p].extras[*e].entries.iter().map(|x| x.name.as_str()).collect();
-                let mut all: Vec<String> = self.session.uses_of_programs(*p, &names).into_iter().flatten().map(|u| u.name).collect();
-                all.sort_by_key(|n| n.to_lowercase());
-                all.dedup();
-                all
-            }
+        self.whole_users = match (self.whole(&node), project_of(&node)) {
+            (Some((file, _)), Some(p)) => self.session.users_of_whole(p, &file),
             _ => vec![],
         };
         if let Node::Keyword(p, i) = node {
@@ -447,7 +455,7 @@ impl Studio {
         let (name, from) = match &node {
             Node::Keyword(_, i) => (project.keywords.get(*i).map(|k| k.name.clone()), tf!("from the project {}", project.name)),
             Node::Part(_, kind, i) => (project.files(*kind).get(*i).map(|k| k.name.clone()), tf!("from the project {}", project.name)),
-            Node::Map(_) | Node::Extra(..) => (self.whole(&node).map(|w| w.1), tf!("from the project {}", project.name)),
+            Node::Map(_) | Node::Extra(..) | Node::Tests(_) | Node::Parts(..) | Node::Stores(_) => (self.whole(&node).map(|w| w.1), tf!("from the project {}", project.name)),
             _ => (Some(project.name.clone()), t!("from the suite").into()),
         };
         let title = tf!("Remove {}", name.unwrap_or_default());
@@ -457,7 +465,8 @@ impl Studio {
         } else {
             tf!("It is removed {from}. Its file stays on the disk, and Ctrl+Z brings it back."; from = from)
         };
-        let test = matches!(node, Node::Keyword(..) | Node::Map(_) | Node::Extra(..));
+        let test = matches!(node, Node::Keyword(..)) || self.whole(&node).is_some();
+        let inside = self.whole(&node).map_or(0, |w| self.session.files_inside(&w.0).len());
         let (mut yes, mut file) = (None, false);
         let (_, leave) = dialog_ui::dialog(ctx, "take out", 560.0, dialog_ui::Head { icon: icon::DELETE, shade: look().warn, title: &title, about: &about }, |ui| {
             let list = |names: &[String]| if names.len() > 8 { tf!("{} and {} more", names[..8].join(", "), names.len() - 8) } else { names.join(", ") };
@@ -478,8 +487,8 @@ impl Studio {
                 warn(tf!("Its file cannot be deleted from here: other projects have it too: {}", list(&users.projects)));
             }
             dialog_ui::foot(ui, |ui| if test {
-                let r = ui.add_enabled(users.projects.is_empty(), dialog_ui::danger(t!("Delete also the file")));
-                file = r.on_hover_text(t!("It goes to the Recycle Bin when the suite is saved")).clicked();
+                let r = ui.add_enabled(users.projects.is_empty(), dialog_ui::danger(if inside > 0 { t!("Delete also its files") } else { t!("Delete also the file") }));
+                file = r.on_hover_text(if inside > 0 { tf!("They go to the Recycle Bin when the suite is saved: {}", plan_ui::count(inside + 1, t!("file"), t!("files"))) } else { t!("It goes to the Recycle Bin when the suite is saved").into() }).clicked();
             }, |ui| {
                 if ui.add(dialog_ui::main(t!("Remove¦button"))).clicked() {
                     yes = Some(true);
@@ -570,6 +579,16 @@ impl Studio {
                 self.asking = Some(Asking::Group { project: p, name: String::new(), at, fresh: true, error: None });
                 return Ok(());
             }
+            Change::Tagged => {
+                self.asking = Some(Asking::Tagged { project: p, name: "@".into(), at, old: None, fresh: true, error: None });
+                return Ok(());
+            }
+            Change::Retag => {
+                let Node::Item(_, path) = node else { return Ok(()) };
+                let now = self.projects()[p].item(path).and_then(|i| i.tags()).unwrap_or("@").to_string();
+                self.asking = Some(Asking::Tagged { project: p, name: now, at, old: Some(path.clone()), fresh: true, error: None });
+                return Ok(());
+            }
             Change::Rename => {
                 let (kind, file) = self.file_of_node(node).ok_or(t!("this cannot be renamed"))?;
                 self.asking = Some(Asking::Rename { project: p, kind, name: name_of(&file), file, fresh: true, error: None });
@@ -642,7 +661,7 @@ impl Studio {
                 self.message = Some((true, t!("Removed from the project. Its file stays on the disk").into()));
                 Ok(())
             }
-            Node::Map(_) | Node::Extra(..) if change == Change::Remove => self.take_whole(node, false),
+            Node::Map(_) | Node::Extra(..) | Node::Tests(_) | Node::Parts(..) | Node::Stores(_) if change == Change::Remove => self.take_whole(node, false),
             _ => Ok(()),
         }
     }
@@ -684,12 +703,13 @@ impl Studio {
             New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
             New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
             New::App | New::Region | New::File | New::Xml => return Err(t!("it is always a file that already exists").into()),
+            New::Db => Asking::Rows { project: p?, name: String::new(), connection: self.last_connection(), query: false, source: String::new(), fresh, error },
             New::Map => {
                 let project = p?;
                 Asking::Map { project, name: String::new(), folder: 0, folders: self.session.folders_of_maps(project), fresh, error }
             }
         };
-        let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. }) = &mut out;
+        let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Tagged { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. } | Asking::Rows { name: n, .. }) = &mut out;
         *n = name;
         Ok(out)
     }
@@ -847,31 +867,36 @@ impl Studio {
         let title = match &asking {
             Asking::Test { copy_of: Some(_), .. } | Asking::Test { .. } => t!("New test").into(),
             Asking::Group { .. } => t!("New group").into(),
+            Asking::Tagged { .. } => t!("Tests with some tags").into(),
             Asking::Rename { kind, .. } => tf!("Rename {}", match kind { ListKind::Keywords => t!("the test¦rename"), ListKind::Scripts => t!("the script¦rename"), ListKind::Tables => t!("the table¦rename") }),
             Asking::Project { .. } => t!("New project").into(),
             Asking::Suite { .. } => t!("New suite").into(),
             Asking::Map { .. } => t!("New name mapping").into(),
+            Asking::Rows { .. } => t!("New rows of a database").into(),
             Asking::Part { kind, .. } => String::from(if *kind == ListKind::Tables { t!("New table") } else { t!("New script") }),
         };
         let about = match &asking {
             Asking::Test { copy_of: Some(f), .. } => tf!("With the steps of {}", name_of(f)),
             Asking::Part { copy_of: Some(f), .. } => tf!("Like {}", name_of(f)),
             Asking::Rename { file, .. } => tf!("It is now called {}", name_of(file)),
+            Asking::Tagged { .. } => t!("One of them, or an expression: @fast and not @web").into(),
             _ => String::new(),
         };
         let (symbol, shade) = match &asking {
             Asking::Test { .. } | Asking::Rename { kind: ListKind::Keywords, .. } => (icon::TEST, look().accent),
             Asking::Group { .. } => (icon::FOLDER, look().accent),
+            Asking::Tagged { .. } => (icon::TAG, look().good),
             Asking::Project { .. } => (icon::PROJECT, look().warn),
             Asking::Suite { .. } => (icon::SUITE, look().accent),
             Asking::Map { .. } => (icon::CONTROL, look().accent),
+            Asking::Rows { .. } => (icon::TABLE, look().good),
             Asking::Part { kind: ListKind::Tables, .. } | Asking::Rename { kind: ListKind::Tables, .. } => (icon::TABLE, look().good),
             Asking::Part { .. } | Asking::Rename { .. } => (icon::CODE, look().violet),
         };
         let (_, leave) = dialog(ctx, "new", 560.0, Head { icon: symbol, shade, title: &title, about: &about }, |ui| {
             accept |= self.form(ui, &mut asking, None);
             foot(ui, |_| {}, |ui| {
-                accept |= ui.add(main(if matches!(asking, Asking::Rename { .. }) { t!("Rename") } else { t!("Create") })).clicked();
+                accept |= ui.add(main(if matches!(asking, Asking::Rename { .. }) { t!("Rename") } else if matches!(asking, Asking::Tagged { old: Some(_), .. }) { t!("Change") } else { t!("Create") })).clicked();
                 cancel |= ui.add(other(t!("Cancel"))).clicked();
             });
         });
@@ -890,10 +915,11 @@ impl Studio {
     /// pressed in the name.
     pub(super) fn form(&self, ui: &mut Ui, asking: &mut Asking, given: Option<&mut String>) -> bool {
         use dialog_ui::{label, note};
+        let tagged = if let Asking::Tagged { project, .. } = &*asking { Some(*project) } else { None };
         let (name, fresh, error) = match &mut *asking {
-            Asking::Test { name, fresh, error, .. } | Asking::Group { name, fresh, error, .. } | Asking::Rename { name, fresh, error, .. } | Asking::Part { name, fresh, error, .. } | Asking::Project { name, fresh, error, .. } | Asking::Suite { name, fresh, error, .. } | Asking::Map { name, fresh, error, .. } => (name, fresh, error),
+            Asking::Test { name, fresh, error, .. } | Asking::Group { name, fresh, error, .. } | Asking::Tagged { name, fresh, error, .. } | Asking::Rename { name, fresh, error, .. } | Asking::Part { name, fresh, error, .. } | Asking::Project { name, fresh, error, .. } | Asking::Suite { name, fresh, error, .. } | Asking::Map { name, fresh, error, .. } | Asking::Rows { name, fresh, error, .. } => (name, fresh, error),
         };
-        ui.label(RichText::new(t!("Name")).small().color(look().dim));
+        ui.label(RichText::new(if tagged.is_some() { t!("Tags") } else { t!("Name") }).small().color(look().dim));
         let r = ui.add(TextEdit::singleline(name).margin(Margin::symmetric(8, 7)).desired_width(f32::INFINITY));
         if std::mem::take(fresh) {
             r.request_focus();
@@ -908,6 +934,15 @@ impl Studio {
             *error = None;
         }
         let accept = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        // Which ones they are, before accepting it.
+        if let Some(project) = tagged.and_then(|p| self.projects().get(p)) {
+            match self.session.with_tags(project, name) {
+                Ok(all) if name.trim() == "@" || name.trim().is_empty() => drop(all),
+                Ok(all) if all.is_empty() => note(ui, t!("No test of the project has them")),
+                Ok(all) => note(ui, &tf!("It runs {}: {}", plan_ui::count(all.len(), "test", "tests"), all.join(", "))),
+                Err(_) => {}
+            }
+        }
         if let Some(e) = error {
             ui.label(RichText::new(&*e).color(look().bad));
         }
@@ -962,6 +997,10 @@ impl Studio {
                 language_box(ui, language, false);
             }
             note(ui, if projects.contains(&true) { t!("It is created on the disk now, and opened") } else { t!("It begins with an empty project, with the same name. It is created on the disk now, and opened. The tested program is added later, in its TestedApps") });
+        }
+        if let Asking::Rows { connection, query, source, .. } = &mut *asking {
+            databases_ui::source_boxes(ui, connection, query, source);
+            note(ui, t!("Its data are read when it is created. The database is only read"));
         }
         if let Asking::Rename { .. } = &*asking {
             note(ui, t!("It also changes in all the projects that have it and in the steps and scripts that use it. Everything is saved and undone together"));
@@ -1065,6 +1104,10 @@ impl Studio {
                     said = if chosen.is_empty() { t!("Suite created. Add the tested program in TestedApps") } else { t!("Suite created") }.into();
                 })
             }
+            Asking::Rows { project, name, connection, query, source, .. } => {
+                let new = openguitest_studio::dbtable::DbTable { name: name.clone(), connection: connection.trim().into(), query: *query, source: source.trim().into(), ..Default::default() };
+                self.create_database(*project, &new)
+            }
             Asking::Map { project, name, folder, folders, .. } => {
                 let (p, folder) = (*project, folders.get(*folder).cloned().unwrap_or_default());
                 self.rearrange(|s| s.session.create_map(p, name, &folder)).map(|_| {
@@ -1122,6 +1165,13 @@ impl Studio {
                 self.rearrange(|s| s.session.add_group(p, &at.0, at.1, name)).map(|_| {
                     self.open_nodes.insert(Node::Item(p, [&at.0[..], &[at.1]].concat()));
                     self.choose_item(p, at.0, at.1);
+                })
+            }
+            Asking::Tagged { project, name, at, old, .. } => {
+                let (p, at) = (*project, at.clone());
+                self.rearrange(|s| s.session.put_tagged(p, (&at.0, at.1), old.as_deref(), name)).map(|()| match old.as_deref().and_then(<[usize]>::split_last) {
+                    Some((last, parent)) => self.choose_item(p, parent.to_vec(), *last),
+                    None => self.choose_item(p, at.0, at.1),
                 })
             }
             Asking::Test { project, copy_of, name, folder, folders, listed, at, .. } => {

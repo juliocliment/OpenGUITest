@@ -642,6 +642,11 @@
 			</Data>
 		</Operation>
 	</Step>
+	<Step Id="check-db">
+		<Operation Type="{AE794690-DDF6-4B63-8E92-60B253E7F7CA}">
+			<Data Description="Compares the %n Stores element with values stored in the database specified by the element properties." Checkpoint="@database" />
+		</Operation>
+	</Step>
 	<Step Id="load-file">
 		<Operation Type="{7A60DEB5-9E0C-4278-8554-74CA75A5ED60}">
 			<Data Description="Reads the whole contents of the specified text file. ">

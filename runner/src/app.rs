@@ -2551,6 +2551,15 @@ impl Object for Process {
                     process::terminate(pid).map_err(|e| Flow::Error(format!("{} cannot be terminated: {e}", self.name)))?;
                 }
             }
+            // Nothing is given back. What a big one takes is its memory.
+            "savedumptofile" => {
+                let file = crate::host::writable(rt, &arg(0).text())?;
+                let full = a.get(1).map_or(Ok(false), Value::truthy)?;
+                if let Err(e) = self.open().ok_or_else(String::new).and_then(|pid| process::dump(pid, &file, full)) {
+                    rt.note(crate::report::Level::Error, format!("the memory of {} could not be saved in '{}': {e}", self.name, file.display()), "");
+                }
+                return Ok(Value::Empty);
+            }
             low if AWAITED.contains(&low) => return awaited(rt, self, low, a),
             "uiaobject" | "winformsobject" | "wpfobject" => {
                 self.reach(rt)?;

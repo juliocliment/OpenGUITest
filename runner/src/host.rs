@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker",
 ];
 
 /// `aqHttpStatusCode`.
@@ -467,6 +467,7 @@ impl Object for Global {
         let low = name.to_ascii_lowercase();
         let known = match self.0 {
             "log" if low == "callstacksettings" => Some(Ok(Value::obj(CallStack))),
+            "log" if low == "createpictureconfiguration" => Some(crate::pictures::configuration(a, false)),
             "log" => log(rt, &low, a),
             "aqstring" => string(rt, &low, a),
             "aqconvert" => convert(&low, a),
@@ -505,6 +506,7 @@ impl Object for Global {
             },
             "aqutils" if aq::has("aqutils", &low) == Some(true) && low != "delay" => aq::other(rt, "aqutils", &low, a),
             // Those of the runner, that are not those of TestComplete.
+            "builtin" if low == "getord" => Some(Ok(Value::Int(text(a, 0).encode_utf16().next().unwrap_or(0).into()))),
             "builtin" if low == "paramcount" => Some(Ok(Value::Int(std::env::args_os().count() as i64 - 1))),
             "builtin" if low == "paramstr" => Some(arg(a, 0).to_int().map(|n| Value::str(usize::try_from(n).ok().and_then(|n| std::env::args_os().nth(n)).unwrap_or_default().to_string_lossy()))),
             "utilities" | "builtin" | "aqutils" => match low.as_str() {
@@ -595,11 +597,14 @@ impl Object for Global {
                 Some(ComObject::create("WScript.Shell").and_then(|s| s.invoke(rt, name, a)))
             }
             "tables" => crate::keyword::table_object(rt, name),
+            "dbtables" => crate::databases::table(rt, name),
             "files" => crate::keyword::files(rt, name, a),
             "xml" => crate::keyword::xmls(rt, name, a),
             "regions" if low == "compare" => Some(crate::pictures::compare(rt, a)),
             "wmi" => crate::wmi::call(rt, &low, a),
             "win32api" => Some(crate::native::win32(rt, name, a)),
+            "dotnet" => Some(crate::net::call(rt, name, a)),
+            "slpacker" => crate::packer::call(rt, &low, a),
             "dll" => crate::native::dll(rt, &low, a),
             "utils" => crate::timers::utils(rt, &low, a).or_else(|| crate::pictures::utils(&low)),
             "regions" if low == "createregioninfo" => Some((|| {

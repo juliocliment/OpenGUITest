@@ -57,7 +57,11 @@ pub fn from_variant(v: &VARIANT, name: &str) -> Value {
                 None => Value::Empty,
             },
             t if t.0 & VT_ARRAY.0 != 0 && t.0 & VT_BYREF.0 == 0 => list(v).unwrap_or_else(|| Value::obj(Table(v.clone()))),
-            VT_I1 | VT_I2 | VT_I4 | VT_INT | VT_UI1 | VT_UI2 | VT_UI4 | VT_I8 => convert(v, VT_I4).map(|x| Value::Int((*x.Anonymous.Anonymous).Anonymous.lVal.into())).unwrap_or(Value::Empty),
+            // The big ones do not fit in the others.
+            VT_I8 => Value::Int(a.Anonymous.llVal),
+            VT_UI4 => Value::Int(a.Anonymous.ulVal.into()),
+            VT_UI8 => i64::try_from(a.Anonymous.ullVal).map_or(Value::Float(a.Anonymous.ullVal as f64), Value::Int),
+            VT_I1 | VT_I2 | VT_I4 | VT_INT | VT_UI1 | VT_UI2 => convert(v, VT_I4).map(|x| Value::Int((*x.Anonymous.Anonymous).Anonymous.lVal.into())).unwrap_or(Value::Empty),
             _ => match convert(v, VT_R8) {
                 Some(x) => Value::Float((*x.Anonymous.Anonymous).Anonymous.dblVal),
                 None => convert(v, VT_BSTR).map(|x| Value::str((*(*x.Anonymous.Anonymous).Anonymous.bstrVal).to_string())).unwrap_or(Value::Empty),
@@ -276,6 +280,11 @@ impl Object for ComObject {
 
 /// All the rows of a table or of a query, with the names of their columns: what a variable with data goes through.
 pub fn rows(rt: &Runtime, connection: &str, source: &str, table: bool) -> Res<(Vec<String>, Vec<Vec<Value>>)> {
+    first_rows(rt, connection, source, table, usize::MAX)
+}
+
+/// Only so many of them.
+pub fn first_rows(rt: &Runtime, connection: &str, source: &str, table: bool, most: usize) -> Res<(Vec<String>, Vec<Vec<Value>>)> {
     crate::app::finish(rt);
     let why = |e: Flow| if let Flow::Error(m) = e { Flow::Error(format!("it is not possible to connect to the data: {m}")) } else { e };
     let c = Rc::new(crate::dataset::connect(rt, connection).map_err(why)?);
@@ -291,7 +300,7 @@ pub fn rows(rt: &Runtime, connection: &str, source: &str, table: bool) -> Res<(V
     let all = (0..own(&fields, "Count", &[])?.to_int()?).map(|i| of(own(&fields, "Item", &[Value::Int(i)])?)).collect::<Res<Vec<_>>>()?;
     let names = all.iter().map(|f| own(f, "Name", &[]).map(|n| n.text())).collect::<Res<Vec<_>>>()?;
     let mut out = Vec::new();
-    while !set.get("EOF", &[])?.truthy()? {
+    while out.len() < most && !set.get("EOF", &[])?.truthy()? {
         rt.over()?;
         out.push(all.iter().map(|f| own(f, "Value", &[])).collect::<Res<Vec<_>>>()?);
         set.get("MoveNext", &[])?;

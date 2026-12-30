@@ -31,9 +31,9 @@ pub const HELPERS: &[(&str, &str)] = &[
 
 /// The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
 pub const OBJECTS: &[(&str, &str)] = &[
-    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", "Add Clear CloseAll Count Delete Find Items RunAll TerminateAll"), ("Tables", ""), ("Files", "Add CalculateHashValue Compare Contains ContainsFile Count CreateEmpty FileNameByIndex FileNameByName FileNamesList Items LastError NameByFileName NameByIndex NamesList Remove"), ("Regions", "Add AddPicture Compare Contains ContainsFile Count CreateRegionInfo FileNameByIndex FileNameByName FileNamesList Find FindRegion GetPicture Items LastError NameByFileName NameByIndex NamesList Remove"), ("Utils", "CreateStubObject Enumerator Picture Point Rect Size Timers"),
+    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", "Add Clear CloseAll Count Delete Find Items RunAll TerminateAll"), ("Tables", ""), ("DBTables", ""), ("dotNET", ""), ("slPacker", "GetFileListFromFolder Pack PackCurrentTest"), ("Files", "Add CalculateHashValue Compare Contains ContainsFile Count CreateEmpty FileNameByIndex FileNameByName FileNamesList Items LastError NameByFileName NameByIndex NamesList Remove"), ("Regions", "Add AddPicture Compare Contains ContainsFile Count CreateRegionInfo FileNameByIndex FileNameByName FileNamesList Find FindRegion GetPicture Items LastError NameByFileName NameByIndex NamesList Remove"), ("Utils", "CreateStubObject Enumerator Picture Point Rect Size Timers"),
     ("XML", "Contains CreateCheckpointOptions CreateXML"),
-    ("Log", "AppendFolder CallStackSettings Checkpoint CheckpointCount CreateFolder CreateIssueFromCurrentLog CreateNewAttributes CustomMessage CustomMessageCount Enabled ErrCount Error Event EvnCount File FileCount FolderCheckpointCount FolderCount FolderErrCount FolderEvnCount \
+    ("Log", "AppendFolder CallStackSettings Checkpoint CheckpointCount CreateFolder CreateIssueFromCurrentLog CreateNewAttributes CreatePictureConfiguration CustomMessage CustomMessageCount Enabled ErrCount Error Event EvnCount File FileCount FolderCheckpointCount FolderCount FolderErrCount FolderEvnCount \
         FolderFileAndLinkCount FolderImgCount FolderMsgCount FolderWrnCount ImgCount Link LinkCount LockEvents Message MsgCount Path Picture PopLogFolder PushLogFolder SaveResultsAs SaveToDisk UnlockEvents Warning WrnCount"),
     ("Project", "ConfigPath FileName Logs Name Path TestItems Variables"), ("ProjectSuite", "ConfigPath FileName Path TestItems Variables"),
     ("Sys", "Browser Child ChildCount Clipboard CPU CPUCount CPUUsage Desktop DomainName Exists Find FindAll FindAllChildren FindChild FindChildEx FindEx FindId FullName HighlightObject HostName Id Keys MemUsage Name OleObject OSInfo Process Refresh UserName WaitBrowser WaitChild WaitProcess WaitProperty WindowFromHandle"),
@@ -43,7 +43,7 @@ pub const OBJECTS: &[(&str, &str)] = &[
 ];
 
 /// The objects of TestComplete that are not here at all.
-pub const ABSENT: [&str; 12] = ["AQtimeIntegration", "BDE", "DbgServices", "DebugAgent", "dotNET", "Jira", "ManualTestBuilder", "Mobile", "OCR", "slPacker", "UserForms", "Web"];
+pub const ABSENT: [&str; 10] = ["AQtimeIntegration", "BDE", "DbgServices", "DebugAgent", "Jira", "ManualTestBuilder", "Mobile", "OCR", "UserForms", "Web"];
 
 /// Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
 pub const VARIABLES: &str = "AddVariable GetVariableCategory GetVariableDefaultValue GetVariableDescription GetVariableName GetVariableType RemoveVariable VariableByName VariableCount VariableExists";

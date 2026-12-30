@@ -11,6 +11,7 @@ const AGENTS: [(&str, &str); 3] = [("../library/target/i686-pc-windows-msvc/rele
 
 fn main() {
     resources::put();
+    net();
     for (from, name) in AGENTS {
         println!("cargo:rerun-if-changed={from}");
         beside(from, name);
@@ -32,5 +33,18 @@ fn beside(from: &str, name: &str) {
     if std::fs::write(&place, &library).is_err() {
         let _ = std::fs::rename(&place, place.with_extension(format!("{}.old", std::process::id())));
         std::fs::write(&place, &library).expect("the agent, next to the runner");
+    }
+}
+
+/// What reaches .NET from the scripts, with the compiler of the .NET Framework that comes with Windows.
+fn net() {
+    println!("cargo:rerun-if-changed=../agent/net/Bridge.cs");
+    let made = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("net.dll");
+    let compiler = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_default()).join(r"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
+    let source = std::path::absolute("../agent/net/Bridge.cs").unwrap();
+    match std::process::Command::new(compiler).args(["-nologo", "-target:library", "-optimize+"]).arg(format!("-out:{}", made.display())).arg(source).output() {
+        Ok(o) if o.status.success() => beside(&made.to_string_lossy(), "net.dll"),
+        Ok(o) => panic!("agent/net/Bridge.cs: {}", String::from_utf8_lossy(&o.stdout)),
+        Err(e) => println!("cargo:warning=without net.dll, for dotNET in the scripts: {e}"),
     }
 }

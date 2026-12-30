@@ -587,15 +587,25 @@ fn crc(data: &[u8]) -> u32 {
 
 /// ZIP without compression.
 pub fn zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+    packed(entries, false)
+}
+
+/// The same, with its files made smaller when it is asked for.
+pub fn packed(entries: &[(String, Vec<u8>)], smaller: bool) -> Vec<u8> {
     let (mut out, mut directory) = (Vec::new(), Vec::new());
     for (name, data) in entries {
         let at = out.len() as u32;
+        let kept: std::borrow::Cow<[u8]> = if smaller {
+            let mut to = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+            let _ = std::io::Write::write_all(&mut to, data);
+            to.finish().unwrap_or_default().into()
+        } else { data.into() };
         let mut common = Vec::new();
-        // Version 2.0, names in UTF-8, stored, 1980-01-01.
-        for n in [20u16, 0x800, 0, 0, 0x21] {
+        // Version 2.0, names in UTF-8, stored or deflated, 1980-01-01.
+        for n in [20u16, 0x800, if smaller { 8 } else { 0 }, 0, 0x21] {
             common.extend(n.to_le_bytes());
         }
-        for n in [crc(data), data.len() as u32, data.len() as u32] {
+        for n in [crc(data), kept.len() as u32, data.len() as u32] {
             common.extend(n.to_le_bytes());
         }
         common.extend((name.len() as u16).to_le_bytes());
@@ -603,7 +613,7 @@ pub fn zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
         out.extend(b"PK\x03\x04");
         out.extend(&common);
         out.extend(name.as_bytes());
-        out.extend(data);
+        out.extend(&kept[..]);
         directory.extend(b"PK\x01\x02");
         directory.extend(20u16.to_le_bytes());
         directory.extend(&common);

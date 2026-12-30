@@ -529,6 +529,7 @@ pub enum Kind {
     CheckPicture(String),
     CheckFile(String),
     CheckXml(String),
+    CheckDb(String),
     /// Its steps, once for each row of a variable that is a table.
     DataLoop(String),
     Label(String),
@@ -958,6 +959,7 @@ fn step(n: Node, offset: usize) -> Step {
         "B7781ED9" => Kind::ComparePictures,
         "05071558" => Kind::CheckPdf(attr("Checkpoint")),
         "FDA9DF5F" => Kind::CheckXml(attr("Checkpoint")),
+        "AE794690" => Kind::CheckDb(attr("Checkpoint")),
         "BFB3C418" => Kind::Message(attr("MessageType").parse().unwrap_or(0)),
         "28D3E73B" => Kind::PushFolder,
         "56B7409E" => Kind::PopFolder,
@@ -998,7 +1000,7 @@ fn step(n: Node, offset: usize) -> Step {
                 fields.extend(all.into_iter().filter_map(|(a, format)| Field::attribute(records, offset, a, a, format)));
             }
         }
-        Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) => fields.extend(own("Checkpoint", "Checkpoint", Format::Text)),
+        Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckDb(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) => fields.extend(own("Checkpoint", "Checkpoint", Format::Text)),
         Kind::RunApp(_) => {
             let mut app = own("TestedApp", "TestedApp", Format::Text);
             if let Some(f) = &mut app {

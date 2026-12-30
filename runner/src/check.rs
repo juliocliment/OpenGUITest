@@ -46,10 +46,21 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
             }
             for (name, i) in p.runnable() {
                 tests += 1;
+                if let Some(Target::Tags(tag)) = p.target(&i.moniker) {
+                    // One of a variable is only known when it runs.
+                    let given = i.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(openguitest_formats::tags::EXPRESSION)).map(|(_, a)| a);
+                    let text = if tag.is_empty() { match given { Some(crate::project::Arg::Value(v)) => v.text(), _ => continue } } else { tag };
+                    match openguitest_formats::tags::Wanted::read(&text) {
+                        Err(e) => *all.problems.entry(format!("{}: '{name}': the expression '{text}' is wrong: {e}", p.name)).or_default() += 1,
+                        Ok(w) if !p.loose.iter().any(|l| l.needs.is_none() && w.fits(&l.tags)) => *all.problems.entry(format!("{}: '{name}': no test has the tags '{text}'", p.name)).or_default() += 1,
+                        Ok(_) => {}
+                    }
+                    continue;
+                }
                 let known = match p.target(&i.moniker) {
                     Some(Target::Keyword(_)) => true,
                     Some(Target::Routine(u, r)) => p.units[&u.to_lowercase()].routines.iter().any(|x| x.name.eq_ignore_ascii_case(&r)),
-                    None => false,
+                    Some(Target::Tags(_)) | None => false,
                 };
                 if !known {
                     *all.problems.entry(format!("{}: '{name}' has nothing to run", p.name)).or_default() += 1;
@@ -64,7 +75,7 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
                 let there = match p.target(&h.moniker) {
                     Some(Target::Keyword(_)) => true,
                     Some(Target::Routine(u, r)) => p.units[&u.to_lowercase()].routines.iter().any(|x| x.name.eq_ignore_ascii_case(&r)),
-                    None => false,
+                    Some(Target::Tags(_)) | None => false,
                 };
                 if !there {
                     *all.problems.entry(format!("{}: {}, which answers {}, is missing", p.name, h.name, h.event)).or_default() += 1;
@@ -200,6 +211,12 @@ impl Checker<'_> {
                     }
                     args.extend(a);
                 }
+                Kind::CheckDb(t) => match self.p.databases.get(&t.to_lowercase()) {
+                    None => self.problem(format!("{}: the rows of a database {t} are missing (used by {test})", self.p.name)),
+                    Some(f) => if let Err(e) = openguitest_formats::dbtable::DbTable::open(f) {
+                        self.problem(format!("{}: {t}: {e} (used by {test})", self.p.name));
+                    },
+                },
                 Kind::RunApp(a) if !self.p.apps.borrow().iter().any(|x| x.name.eq_ignore_ascii_case(a)) => self.problem(format!("{}: the application {a} is missing (used by {test})", self.p.name)),
                 _ => {}
             }

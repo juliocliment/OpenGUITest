@@ -155,7 +155,7 @@ impl Studio {
                         let (symbol, shade, text, to) = match project.target_of(&h.moniker) {
                             Some(suite::Target::Keyword(k)) => (icon::TEST, look().accent, k.name.clone(), project.keywords.iter().position(|x| x.key == k.key).map(Do::See)),
                             Some(suite::Target::Routine(s, r)) => (icon::CODE, look().violet, format!("{}.{r}", s.name), Some(Do::Open(s.name.clone(), r.into()))),
-                            None => (icon::WARNING, look().warn, h.name.clone(), None),
+                            Some(suite::Target::Tags(_)) | None => (icon::WARNING, look().warn, h.name.clone(), None),
                         };
                         ui.label(theme::symbol(if there { symbol } else { icon::WARNING }, 13.0, if there { shade } else { look().warn }));
                         if there {

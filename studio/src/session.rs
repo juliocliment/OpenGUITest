@@ -13,6 +13,8 @@ use crate::script;
 use crate::table::{self, Table};
 use crate::suite::{self, ListKind, Listed, Listing, Project, Suite, file_id};
 use crate::xml::{Doc, Edit, SaveError};
+#[path = "session_db.rs"]
+pub mod databases;
 #[path = "session_disk.rs"]
 pub mod disk;
 #[path = "session_events.rs"]
@@ -90,6 +92,8 @@ pub struct Session {
     leaving: Vec<PathBuf>,
     /// Those that go to the Recycle Bin, and are not just deleted, if they are taken away when saving.
     binned: std::collections::HashSet<PathBuf>,
+    /// A list that goes away with what it names, that goes to the Recycle Bin too if it has really gone when all is saved.
+    emptied: Vec<(PathBuf, Vec<PathBuf>)>,
 }
 
 /// The defaults of the parameters of each test, by its file and their names in lower case.
@@ -251,6 +255,7 @@ impl Session {
         self.undone.clear();
         self.leaving.clear();
         self.binned.clear();
+        self.emptied.clear();
         self.known.borrow_mut().clear();
         self.suite = Some(suite);
         Ok(())
@@ -362,7 +367,7 @@ impl Session {
             return self.rename_declared(file, *variable, *i, value).map(drop);
         }
         if let Place::App(file, i, regions::NAME) = place {
-            if suite::has_extension(file, "tcRegions") || suite::has_extension(file, "tcFiles") || suite::has_extension(file, "tcXmls") {
+            if suite::has_extension(file, "tcRegions") || suite::has_extension(file, "tcFiles") || suite::has_extension(file, "tcXmls") || suite::has_extension(file, "tcDB") {
                 return self.rename_region(file, *i, value);
             }
         }
@@ -427,6 +432,24 @@ impl Session {
             self.refresh(&id);
         }
         Ok(())
+    }
+
+    /// Several changes that are undone together, or none if something fails.
+    fn as_one<T>(&mut self, change: impl FnOnce(&mut Session) -> Result<T, String>) -> Result<T, String> {
+        let before = self.done.len();
+        let made = change(self);
+        if made.is_ok() {
+            let all: Vec<PathBuf> = self.done.drain(before.min(self.done.len())..).flatten().collect();
+            if !all.is_empty() {
+                self.done.push(all);
+            }
+        } else {
+            while self.done.len() > before {
+                self.undo();
+                self.undone.pop();
+            }
+        }
+        made
     }
 
     /// Changes one or several files as a single step to undo. If one of them fails, none changes.
@@ -926,7 +949,7 @@ impl Session {
             open.test = KeywordTest::read(&open.doc).ok();
             return;
         }
-        if id.extension().is_some_and(|e| e == "tctas" || e == "tcax" || e == "tcregions" || e == "tcfiles" || e == "tcxmls") {
+        if id.extension().is_some_and(|e| e == "tctas" || e == "tcax" || e == "tcregions" || e == "tcfiles" || e == "tcxmls" || e == "tcdb") {
             for x in self.suite.iter_mut().flat_map(|s| &mut s.projects).flat_map(|p| &mut p.extras).filter(|x| file_id(&x.path) == id) {
                 x.entries = suite::extra_entries(x.kind, &open.doc);
             }
@@ -959,6 +982,10 @@ impl Session {
                 };
                 suite::Extra { kind, path, entries }
             }).collect::<Vec<_>>()));
+            let lists = [(ListKind::Keywords, "tcKDT"), (ListKind::Scripts, "tcScript")].map(|(kind, extension)| (kind, of(extension).into_iter().next().map(|l| (self.list_now(&l), l))));
+            for (kind, list) in lists {
+                self.suite.as_mut().unwrap().put_list(i, kind, list);
+            }
             let p = &mut self.suite.as_mut().unwrap().projects[i];
             p.maps = of("tcNM");
             // In their place: what is chosen in the tree is known by it.
@@ -975,7 +1002,7 @@ impl Session {
         let found: Vec<_> = self.suite.iter().flat_map(|s| &s.projects).enumerate().filter(|(_, p)| near(p)).map(|(i, p)| (i, self.tables_of(&p.path))).collect();
         for (i, tables) in found {
             // The same with its first picture, and with its first file.
-            for (kind, what) in [(suite::ExtraKind::Regions, Stored::Picture), (suite::ExtraKind::Files, Stored::File), (suite::ExtraKind::Xml, Stored::Xml)] {
+            for (kind, what) in [(suite::ExtraKind::Regions, Stored::Picture), (suite::ExtraKind::Files, Stored::File), (suite::ExtraKind::Xml, Stored::Xml), (suite::ExtraKind::Db, Stored::Db)] {
                 let now = self.stored_of(&self.suite.as_ref().unwrap().projects[i].path, what).map(|path| {
                     let entries = match self.files.get(&file_id(&path)) {
                         Some(open) => suite::extra_entries(kind, &open.doc),
@@ -1256,9 +1283,7 @@ impl Session {
             return Ok(list);
         }
         let own = project.path.clone();
-        // One that was taken out of the project stays in the disk.
-        let list = (1..100).map(|n| own.with_file_name("TestedApps").join(if n == 1 { "TestedApps.tcTAs".into() } else { format!("TestedApps_{n}.tcTAs") })).find(|f| self.free_file(f).is_ok());
-        let list = list.ok_or(t!("there is no free name for the list of programs"))?;
+        let list = self.free_list(&own.with_file_name("TestedApps").join("TestedApps.tcTAs"));
         let key = new_id();
         let mut doc = Doc::create(&list);
         doc.apply(vec![Edit { range: 0..0, text: crate::create::programs(&key) }])?;
@@ -1290,24 +1315,106 @@ impl Session {
     pub fn others_with(&self, p: usize, part: &Path) -> Vec<String> {
         let (Some(suite), Ok(own)) = (&self.suite, self.project(p)) else { return vec![] };
         let (own, id) = (file_id(&own.path), file_id(part));
-        suite::projects_near(&suite.path).into_iter().filter(|f| file_id(f) != own && self.list_now(f).iter().any(|l| file_id(&l.path) == id)).map(|f| stem(&f)).collect()
+        let inside: std::collections::HashSet<PathBuf> = self.files_inside(part).iter().map(|f| file_id(f)).chain([id]).collect();
+        suite::projects_near(&suite.path).into_iter().filter(|f| {
+            file_id(f) != own && self.list_now(f).iter().any(|l| inside.contains(&file_id(&l.path)) || self.named_files(&l.path).iter().any(|n| inside.contains(&file_id(n))))
+        }).map(|f| stem(&f)).collect()
     }
 
-    /// Takes out of a project its map of names, or its programs. With `file`, its file goes to the Recycle Bin when the suite is saved.
+    /// Takes a whole part out of a project: its map of names, its programs, its scripts, its `Stores` or one of the lists of these. With `file`, its file goes to the
+    /// Recycle Bin when the suite is saved, and also what it names, as long as it is in its folder.
     pub fn remove_whole(&mut self, p: usize, part: &Path, file: bool) -> Result<(), String> {
         let own = self.project_file(p)?;
-        let key = self.list_now(&own).into_iter().find(|l| file_id(&l.path) == file_id(part)).ok_or(t!("it is no longer there"))?.key;
-        let mut changes = vec![(own.clone(), lists::remove_file(self.doc(&own)?, &key)?)];
+        // In the project, or in its `Stores`.
+        let stores = self.list_now(&own).into_iter().map(|l| l.path).filter(|f| suite::has_extension(f, "tcStores"));
+        let holder = std::iter::once(own.clone()).chain(stores).find_map(|h| Some((self.list_now(&h).into_iter().find(|l| file_id(&l.path) == file_id(part))?.key, h)));
+        let (key, holder) = holder.ok_or(t!("it is no longer there"))?;
+        self.open_list(&holder)?;
+        let mut changes = vec![(holder.clone(), lists::remove_file(self.doc(&holder)?, &key)?)];
         if file {
             let others = self.others_with(p, part);
             if !others.is_empty() {
                 return Err(tf!("Its file cannot be deleted from here: other projects have it too: {}", some_of(&others)));
             }
+            let inside = self.files_inside(part);
             self.open_list(part)?;
             changes.push((part.into(), self.doc(part)?.removal()));
             self.binned.insert(file_id(part));
+            self.emptied.push((part.into(), inside));
         }
         self.apply(changes)
+    }
+
+    /// The files that a part of a project names and that are in its folder, also those of the lists that it has inside. Not the programs of `TestedApps`.
+    pub fn files_inside(&self, part: &Path) -> Vec<PathBuf> {
+        let mut out = self.named_files(part);
+        let home = part.parent().map(file_id).unwrap_or_default();
+        out.retain(|f| file_id(f).starts_with(&home) && f.is_file());
+        out
+    }
+
+    fn named_files(&self, part: &Path) -> Vec<PathBuf> {
+        let is = |e: &str| suite::has_extension(part, e);
+        if is("tcStores") {
+            return self.list_now(part).into_iter().flat_map(|l| { let mut all = self.named_files(&l.path); all.push(l.path); all }).collect();
+        }
+        if is("tcKDT") || is("tcScript") || is("tcTbls") {
+            return self.list_now(part).into_iter().map(|l| l.path).collect();
+        }
+        let kind = [("tcRegions", suite::ExtraKind::Regions), ("tcFiles", suite::ExtraKind::Files), ("tcXmls", suite::ExtraKind::Xml), ("tcDB", suite::ExtraKind::Db)].into_iter().find(|k| is(k.0));
+        let Some((_, kind)) = kind else { return vec![] };
+        let entries = match self.files.get(&file_id(part)) {
+            Some(open) if open.doc.is_empty() => vec![],
+            Some(open) => suite::extra_entries(kind, &open.doc),
+            None => Doc::open(part).map(|d| suite::extra_entries(kind, &d)).unwrap_or_default(),
+        };
+        entries.into_iter().filter_map(|e| e.file).flat_map(|f| match kind {
+            suite::ExtraKind::Xml => vec![crate::xmls::document(&f), f],
+            suite::ExtraKind::Db => vec![crate::dbtable::data(&f), f],
+            _ => vec![f],
+        }).collect()
+    }
+
+    /// Entries of the plan, tests and scripts that use something of a part of a project, that will fail without it.
+    pub fn users_of_whole(&self, p: usize, part: &Path) -> Vec<String> {
+        let Ok(project) = self.project(p) else { return vec![] };
+        let mut out: Vec<String> = Vec::new();
+        let is = |e: &str| suite::has_extension(part, e);
+        if is("tcNM") {
+            return self.users_of_map(p);
+        } else if is("tcStores") {
+            out.extend(self.list_now(part).iter().flat_map(|l| self.users_of_whole(p, &l.path)));
+        } else if is("tcKDT") || is("tcScript") {
+            project.each_item(&mut |_, item, _| {
+                let used = match project.target(item) { Some(suite::Target::Keyword(_)) => is("tcKDT"), Some(suite::Target::Routine(..)) => is("tcScript"), _ => false };
+                out.extend(used.then(|| item.name.clone()));
+            });
+            let calls = |s: &crate::keyword::Step| if is("tcKDT") { matches!(s.kind, Kind::Keyword(_)) } else { matches!(s.kind, Kind::Script { .. }) };
+            // The tests that go away with their list do not count.
+            for k in project.keywords.iter().filter(|_| is("tcScript")) {
+                let mut found = false;
+                if let Some(t) = self.test_now(&k.path) {
+                    t.visit(&mut |s| found |= calls(s));
+                }
+                out.extend(found.then(|| k.name.clone()));
+            }
+        } else {
+            let extra = project.extras.iter().find(|x| file_id(&x.path) == file_id(part));
+            let group = match extra.map(|x| x.kind) {
+                Some(suite::ExtraKind::Apps) => "testedapps",
+                Some(suite::ExtraKind::Regions) => "regions",
+                Some(suite::ExtraKind::Files) => "files",
+                Some(suite::ExtraKind::Xml) => "xml",
+                Some(suite::ExtraKind::Db) => "dbtables",
+                Some(suite::ExtraKind::Events) => return vec![],
+                None => "tables",
+            };
+            let names: Vec<&str> = extra.map_or_else(|| project.tables.iter().map(|t| t.name.as_str()).collect(), |x| x.entries.iter().map(|e| e.name.as_str()).collect());
+            out = self.uses_in(p, group, &names).into_iter().flatten().map(|u| u.name).collect();
+        }
+        out.sort_by_key(|n| n.to_lowercase());
+        out.dedup();
+        out
     }
 
     /// Where the map of names of a project can be: next to it, next to its suite, or with those of others.
@@ -1451,11 +1558,11 @@ impl Session {
         }
         let project = self.project(p)?;
         let own = project.path.clone();
-        let there = project.extras.iter().find(|x| x.kind == match what { Stored::File => suite::ExtraKind::Files, Stored::Xml => suite::ExtraKind::Xml, Stored::Picture => suite::ExtraKind::Regions }).map(|x| x.path.clone());
+        let there = project.extras.iter().find(|x| x.kind == match what { Stored::File => suite::ExtraKind::Files, Stored::Xml => suite::ExtraKind::Xml, Stored::Db => suite::ExtraKind::Db, Stored::Picture => suite::ExtraKind::Regions }).map(|x| x.path.clone());
         let xml = what == Stored::Xml;
         // Those of XML have a folder for the list, and another one for each of them.
         let stores = if xml { self.place_of_stores(&own).join(what.list()) } else { self.place_of_stores(&own) };
-        let list = there.clone().unwrap_or_else(|| stores.join(format!("{}.{}", what.list(), what.extension())));
+        let list = there.clone().unwrap_or_else(|| self.free_list(&stores.join(format!("{}.{}", what.list(), what.extension()))));
         let folder = if xml { list.with_file_name("") } else { list.with_extension("") };
         let (name, file) = {
             let all = self.programs(&list).unwrap_or_default();
@@ -1482,6 +1589,7 @@ impl Session {
                 Stored::Picture => (lists::new_regions(), lists::add_regions),
                 Stored::File => (lists::new_files_list(), lists::add_files_list),
                 Stored::Xml => (lists::new_xmls_list(), lists::add_xmls_list),
+                Stored::Db => (lists::new_databases_list(), lists::add_databases_list),
             };
             self.list_in_stores(&own, &list, text, &|d| regions::add(d, &name, &way, &new_id()), add)?
         };
@@ -1554,12 +1662,12 @@ impl Session {
     /// Another name, also in the steps that compare with it. Its file is called as before.
     fn rename_region(&mut self, list: &Path, index: usize, new: &str) -> Result<(), String> {
         let what = Stored::of_list(list);
-        let new = lists::valid_name(match what { Stored::File => t!("file"), Stored::Xml => t!("document"), Stored::Picture => t!("picture") }, new)?.to_string();
+        let new = lists::valid_name(match what { Stored::File => t!("file"), Stored::Xml => t!("document"), Stored::Db => t!("table"), Stored::Picture => t!("picture") }, new)?.to_string();
         let all = self.programs(list).ok_or(t!("that list is no longer there"))?;
         let entry = all.get(index).ok_or(t!("it is no longer there"))?;
         let (old, field) = (entry.name.clone(), entry.fields.first().ok_or(t!("it cannot be changed"))?.clone());
         if all.iter().enumerate().any(|(i, e)| i != index && e.name.eq_ignore_ascii_case(&new)) {
-            return Err(if what == Stored::File { tf!("there is already a file called {new}"; new = new) } else if what == Stored::Xml { tf!("there is already a document called {new}"; new = new) } else { tf!("there is already a picture called {new}"; new = new) });
+            return Err(if what == Stored::Db { tf!("there is already a table called {name}"; name = new) } else if what == Stored::File { tf!("there is already a file called {new}"; new = new) } else if what == Stored::Xml { tf!("there is already a document called {new}"; new = new) } else { tf!("there is already a picture called {new}"; new = new) });
         }
         if !self.files.contains_key(&file_id(list)) {
             self.open_list(list)?;
@@ -1567,7 +1675,14 @@ impl Session {
         }
         let id = file_id(list);
         let p = self.suite.as_ref().and_then(|s| s.projects.iter().position(|p| p.extras.iter().any(|x| file_id(&x.path) == id))).ok_or(t!("that project is no longer there"))?;
+        let kept = entry.file.clone();
         let mut changes = vec![(list.to_path_buf(), field.set(&new)?)];
+        if let Some(file) = kept.filter(|_| what == Stored::Db) {
+            // Its data say its name too.
+            if let Ok(t) = self.database(&file) {
+                changes.push(self.database_edits(&file, &crate::dbtable::DbTable { name: new.clone(), ..t })?);
+            }
+        }
         for u in self.uses_in(p, &what.list().to_lowercase(), &[&old]).remove(0) {
             if !u.lines.is_empty() {
                 return Err(tf!("the script {} names {old}: change it there first", u.name; old = old));
@@ -1619,9 +1734,11 @@ impl Session {
         // By its name in a step, in code, or given to a routine that opens it.
         let fits = |s: &crate::keyword::Step| match &s.kind {
             Kind::RunApp(n) => group == "testedapps" && n.eq_ignore_ascii_case(name),
+            Kind::CheckTable(n) if group == "tables" => n.eq_ignore_ascii_case(name),
             Kind::CheckPicture(n) if group == "regions" => n.eq_ignore_ascii_case(name),
             Kind::CheckFile(n) | Kind::CheckExcel(n) | Kind::CheckPdf(n) if group == "files" => n.eq_ignore_ascii_case(name),
             Kind::CheckXml(n) if group == "xml" => n.eq_ignore_ascii_case(name),
+            Kind::CheckDb(n) if group == "dbtables" => n.eq_ignore_ascii_case(name),
             Kind::Script { .. } => s.fields.iter().any(|f| f.format == Format::Text && f.value.eq_ignore_ascii_case(name) || has(&f.value)),
             _ => s.fields.iter().any(|f| matches!(f.format, Format::Code | Format::Snippet) && has(&f.value)),
         };
@@ -1708,6 +1825,29 @@ impl Session {
         self.apply(vec![(file, edits)])
     }
 
+    /// An entry that runs all the tests with some tags, or other ones for one that there is already.
+    pub fn put_tagged(&mut self, p: usize, at: (&[usize], usize), old: Option<&[usize]>, text: &str) -> Result<(), String> {
+        let file = self.project_file(p)?;
+        let edits = match old {
+            Some(path) => lists::with_tags(self.doc(&file)?, path, text)?,
+            None => lists::insert_items(self.doc(&file)?, at.0, at.1, &lists::new_tagged(&new_id(), text)?)?,
+        };
+        self.apply(vec![(file, edits)])
+    }
+
+    /// The tests and the routines of a project that some tags choose, by their names: `Test`, or `Unit.Routine`. One that needs a value is said too, though it is left out when running.
+    pub fn with_tags(&self, project: &suite::Project, text: &str) -> Result<Vec<String>, String> {
+        let wanted = openguitest_formats::tags::Wanted::read(text)?;
+        let tests = project.keywords.iter().filter(|k| self.test_now(&k.path).is_some_and(|t| wanted.fits(&t.tags))).map(|k| k.name.clone());
+        let routines = project.scripts.iter().flat_map(|s| {
+            let text = self.script_text(&s.path).unwrap_or_default();
+            let all = openguitest_formats::tags::of_script(&text);
+            let of = |name: &str| all.iter().find(|t| t.0.eq_ignore_ascii_case(name)).map(|t| t.1.clone()).unwrap_or_default();
+            openguitest_formats::script::routines(&text).into_iter().filter(|r| wanted.fits(&of(&r.name))).map(|r| format!("{}.{}", s.name, r.name)).collect::<Vec<_>>()
+        });
+        Ok(tests.chain(routines).collect())
+    }
+
     /// Edits that add an entry for a test to the list of a project.
     fn item_edits(&self, file: &Path, name: &str, key: &str, test: &KeywordTest, at: (&[usize], usize)) -> Result<Vec<Edit>, String> {
         lists::insert_items(self.doc(file)?, at.0, at.1, &lists::new_item(name, &new_id(), key, &test.parameters))
@@ -1716,7 +1856,10 @@ impl Session {
     /// List of keyword tests of a project, open to be changed.
     fn list_file(&mut self, p: usize) -> Result<PathBuf, String> {
         let project = self.project(p)?;
-        let file = project.list(ListKind::Keywords).ok_or(tf!("the project {} has no list of keyword tests", project.name))?.clone();
+        let file = match project.list(ListKind::Keywords) {
+            Some(l) => l.clone(),
+            None => self.new_list(p, ListKind::Keywords)?,
+        };
         self.open_list(&file)?;
         Ok(file)
     }
@@ -1725,7 +1868,7 @@ impl Session {
     pub fn test_folders(&self, p: usize) -> Vec<PathBuf> {
         let Ok(project) = self.project(p) else { return vec![] };
         let mut count: Vec<(PathBuf, usize)> = Vec::new();
-        let own = project.list(ListKind::Keywords).into_iter().filter_map(|l| l.parent()).map(|f| (f.to_path_buf(), 0));
+        let own = project.list(ListKind::Keywords).cloned().or_else(|| self.place_of_list(project, ListKind::Keywords)).into_iter().filter_map(|l| l.parent().map(Path::to_path_buf)).map(|f| (f, 0));
         for (f, n) in project.keywords.iter().filter_map(|k| k.path.parent()).map(|f| (f.to_path_buf(), 1)).chain(own) {
             match count.iter_mut().find(|(g, _)| file_id(g) == file_id(&f)) {
                 Some((_, m)) => *m += n,
@@ -1739,6 +1882,10 @@ impl Session {
     /// Creates a keyword test, empty or as a copy of another one, in a project. `at` is where it goes in the list
     /// of tests; without it, only other tests can use it. Returns its file.
     pub fn create_test(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>, at: Option<(&[usize], usize)>) -> Result<PathBuf, String> {
+        self.as_one(|s| s.create_test_in(p, name, folder, copy_of, at))
+    }
+
+    fn create_test_in(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>, at: Option<(&[usize], usize)>) -> Result<PathBuf, String> {
         let name = lists::valid_test_name(name)?.to_string();
         let path = folder.join(format!("{name}.tcKDTest"));
         if self.project(p)?.keyword(&name).is_some() {
@@ -1748,7 +1895,7 @@ impl Session {
         if path.exists() || !gone {
             return Err(tf!("{} already exists", path.display()));
         }
-        if !folder.is_dir() {
+        if !folder.is_dir() && self.project(p)?.list(ListKind::Keywords).is_some() {
             return Err(tf!("the folder {} does not exist", folder.display()));
         }
         let text = match copy_of {
@@ -1789,6 +1936,10 @@ impl Session {
     /// Puts in the list of a project a test that exists. When the project does not have it, it is added with the
     /// tests, scripts and tables that it uses and that the project does not have either.
     pub fn add_test(&mut self, p: usize, test: &Path, at: Option<(&[usize], usize)>) -> Result<Added, String> {
+        self.as_one(|s| s.add_test_in(p, test, at))
+    }
+
+    fn add_test_in(&mut self, p: usize, test: &Path, at: Option<(&[usize], usize)>) -> Result<Added, String> {
         self.list_file(p)?;
         let project_file = self.project_file(p)?;
         let mut added = Added::default();
@@ -1926,6 +2077,12 @@ impl Session {
 
     /// The files that had to go, once everything is saved: those that have come back to a project stay. What could not be done is said.
     fn throw_away(&mut self) -> Result<(), String> {
+        for (list, files) in std::mem::take(&mut self.emptied) {
+            // It may have come back since then.
+            if self.files.get(&file_id(&list)).is_some_and(|o| o.doc.is_empty()) {
+                self.leaving.extend(files);
+            }
+        }
         for file in std::mem::take(&mut self.leaving) {
             let id = file_id(&file);
             if file.is_file() && !self.belongings().iter().flat_map(|b| &b.lists).flat_map(|l| &l.2).any(|l| file_id(&l.path) == id) {

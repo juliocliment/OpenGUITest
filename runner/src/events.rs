@@ -284,7 +284,7 @@ impl Runtime {
                 let of = |n: &String| if n.eq_ignore_ascii_case("Sender") { Some(sender.clone()) } else { given.iter().find(|g| g.0.eq_ignore_ascii_case(n)).map(|g| g.1.clone()) };
                 keyword::run(self, &name, test.params.iter().map(|(n, _)| of(n)).collect()).map(drop)
             }
-            None => fail("it is no longer in the project"),
+            Some(Target::Tags(_)) | None => fail("it is no longer in the project"),
         }
     }
 

@@ -20,7 +20,7 @@ foreach ($part in "$PSScriptRoot\agent", "$PSScriptRoot\library", $PSScriptRoot)
     } finally { Pop-Location }
 }
 Get-ChildItem "$dist\*.old" | Remove-Item -ErrorAction SilentlyContinue
-$built = 'runner.exe', 'library32.exe', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
+$built = 'runner.exe', 'library32.exe', 'net.dll', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
 foreach ($f in $built + "$PSScriptRoot\LICENSE.txt", "$PSScriptRoot\CHANGELOG.md") {
     $target = Join-Path $dist (Split-Path $f -Leaf)
     if ((Test-Path $target) -and (Get-FileHash $f).Hash -eq (Get-FileHash $target).Hash) { continue }

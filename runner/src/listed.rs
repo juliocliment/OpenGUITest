@@ -64,6 +64,16 @@ pub fn list(rt: &Runtime, of: &Rc<dyn Object>, kind: Kind) -> Res<Value> {
     let named = of.describe();
     let known = |name: &str, kind: Kind, writable: bool| Known { of: of.clone(), kind, name: name.into(), sort: String::new(), params: vec![], writable, category: String::new() };
     let own = HELPERS.iter().chain(OBJECTS).find(|o| crate::host::is_global(&**of) && o.0.eq_ignore_ascii_case(&named)).map(|o| (o.0, o.1));
+    if let Some(all) = crate::net::members(rt, of) {
+        let letter = match kind { Kind::Method => 'M', Kind::Property => 'P', Kind::Field => 'F' };
+        let all = all?.into_iter().filter(|m| m.0 == letter);
+        let all = all.map(|(_, name, params)| Rc::new(Known { params: params.into_iter().map(|p| (p, String::new())).collect(), ..known(&name, kind, true) })).collect();
+        return Ok(Value::obj(Iterator { all, at: Cell::new(0) }));
+    }
+    if let Some(all) = crate::pictures::configured(&**of) {
+        let all = all.into_iter().filter(|_| kind == Kind::Property).map(|n| Rc::new(known(n, kind, true))).collect();
+        return Ok(Value::obj(Iterator { all, at: Cell::new(0) }));
+    }
     let made = MADE.iter().find(|m| m.0 == named);
     let own = own.or_else(|| named.ends_with(".Variables").then_some(("Variables", VARIABLES)));
     let all: Vec<Known> = match (made, own) {

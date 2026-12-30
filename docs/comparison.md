@@ -16,8 +16,8 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Steps: running them | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Steps: creating them in the editor | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Languages | 5 | 0 | 2 | 7 | **71 %** | 71 % | ███████░░░ |
-| Script objects | 25 | 9 | 11 | 45 | **56 %** | 76 % | ██████▒▒░░ |
-| Everyday work ◦ | 13 | 4 | 5 | 22 | **59 %** | 77 % | ██████▒▒░░ |
+| Script objects | 29 | 7 | 9 | 45 | **64 %** | 80 % | ██████▒▒░░ |
+| Everyday work ◦ | 14 | 3 | 5 | 22 | **64 %** | 77 % | ██████▒▒░░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
 | Command line | 22 | 3 | 13 | 38 | **58 %** | 66 % | ██████▒░░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
@@ -63,7 +63,7 @@ To find out whether a suite uses unsupported features, `runner check <suite>` re
 | Keyword Testing | ✅ | Created, recorded, edited, run and debugged. Its steps are below |
 | Name Mapping | ✅ | Edited, filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects |
 | Script | ✅ | A project has units of one language, chosen when it is created. The languages and the objects are below |
-| Stores | 🟡 | `Tables`, `Regions`, `Files` and `XML`. The others, such as those of databases, are missing. Tables of version 14 are run, but not edited |
+| Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML` and `DBTables`. The others, such as those of web services, are missing. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. The other ways of launching them, such as with another user, are not there |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
 | Image Repository | ❌ | |
@@ -91,7 +91,7 @@ but it can be done with code.
 | Call Object Method | ✅ | 🟡 | Created as an On-Screen Action |
 | Menu Action | ✅ | ✅ | Popup menus and main menu. That of Delphi, not tested |
 | If Object | 🟡 | ✅ | Exists, visible, not visible and enabled |
-| Process Action | 🟡 | 🟡 | Closing, terminating, waiting, searching in it and what it says of itself: path, command line, version, memory… Without `SaveDumpToFile` |
+| Process Action | 🟡 | ✅ | Closing, terminating, waiting, searching in it, saving its memory and what it says of itself: path, command line, version… `SaveDumpToFile` is not created in the editor |
 | Run Keyword Test | ✅ | ✅ | |
 | Run Script Routine | ✅ | ✅ | |
 | Run Code Snippet | ✅ | ✅ | DelphiScript |
@@ -121,7 +121,7 @@ but it can be done with code.
 | File Checkpoint | ✅ | ✅ | |
 | Compare Files | ✅ | ✅ | |
 | Compare Pictures | ✅ | ✅ | Files `.png`, controls and those of `Regions` |
-| Database Table Checkpoint | ❌ | ❌ | |
+| Database Table Checkpoint | ✅ | ✅ | With key columns. The provider has to be of 64 bits |
 | XML Checkpoint | ✅ | ✅ | |
 | Web Service Checkpoint | ❌ | ❌ | |
 | Web Accessibility Checkpoint | ❌ | ❌ | |
@@ -227,7 +227,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqPerformance ◦ | ✅ | |
 | aqTestCase ◦ | ✅ | |
 | Sys | ✅ | Processes and windows of any program, looking for them, keys, highlighting, OLE objects, the clipboard, and all that it says of the computer, of its Windows and of the desktop. Its mouse and its keys are always the real ones. `Browser` finds none, and `Restart` and `Shutdown` are errors, on purpose |
-| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, `CustomMessage` and `SaveResultsAs`. `CallStackSettings` is only remembered. Without `CreatePictureConfiguration` or sending it to a bug tracker |
+| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, `CustomMessage` and `SaveResultsAs`. `CallStackSettings` is only remembered. The pictures are always PNG, whatever `CreatePictureConfiguration` says. Without sending it to a bug tracker |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
 | Project | ✅ | `Logs` is always empty, as in TestComplete when it is launched from the command line |
@@ -239,7 +239,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | Files | ✅ | What a script adds goes to the list of the project, if it has one |
 | Regions | ✅ | With its list, that a script changes, and looking for a picture inside of another one. Without masks |
 | BuiltIn | 🟡 | What is used most. TestComplete calls it obsolete |
-| HISUtils | 🟡 | `StopWatch` and `RegExpr`, with all their members. Without expressions that point back to a part of what they have found, such as `\1` |
+| HISUtils | ✅ | `StopWatch` and `RegExpr`, with all their members |
 | JavaClasses | 🟡 | Only reading the text of a PDF with PDFBox |
 | WshShell | ✅ | The one of Windows |
 | XML | ✅ | The same |
@@ -250,13 +250,13 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | Utils | ✅ | Timers call their routine between two lines and while something is waited for |
 | Win32API | 🟡 | Its constants, functions and structures, almost all of them. Without callbacks |
 | DLL | ✅ | Libraries of 32 and of 64 bits, with their own structures. Without texts of OLE, variants or callbacks |
-| dotNET | ❌ | |
+| dotNET | ✅ | The basic types of .NET Framework and the libraries of `CLR Bridge`. In 64 bits: one that is only of 32 cannot be read. Without events |
 | WMI | 🟡 | Only of this computer. `RestartComputer` is an error, on purpose |
 | BDE | ❌ | |
 | DbgServices | ❌ | |
 | DebugAgent | ❌ | |
 | Jira | ❌ | |
-| slPacker | ❌ | |
+| slPacker | ✅ | |
 | AQtimeIntegration | ❌ | |
 | ManualTestBuilder | ❌ | |
 
@@ -285,7 +285,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Real mouse and keyboard | ✅ | `--input physical`. By default they are sent to the application, and the computer is free |
 | Running again the tests that fail | ✅ | `--retry`, and it says which ones are unstable |
 | Time limit of a test | ✅ | That of each entry and each group of the plan, and of each project of the suite, also edited; one for all, with `--max-test`, and another one for the whole run, with `--max-run` |
-| Tags | 🟡 | Of keyword tests and of routines, to choose what runs. They cannot be given to an entry of the plan |
+| Tags | ✅ | Of keyword tests and of routines, to choose what runs, also as an entry of the plan |
 | Running tests in parallel | ❌ | One run at a time in each computer |
 | Distributing tests among computers | ❌ | |
 | Self-healing | ❌ | A control that is not in the map is looked for by its Delphi name, and nothing else |

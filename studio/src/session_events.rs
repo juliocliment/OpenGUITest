@@ -42,7 +42,7 @@ impl Session {
             return Ok(());
         }
         let own = project.path.clone();
-        let list = own.with_file_name("Events").join("Events.tcAX");
+        let list = self.free_list(&own.with_file_name("Events").join("Events.tcAX"));
         self.free_file(&list)?;
         let key = new_id();
         self.open_list(&own)?;
@@ -105,7 +105,7 @@ impl Session {
         match project.target_of(&h.moniker) {
             Some(suite::Target::Keyword(_)) => true,
             Some(suite::Target::Routine(s, r)) => routines.iter().any(|x| x.unit.eq_ignore_ascii_case(&s.name) && x.name.eq_ignore_ascii_case(r)),
-            None => false,
+            Some(suite::Target::Tags(_)) | None => false,
         }
     }
 
@@ -115,7 +115,7 @@ impl Session {
         let of = |h: &Handler| match project.target_of(&h.moniker) {
             Some(suite::Target::Keyword(k)) => file_id(&k.path) == id,
             Some(suite::Target::Routine(s, r)) => file_id(&s.path) == id && routine.is_none_or(|n| n.eq_ignore_ascii_case(r)),
-            None => false,
+            Some(suite::Target::Tags(_)) | None => false,
         };
         let events: Vec<String> = self.events_of(project).into_iter().flat_map(|c| c.handlers).filter(|h| of(h)).map(|h| h.event).collect();
         (!events.is_empty()).then(|| list_of(project).map(|l| (l, events)))?

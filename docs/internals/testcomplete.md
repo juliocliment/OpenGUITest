@@ -234,6 +234,17 @@ Measured on 28 December 2026 on a label of WinForms, from a script, with *Delay 
 - **`Utils.Picture`** is a new one each time. `LoadFromFile` gives `False` when it cannot read it, and says nothing. `Pixels(x, y)` has the red in its lowest byte.
 - **`Utils`** has nothing else than `Picture`, `Point`, `Rect`, `Size`, `Timers`, `Enumerator` and `CreateStubObject`: the functions of texts and numbers are not there.
 
+## dotNET
+
+- **What it has:** `dotNET` has a member for each namespace of `mscorlib` and of the libraries of `CLR Bridge` (`CLRBridge_SelectedComponents`, in the settings of the project: rows with the whole name of the library or its path in `val0`). Those without a namespace are in `EmptyNamespace`. The interfaces are not there.
+- **The names:** what is not a letter, a number or `_` is `_`, and a name that would begin with it begins with `z`: `List_1`, `z_Canon`, `zctor`. A type inside of another one is in the namespace, by itself: `System.SpecialFolder`. Two with the same name are told apart with `_2`.
+- **Several methods with the same name** are numbered from the farthest type that has them to the nearest one; then by how many parameters they have, those with types to be given at the end, and by the names of the types of their parameters. The constructors are in the order in which the type has them. A type has what is public and
+  static; an object, also what is private.
+- **With another number of parameters** than those of its number, the first method of the same name that has as many is called: `zctor_4(2024, 2, 3)` does the same as `zctor_3`.
+- **What is given back:** whole numbers, `Boolean`, `Char`, as a number, `Single` and `Double` are given as they are, by the type that is declared. The rest are objects, also a text; `OleValue` has the value of a text, a date, a decimal, one of a list of names, as its name, and an array. Nothing is `nil`.
+- **What is given:** a date is a number for a parameter that takes anything, and nothing is 0. What cannot be converted is *Parameter type mismatch*, and something that is not an array for one that has to be, the message of Windows for types that do not match. An exception of .NET is said with the name of its library in the first line and then as .NET says it. What
+  goes out by a parameter is put in its variable.
+
 ## Database tables
 
 Seen in 15.86, with a database of Access and the 32-bit TestComplete.
@@ -243,6 +254,7 @@ Seen in 15.86, with a database of Access and the 32-bit TestComplete.
   `2021-03-04T05:06:07.000Z`, `Boolean` as `True`, and `1` for what is null. With a given number of rows, `Rows` has `SpecifedRowsCount`, written so.
 - **In the log** it is a checkpoint of priority 500: *The database table checkpoint "X" passed.*, or an error, *… failed. See Details for additional information.* The details say *The "Price" field of row 0 contains a value (11) that differs from the stored one (10,5).*, *… contains a value type (Null) that differs from the
   stored one (Double).*, *Unable to find record 1 in the dataset.* with key columns, and *The number of rows in the stored database table (3) differs from the number of rows in the compared database object (1).* With key columns, a row that is only in the database is not said.
+- **`DBTables.X`** has `Check()`, `Compare(ReportDifference, MessageType)`, `Name`, `Description`, `ColumnCount`, `RowCount`, `ColumnIndex(name)`, `Values(row, column)`, only by number, `ValuesSelected`, `ConnectionString`, `Login` and `Password`. `DBTables` has nothing else than its elements, not even `Count`. A row that is not there is *The row index is out of bounds.*
 - **A `DB Table` variable of a database** keeps the user in `Login`, next to `ConnectionString` and `Query`, in `ConnectionInfo`. How the password is kept has not been seen. The window does not go on if it cannot connect.
 
 ## Longest times
@@ -257,6 +269,7 @@ When an entry of the plan goes over its `timeout` there is an error, `OnTimeout`
   `Name [the expression]`, and each test that it runs is inside, with its own log.
 - **The default value of a parameter** is copied to an entry of the plan when it is added. Changing it later does not change the entry.
 - **`KeywordTests`, `Script`, `Stores`, `Events`… are taken out of a project** with *Remove* of their menu. It asks: *Remove* only takes it out of the list, when the project is saved, and *Delete*, after asking again, deletes its folder at once, and it cannot be undone.
+- **The file of a list has its own name**, `Script.tcScript`, `KeywordTests.tcKDT`…, in any folder. With another one it is not opened: *The 'Script_2' name is invalid for the Script element. The name 'Script' should be used.*
 - **The longest time of a project in its suite** is `timeout`, in minutes.
 
 ## Its windows

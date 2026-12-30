@@ -350,7 +350,6 @@ the script {} names {old}: change it there first	el script {} nombra {old}: cám
 {} uses it and belongs to several projects ({}): in the others it would still be called {old}	{} la usa y es de varios proyectos ({}): en los demás se seguiría llamando {old}
 {} names {old} in a parameter or in code: change it there first	{} nombra {old} en un parámetro o en código: cámbialo antes ahí
 the name of the group is missing	falta el nombre del grupo
-the project {} has no list of keyword tests	el proyecto {} no tiene lista de keyword tests
 the project already has a test called {name}	el proyecto ya tiene un test que se llama {name}
 {} already exists	ya existe {}
 the folder {} does not exist	no existe la carpeta {}
@@ -371,7 +370,6 @@ the script {name} has a variable or a parameter also called {old}: change it fir
 the project already has {} called {name}	el proyecto ya tiene {} que se llama {name}
 a table	una tabla
 a script	un script
-the project {} has no list of scripts	el proyecto {} no tiene lista de scripts
 the project already has {name}	el proyecto ya tiene {name}
 the project already has another one called {name}: {}	el proyecto ya tiene otro que se llama {name}: {}
 {} cannot be read	{} no se puede leer
@@ -691,6 +689,16 @@ Name mappings	Mapas de nombres
 Add a test below…	Añadir debajo un test…
 Add {}…	Añadir {}…
 Add…	Añadir…
+Tests with some tags…	Tests con unas etiquetas…
+Tests with some tags	Tests con unas etiquetas
+One of them, or an expression: @fast and not @web	Una de ellas, o una expresión: @fast and not @web
+Change	Cambiar
+No test of the project has them	Ningún test del proyecto las tiene
+It runs {}: {}	Ejecuta {}: {}
+Change its tags…	Cambiar sus etiquetas…
+the tags are missing	faltan las etiquetas
+{}: no test of the project has the tags {t}	{}: ningún test del proyecto tiene las etiquetas {t}
+Runs all the tests with those tags:\n{}	Ejecuta todos los tests con esas etiquetas:\n{}
 New group…	Grupo nuevo…
 it cannot be added here	aquí no se puede añadir
 {n} of {} added. 	Añadidos {n} de {}. 
@@ -2149,7 +2157,6 @@ Not all the logs could be sent to the Recycle Bin: {e}	No se han podido enviar t
 Which ones	Cuáles
 Remove from the project…	Quitar del proyecto…
 These use it, and will fail: {}	Lo usan estos, y fallarán: {}
-there is no free name for the list of programs	no queda un nombre libre para la lista de programas
 Removed from the project. Its file goes to the Recycle Bin when the suite is saved	Quitado del proyecto. Su archivo va a la Papelera al guardar la suite
 Read the text of the PDF 	Leer el texto del PDF 
 Compare the text of 	Comparar el texto de 
@@ -2314,3 +2321,42 @@ The file that takes its place	El archivo que lo sustituye
 {} has the new file. The old one is in the Recycle Bin	{} tiene el archivo nuevo. El anterior está en la papelera
 PDF document	Documento PDF
 To print it or to send it, with all the tests one after another. Microsoft Edge makes it	Para imprimirlo o enviarlo, con todos los tests seguidos. Lo hace Microsoft Edge
+Compare the database with 	Comparar la base de datos con 
+Compare with the rows of a database	Comparar con las filas de una base de datos
+it does not have the rows of a database	no tiene las filas de una base de datos
+Rows of databases to compare them with what they have later	Filas de bases de datos, para compararlas con lo que tengan después
+Add the rows of a database…	Añadir las filas de una base de datos…
+This project has no rows of databases	Este proyecto no tiene filas de bases de datos
+{}, {}	{}, {}
+{from}: its data have not been read yet	{from}: todavía no se han leído sus datos
+Only the first rows	Solo las primeras filas
+Read its data now	Leer sus datos ahora
+They take the place of the ones that are kept. The database is only read	Sustituyen a los guardados. La base de datos solo se lee
+Change it without reading	Cambiarlo sin leer
+The rows stay as they are	Las filas se quedan como están
+Reading the database…	Leyendo la base de datos…
+Mark the columns that tell one row from another. Without any, the rows are compared in their order	Marca las columnas que distinguen una fila de otra. Sin ninguna, las filas se comparan en su orden
+It tells one row from another	Distingue una fila de otra
+Do not compare this column	No comparar esta columna
+and {} more	y {} más
+It has {}. It has to be saved	Tiene {}. Hay que guardar
+Its data could not be read: {e}	No se han podido leer sus datos: {e}
+the connection and the table or the query are missing	faltan la conexión y la tabla o la consulta
+The connection is stored in the project as it is written, also a password. The provider has to be installed, and be of 64 bits for the runner	La conexión se guarda en el proyecto tal como se escribe, también una contraseña. El proveedor tiene que estar instalado, y ser de 64 bits para el ejecutor
+Its data are read when it is created. The database is only read	Sus datos se leen al crearla. La base de datos solo se lee
+the runner did not answer	el ejecutor no ha contestado
+there is already a table called {name}	ya hay una tabla llamada {name}
+The project does not have the rows of a database {name}	El proyecto no tiene las filas de base de datos {name}
+The data of {} have not been read yet	Todavía no se han leído los datos de {}
+The rows of {} cannot be read: {e}	No se pueden leer las filas de {}: {e}
+In the run, the database had {}	En la ejecución, la base de datos tenía {}
+Keep those rows	Quedarse con esas filas
+They take the place of the ones that are kept	Sustituyen a las guardadas
+{name} has the rows of the run. It has to be saved	{name} tiene las filas de la ejecución. Hay que guardar
+The rows of a database, to compare them with what it has later	Las filas de una base de datos, para compararlas con lo que tenga después
+the rows of a database	las filas de una base de datos
+New rows of a database	Nuevas filas de una base de datos
+See its rows	Ver sus filas
+Delete also its files	Borrar también sus archivos
+They go to the Recycle Bin when the suite is saved: {}	Van a la papelera al guardar la suite: {}
+the project has no rows of databases in DBTables	el proyecto no tiene filas de bases de datos en DBTables

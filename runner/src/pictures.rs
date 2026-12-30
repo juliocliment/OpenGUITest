@@ -44,6 +44,7 @@ impl Object for Taken {
                 }
                 Err(_) => false,
             })),
+            "createpictureconfiguration" => configuration(a, true),
             "savetofile" => {
                 let file = writable(rt, &arg(a, 0).text())?;
                 Ok(Value::Bool(own.png().is_some_and(|p| std::fs::write(file, p).is_ok())))
@@ -322,6 +323,52 @@ pub fn compare(rt: &Runtime, args: &[Value]) -> Res<Value> {
         rt.log.add_picture_as(level, said, String::new(), &together(&all));
     }
     Ok(Value::Bool(false))
+}
+
+/// How a picture is kept, `CreatePictureConfiguration`: what a script says is checked and remembered. Here all of them are kept as PNG, that loses nothing.
+pub fn configuration(a: &[Value], sure: bool) -> Res<Value> {
+    let format = arg(a, 0).text();
+    let all: &[(&str, Value)] = match format.to_ascii_lowercase().as_str() {
+        "png" => &[("CompressionLevel", Value::Int(4)), ("Interlaced", Value::Bool(false))],
+        "jpeg" => &[("Quality", Value::Int(100)), ("GrayScale", Value::Bool(false))],
+        "bmp" => &[("ColorDepth", Value::Int(0))],
+        _ if a.is_empty() => return fail("Wrong number of parameters or invalid property assignment"),
+        // A picture says so, and the log does not.
+        _ if sure => return fail(format!("Unknown image format: \"{format}\"")),
+        _ => &[],
+    };
+    Ok(Value::obj(Configuration(RefCell::new(all.to_vec()))))
+}
+
+struct Configuration(RefCell<Vec<(&'static str, Value)>>);
+
+/// The names of what one of them has.
+pub fn configured(of: &dyn Object) -> Option<Vec<&'static str>> {
+    of.as_any().downcast_ref::<Configuration>().map(|c| c.0.borrow().iter().map(|p| p.0).collect())
+}
+
+impl Object for Configuration {
+    fn describe(&self) -> String {
+        "PictureConfiguration".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+        self.0.borrow().iter().find(|p| p.0.eq_ignore_ascii_case(name)).map(|p| p.1.clone()).ok_or_else(|| Flow::Error(format!("Undeclared identifier: {name}")))
+    }
+    fn assign(&self, _rt: &Runtime, name: &str, _a: &[Value], value: Value) -> Res<()> {
+        let mut all = self.0.borrow_mut();
+        let Some(p) = all.iter_mut().find(|p| p.0.eq_ignore_ascii_case(name)) else { return fail(format!("Undeclared identifier: {name}")) };
+        let n = if let Value::Bool(_) = p.1 { 0 } else { value.to_int()? };
+        match p.0 {
+            "CompressionLevel" if !(0..=9).contains(&n) => return fail(format!("Invalid compression level value for PNG pictures: {n}")),
+            "ColorDepth" if ![0, 1, 4, 8, 15, 16, 24, 32].contains(&n) => return fail(format!("Invalid color depth for BMP pictures: {n}")),
+            _ => {}
+        }
+        p.1 = if let Value::Bool(_) = p.1 { Value::Bool(value.truthy()?) } else { Value::Int(n) };
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 //! `HISUtils.RegExpr`: the regular expressions of TestComplete, that are those of a library of Delphi, over the ones of here. Those that point back to a part of what
-//! they have found, `\1`, are the only ones that are not understood.
+//! they have found, `\1`, are looked for in `backtrack`.
 
 use crate::host::{arg, text};
 use crate::runtime::Runtime;
@@ -24,6 +24,22 @@ pub struct RegExpr {
     error: Cell<i64>,
 }
 
+/// One that is ready to look for.
+enum Compiled {
+    Plain(regex::Regex),
+    Back(crate::backtrack::Expression),
+}
+
+impl Compiled {
+    /// Where each part of the first one from a place is, in bytes.
+    fn at(&self, text: &str, from: usize) -> Option<Vec<Option<(usize, usize)>>> {
+        match self {
+            Compiled::Plain(r) => r.captures_at(text, from).map(|c| (0..c.len()).map(|i| c.get(i).map(|m| (m.start(), m.end()))).collect()),
+            Compiled::Back(e) => e.find(text, from),
+        }
+    }
+}
+
 impl RegExpr {
     pub fn new() -> RegExpr {
         RegExpr {
@@ -33,7 +49,7 @@ impl RegExpr {
     }
 
     /// The expression as the ones of here are written: `\w` and `\s` are what the script says that they are.
-    fn compiled(&self) -> Res<regex::Regex> {
+    fn compiled(&self) -> Res<Compiled> {
         let given = self.expression.borrow();
         if given.is_empty() {
             return fail("TRegExpr(exec): Not Assigned Expression Property");
@@ -67,7 +83,10 @@ impl RegExpr {
             }
         }
         let on = |m: char| self.modifiers.borrow().contains(m);
-        regex::RegexBuilder::new(&out).case_insensitive(on('i')).multi_line(on('m')).crlf(on('m')).ignore_whitespace(on('x')).dot_matches_new_line(on('s')).swap_greed(!on('g')).build().map_err(|_| {
+        if crate::backtrack::points_back(&out) {
+            return crate::backtrack::Expression::new(&out, &on).map(Compiled::Back).ok_or_else(|| Flow::Error(format!("TRegExpr(comp): the expression '{given}' is not understood")));
+        }
+        regex::RegexBuilder::new(&out).case_insensitive(on('i')).multi_line(on('m')).crlf(on('m')).ignore_whitespace(on('x')).dot_matches_new_line(on('s')).swap_greed(!on('g')).build().map(Compiled::Plain).map_err(|_| {
             let (code, what) = if inside { (0, "TRegExpr(comp): Unmatched []".to_string()) } else if given.matches('(').count() != given.matches(')').count() { (103, "TRegExpr(comp): ParseReg Unmatched ()".into()) } else { (0, format!("TRegExpr(comp): the expression '{given}' is not understood")) };
             self.error.set(code);
             Flow::Error(format!("{what} (pos {})", given.chars().count()))
@@ -80,9 +99,9 @@ impl RegExpr {
         self.begun.set(false);
         let r = self.compiled()?;
         let input = self.input.borrow();
-        let found = if from > input.len() { None } else { r.captures_at(&input, from) };
+        let found = if from > input.len() { None } else { r.at(&input, from) };
         self.begun.set(found.is_some());
-        self.found.replace(found.map(|c| (0..c.len()).map(|i| c.get(i).map(|m| (m.start(), m.end()))).collect()));
+        self.found.replace(found);
         Ok(Value::Bool(self.begun.get()))
     }
 
@@ -213,8 +232,16 @@ impl Object for RegExpr {
             "subexprmatchcount" => Value::Int(self.found.borrow().as_ref().map_or(-1, |f| f.iter().rposition(Option::is_some).unwrap_or(0) as i64)),
             "substitute" => Value::str(self.filled(&text(a, 0))),
             "replace" => {
-                let out = self.compiled()?.replace_all(&text(a, 0), regex::NoExpand(&text(a, 1))).into_owned();
-                Value::str(out)
+                let (r, given, new) = (self.compiled()?, text(a, 0), text(a, 1));
+                let (mut out, mut kept, mut from) = (String::new(), 0, 0);
+                while let Some((start, end)) = (from <= given.len()).then(|| r.at(&given, from)).flatten().and_then(|p| p[0]) {
+                    out += &given[kept..start];
+                    out += &new;
+                    kept = end;
+                    // After nothing, the next letter: it would find the same for ever.
+                    from = if start == end { end + given[end..].chars().next().map_or(1, char::len_utf8) } else { end };
+                }
+                Value::str(out + &given[kept..])
             }
             // It is forgotten when it is said.
             "lasterror" => Value::Int(self.error.take()),

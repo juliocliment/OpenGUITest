@@ -17,6 +17,8 @@ enum What {
     Table(String, Shown),
     /// The list of the project, the place in it, its name and the file of the run.
     Stored(PathBuf, usize, String, PathBuf),
+    /// The rows of a database: their file in the project, their name and what there was.
+    Rows(PathBuf, String, openguitest_studio::dbtable::DbTable),
 }
 
 impl Studio {
@@ -43,6 +45,14 @@ impl Studio {
                 });
                 let Some((list, i)) = found else { return };
                 Ok(What::Stored(list, i, name.clone(), new))
+            }
+            Kind::CheckDb(name) => {
+                let now = l.new.as_ref().and_then(|f| openguitest_studio::xml::read_text(f).ok()).and_then(|t| openguitest_studio::dbtable::DbTable::read(&t).ok());
+                let file = self.projects().get(project).and_then(|p| {
+                    p.extras.iter().filter(|x| x.kind == suite::ExtraKind::Db).flat_map(|x| &x.entries).find(|e| e.name.eq_ignore_ascii_case(name))?.file.clone()
+                });
+                let (Some(now), Some(kept)) = (now, file) else { return };
+                Ok(What::Rows(kept, name.clone(), now))
             }
             Kind::CheckProperty | Kind::CompareProperty => {
                 let Some(r) = trace::refused(&l.text) else { return };
@@ -76,6 +86,7 @@ impl Studio {
             Ok(What::Value(_, v)) if v.is_empty() => t!("It was empty in the run").to_string(),
             Ok(What::Value(_, v)) => tf!("In the run it was '{v}'"; v = v),
             Ok(What::Table(_, s)) => tf!("In the run, the control had {}", plan_ui::count(s.rows.len(), t!("row"), t!("rows"))),
+            Ok(What::Rows(_, _, t)) => tf!("In the run, the database had {}", plan_ui::count(t.rows.len(), t!("row"), t!("rows"))),
             Ok(What::Stored(_, _, name, _)) => tf!("In the run, {name} was not like that"; name = name),
             Err(e) => e.clone(),
         };
@@ -86,6 +97,7 @@ impl Studio {
                 let (name, hint) = match what {
                     What::Value(..) => (t!("Accept the new value"), t!("The test will expect what there was in the run")),
                     What::Stored(..) => (t!("Keep what there was in the run"), t!("It takes the place of the stored one, that goes to the Recycle Bin. It is done at once, without saving")),
+                    What::Rows(..) => (t!("Keep those rows"), t!("They take the place of the ones that are kept")),
                     What::Table(..) => (t!("Update the table with that"), t!("Puts in the table what the control had when it failed")),
                 };
                 accept = ui.add_enabled(!locked, theme::main_button(icon::TICK, name)).on_hover_text(hint).on_disabled_hover_text(t!("The test is read-only")).clicked();
@@ -125,6 +137,12 @@ impl Studio {
             What::Stored(list, i, name, new) => {
                 self.message = Some(match self.session.replace_stored(&list, i, &new) {
                     Ok(()) => (true, tf!("{} is now what there was in the run. The old one is in the Recycle Bin", name)),
+                    Err(e) => (false, e),
+                });
+            }
+            What::Rows(file, name, now) => {
+                self.message = Some(match self.session.set_database(&file, &now) {
+                    Ok(()) => (true, tf!("{name} has the rows of the run. It has to be saved"; name = name)),
                     Err(e) => (false, e),
                 });
             }

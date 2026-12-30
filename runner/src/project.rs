@@ -90,6 +90,7 @@ pub enum Kind {
     CheckPicture(String, Vec<Named>),
     CheckFile(String, Vec<Named>),
     CheckXml(String, Vec<Named>),
+    CheckDb(String),
     /// The variable, and the first and the last row, from 1, when they are not all.
     DataLoop { rows: Arg, from: usize, to: Option<usize> },
     Label(String),
@@ -292,6 +293,10 @@ pub struct Project {
     pub handlers: Vec<(String, events::Handler)>,
     /// Checkpoints of XML documents, by their name.
     pub xmls: HashMap<String, PathBuf>,
+    /// `DBTables`: the rows of databases to compare with.
+    pub databases: HashMap<String, PathBuf>,
+    /// Those of .NET that `dotNET` has.
+    pub libraries: Vec<String>,
     pub tables: HashMap<String, PathBuf>,
     /// Stored pictures and files, by name.
     pub pictures: HashMap<String, PathBuf>,
@@ -411,6 +416,7 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::Label(name) => Kind::Label(name.clone()),
         keyword::Kind::GoTo(name) => Kind::GoTo(name.clone()),
         keyword::Kind::CheckXml(name) => Kind::CheckXml(name.clone(), args()?),
+        keyword::Kind::CheckDb(name) => Kind::CheckDb(name.clone()),
         keyword::Kind::Message(kind) => Kind::Message(*kind, args()?),
         keyword::Kind::PushFolder => Kind::PushFolder(args()?),
         keyword::Kind::PopFolder => Kind::PopFolder,
@@ -563,7 +569,7 @@ impl Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
             items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -571,11 +577,12 @@ impl Project {
         // One that cannot be read is an error; the rest of what is wrong is told apart.
         let doc = Doc::open(path)?;
         let (wait, playback) = playback(&doc);
+        let libraries = openguitest_formats::properties::libraries(&doc);
         let key = doc.read(|root, _| root.attribute("key").unwrap_or("").to_string());
         let read = suite::Project::load(path, true);
         let mut p = Project {
             name: read.name, dir: path.parent().unwrap_or(Path::new("")).into(), items: read.items.iter().map(test_item).collect(),
-            variables: declared(&read.variables, path), notes: notes(&read.variables), key, wait, playback, problems: read.problems, ..Project::empty()
+            variables: declared(&read.variables, path), notes: notes(&read.variables), key, wait, playback, libraries, problems: read.problems, ..Project::empty()
         };
         let loose = |path: String, name: String, moniker: String, tags, needs| Loose {
             path, tags, needs, item: TestItem { name, enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, on_exception: 2, description: String::new(), moniker, params: vec![], children: vec![] },
@@ -647,6 +654,7 @@ impl Project {
                     ExtraKind::Apps => p.apps.get_mut().push(TestedApp { launch: e.launch, count: value(apps::COUNT).trim().parse().unwrap_or(1), name: e.name.clone(), file: value(apps::PROGRAM), folder: folder_of(&extra.path, path, &value(apps::FOLDER), &value(apps::PROGRAM)), parameters: value(apps::PARAMETERS), work: apps::placed(&extra.path, &value(apps::WORK_FOLDER), None) }),
                     ExtraKind::Regions | ExtraKind::Files => p.pictures.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
+                    ExtraKind::Db => p.databases.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Events => {}
                 }
             }
@@ -693,12 +701,16 @@ impl Project {
         let label = match self.target(moniker) {
             Some(Target::Keyword(k)) => format!("KeywordTests - {}", self.keywords.get(&k.to_lowercase()).map_or(k.as_str(), |t| t.name.as_str())),
             Some(Target::Routine(unit, routine)) => format!("Script\\{unit} - {routine}"),
+            Some(Target::Tags(tag)) => format!("Tags - {}", if tag.is_empty() { "[Tag Expression]" } else { &tag }),
             None => String::new(),
         };
         crate::report::Source { project: self.key.clone(), test: moniker.into(), label }
     }
 
     pub fn target(&self, moniker: &str) -> Option<Target> {
+        if let Some(tag) = tags::of_entry(moniker) {
+            return Some(Target::Tags(tag.into()));
+        }
         let end = moniker.find('}')?;
         let start = moniker.find('{')?;
         let key = moniker[start..=end].to_uppercase();
@@ -712,6 +724,8 @@ impl Project {
 pub enum Target {
     Keyword(String),
     Routine(String, String),
+    /// All those that fit a tag or, without it, the expression of the entry.
+    Tags(String),
 }
 
 

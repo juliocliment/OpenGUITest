@@ -13,7 +13,7 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     let settings = crate::settings::Settings { pace: Duration::ZERO, ..Default::default() };
     Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings }, Log::new(true))
@@ -1796,6 +1796,17 @@ fn a_step_runs_what_has_its_tags() {
         (done, rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level == crate::report::Level::Message).map(|e| e.text.clone()).collect::<Vec<_>>().join(" "))
     };
     assert_eq!((said("tag"), said("some"), said("none").0), ((true, "test routine".into()), (true, "test".into()), false));
+    // The same from the plan: with the tag in the entry, or with an expression as its parameter.
+    let planned = |moniker: &str, expression: &str| {
+        let params = if expression.is_empty() { vec![] } else { vec![("Expression".to_string(), Arg::Value(Value::str(expression)))] };
+        rt.log.start("p", moniker);
+        let done = crate::execute(&rt, &TestItem { moniker: moniker.into(), params, ..item.clone() }, Default::default());
+        let why = match done { Err(Flow::Error(m)) => m, _ => String::new() };
+        why + &rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level == crate::report::Level::Message).map(|e| e.text.clone()).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!([planned("*|@fast", ""), planned("*|*", "@fast and not @web"), planned("*|*", "@web")], ["test routine", "test", "routine"]);
+    assert!(planned("*|@other", "").contains("There are no tests") && planned("*|*", "@fast and").contains("\"@fast and\" expression is invalid"));
+    assert_eq!((rt.project.source("*|@fast").label, rt.project.source("*|*").label), ("Tags - @fast".into(), "Tags - [Tag Expression]".into()));
     // What needs a value is left out, and nothing is begun again from inside.
     rt.project.loose[1].needs = Some("p".into());
     rt.project.loose.push(Loose { path: "KeywordTests|tag".into(), item, tags: tags("@fast"), needs: None });
@@ -2777,4 +2788,129 @@ fn libraries_of_both_kinds_are_called_the_same() {
         assert!(parts.len() == 4 && parts[0].contains("(code 0x00000007)") && parts[1] == "15" && parts[2].contains("(code 0xC0000005)") && parts[3] == "15", "{said}");
     }
     assert!(begun.elapsed() < Duration::from_secs(30));
+}
+
+/// `Database Table Checkpoint` and `DBTables`, with a recordset kept in a file: its provider comes with Windows.
+#[test]
+fn rows_of_a_database_are_compared() {
+    use openguitest_formats::dbtable::{Cell, Column, DbTable, Sort, data};
+    let dir = std::env::temp_dir().join(format!("guitest-dbtable-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let base = dir.join("cars.xml");
+    let put = |price: &str| std::fs::write(&base, CARS.replace("PRICE", price)).unwrap();
+    put("10.5");
+    let cell = |sort, text: &str| Cell { sort, text: text.into() };
+    let kept = DbTable {
+        name: "Cars".into(), connection: "Provider=MSPersist".into(), login: String::new(), query: true, source: base.display().to_string(), only: None,
+        columns: [("Id", true), ("Name", false), ("Price", false), ("Sold", false)].map(|(n, key)| Column { name: n.into(), key }).into(),
+        rows: vec![
+            vec![cell(Sort::Integer, "1"), cell(Sort::Text, "Uno"), cell(Sort::Double, "10.5"), cell(Sort::Date, "2020-01-02T00:00:00.000Z")],
+            vec![cell(Sort::Integer, "2"), cell(Sort::Text, "Dos"), cell(Sort::Null, ""), cell(Sort::Date, "2021-03-04T05:06:07.000Z")],
+        ],
+    };
+    let file = dir.join("Cars.tcBTable");
+    std::fs::write(data(&file), kept.written()).unwrap();
+    let mut rt = runtime(&[("U", "function f; begin result := DBTables.Cars.RowCount + DBTables.Cars.ColumnCount; result := VarToStr(result) + ' ' + DBTables.Cars.Values(0, 1) + ' ' + VarToStr(DBTables.Cars.Values(0, 2)) + ' ' + VarToStr(DBTables.Cars.ColumnIndex('price')); end;
+        function out; begin DBTables.Cars.Values(9, 0); end; function quiet; begin result := DBTables.Cars.Compare(false); end; function warned; begin result := DBTables.Cars.Compare; end;")]);
+    rt.project.databases.insert("cars".into(), file);
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).map(|v| v.text());
+    let look = |name: &str| {
+        rt.log.start("p", name);
+        let r = crate::databases::check(&rt, name);
+        let all = rt.log.results.borrow();
+        let last = all.last().unwrap().entries.last().map(|e| (e.level, e.text.clone(), e.new.is_some()));
+        (r, last)
+    };
+    assert_eq!(call("f").unwrap(), "6 Uno 10,5 2");
+    let out = call("out").unwrap_err();
+    assert!(matches!(&out, Flow::Error(m) if m.contains("The row index is out of bounds.")), "{out:?}");
+    let (r, said) = look("Cars");
+    assert!(r.unwrap() && said.as_ref().unwrap().0 == Level::Checkpoint, "{said:?}");
+    put("11");
+    let (r, said) = look("cars");
+    let said = said.unwrap();
+    assert!(!r.unwrap() && said.0 == Level::Error && said.2 && said.1.contains("The \"Price\" field of row 0 contains a value (11) that differs from the stored one (10,5)."), "{said:?}");
+    rt.log.start("p", "quiet");
+    assert_eq!((call("quiet").unwrap(), rt.log.results.borrow().last().unwrap().entries.len()), ("False".into(), 0));
+    assert_eq!((call("warned").unwrap(), rt.log.results.borrow().last().unwrap().entries.last().unwrap().level), ("False".into(), Level::Warning));
+    assert!(look("nosuch").0.is_err());
+    std::fs::remove_file(&base).unwrap();
+    assert!(look("cars").0.is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A recordset, as ADO keeps it.
+const CARS: &str = "<xml xmlns:s='uuid:BDC6E3F0-6DA3-11d1-A2A3-00AA00C14882' xmlns:dt='uuid:C2F41010-65B3-11d1-A29F-00AA00C14882' xmlns:rs='urn:schemas-microsoft-com:rowset' xmlns:z='#RowsetSchema'>
+<s:Schema id='RowsetSchema'><s:ElementType name='row' content='eltOnly'>
+<s:AttributeType name='Id' rs:number='1'><s:datatype dt:type='int' dt:maxLength='4' rs:fixedlength='true' rs:maybenull='false'/></s:AttributeType>
+<s:AttributeType name='Name' rs:number='2' rs:nullable='true'><s:datatype dt:type='string' dt:maxLength='20'/></s:AttributeType>
+<s:AttributeType name='Price' rs:number='3' rs:nullable='true'><s:datatype dt:type='float' dt:maxLength='8' rs:fixedlength='true'/></s:AttributeType>
+<s:AttributeType name='Sold' rs:number='4' rs:nullable='true'><s:datatype dt:type='dateTime' rs:dbtype='variantdate' dt:maxLength='16' rs:fixedlength='true'/></s:AttributeType>
+<s:extends type='rs:rowbase'/></s:ElementType></s:Schema>
+<rs:data><z:row Id='1' Name='Uno' Price='PRICE' Sold='2020-01-02T00:00:00'/><z:row Id='2' Name='Dos' Sold='2021-03-04T05:06:07'/></rs:data></xml>";
+
+/// `dotNET`, with what TestComplete 15.86 says: the names of what is repeated, what is given as an object and what is given as it is.
+#[test]
+fn types_of_net_are_used() {
+    let all = ["r(b.Length) + b.ToString().OleValue + r(b.Chars(1))", "r(dotNET.System.Math.Max_5(3, 4)) + r(dotNET.System.Math.Abs_4(-3)) + r(dotNET.System.Int64.MaxValue)",
+        // With other parameters than those of its number, the first one that has as many.
+        "dotNET.System.DateTime.zctor_4(2024, 2, 3).ToString_3('dd-MM-yyyy').OleValue + r(dotNET.System.DateTime.zctor_3(2024, 2, 3).OleValue)",
+        "dotNET.System_IO.Path.Combine('a', 'b').OleValue + dotNET.System_IO.Path.GetExtension('a.txt') + r(dotNET.System_IO.Path.GetExtension('a.txt') = '.txt')",
+        "r(l.Add('x')) + r(l.Add(5)) + r(l.Add(b)) + l.Item(0).OleValue + r(l.Item(1).OleValue) + l.Item(2).ToString().OleValue + r(l.Count) + r(l.Contains(5))",
+        "dotNET.System.DayOfWeek.Monday.OleValue + dotNET.System.Environment.GetFolderPath('System').ClrFullClassName + r(dotNET.System.Environment.GetFolderPath(37).OleValue = dotNET.System.Environment.GetFolderPath('System').OleValue)",
+        "r(dotNET.System.Environment.GetEnvironmentVariable('nosuch') = nil)", "r(dotNET.System.Int32.TryParse('12', d)) + r(d)", "r(aqObject.GetPropertyValue(l, 'Count')) + r(VarArrayHighBound(l.ToArray().OleValue, 1))",
+        "dotNET.System_Text.Encoding.UTF8.GetString(dotNET.System_Text.Encoding.UTF8.GetBytes_2('añ')).OleValue", "aqObject.GetMethods(b).Next.Name"];
+    let wrong = ["dotNET.nosuch", "dotNET.System.IO", "l.nosuch", "l.Add(1, 2)", "l.Item(9)", "dotNET.System.Int32.Parse('x')", "dotNET.System.Uri", "dotNET.System.String.Format_4('{0}', 'a', 'b')"];
+    let routine = |i: usize, e: &str| format!("function f{i}; begin start; result := {e}; end;\n");
+    let code: String = all.iter().chain(&wrong).enumerate().map(|(i, e)| routine(i, e)).collect();
+    let mut rt = runtime(&[("U", &format!("var b, l, d; procedure start; begin b := dotNET.System_Text.StringBuilder.zctor_3('abc'); b.Length := 2; l := dotNET.System_Collections.ArrayList.zctor(); end; function r(v); begin result := VarToStr(v) + ' '; end;\n{code}"))]);
+    let call = |rt: &Runtime, i: usize| rt.call(&rt.find_routine(Some("u"), &format!("f{i}")).unwrap(), vec![]).map(|v| v.text());
+    let said: Vec<String> = (0..all.len()).map(|i| call(&rt, i).unwrap_or_else(|e| panic!("{}: {e:?}", all[i]))).collect();
+    assert_eq!(said[..10], ["2 ab98 ", "4 3 9223372036854775807 ", "03-02-202403/02/2024 ", "a\\b.txtfalse ", "0 1 2 x5 ab3 true ", "MondaySystem.Stringtrue ", "true ", "true 12 ", "0 -1 ", "añ"]);
+    let bad: Vec<String> = (all.len()..all.len() + wrong.len()).map(|i| match call(&rt, i) { Err(Flow::Error(m)) => m, r => panic!("{r:?}") }).collect();
+    for (m, part) in bad.iter().zip(["Undeclared identifier: nosuch", "Undeclared identifier: IO", "Undeclared identifier: nosuch", "Wrong number of parameters", "System.ArgumentOutOfRangeException", "System.FormatException", "Undeclared identifier: Uri", ""]) {
+        assert!(m.contains(part), "{m}");
+    }
+    // The libraries that the project adds, and one that is not there.
+    rt.project.libraries = vec!["System, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089".into(), "nosuch.dll".into()];
+    rt.log.start("p", "libraries");
+    assert!(call(&rt, all.len() + 6).is_ok());
+    assert!(rt.log.results.borrow().last().unwrap().entries.iter().any(|e| e.level == Level::Warning && e.text.contains("nosuch.dll")));
+}
+
+/// Expressions that point back to a part of what they have found, with what TestComplete 15.86 finds.
+#[test]
+fn expressions_point_back() {
+    let find = |expression: &str, modifiers: &str, text: &str| {
+        let src = format!("function f; var a; begin a := HISUtils.RegExpr; a.ModifierStr := '{modifiers}'; a.Expression := '{expression}'; if a.Exec('{text}') then result := a.Match(0) + '|' + a.Match(1) + '|' + VarToStr(a.MatchPos(0)) else result := 'no'; end;");
+        ok(&src)
+    };
+    for (expression, modifiers, text, found) in [
+        (r"(\w)\1", "", "hello", "ll|l|3"), (r"(a|b)(c?)\1\2x", "", "zz acacx", "acacx|a|4"), (r"(a|b)(c?)\1\2x", "", "zz acabx", "no"), (r#"(["])(.*?)\1"#, "", r#"say "its" now"#, "\"its\"|\"|5"),
+        (r"^(\d+)-\1$", "", "12-12", "12-12|12|1"), (r"^(\d+)-\1$", "", "12-13", "no"), (r"(\w+) \1", "i", "the THE cat", "the THE|the|1"), (r"(\w+) \1", "", "the THE cat", "no"), (r"(x)?\1y", "", "ay", "no"), (r"\2(a)(b)", "", "ab", "no"),
+        (r"((\w)\2)+\1", "", "aabbbb", "aabbbb|bb|1"), (r"(\w{2,3}?)[-_]\1\b", "", "abc-bc abc_abc", "bc-bc|bc|2"), (r"(?:x|(y))z\1", "", "yzy", "yzy|y|1"),
+    ] {
+        assert_eq!(find(expression, modifiers, text), found, "{expression} in {text}");
+    }
+    assert_eq!(ok(r"function f; var a; begin a := HISUtils.RegExpr; a.Expression := '(\w+) \1'; result := a.Replace('go go, there there', '-'); end;"), "-, -");
+    // One that would take for ever ends.
+    assert_eq!(find(r"(a*)*\1b", "", &"a".repeat(60)), "no");
+}
+
+/// `slPacker`, and how a picture is kept.
+#[test]
+fn files_are_packed() {
+    let dir = std::env::temp_dir().join(format!("guitest-packer-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("in/sub")).unwrap();
+    std::fs::write(dir.join("in/a.txt"), "a".repeat(5000)).unwrap();
+    std::fs::write(dir.join("in/sub/b.txt"), "b").unwrap();
+    let d = dir.display();
+    let src = format!("function f; var l; begin l := slPacker.GetFileListFromFolder('{d}\\in'); result := l + VarToStr(slPacker.Pack(l, '{d}\\in', '{d}\\one.zip')) + VarToStr(slPacker.Pack('nosuch', '{d}\\in', '{d}\\two.zip')) + VarToStr(slPacker.Pack('{d}\\in\\a.txt', '{d}\\in', '{d}\\two.zip')); end;");
+    assert_eq!(ok(&src), "a.txt\r\nsub\r\ntruefalsefalse");
+    let zip = std::fs::read(dir.join("one.zip")).unwrap();
+    let has = |t: &str| zip.windows(t.len()).any(|w| w == t.as_bytes());
+    assert!(zip.starts_with(b"PK") && zip.len() < 1000 && has("a.txt") && has("sub/b.txt") && !dir.join("two.zip").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(ok("function f; var a; begin a := Log.CreatePictureConfiguration('png'); a.CompressionLevel := 9; result := VarToStr(a.CompressionLevel) + VarToStr(a.Interlaced) + VarToStr(BuiltIn.GetOrd('A')); end;"), "9false65");
+    assert_eq!(error("function f; var a; begin a := Log.CreatePictureConfiguration('png'); a.CompressionLevel := 10; end;").split(" [").next().unwrap(), "Invalid compression level value for PNG pictures: 10");
 }

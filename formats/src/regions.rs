@@ -32,29 +32,31 @@ pub enum Stored {
     File,
     /// An XML document, see `xmls`.
     Xml,
+    /// The rows of a database, see `dbtable`.
+    Db,
 }
 
 impl Stored {
     pub fn of_list(list: &std::path::Path) -> Stored {
-        if crate::suite::has_extension(list, "tcFiles") { Stored::File } else if crate::suite::has_extension(list, "tcXmls") { Stored::Xml } else { Stored::Picture }
+        if crate::suite::has_extension(list, "tcFiles") { Stored::File } else if crate::suite::has_extension(list, "tcXmls") { Stored::Xml } else if crate::suite::has_extension(list, "tcDB") { Stored::Db } else { Stored::Picture }
     }
 
     /// Name of its list, and of its folder.
     pub fn list(self) -> &'static str {
-        match self { Stored::Picture => "Regions", Stored::File => "Files", Stored::Xml => "XML" }
+        match self { Stored::Picture => "Regions", Stored::File => "Files", Stored::Xml => "XML", Stored::Db => "DBTables" }
     }
 
     pub fn extension(self) -> &'static str {
-        match self { Stored::Picture => "tcRegions", Stored::File => "tcFiles", Stored::Xml => "tcXmls" }
+        match self { Stored::Picture => "tcRegions", Stored::File => "tcFiles", Stored::Xml => "tcXmls", Stored::Db => "tcDB" }
     }
 
     /// How the steps that compare with one begin.
     fn steps(self) -> &'static [&'static str] {
-        match self { Stored::Picture => &["5006C6DA"], Stored::File => &["BC54211C", "75CEBD0F", "05071558"], Stored::Xml => &["FDA9DF5F"] }
+        match self { Stored::Picture => &["5006C6DA"], Stored::File => &["BC54211C", "75CEBD0F", "05071558"], Stored::Xml => &["FDA9DF5F"], Stored::Db => &["AE794690"] }
     }
 
     fn signature(self) -> &'static str {
-        match self { Stored::Picture => "{1FD256C1-604C-48A1-9990-9A9329139EC4}", Stored::File => "{FC92F8D9-8A57-4D74-B8B4-479AA50BF647}", Stored::Xml => "" }
+        match self { Stored::Picture => "{1FD256C1-604C-48A1-9990-9A9329139EC4}", Stored::File => "{FC92F8D9-8A57-4D74-B8B4-479AA50BF647}", Stored::Xml | Stored::Db => "" }
     }
 }
 
@@ -62,7 +64,7 @@ impl Stored {
 pub fn add(doc: &Doc, name: &str, file: &str, id: &str) -> P<Vec<Edit>> {
     let signature = Stored::of_list(&doc.path).signature();
     let (name, file) = (escape(name), escape(file));
-    if Stored::of_list(&doc.path) == Stored::Xml {
+    if matches!(Stored::of_list(&doc.path), Stored::Xml | Stored::Db) {
         return read(doc, |root, lines| Ok(put(doc, lines, list(root)?, usize::MAX, &format!("<child name=\"{name}\" key=\"{id}\" path=\"{file}\" />"))));
     }
     let text = format!(

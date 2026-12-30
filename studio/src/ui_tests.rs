@@ -3816,9 +3816,9 @@ fn the_window_that_adds_opens_on_what_is_wanted() {
     assert_eq!(adding(&mut s, Node::Suite, Change::New).2, Side::Old);
     assert_eq!(adding(&mut s, Node::Tests(0), Change::New), (vec![New::Test], New::Test, Side::New));
     assert_eq!(adding(&mut s, Node::Parts(0, ListKind::Scripts), Change::New), (vec![New::Script], New::Script, Side::New));
-    assert_eq!(adding(&mut s, Node::Stores(0), Change::New), (vec![New::Table, New::Region, New::File, New::Xml], New::Table, Side::New));
+    assert_eq!(adding(&mut s, Node::Stores(0), Change::New), (vec![New::Table, New::Region, New::File, New::Xml, New::Db], New::Table, Side::New));
     // A project has all of it, and it begins with what is being seen.
-    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml];
+    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db];
     assert_eq!(adding(&mut s, Node::Project(0), Change::New), (all.clone(), New::Test, Side::New));
     assert!(s.app.creating.as_ref().unwrap().plan);
     s.app.choose(Chosen::Part(0, ListKind::Scripts, 0));
@@ -3934,7 +3934,7 @@ fn what_already_exists_is_marked_and_added() {
     assert!(tool(&s, "Añadir a la suite") && tool(&s, "Añadir a Near") && !tool(&s, "Añadir a KeywordTests"));
     s.click("Añadir a P");
     s.frame(vec![]);
-    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 7);
+    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 8);
     s.click("Cancelar");
     assert!(s.app.creating.is_none() && s.app.asking.is_none());
 }
@@ -6241,7 +6241,7 @@ fn the_map_and_the_programs_go_out_of_a_project() {
     s.key(Key::Y, Modifiers::CTRL);
     // Another program does not find the old list in its way.
     let other = s.app.session.add_program_to(0, std::path::Path::new(r"C:\Bin\Other.exe")).unwrap();
-    assert_eq!(other, s.dir.join("P/TestedApps/TestedApps_2.tcTAs"));
+    assert_eq!(other, s.dir.join("P/TestedApps_2/TestedApps.tcTAs"));
     assert_eq!(s.app.projects()[0].extras[apps(&s).unwrap()].entries.len(), 1);
 }
 
@@ -6481,4 +6481,207 @@ fn the_code_of_a_value_is_of_its_language() {
         s.app.session.assign(&place, Source::Code, code).unwrap();
         assert_eq!(s.app.session.field(&place).unwrap().value, code);
     }
+}
+
+/// An entry of the plan that chooses its tests by their tags: it is made, says which ones they are, is changed, and they are no longer said to be unused.
+#[test]
+fn the_plan_chooses_by_tags() {
+    let mut s = Screen::new("tagged");
+    let test = s.dir.join(FILES[3].0);
+    s.click("First");
+    s.app.session.set(&Place::Tags(test.clone()), "@fast").unwrap();
+    s.app.choose(Chosen::Item(0, vec![0, 0]));
+    s.click("Añadir");
+    s.click("Tests con unas etiquetas…");
+    s.frame(vec![]);
+    s.frame(vec![Event::Text("@fast".into())]);
+    s.frame(vec![]);
+    assert!(s.sees("Ejecuta 1 test: First"), "{:?}", s.texts);
+    s.click("Crear");
+    assert_eq!(listed(&s, 0), ["Group", "  First", "  @fast"]);
+    s.frame(vec![]);
+    assert!(s.app.session.troubles().iter().all(|t| !t.troubles.iter().any(|x| x.text.contains("@fast"))));
+    // The plan no longer names the test, and it is still used.
+    s.app.change_list(&Node::Item(0, vec![0, 0]), lists_ui::Change::Remove);
+    assert!(!s.app.session.idle_files().contains(&(0, file_id(&test))));
+    s.app.open_item(0, &[0, 0]);
+    s.frame(vec![]);
+    s.frame(vec![Event::Text("@fast and not @web".into())]);
+    s.click("Cambiar");
+    assert_eq!(listed(&s, 0), ["Group", "  @fast and not @web"]);
+    let item = s.app.session.suite.as_ref().unwrap().projects[0].item(&[0, 0]).unwrap().clone();
+    assert!(item.moniker == "*|*" && item.parameters.len() == 1 && item.parameters[0].value == "@fast and not @web");
+    // One that nobody has is said.
+    s.app.session.put_tagged(0, (&[], 0), Some(&[0, 0]), "@none").unwrap();
+    assert!(s.app.session.troubles().iter().any(|t| t.troubles.iter().any(|x| x.text.contains("ningún test del proyecto tiene las etiquetas @none"))));
+    s.key(Key::Z, Modifiers::CTRL);
+    s.key(Key::S, Modifiers::CTRL);
+    let kept = std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap();
+    assert!(kept.contains(r#"testMoniker="*|*""#) && kept.contains(r#"value="@fast and not @web""#), "{kept}");
+}
+
+/// The rows of a database: they are created with where they come from, the runner reads them, and what is looked at in them is chosen.
+#[test]
+fn rows_of_a_database_are_kept() {
+    use openguitest_studio::dbtable::DbTable;
+    let mut s = Screen::new("databases");
+    // Instead of the runner: it gives back what it was asked for, with a row; and it is said when it cannot.
+    let answers = |s: &Screen, rows: &str| std::fs::write(s.dir.join("runner.ps1"), format!("\u{feff}[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\r\n$t = [Console]::In.ReadToEnd()\r\nif ($args[0] -ne 'rows') {{ exit 1 }}\r\n{rows}")).unwrap();
+    let rows = |price: &str| format!("$t -replace '(?s)<Columns>.*</Rows>', '<Columns><Column IsKey=\"True\">Id</Column><Column>Price</Column><Column>Seen</Column></Columns><Rows><Row><Cell Type=\"Integer\">1</Cell><Cell Type=\"Double\">{price}</Cell><Cell Type=\"1\"></Cell></Row></Rows>'");
+    let came = |s: &mut Screen| {
+        s.app.message = None;
+        for _ in 0..200 {
+            s.frame(vec![]);
+            if s.app.message.is_some() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("nothing came: {:?}", s.texts);
+    };
+    answers(&s, &rows("10.5"));
+    adding(&mut s, Node::Project(0), lists_ui::Change::New);
+    s.click("DB Table");
+    s.frame(vec![]);
+    assert!(s.sees("Cadena de conexión") && s.sees("Sus datos se leen al crearla"), "{:?}", s.texts);
+    let Some(lists_ui::Asking::Rows { source, name, .. }) = &mut s.app.asking else { panic!() };
+    assert_eq!(name, "DBTable1");
+    *source = "Cars".into();
+    s.click("Crear");
+    assert!(s.sees("faltan la conexión y la tabla o la consulta"), "{:?}", s.texts);
+    let Some(lists_ui::Asking::Rows { connection: c, .. }) = &mut s.app.asking else { panic!() };
+    *c = "Provider=X;Data Source=C:\\cars.mdb".into();
+    s.click("Crear");
+    came(&mut s);
+    s.frame(vec![]);
+    let (list, one) = (s.dir.join("P/Stores/DBTables/DBTables.tcDB"), s.dir.join("P/Stores/DBTables/DBTable1.tcBTable"));
+    assert!(s.app.message.as_ref().unwrap().0 && s.sees("Price") && s.sees("10,5") && s.sees("Null") && !list.exists(), "{:?} {:?}", s.app.message, s.texts);
+    // One of the columns is no longer looked at, and it is undone.
+    let now = |s: &Screen| s.app.session.database(&one).unwrap();
+    let mut less = now(&s);
+    less.columns.pop();
+    less.rows[0].pop();
+    s.app.session.set_database(&one, &less).unwrap();
+    s.frame(vec![]);
+    assert!(!s.sees("Seen"));
+    s.key(Key::Z, Modifiers::CTRL);
+    assert_eq!(now(&s).columns.len(), 3);
+    s.key(Key::Y, Modifiers::CTRL);
+    // A step with it, that is found from its name.
+    s.click("First");
+    s.app.step = Some(vec![0]);
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("check-db"));
+    s.frame(vec![]);
+    let test = s.app.test.clone().unwrap().0;
+    let named = |s: &Screen| match &s.app.session.test(&test).unwrap().steps[1].kind { Kind::CheckDb(n) => n.clone(), k => panic!("{k:?}") };
+    assert!(s.sees("Database Table Checkpoint") && named(&s) == "DBTable1", "{:?}", s.app.message);
+    s.app.session.set(&Place::App(list.clone(), 0, 0), "Cars").unwrap();
+    assert_eq!((named(&s), now(&s).name), ("Cars".into(), "Cars".into()));
+    assert!(s.app.session.add_database(0, &DbTable { name: "cars".into(), ..now(&s) }).is_err());
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let text = std::fs::read_to_string(&list).unwrap();
+    assert!(text.contains("{C3BE8E0F-FB1F-487B-9AE3-BCFEB91CBEFF}") && text.contains(r#"path="DBTable1.tcBTable""#), "{text}");
+    let project = openguitest_studio::suite::Project::load(&s.dir.join("P/P.mds"), true);
+    assert!(project.problems.is_empty() && project.extras.iter().any(|x| x.kind == suite::ExtraKind::Db && DbTable::open(x.entries[0].file.as_ref().unwrap()).unwrap().rows.len() == 1), "{:?}", project.problems);
+    // The step takes there. Its data are read again, with the same columns; and what the runner says when it cannot.
+    s.app.message = None;
+    s.click("Ver sus filas");
+    s.frame(vec![]);
+    answers(&s, "[Console]::Error.WriteLine('no such provider'); exit 1");
+    s.click("Leer sus datos ahora");
+    came(&mut s);
+    assert!(s.app.message.as_ref().is_some_and(|m| !m.0 && m.1.contains("no such provider")), "{:?}", s.app.message);
+    // One that is used stays.
+    s.click("Quitarlo de la lista");
+    assert!(s.app.message.as_ref().is_some_and(|m| m.1.contains("First")), "{:?}", s.app.message);
+    // What there was in a run takes its place.
+    let folder = s.dir.join("results/one");
+    std::fs::create_dir_all(folder.join("new")).unwrap();
+    let mut then = now(&s);
+    then.rows[0][1].text = "11".into();
+    std::fs::write(folder.join("new/0-0.dbt"), then.written()).unwrap();
+    std::fs::write(folder.join("junit.xml"), r#"<testsuite name="S" tests="1" failures="1"><testcase classname="S.P" name="Group / First" time="6">
+<properties><property name="error.0.steps" value="First 1"/><property name="error.0.new" value="new/0-0.dbt"/></properties>
+<system-out>    0.10  Error: database Cars: it is not the same: The "Price" field of row 0 contains a value (11) that differs from the stored one (10,5).</system-out></testcase></testsuite>"#).unwrap();
+    let result = openguitest_studio::trace::read(&folder.join("junit.xml")).unwrap().remove(0);
+    s.app.go_to_line(&result, 0).unwrap();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("En la ejecución, la base de datos tenía 1 fila"), "{:?}", s.texts);
+    s.click("Quedarse con esas filas");
+    assert_eq!((now(&s).rows[0][1].text.as_str(), now(&s).columns.len()), ("11", 2));
+    // One whose data have not been read is said.
+    s.app.session.set_database(&one, &DbTable { columns: vec![], rows: vec![], ..now(&s) }).unwrap();
+    assert!(s.app.session.troubles().iter().any(|x| x.file == list && x.troubles[0].text.contains("Todavía no se han leído los datos de Cars")));
+}
+
+/// Any part of a project is taken out of it: only from its list, or with its files. What is made later gets its list again.
+#[test]
+fn whole_parts_are_taken_out_of_a_project() {
+    let mut s = Screen::new("parts");
+    let picture = s.dir.join("ticket.txt");
+    std::fs::write(&picture, "x").unwrap();
+    let stores = |s: &Screen| s.app.session.stores_of(0);
+    s.app.session.add_file(0, &picture).unwrap();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let project = s.dir.join("P/P.mds");
+    let (first, tests, list) = (s.dir.join(FILES[3].0), s.app.projects()[0].list(ListKind::Keywords).unwrap().clone(), stores(&s).unwrap());
+    let e = s.app.projects()[0].extras.iter().position(|x| x.kind == suite::ExtraKind::Files).unwrap();
+    let (files, one) = (s.app.projects()[0].extras[e].path.clone(), s.app.projects()[0].extras[e].entries[0].file.clone().unwrap());
+    // `Files`, that is in `Stores`: it says how many files go with it, and one step back brings it.
+    s.app.change_list(&Node::Extra(0, e), lists_ui::Change::AskRemove);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Quitar Files") && s.sees("Borrar también sus archivos"), "{:?}", s.texts);
+    s.key(Key::Escape, Modifiers::NONE);
+    s.app.change_list(&Node::Extra(0, e), lists_ui::Change::Remove);
+    assert!(s.app.projects()[0].extras.iter().all(|x| x.kind != suite::ExtraKind::Files) && stores(&s).is_some(), "{:?}", s.app.message);
+    // Another one is made next to the one that stays on the disk.
+    let (new, _) = s.app.session.add_file(0, &picture).unwrap();
+    assert!(new != files && new.ends_with("Files_2/Files.tcFiles"), "{new:?}");
+    s.key(Key::Z, Modifiers::CTRL);
+    s.key(Key::Z, Modifiers::CTRL);
+    assert!(s.app.projects()[0].extras.iter().any(|x| x.path == files && x.entries.len() == 1));
+    // The whole `Stores`, with its files: they go when it is saved, and not what is out of its folder.
+    assert_eq!(s.app.session.files_inside(&list).iter().filter(|f| file_id(f) == file_id(&one) || file_id(f) == file_id(&files)).count(), 2);
+    s.app.session.remove_whole(0, &list, true).unwrap();
+    assert!(one.is_file() && files.is_file() && s.app.projects()[0].tables.is_empty() && s.app.projects()[0].extras.iter().all(|x| x.path != files));
+    s.app.session.undo();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    assert!(one.is_file() && files.is_file() && list.is_file());
+    s.app.session.remove_whole(0, &list, true).unwrap();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    assert!(!one.exists() && !files.exists() && !list.exists() && picture.is_file() && first.is_file());
+    // The keyword tests: who calls them is said, and their files stay.
+    s.app.change_list(&Node::Tests(0), lists_ui::Change::AskRemove);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Quitar KeywordTests") && s.sees("Lo usan estos, y fallarán: First"), "{:?}", s.texts);
+    s.click("Quitar");
+    assert!(s.app.projects()[0].keywords.is_empty() && s.app.projects()[0].list(ListKind::Keywords).is_none() && first.is_file(), "{:?}", s.app.message);
+    s.frame(vec![]);
+    assert!(!s.sees("KeywordTests"));
+    // A new test gives the project its list again, and both things are undone together.
+    let folder = s.app.session.test_folders(0).remove(0);
+    let test = s.app.session.create_test(0, "Again", &folder, None, None).unwrap();
+    let again = s.app.projects()[0].list(ListKind::Keywords).unwrap().clone();
+    assert!(again != tests && again.file_name() == Some(std::ffi::OsStr::new("KeywordTests.tcKDT")) && s.app.projects()[0].keywords.len() == 1 && s.app.session.test(&test).is_some());
+    s.app.session.undo();
+    assert!(s.app.projects()[0].list(ListKind::Keywords).is_none() && s.app.projects()[0].keywords.is_empty());
+    s.app.session.redo();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let loaded = openguitest_studio::suite::Project::load(&project, true);
+    assert!(loaded.problems.is_empty() && loaded.keywords.len() == 1 && loaded.keywords[0].path.is_file(), "{:?}", loaded.problems);
+    s.app.session.undo();
+    s.app.session.undo();
+    assert_eq!(s.app.projects()[0].keywords.iter().filter(|k| k.name == "First").count(), 1);
+    // `Events`, that TestComplete only opens with its own name.
+    s.app.session.create_events(0).unwrap();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let events = |s: &Screen| s.app.projects()[0].extras.iter().find(|x| x.kind == suite::ExtraKind::Events).map(|x| x.path.clone());
+    let was = events(&s).unwrap();
+    s.app.session.remove_whole(0, &was, false).unwrap();
+    assert!(events(&s).is_none() && was.is_file());
+    s.app.session.create_events(0).unwrap();
+    assert!(events(&s).unwrap().ends_with("Events_2/Events.tcAX"), "{:?}", events(&s));
 }

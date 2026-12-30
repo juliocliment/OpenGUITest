@@ -27,7 +27,7 @@ pub enum Category {
 pub fn category(kind: &Kind) -> Category {
     match kind {
         Kind::Action { .. } | Kind::Menu | Kind::RunApp(_) | Kind::Process { .. } | Kind::FindObject { .. } => Category::Action,
-        Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) | Kind::CompareFiles | Kind::ComparePictures | Kind::CounterCheck => Category::Check,
+        Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckDb(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) | Kind::CompareFiles | Kind::ComparePictures | Kind::CounterCheck => Category::Check,
         Kind::Script { .. } | Kind::Keyword(_) | Kind::Tagged(_) | Kind::Code => Category::Call,
         Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::DataLoop(_) | Kind::Label(_) | Kind::GoTo(_) | Kind::GroupTime | Kind::Stop | Kind::Return | Kind::Try | Kind::Catch | Kind::Finally => Category::Flow,
         Kind::Comment | Kind::Group | Kind::Message(_) | Kind::PushFolder | Kind::PopFolder | Kind::Screenshot | Kind::LogAttributes | Kind::PushIndicator | Kind::PopIndicator | Kind::Unknown(_) => Category::Note,
@@ -447,6 +447,7 @@ pub fn step(s: &Step) -> Vec<Part> {
         Kind::CheckPicture(name) => vec![text(t!("Compare with the picture ")), Part::Code(name.clone())],
         Kind::CheckFile(name) => vec![text(t!("Compare with the file ")), Part::Code(name.clone())],
         Kind::CheckXml(name) => vec![text(t!("Compare with the XML ")), Part::Code(name.clone())],
+        Kind::CheckDb(name) => vec![text(t!("Compare the database with ")), Part::Code(name.clone())],
         Kind::Message(kind) => {
             let what = [t!("Write in the log "), t!("Give the error "), t!("Give the warning "), t!("Write the event ")].get(*kind as usize).copied().unwrap_or(t!("Write in the log "));
             vec![text(what), arguments(s).first().map_or_else(|| text("…"), |f| value(f))]
@@ -624,6 +625,7 @@ pub fn columns(s: &Step) -> Columns {
         Kind::CheckPicture(n) => of(name(n), "Region Checkpoint", vec![]),
         Kind::CheckFile(n) => of(name(n), "File Checkpoint", vec![]),
         Kind::CheckXml(n) => of(name(n), "XML Checkpoint", vec![]),
+        Kind::CheckDb(n) => of(name(n), "Database Table Checkpoint", vec![]),
         Kind::Message(kind) => of(word("Log"), ["Message", "Error", "Warning", "Event"].get(*kind as usize).copied().unwrap_or("Message"), first()),
         Kind::PushFolder => of(word("Log"), "Append Folder", first()),
         Kind::PopFolder => of(word("Log"), "Pop Folder", vec![]),

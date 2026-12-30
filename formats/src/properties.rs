@@ -74,6 +74,14 @@ pub fn all(doc: &Doc) -> Vec<Property> {
     })
 }
 
+/// The libraries of .NET that `dotNET` has in a project, by their name or their file: those of its page `CLR Bridge`.
+pub fn libraries(doc: &Doc) -> Vec<String> {
+    doc.read(|root, _| {
+        let rows = setting(root, "CLRBridge_SelectedComponents").into_iter().flat_map(|n| n.descendants()).filter(|r| r.has_tag_name("row"));
+        rows.filter_map(|r| r.attribute("val0")).filter(|v| !v.trim().is_empty()).map(String::from).collect()
+    })
+}
+
 /// Changes one, and what goes with it.
 pub fn set(doc: &Doc, property: &Property, value: &str) -> P<Vec<Edit>> {
     let field = &property.field;
@@ -143,5 +151,13 @@ mod tests {
         for (i, bad) in [(0, "-1"), (0, "5 s"), (0, ""), (1, "2"), (2, "quizá")] {
             assert!(set(&d, &all(&d)[i], bad).is_err(), "{bad}");
         }
+    }
+
+    /// As TestComplete 15.86 keeps them: some by their name and others by their file.
+    #[test]
+    fn the_libraries_of_net_are_read() {
+        let mut d = Doc::create(std::path::Path::new("P.mds"));
+        d.apply(vec![Edit { range: 0..0, text: r#"<Root><settings><setting name="CLRBridge_SelectedComponents" type="6" rowIndex="-1" colIndex="1"><columns><column type="5" enabled="True" /><column type="1" enabled="True" /></columns><data><row val0="System, Version=4.0.0.0" val1="True" /><row val0="C:\a\B.dll" val1="False" /></data></setting></settings></Root>"#.into() }]).unwrap();
+        assert_eq!(libraries(&d), ["System, Version=4.0.0.0", r"C:\a\B.dll"]);
     }
 }

@@ -4,7 +4,7 @@ OpenGUITest Runner (`runner.exe`) runs TestComplete suites as they are, without 
 
 ## Usage
 
-`runner.exe` does everything, with `agent.dll` next to it: the library that it loads in the application to see it from the inside; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
+`runner.exe` does everything, with `agent.dll` next to it: the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
 from the defaults. The file is not needed.
 
 ```powershell
@@ -185,6 +185,8 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - What was measured in TestComplete, and what is different here, is in [internals/testcomplete.md](internals/testcomplete.md).
 - **XML Checkpoint** and `XML.Name.Check` compare a stored document with a file, an address or an object with its `xml`. It follows the options of the stored one, except the longer log. The order of the attributes, the comments and the declaration count, as in TestComplete; the spaces between the
   nodes do not. While they are not the same the file is looked at again, until the longest wait is over.
+- **Database Table Checkpoint** and `DBTables.Name.Check` read a table or a query again, through ADO, and compare it with the stored rows: by the key columns or, without them, in their order. Numbers are compared as such. A row that is only in the database is said by the number of rows. The provider has to be of
+  64 bits: that of Access of Windows (`Microsoft.Jet.OLEDB.4.0`) is only of 32, and also fails in the 64-bit TestComplete. `runner rows` reads the data of one that comes through its input, and is what Studio uses.
 - `DDT.ExcelDriver` and `DDT.CSVDriver` go through the rows of a sheet or of a `.csv`, whose first row has the names of the columns. In a `.csv`, the separator is the most frequent one in that row: comma, semicolon or tab. A
   project variable created with the type `Table` is filled from the script.
 - Variables of type `Password` only give their value to `SetText`, to `Keys` and with `DecryptedValue`; in the log and everywhere else their name appears. The value is read from the project, where it is as TestComplete 15 writes it;
@@ -209,6 +211,10 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
 - **The libraries of `DLL` can be of 32 or of 64 bits:** it is seen when they are loaded, and the script is the same. Each kind is loaded in a program of its own, without a window: `library32.exe`, next to the runner, and another `runner.exe`. If one fails, the test has an error and goes on, and the library is loaded again when it is
   needed, without what it had. Of those of Windows, that are in both kinds, the one of 64 is loaded, unless the script says `DLL.DefineEnvironment(True)`. A structure is given with its texts and with the other ones that it says where they are, and what the function leaves in them comes back when it ends; a place that a library
   gives as a number is only good for that library, and not for `Win32API`.
+- **`dotNET`** has the types of .NET Framework 4, that comes with Windows: `dotNET.System_IO.Path.Combine('a', 'b').OleValue`. As in TestComplete, the points of a namespace are `_`, the constructors are `zctor`, and several methods with the same name end in `_2`, `_3`… A text, a date or a decimal is
+  given as an object, with its value in `OleValue`. The libraries that the project adds in `CLR Bridge` are there too, by their name or their file; one that cannot be read is a warning. They are loaded in 64 bits, whatever `Preferred architecture` says. What TestComplete does wrong is not copied: there, a whole
+  number is not taken by a method that asks for a decimal.
+- **`slPacker`** makes `.zip` files, and `SaveDumpToFile` of a process saves its memory for a debugger.
 - **`Regions`** is changed by a script as `Files` is, with `AddPicture`; `Find` and `FindRegion` say where a picture is inside of another one, and nothing when it is not there. A picture has also `Find`, `GetRect`, `Stretch` and `SaveToClipboard`.
 - `FindAll`, `FindAllChildren`, `FindEx`, `FindChildEx` and `WaitChild` work with `Sys` and with any process, window or control; `Sys.WindowFromHandle` and `Handle` go from one to the other. `Sys.Desktop` gives the active window, the one with the focus and the one in a point. Its `MouseDown`, `MouseUp`, `KeyDown` and `KeyUp` always use the real mouse and keyboard, also without `--input physical`: whoever uses the computer sees the mouse move. What a test leaves pressed is released when it ends.
 - `ChildCount` and `Child(i)` give what is directly inside of any process, window or control.
@@ -219,6 +225,7 @@ A read-only API, at `http://localhost:11437`, or in another port when some progr
   their `Picture(x, y, width, height)`. With the session locked there may be no desktop to capture: an error is logged and the script goes on.
 - **Two copies of the same program:** `Sys.Process('App')` is the one that was opened first, and `Sys.Process('App', 2)` the next one; `Sys.WaitProcess('App', 1000, 2)` waits for it. When the first one ends, the other one takes its place. What `TestedApps.App.Run` gives is always the one that it has opened.
 - **The step `Run Test` with tags**, one or an expression such as `@fast and not @web`, runs the tests and the routines of the project that fit, each one in its own folder of the log: first the tests or first the scripts, as the project has them. A routine that needs a value is left out. If none fits, it is an error; without an expression, everything runs.
+- **An entry of the plan that chooses by tags** does the same. It is one test case, with a folder of the log for each test. Without any test that fits, or with a wrong expression, it is an error, and `runner check` says it before.
 - The `Process Action` step does what it says on a process: `Close`, `Terminate`, `WaitProperty`, `Exists`…, or gives what it asks for: `Path`, `CommandLine`, `FileVersionInfo`, `MemUsage`, `CPUUsage`, `Priority`, `ProcessType`, `UserName`… Anything not implemented is an error of the test and does not touch the program; `check` says so without running.
 - **Find Object** looks inside an object, at any depth, for the first one with all the values that it is given, with wildcards, and does something with it. When it is not there after the longest wait, the test ends, unless a `Try` catches it. `Find` and `FindChild` accept the same in a script: a name and a value, or an
   array of each.

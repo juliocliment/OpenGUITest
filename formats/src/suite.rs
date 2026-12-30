@@ -67,6 +67,8 @@ pub enum ExtraKind {
     Files,
     /// XML documents to compare others with.
     Xml,
+    /// Rows of databases, see `dbtable`.
+    Db,
 }
 
 /// A part of a project that is shown as it is.
@@ -138,9 +140,21 @@ pub struct TestItem {
 pub enum Target<'a> {
     Keyword(&'a Listed),
     Routine(&'a Listed, &'a str),
+    /// All those that fit a tag; without it, those of the expression of its parameter.
+    Tags(&'a str),
 }
 
 impl TestItem {
+    /// The tags or the expression with which it chooses its tests, when it does; nothing if a variable gives them.
+    pub fn tags(&self) -> Option<&str> {
+        let tag = crate::tags::of_entry(&self.moniker)?;
+        if !tag.is_empty() {
+            return Some(tag);
+        }
+        let given = self.parameters.iter().find(|f| f.name.eq_ignore_ascii_case(crate::tags::EXPRESSION));
+        given.map_or(Some(""), |f| (f.format != Format::Variable).then_some(&f.value))
+    }
+
     pub fn is_enabled(&self) -> bool {
         self.enabled.as_ref().is_some_and(|f| f.value == "True")
     }
@@ -206,7 +220,7 @@ pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
             }
             // They are read below.
             ExtraKind::Events => None,
-            ExtraKind::Xml => {
+            ExtraKind::Xml | ExtraKind::Db => {
                 let fields = crate::keyword::Field::attribute(n, offset, "name", "name", crate::keyword::Format::Text).into_iter().collect();
                 Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)), launch: false })
             }
@@ -265,6 +279,26 @@ impl Suite {
     }
 
     /// Reads again a list of a project that has changed.
+    /// The list of keyword tests, or of scripts, of a project, when it is another one or it has gone.
+    pub fn put_list(&mut self, project: usize, kind: ListKind, list: Option<(Vec<Listed>, PathBuf)>) {
+        let p = &mut self.projects[project];
+        if p.list(kind).map(|l| file_id(l)) == list.as_ref().map(|l| file_id(&l.1)) {
+            return;
+        }
+        p.lists.retain(|l| l.0 != kind);
+        let (files, path) = list.map_or((vec![], None), |l| (l.0, Some(l.1)));
+        p.lists.extend(path.map(|l| (kind, l)));
+        if kind == ListKind::Scripts {
+            return p.scripts = files;
+        }
+        p.keywords = files.clone();
+        let own = p.path.clone();
+        self.listings.values_mut().for_each(|l| l.retain(|l| l.project != own));
+        for t in files {
+            self.listings.entry(file_id(&t.path)).or_default().push(Listing { project: own.clone(), key: t.key, name: t.name });
+        }
+    }
+
     pub fn relist(&mut self, doc: &Doc) {
         let id = file_id(&doc.path);
         let tests = list_of(doc);
@@ -484,6 +518,8 @@ impl Project {
                         p.add_extra(ExtraKind::Files, &l.path);
                     } else if has_extension(&l.path, "tcXmls") {
                         p.add_extra(ExtraKind::Xml, &l.path);
+                    } else if has_extension(&l.path, "tcDB") {
+                        p.add_extra(ExtraKind::Db, &l.path);
                     }
                 }
                 p.lists.extend(stores.into_iter().filter(|l| has_extension(&l.path, "tcTbls")).map(|l| (ListKind::Tables, l.path)));
@@ -569,6 +605,9 @@ impl Project {
 
     /// The same, as TestComplete writes it: also what answers an event.
     pub fn target_of<'a>(&'a self, moniker: &'a str) -> Option<Target<'a>> {
+        if let Some(tag) = crate::tags::of_entry(moniker) {
+            return Some(Target::Tags(tag));
+        }
         let (start, end) = (moniker.find('{')?, moniker.find('}')?);
         let key = moniker.get(start..=end)?.to_uppercase();
         if moniker.starts_with("KDT\\") {

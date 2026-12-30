@@ -1,0 +1,185 @@
+//! `dotNET`: the types of the libraries of .NET in the scripts. What reaches them is `net.dll`, made from `agent/net/Bridge.cs`, that is loaded in the runner with the .NET Framework of Windows the
+//! first time that a script asks for it. Here is what is asked to it; each thing of .NET is a number.
+
+use crate::runtime::Runtime;
+use crate::value::{Flow, Object, Res, Value, fail};
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use windows::Win32::System::ClrHosting::{CLSID_CLRMetaHost, ICLRMetaHost, ICLRRuntimeHost, ICLRRuntimeInfo};
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows::Win32::System::Variant::VARIANT;
+use windows::core::{HSTRING, Interface, s, w};
+
+const RUNTIME_HOST: windows::core::GUID = windows::core::GUID::from_u128(0x90f1a06e_7712_4762_86b5_7a5eba6bdb02);
+
+type Asked = unsafe extern "system" fn(i32, i32, *const u16, *const u16, *mut VARIANT, *mut VARIANT, *mut VARIANT) -> i32;
+
+const OPEN: i32 = 0;
+const FORGET: i32 = 1;
+const TEXT: i32 = 2;
+const MEMBERS: i32 = 3;
+const GET: i32 = 4;
+const PUT: i32 = 5;
+
+thread_local! {
+    static ASKED: Cell<Option<Asked>> = const { Cell::new(None) };
+    /// The libraries that are open, those of the project that asked for them, and the number of all of it.
+    static ROOT: RefCell<Option<(Vec<String>, i32)>> = const { RefCell::new(None) };
+}
+
+/// Loads .NET and the library that talks with it.
+fn begin() -> Result<Asked, String> {
+    if let Some(a) = ASKED.get() {
+        return Ok(a);
+    }
+    let own = std::env::current_exe().map_err(|e| e.to_string())?;
+    let file = own.with_file_name("net.dll");
+    // Cargo leaves the tests some folders below.
+    #[cfg(test)]
+    let file = own.ancestors().map(|f| f.join("net.dll")).find(|f| f.is_file()).unwrap_or(file);
+    if !file.is_file() {
+        return Err(format!("{} is missing: it goes next to the runner, for dotNET", file.display()));
+    }
+    let why = |e: windows::core::Error| format!(".NET cannot be loaded: {}", e.message());
+    let mut asked: usize = 0;
+    unsafe {
+        // Not everybody needs it: it is loaded now, and not with the program.
+        let library = LoadLibraryW(w!("mscoree.dll")).map_err(why)?;
+        let create = GetProcAddress(library, s!("CLRCreateInstance")).ok_or(".NET is not installed")?;
+        let create: unsafe extern "system" fn(*const windows::core::GUID, *const windows::core::GUID, *mut *mut std::ffi::c_void) -> windows::core::HRESULT = std::mem::transmute(create);
+        let mut meta = std::ptr::null_mut();
+        create(&CLSID_CLRMetaHost, &ICLRMetaHost::IID, &mut meta).ok().map_err(why)?;
+        let info: ICLRRuntimeInfo = ICLRMetaHost::from_raw(meta).GetRuntime(w!("v4.0.30319")).map_err(why)?;
+        let host: ICLRRuntimeHost = info.GetInterface(&RUNTIME_HOST).map_err(why)?;
+        host.Start().map_err(why)?;
+        let place = HSTRING::from((&raw mut asked as usize).to_string());
+        host.ExecuteInDefaultAppDomain(&HSTRING::from(file.as_os_str()), w!("OpenGUITest.Bridge"), w!("Start"), &place).map_err(why)?;
+        if asked == 0 {
+            return Err(".NET did not answer".into());
+        }
+        let asked: Asked = std::mem::transmute(asked);
+        ASKED.set(Some(asked));
+        Ok(asked)
+    }
+}
+
+/// What it says, and what goes out by the parameters.
+fn ask(what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value, Vec<(usize, Value)>)> {
+    let asked = begin().map_err(Flow::Error)?;
+    let number = |v: &Value| if let Value::Obj(o) = v { o.as_any().downcast_ref::<Net>().map_or(0, |n| n.0) } else { 0 };
+    let marks: String = args.iter().map(|a| number(a).to_string()).collect::<Vec<_>>().join(",");
+    // Those of .NET go by their number.
+    let plain: Vec<Value> = args.iter().map(|a| if number(a) != 0 { Value::Empty } else { a.clone() }).collect();
+    let ended = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (name, marks) = (ended(name), ended(&marks));
+    let (mut given, mut result, mut back) = (crate::com::of_list(&plain), VARIANT::default(), VARIANT::default());
+    let how = unsafe { asked(what, of, name.as_ptr(), marks.as_ptr(), &mut given, &mut result, &mut back) };
+    let read = |v: &VARIANT| crate::com::from_variant(v, crate::com::OF_SCRIPT);
+    let value = |how: i32, v: Value| match how {
+        1 => Value::obj(Net(v.to_int().unwrap_or(0) as i32)),
+        2 => Value::obj(Net(0)),
+        _ => v,
+    };
+    let result = read(&result);
+    Err(Flow::Error(match how {
+        0..=2 => {
+            let back = if let Value::List(all) = read(&back) { all.iter().filter_map(|b| match b {
+                Value::List(b) if b.len() == 3 => Some((usize::try_from(b[0].to_int().ok()?).ok()?, value(b[1].to_int().ok()? as i32, b[2].clone()))),
+                _ => None,
+            }).collect() } else { vec![] };
+            return Ok((value(how, result), back));
+        }
+        10 => format!("Undeclared identifier: {}", result.text()),
+        11 => "Wrong number of parameters or invalid property assignment".into(),
+        12 => "Parameter type mismatch".into(),
+        13 => windows::core::Error::from(windows::Win32::Foundation::DISP_E_TYPEMISMATCH).message(),
+        15 => "The property or method does not exist or it is used incorrectly.\n(You are trying to read a write-only property or to write to a read-only property)".into(),
+        _ => result.text(),
+    }))
+}
+
+/// `dotNET.Something`, with the libraries that the project has chosen in `CLR Bridge`.
+pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+    let known = ROOT.with_borrow(|r| r.as_ref().filter(|r| r.0 == rt.project.libraries).map(|r| r.1));
+    let root = match known {
+        Some(r) => r,
+        None => {
+            let place = |l: &String| {
+                let near: PathBuf = rt.project.dir.join(l);
+                Value::str(if near.is_file() { near.to_string_lossy().into_owned() } else { l.clone() })
+            };
+            let (Value::List(all), _) = ask(OPEN, 0, "", &rt.project.libraries.iter().map(place).collect::<Vec<_>>())? else { return fail(".NET did not answer") };
+            if let Some(Value::List(wrong)) = all.get(1) {
+                for w in wrong.iter() {
+                    rt.log.add(crate::report::Level::Warning, format!("a library of CLR Bridge cannot be read: {}", w.text()), "");
+                }
+            }
+            let root = all.first().map_or(Ok(0), Value::to_int)? as i32;
+            ROOT.set(Some((rt.project.libraries.clone(), root)));
+            root
+        }
+    };
+    if !a.is_empty() {
+        return fail("Wrong number of parameters or invalid property assignment");
+    }
+    ask(GET, root, name, a).map(|r| r.0)
+}
+
+/// What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
+pub fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, String, Vec<String>)>>> {
+    let of = match of.as_any().downcast_ref::<Net>() {
+        Some(n) => n.0,
+        None if crate::host::is_global(&**of) && of.describe().eq_ignore_ascii_case("dotNET") => {
+            // It is opened by asking for something that there always is.
+            if let Err(e) = call(rt, "System", &[]) {
+                return Some(Err(e));
+            }
+            ROOT.with_borrow(|r| r.as_ref().map_or(0, |r| r.1))
+        }
+        None => return None,
+    };
+    Some(ask(MEMBERS, of, "", &[]).map(|(all, _)| {
+        let Value::List(all) = all else { return vec![] };
+        all.iter().map(|m| {
+            let m = m.text();
+            let mut parts = m[1..].split(',').filter(|p| !p.is_empty()).map(String::from);
+            (m.chars().next().unwrap_or('P'), parts.next().unwrap_or_default(), parts.collect())
+        }).collect()
+    }))
+}
+
+/// Something of .NET, by its number: a namespace, a type or an object. 0 is nothing.
+struct Net(i32);
+
+impl Drop for Net {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            let _ = ask(FORGET, self.0, "", &[]);
+        }
+    }
+}
+
+impl Object for Net {
+    /// A text is its text.
+    fn describe(&self) -> String {
+        if self.0 == 0 { String::new() } else { ask(TEXT, self.0, "", &[]).map(|r| r.0.text()).unwrap_or_default() }
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn is_absent(&self) -> bool {
+        self.0 == 0
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        if self.0 == 0 {
+            return fail(format!("Undeclared identifier: {name}"));
+        }
+        let (value, back) = ask(GET, self.0, name, a)?;
+        rt.given_back.replace(back);
+        Ok(value)
+    }
+    fn assign(&self, _rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
+        ask(PUT, self.0, name, &[a, &[value]].concat()).map(drop)
+    }
+}

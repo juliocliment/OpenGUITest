@@ -428,7 +428,9 @@ What is open and what has been changed: everything the window does, without the 
 - `fn add_program_to(&mut self, p: usize, program: &Path) -> Result<PathBuf, String>`: Adds a program to a project, that gets its list of programs when it has none. Returns the list.
 - `fn add_map(&mut self, p: usize, file: &Path) -> Result<(), String>`: The same, with one that is already in the disk.
 - `fn others_with(&self, p: usize, part: &Path) -> Vec<String>`: The other projects near the suite that have a file as their map of names or their programs, saved or not.
-- `fn remove_whole(&mut self, p: usize, part: &Path, file: bool) -> Result<(), String>`: Takes out of a project its map of names, or its programs. With `file`, its file goes to the Recycle Bin when the suite is saved.
+- `fn remove_whole(&mut self, p: usize, part: &Path, file: bool) -> Result<(), String>`: Takes a whole part out of a project: its map of names, its programs, its scripts, its `Stores` or one of the lists of these. With `file`, its file goes to the Recycle Bin when the suite is saved, and also what it names, as long as it is in its folder.
+- `fn files_inside(&self, part: &Path) -> Vec<PathBuf>`: The files that a part of a project names and that are in its folder, also those of the lists that it has inside. Not the programs of `TestedApps`.
+- `fn users_of_whole(&self, p: usize, part: &Path) -> Vec<String>`: Entries of the plan, tests and scripts that use something of a part of a project, that will fail without it.
 - `fn folders_of_maps(&self, p: usize) -> Vec<PathBuf>`: Where the map of names of a project can be: next to it, next to its suite, or with those of others.
 - `fn users_of_map(&self, p: usize) -> Vec<String>`: Tests, scripts and tables of a project that name something of its map.
 - `fn create_map(&mut self, p: usize, name: &str, folder: &Path) -> Result<PathBuf, String>`: Gives a map of names to a project that has none.
@@ -457,6 +459,8 @@ What is open and what has been changed: everything the window does, without the 
 - `fn remove_items(&mut self, p: usize, items: &Steps) -> Result<(), String>`: Takes entries out of the list. The tests stay in the project.
 - `fn repeat_items(&mut self, p: usize, items: &Steps) -> Result<Steps, String>`: Repeats entries right after them: they run the same tests.
 - `fn add_group(&mut self, p: usize, parent: &[usize], index: usize, name: &str) -> Result<(), String>`
+- `fn put_tagged(&mut self, p: usize, at: (&[usize], usize), old: Option<&[usize]>, text: &str) -> Result<(), String>`: An entry that runs all the tests with some tags, or other ones for one that there is already.
+- `fn with_tags(&self, project: &suite::Project, text: &str) -> Result<Vec<String>, String>`: The tests and the routines of a project that some tags choose, by their names: `Test`, or `Unit.Routine`. One that needs a value is said too, though it is left out when running.
 - `fn test_folders(&self, p: usize) -> Vec<PathBuf>`: Folders where the tests of a project are, the most used first.
 - `fn create_test(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>, at: Option<(&[usize], usize)>) -> Result<PathBuf, String>`: Creates a keyword test, empty or as a copy of another one, in a project. `at` is where it goes in the list of tests; without it, only other tests can use it. Returns its file.
 - `fn all_tests(&self) -> Vec<(String, PathBuf)>`: Every keyword test next to the suite: name and file.
@@ -468,6 +472,22 @@ What is open and what has been changed: everything the window does, without the 
 - `fn same_keys(&self, project: &Path, others: &[&Path]) -> Vec<(usize, Vec<String>)>`: Elements of a project whose key is also in some of the others: which one, and their names. TestComplete does not open a suite with them.
 - `fn remove_project(&mut self, index: usize) -> Result<(), String>`: Takes a project out of the suite. Its files stay.
 - `fn reload(&mut self, path: &Path) -> Result<(), String>`: Reads a file again from the disk, losing its changes.
+
+## session_db.rs
+
+The rows of databases that a project keeps, see `dbtable`.
+
+**`Session`**
+
+- `fn database(&self, table: &Path) -> Result<DbTable, String>`: One of them, as it is now, saved or not. `table` is its file in the list.
+- `fn set_database(&mut self, table: &Path, new: &DbTable) -> Result<(), String>`
+- `fn database_edits(&mut self, table: &Path, new: &DbTable) -> Result<(PathBuf, Vec<Edit>), String>`: The file with its data and what changes in it.
+- `fn add_database(&mut self, p: usize, new: &DbTable) -> Result<(PathBuf, String), String>`: A new one, still without its data: its list and its name.
+- `fn uses_of_databases(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`
+
+**In the file**
+
+- `fn read_again(settings: &crate::settings::Settings, t: &DbTable, wake: impl FnOnce() + Send + 'static) -> Result<Receiver<Result<DbTable, String>>, String>`: Asks the runner for the data that a database has now. It may take long to be reached, and the answer comes apart.
 
 ## session_disk.rs
 
@@ -519,6 +539,10 @@ Files of the projects: other names for them, and new scripts and tables.
 - `fn projects_near(&self) -> Vec<PathBuf>`: Projects next to the suite that are not in it.
 - `fn list_now(&self, list: &Path) -> Vec<Listed>`: What a list has now, saved or not.
 - `fn tables_of(&self, project: &Path) -> Option<(PathBuf, Vec<Listed>)>`: The list of tables of a project, and what is in it, as its files are now.
+- `fn free_list(&self, list: &Path) -> PathBuf`: Where a new list goes: one that was taken out of the project stays on the disk, and the new one goes to another folder. TestComplete does not open a list whose file has another name.
+- `fn place_of_list(&self, project: &Project, kind: ListKind) -> Option<PathBuf>`: The same, of that of the keyword tests or the scripts.
+- `fn new_list(&mut self, p: usize, kind: ListKind) -> Result<PathBuf, String>`: Gives a project the list of keyword tests, or of scripts, that it does not have.
+- `fn stores_of(&self, p: usize) -> Option<PathBuf>`: The `Stores` of a project.
 - `fn place_of_stores(&self, project: &Path) -> PathBuf`: Folder of the `Stores` of a project or, when it has none, where TestComplete would make it.
 - `fn stored_of(&self, project: &Path, what: crate::regions::Stored) -> Option<PathBuf>`: The list of pictures, or of files, of a project, as its files are now.
 - `fn pictures_near(&self, p: usize) -> Vec<(String, PathBuf)>`: Pictures that are next to those of a project, and are not in its list.
@@ -914,6 +938,7 @@ Programs that the tests of a project open: `TestedApps`.
 - `fn file_names(&self) -> Vec<String>`: The same, of its files.
 - `fn pdf_names(&self) -> Vec<String>`: Those of its files that keep the text of a PDF.
 - `fn xml_names(&self) -> Vec<String>`
+- `fn extra_names(&self, kind: suite::ExtraKind) -> Vec<String>`
 - `fn watch_settings(&mut self)`: Reads the settings again when their file changes.
 
 **In the file**
@@ -1011,6 +1036,25 @@ Where the rows of a variable come from: the window that asks for one of the four
 
 - `fn known_columns(&self, list: &[openguitest_studio::keyword::Declared], of: Source) -> Vec<String>`: The columns that some data have, when they can be known without asking a database: `People.Name`, `People.Age`…
 - `fn data_window(&mut self, ctx: &egui::Context)`
+
+## ui_databases.rs
+
+The rows of databases to compare with: where they come from, which columns are looked at and what they have.
+
+- `struct Databases`
+
+**`Studio`**
+
+- `fn databases_view(&mut self, ui: &mut Ui, p: usize, e: usize)`
+- `fn read_database(&mut self, ctx: &egui::Context, file: PathBuf, t: &DbTable) -> Result<(), String>`: Begins to read the data of one, that may take long.
+- `fn follow_databases(&mut self, ctx: &egui::Context)`: Every frame: the data that have come.
+- `fn create_database(&mut self, p: usize, t: &DbTable) -> Result<(), String>`: A new one is made at once, and its data are read behind.
+- `fn last_connection(&self) -> String`: That of another one, that is usually the same.
+- `fn database_names(&self) -> Vec<String>`
+
+**In the file**
+
+- `fn source_boxes(ui: &mut Ui, connection: &mut String, query: &mut bool, source: &mut String)`: The connection, and the table or the query.
 
 ## ui_debug.rs
 

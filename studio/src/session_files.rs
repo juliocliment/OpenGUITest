@@ -142,7 +142,38 @@ impl Session {
         if let Some(list) = project.list(ListKind::Tables) {
             return list.clone();
         }
-        self.place_of_stores(&project.path).join("Tables").join("Tables.tcTbls")
+        self.free_list(&self.place_of_stores(&project.path).join("Tables").join("Tables.tcTbls"))
+    }
+
+    /// Where a new list goes: one that was taken out of the project stays on the disk, and the new one goes to another folder. TestComplete does not open a list whose
+    /// file has another name.
+    pub(super) fn free_list(&self, list: &Path) -> PathBuf {
+        let (name, file) = (stem(list), list.file_name().unwrap_or_default());
+        let own = list.parent().unwrap_or(Path::new(""));
+        // Most of them have a folder with their name; the others are loose in that of `Stores`.
+        let beside = if own.file_name().is_some_and(|f| f.eq_ignore_ascii_case(&name)) { own.parent().unwrap_or(own) } else { own };
+        std::iter::once(list.to_path_buf()).chain((2..1000).map(|n| beside.join(format!("{name}_{n}")).join(file))).find(|f| self.free_file(f).is_ok()).unwrap_or_else(|| list.into())
+    }
+
+    /// The same, of that of the keyword tests or the scripts.
+    pub(super) fn place_of_list(&self, project: &Project, kind: ListKind) -> Option<PathBuf> {
+        let (folder, name) = match kind { ListKind::Keywords => ("KeywordTests", "KeywordTests.tcKDT"), ListKind::Scripts => ("Script", "Script.tcScript"), ListKind::Tables => return None };
+        Some(self.free_list(&project.path.with_file_name(folder).join(name)))
+    }
+
+    /// Gives a project the list of keyword tests, or of scripts, that it does not have.
+    pub(super) fn new_list(&mut self, p: usize, kind: ListKind) -> Result<PathBuf, String> {
+        let project = self.project(p)?;
+        let (own, list, tests) = (project.path.clone(), self.place_of_list(project, kind).ok_or(t!("it is no longer there"))?, kind == ListKind::Keywords);
+        self.open_list(&own)?;
+        let edits = lists::add_tests_or_scripts(self.doc(&own)?, tests, &new_id(), &list)?;
+        self.apply_new(&[(list.clone(), lists::new_tests_or_scripts(tests))], vec![(own, edits)])?;
+        Ok(list)
+    }
+
+    /// The `Stores` of a project.
+    pub fn stores_of(&self, p: usize) -> Option<PathBuf> {
+        self.list_now(&self.project(p).ok()?.path).into_iter().map(|l| l.path).find(|f| suite::has_extension(f, "tcStores"))
     }
 
     /// Folder of the `Stores` of a project or, when it has none, where TestComplete would make it.
@@ -201,7 +232,7 @@ impl Session {
                 (stores.clone(), add(self.doc(&stores)?, &new_id(), list)?)
             }
             None => {
-                let stores = own.with_file_name("Stores").join("Stores.tcStores");
+                let stores = self.free_list(&own.with_file_name("Stores").join("Stores.tcStores"));
                 new.push(made(&stores, lists::new_stores(), &|d| add(d, &new_id(), list))?);
                 self.open_list(own)?;
                 (own.to_path_buf(), lists::add_stores(self.doc(own)?, &new_id(), &stores)?)
@@ -374,7 +405,7 @@ impl Session {
         let Ok(project) = self.project(p) else { return vec![] };
         let mut count: Vec<(PathBuf, usize)> = Vec::new();
         // A project without tables may have them.
-        let list = if kind == ListKind::Tables { Some(self.place_of_tables(project)) } else { project.list(kind).cloned() };
+        let list = if kind == ListKind::Tables { Some(self.place_of_tables(project)) } else { project.list(kind).cloned().or_else(|| self.place_of_list(project, kind)) };
         let own = list.iter().filter_map(|l| l.parent()).map(|f| (f.to_path_buf(), 0));
         for (f, n) in project.files(kind).iter().filter_map(|k| k.path.parent()).map(|f| (f.to_path_buf(), 1)).chain(own) {
             match count.iter_mut().find(|(g, _)| file_id(g) == file_id(&f)) {
@@ -388,13 +419,17 @@ impl Session {
 
     /// Creates a script or a table in a project, from its text. Returns its file.
     fn create_file(&mut self, p: usize, kind: ListKind, name: &str, folder: &Path, extension: &str, text: String) -> Result<PathBuf, String> {
+        self.as_one(|s| s.create_file_in(p, kind, name, folder, extension, text))
+    }
+
+    fn create_file_in(&mut self, p: usize, kind: ListKind, name: &str, folder: &Path, extension: &str, text: String) -> Result<PathBuf, String> {
         let project = self.project(p)?;
         if project.files(kind).iter().any(|l| l.name.eq_ignore_ascii_case(name)) {
             return Err(tf!("the project already has {} called {name}", if kind == ListKind::Tables { t!("a table") } else { t!("a script") }; name = name));
         }
         let path = folder.join(format!("{name}.{extension}"));
         self.free_file(&path)?;
-        let own = kind == ListKind::Tables && self.place_of_tables(project).parent().is_some_and(|f| file_id(f) == file_id(folder));
+        let own = kind == ListKind::Scripts && project.list(kind).is_none() || kind == ListKind::Tables && self.place_of_tables(project).parent().is_some_and(|f| file_id(f) == file_id(folder));
         if !folder.is_dir() && !own {
             return Err(tf!("the folder {} does not exist", folder.display()));
         }
@@ -402,7 +437,10 @@ impl Session {
         let (mut new, changes) = if kind == ListKind::Tables {
             self.list_tables(p, &[entry])?
         } else {
-            let list = project.list(kind).ok_or(tf!("the project {} has no list of scripts", project.name))?.clone();
+            let list = match project.list(kind) {
+                Some(l) => l.clone(),
+                None => self.new_list(p, kind)?,
+            };
             self.open_list(&list)?;
             (vec![], vec![(list.clone(), lists::add_files(self.doc(&list)?, &[entry])?)])
         };
@@ -413,6 +451,10 @@ impl Session {
 
     /// Puts in a project a script or a table that is already in the disk.
     pub fn add_part(&mut self, p: usize, kind: ListKind, file: &Path) -> Result<(), String> {
+        self.as_one(|s| s.add_part_in(p, kind, file))
+    }
+
+    fn add_part_in(&mut self, p: usize, kind: ListKind, file: &Path) -> Result<(), String> {
         let project = self.project(p)?;
         let name = stem(file);
         if let Some(other) = project.files(kind).iter().find(|l| file_id(&l.path) == file_id(file) || l.name.eq_ignore_ascii_case(&name)) {
@@ -431,7 +473,10 @@ impl Session {
             self.list_tables(p, &[entry])?
         } else {
             let project = self.project(p)?;
-            let list = project.list(kind).ok_or(tf!("the project {} has no list of scripts", project.name))?.clone();
+            let list = match project.list(kind) {
+                Some(l) => l.clone(),
+                None => self.new_list(p, kind)?,
+            };
             self.open_list(&list)?;
             (vec![], vec![(list.clone(), lists::add_files(self.doc(&list)?, &[entry])?)])
         };
@@ -452,25 +497,13 @@ impl Session {
         if self.has_language(p) {
             return Err(tf!("the scripts of the project are of {}, and this one is of {}", Language::called(now), Language::called(language)));
         }
-        let file = self.project(p)?.path.clone();
-        self.open_list(&file)?;
-        let edits = suite::with_language(self.doc(&file)?, language)?;
-        self.apply(vec![(file, edits)])?;
-        let made = self.create_script(p, name, folder, None);
-        match (&made, self.done.pop()) {
-            // Both things are undone together.
-            (Ok(_), Some(last)) => match self.done.last_mut() {
-                Some(before) => before.extend(last),
-                None => self.done.push(last),
-            },
-            (Err(_), Some(own)) => {
-                self.done.push(own);
-                self.undo();
-                self.undone.pop();
-            }
-            _ => {}
-        }
-        made
+        self.as_one(|s| {
+            let file = s.project(p)?.path.clone();
+            s.open_list(&file)?;
+            let edits = suite::with_language(s.doc(&file)?, language)?;
+            s.apply(vec![(file, edits)])?;
+            s.create_script(p, name, folder, None)
+        })
     }
 
     /// Creates a script with a routine to begin with, or as a copy of another one.

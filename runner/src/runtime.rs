@@ -36,6 +36,8 @@ pub struct Runtime {
     pub agent: RefCell<Option<Agent>>,
     /// The controls of a program that is not of Delphi, once they have been looked for.
     pub seen: RefCell<Option<crate::uia::Seen>>,
+    /// What the last call to .NET gives by its parameters, with their places.
+    pub given_back: RefCell<Vec<(usize, Value)>>,
     /// `Project.Variables`, shared by all the tests of the project.
     pub variables: RefCell<HashMap<String, Value>>,
     /// `ProjectSuite.Variables`, shared by all the projects of the suite.
@@ -186,7 +188,7 @@ impl Runtime {
         let variables = project.variables.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
-            project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), keyword_frames: Default::default(),
+            project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), given_back: Default::default(), keyword_frames: Default::default(),
             options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), globals: Default::default(), depth: Cell::new(0),
         }
     }
@@ -604,9 +606,18 @@ impl Runtime {
             }
         }
         let o = self.expr(object, f)?;
-        let args = self.args(args, f)?;
+        let given = args;
+        let args = self.args(given, f)?;
         match o {
-            Value::Obj(o) => asked(self, &o, name, &args),
+            Value::Obj(o) => {
+                let done = asked(self, &o, name, &args);
+                for (i, v) in self.given_back.take() {
+                    if let Some(e @ (Expr::Name(_) | Expr::Member(..))) = given.get(i) {
+                        self.assign(e, v, f)?;
+                    }
+                }
+                done
+            }
             Value::Empty | Value::Null => fail(format!("'{name}' is used on an empty object")),
             v => host::value_member(&v, name).ok_or_else(|| Flow::Error(format!("{v:?} has no '{name}'"))),
         }

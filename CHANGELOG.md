@@ -15,8 +15,9 @@ What is new for who uses OpenGUITest.
 - **A log can be exported from Studio**, with its menu in the tree, in **Export**: a web page in a single file, PDF, `.mht`, `.htmlx`, `.tclogx`, JUnit or text. Also those of TestComplete, and without Studio, with `runner export`.
 - Adding a program to `TestedApps` from the inspector goes there, and the new one stands out for a moment.
 - **The path of a program that is added is written with a variable of Windows**, such as `%LocalAppData%`, when there is one that fits. Below a fixed path that could have it, a link changes it.
-- **The name mapping and `TestedApps` can be taken out of a project**, with their menu in the tree or `Del`. Studio says before who uses them. Their file stays on the disk, or goes to the Recycle Bin if no other project has it.
+- **Any part of a project can be taken out of it**, with its menu in the tree or `Del`: the name mapping, `TestedApps`, `KeywordTests`, `Script`, `Events`, `Stores` or one of its lists. Studio says before what uses it. Its files stay on the disk, or go to the Recycle Bin if no other project has them.
 - The folder of a new name mapping is chosen.
+- Adding a program to a project whose `TestedApps` had been taken out made a list with a name that TestComplete does not open.
 - **The steps PDF Checkpoint and PDF to Text**, without the add-on that TestComplete needs or any server. Studio takes the text of a PDF, keeps it in `Files`, and there it is chosen what is not compared. `PDF.ConvertToText` gives each text in its own line, as TestComplete.
 - **The step Compare Pictures**, and `Regions.Compare` and `Utils.Picture` in the scripts. The difference is seen in the log.
 - **The files, pictures and XML documents of a project are seen one by one in the tree**, inside of `Stores`.
@@ -29,9 +30,13 @@ What is new for who uses OpenGUITest.
 - The window of a variable with data shows the first rows of its file.
 - Giving another name to a label changes it also in the steps that jump to it.
 - Studio warns of what works here and not in TestComplete: giving values in a code snippet of Python or VBScript, and `ClickButton` with a state in a check box of WinForms.
-- **The step Run Test with tags**, one of them or an expression, `@fast and not @web`.
+- **The step Run Test with tags**, one of them or an expression, `@fast and not @web`. **An entry of the plan can choose its tests in the same way.**
+- **The step Database Table Checkpoint**, and `DBTables` in the scripts: a table or a query of a database is compared with the rows that the project keeps. Studio reads them, says which columns tell one row from another, and accepts those of a run.
 - **More objects for the scripts, as in TestComplete**: `Storages`, with files of INI, XML and binary, and the registry; `TestedApps`, that can be changed; the tables, sets of data and stored procedures of `ADO`; all of `Sys.OSInfo`; what `WMI` writes in the log and `CreateProcess`; `Log.CustomMessage`, and `aqObject.SaveObjectSnapshotToFile`.
 - **`Win32API` and `DLL`**: the scripts can call the functions of Windows and those of any library, of 32 or of 64 bits, with their structures. A library that fails does not end the run: it is in a program of its own.
+- **`dotNET`**: the scripts can use the types of .NET Framework and those of the libraries that the project adds in `CLR Bridge`.
+- `RegExpr` understands expressions that point back to what they have found, as `(\w)\1`. `slPacker` makes `.zip` files, `SaveDumpToFile` saves the memory of a process, and pictures and `Log` have `CreatePictureConfiguration`.
+- Whole numbers of 64 bits that an object of Windows gives are no longer lost, and big ones of 32 are no longer negative.
 - `Regions` can be changed from a script, and says where a picture is inside of another one. `Sys` and any object have `FindAll`, `FindEx` and `WaitChild`, and `Sys.Desktop` knows the windows that there are. Its mouse and its keys are the real ones, also in a run that does not use them.
 - `ChildCount` and `Child(i)` work with all the programs, and not only with those of Java.
 - **A picture, a file, a workbook, an XML document or a PDF that is not like the stored one can be accepted** from the log or from its step, as the values and the tables.

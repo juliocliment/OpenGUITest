@@ -239,7 +239,7 @@ fn score(s: &Step, error: &str) -> usize {
             return 1000;
         }
     }
-    let stored = match &s.kind { Kind::CheckTable(n) => Some(("table", n)), Kind::CheckPicture(n) => Some(("picture", n)), Kind::CheckFile(n) => Some(("file", n)), Kind::CheckXml(n) => Some(("XML", n)), Kind::CheckExcel(n) => Some(("Excel", n)), Kind::CheckPdf(n) => Some(("PDF", n)), _ => None };
+    let stored = match &s.kind { Kind::CheckTable(n) => Some(("table", n)), Kind::CheckPicture(n) => Some(("picture", n)), Kind::CheckFile(n) => Some(("file", n)), Kind::CheckXml(n) => Some(("XML", n)), Kind::CheckDb(n) => Some(("database", n)), Kind::CheckExcel(n) => Some(("Excel", n)), Kind::CheckPdf(n) => Some(("PDF", n)), _ => None };
     if let Some((what, name)) = stored {
         let names = [format!("{what} {name} "), format!("{what} {name}:")];
         return if names.iter().any(|n| first.starts_with(n.as_str())) { 1000 } else { 0 };

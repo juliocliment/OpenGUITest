@@ -131,6 +131,47 @@ pub fn new_group(name: &str, id: &str) -> String {
     entry(name, id, true, "", "\t<testParameters />\n\t<children />\n")
 }
 
+/// What an entry that chooses by tags has: its `testMoniker` and its parameters. As TestComplete, a tag alone is not an expression.
+fn tagged(text: &str) -> P<(String, String)> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(t!("the tags are missing").into());
+    }
+    crate::tags::Wanted::read(text)?;
+    let alone = text.starts_with('@') && !text.contains(|c: char| c.is_whitespace() || "()".contains(c));
+    Ok(if alone { (format!("*|{text}"), "<testParameters />".into()) } else {
+        ("*|*".into(), format!("<testParameters>\n\t<param0 name=\"{}\" type=\"1\" localVarName=\"\" value=\"{}\" />\n</testParameters>", crate::tags::EXPRESSION, escape(text)))
+    })
+}
+
+/// An entry that runs all the tests with some tags. Its name says them.
+pub fn new_tagged(id: &str, text: &str) -> P<String> {
+    let (moniker, parameters) = tagged(text)?;
+    Ok(entry(text.trim(), id, false, &escape(&moniker), &format!("{}\t<environments activeCloud=\"SWT\" />\n\t<children />\n", indented(&parameters, 1, "\n"))))
+}
+
+/// Other tags for one of them. If it was called as they were, it is called as the new ones.
+pub fn with_tags(doc: &Doc, path: &[usize], text: &str) -> P<Vec<Edit>> {
+    let (moniker, parameters) = tagged(text)?;
+    read(doc, |root, lines| {
+        let gone = || String::from(t!("that item is no longer there"));
+        let (last, parent) = path.split_last().ok_or_else(gone)?;
+        let n = elements(entries(root, parent)?).nth(*last).ok_or_else(gone)?;
+        let value = |a: &str, new: &str| n.attribute_node(a).map(|a| Edit { range: a.range_value().start + lines.offset..a.range_value().end + lines.offset, text: escape(new) });
+        let given = child(n, "testParameters");
+        let before = crate::tags::of_entry(n.attribute("testMoniker").unwrap_or("")).filter(|t| !t.is_empty()).or_else(|| given.and_then(|g| elements(g).next()).and_then(|p| p.attribute("value")));
+        let mut out: Vec<Edit> = value("testMoniker", &moniker).into_iter().collect();
+        if before.is_some() && n.attribute("name") == before {
+            out.extend(value("name", text.trim()));
+        }
+        if let Some(g) = given {
+            out.push(Edit { range: lines.of(g), text: indented(&parameters, lines.depth(g), doc.new_line()) });
+        }
+        out.sort_by_key(|e| e.range.start);
+        Ok(out)
+    })
+}
+
 /// An entry that runs a keyword test, with its parameters at their defaults.
 pub fn new_item(name: &str, id: &str, test_key: &str, declared: &[Declared]) -> String {
     let parameters: String = declared.iter().enumerate().map(|(i, d)| {
@@ -177,6 +218,9 @@ const STORES: &str = "{5238AF17-5FE2-48FF-8BCC-9803A975A4F4}";
 const TABLES: &str = "{70FC6ED0-A122-4A26-9B64-EDDBB2F11A49}";
 const FILES: &str = "{AA2F3067-5C9B-4CCF-89D4-1F93CE1C510F}";
 const XMLS: &str = "{CCCFA5F5-AB3B-408F-95C9-61DE90C5FAD5}";
+const TESTS: &str = "{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}";
+const SCRIPT: &str = "{9252F941-DB23-4FCA-AA50-858B33BB4A19}";
+const DATABASES: &str = "{C3BE8E0F-FB1F-487B-9AE3-BCFEB91CBEFF}";
 const REGIONS: &str = "{DA6D7EF7-5B05-4735-AAF0-A85E47D47989}";
 
 /// A part of a project, or of its `Stores`: with its type, as all the real ones.
@@ -212,6 +256,16 @@ pub fn add_map(project: &Doc, key: &str, name: &str, file: &Path) -> P<Vec<Edit>
     add_part(project, name, ("Name Mapping", "{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}", "NameMapping"), key, file)
 }
 
+/// Puts the list of keyword tests, or that of scripts, in a project that does not have it.
+pub fn add_tests_or_scripts(project: &Doc, tests: bool, key: &str, file: &Path) -> P<Vec<Edit>> {
+    if tests { add_part(project, "KeywordTests", ("Keyword Testing", TESTS, "Keyword Testing"), key, file) } else { add_part(project, "Script", ("Script", SCRIPT, "Script"), key, file) }
+}
+
+/// A new one, with nothing yet.
+pub fn new_tests_or_scripts(tests: bool) -> String {
+    if tests { empty_list(TESTS) } else { empty_list(SCRIPT).replace("version=\"15.0\"", "version=\"11.40\"") }
+}
+
 /// Puts the list of tables in a `Stores` that does not have it.
 pub fn add_tables(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
     add_part(stores, "Tables", ("Tables", TABLES, "Stores"), key, file)
@@ -235,6 +289,15 @@ pub fn new_files_list() -> String {
 /// Puts the list of XML documents in a `Stores` that does not have it.
 pub fn add_xmls_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
     add_part(stores, "XML", ("XML", XMLS, "Stores"), key, file)
+}
+
+/// The same, of the rows of databases.
+pub fn add_databases_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
+    add_part(stores, "DBTables", ("DB tables", DATABASES, "Stores"), key, file)
+}
+
+pub fn new_databases_list() -> String {
+    empty_list(DATABASES)
 }
 
 /// A new list of XML documents, with nothing yet.
@@ -384,5 +447,26 @@ mod tests {
         let mut n = 0;
         let out = with_new_ids("<testItem name=\"a\" key=\"{1}\">\n\t<param0 name=\"key\" key=\"{9}\" />\n\t<testItem name=\"b\" key=\"{2}\" />\n</testItem>", || { n += 1; format!("n{n}") });
         assert_eq!(out, "<testItem name=\"a\" key=\"n1\">\n\t<param0 name=\"key\" key=\"{9}\" />\n\t<testItem name=\"b\" key=\"n2\" />\n</testItem>");
+    }
+
+    /// As TestComplete 15.86 writes an entry that chooses by tags, with one of them and with an expression; and the other tags that it may have later.
+    #[test]
+    fn an_entry_chooses_by_tags() {
+        let mut d = Doc::create(Path::new("P.mds"));
+        d.apply(vec![Edit { range: 0..0, text: "<Root>\r\n\t<testItems>\r\n\t\t<children />\r\n\t</testItems>\r\n</Root>\r\n".into() }]).unwrap();
+        for (i, text) in ["@fast", "@fast and not @\"b\""].iter().enumerate().take(1).chain([(1, &"@fast and not @web")]) {
+            let edits = insert_items(&d, &[], i, &new_tagged(&format!("{{{i}}}"), text).unwrap()).unwrap();
+            d.apply(edits).unwrap();
+        }
+        let said = |d: &Doc| crate::suite::items(d).iter().map(|i| (i.name.clone(), i.moniker.clone(), i.tags().unwrap().to_string(), i.parameters.len())).collect::<Vec<_>>();
+        let of = |n: &str, m: &str, p| (n.to_string(), m.to_string(), n.to_string(), p);
+        assert_eq!(said(&d), [of("@fast", "*|@fast", 0), of("@fast and not @web", "*|*", 1)]);
+        assert!(d.text().contains("\t\t\t\t\t<param0 name=\"Expression\" type=\"1\" localVarName=\"\" value=\"@fast and not @web\" />\r\n"), "{}", d.text());
+        for (i, text) in [(0, "@a or @b"), (1, "@c")] {
+            let edits = with_tags(&d, &[i], text).unwrap();
+            d.apply(edits).unwrap();
+        }
+        assert_eq!(said(&d), [of("@a or @b", "*|*", 1), of("@c", "*|@c", 0)]);
+        assert!(new_tagged("{1}", " ").is_err() && new_tagged("{1}", "@a and").is_err() && with_tags(&d, &[5], "@a").is_err());
     }
 }

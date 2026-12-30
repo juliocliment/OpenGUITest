@@ -462,26 +462,7 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         }
         Kind::Tagged(tag, args) => {
             let text = if tag.is_empty() { named(rt, args, "Expression")?.text() } else { tag.clone() };
-            let wanted = openguitest_formats::tags::Wanted::read(&text).map_err(|e| Flow::Error(format!("The \"{text}\" expression is invalid: {e}")))?;
-            // As TestComplete: a routine that needs a value is left out, and without an expression everything runs. One that is already running is not begun again.
-            let running: Vec<String> = rt.keyword_frames.borrow().iter().map(|f| format!("KeywordTests|{}", f.test)).collect();
-            let fits = |l: &&crate::project::Loose| l.needs.is_none() && wanted.fits(&l.tags) && !running.iter().any(|r| r.eq_ignore_ascii_case(&l.path));
-            let all: Vec<&str> = rt.project.loose.iter().filter(fits).map(|l| l.path.as_str()).collect();
-            if all.is_empty() {
-                return fail(format!("There are no tests that match the \"{text}\" tag expression."));
-            }
-            // Each one with its parameters at their defaults. They give nothing back.
-            for path in all {
-                rt.over()?;
-                let parts: Vec<&str> = path.split('|').collect();
-                rt.log.push_folder(parts[parts.len() - 1]);
-                let done = match parts[..] {
-                    [_, unit, routine] => rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist"))).and_then(|r| rt.call(&r, vec![])),
-                    _ => run(rt, parts[parts.len() - 1], vec![]),
-                };
-                rt.log.pop_folder();
-                done?;
-            }
+            tagged(rt, &text)?;
             frame(rt, |f| f.last = Value::Empty);
         }
         Kind::While(c) => {
@@ -568,6 +549,17 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             let ok = check_xml(rt, name, &given)?;
             frame(rt, |f| f.last = Value::Bool(ok));
         }
+        Kind::CheckDb(name) => {
+            let ok = match crate::databases::check(rt, name) {
+                Err(Flow::Error(m)) => {
+                    rt.log.as_testcomplete(|| Some(format!("The database table checkpoint \"{name}\" failed. See Details for additional information.")));
+                    rt.note(Level::Error, format!("database {name}: {m}"), "");
+                    false
+                }
+                r => r?,
+            };
+            frame(rt, |f| f.last = Value::Bool(ok));
+        }
         Kind::Message(kind, args) => {
             let name = ["message", "error", "warning", "event"].get(*kind as usize).copied().unwrap_or("message");
             crate::host::log(rt, name, &values(rt, args)?).transpose()?;
@@ -638,6 +630,31 @@ fn compare(rt: &Runtime, args: &[Named], what: &str, actual: &Value, good: Level
 fn table(rt: &Runtime, name: &str) -> Res<Table> {
     let path = rt.project.tables.get(&name.to_lowercase()).ok_or_else(|| Flow::Error(format!("the table '{name}' does not exist")))?;
     load_table(path).map_err(Flow::Error)
+}
+
+/// Runs all the tests and routines of the project that fit some tags, each one in its own folder of the log.
+pub fn tagged(rt: &Runtime, text: &str) -> Res<()> {
+    let wanted = openguitest_formats::tags::Wanted::read(&text).map_err(|e| Flow::Error(format!("The \"{text}\" expression is invalid: {e}")))?;
+    // As TestComplete: a routine that needs a value is left out, and without an expression everything runs. One that is already running is not begun again.
+    let running: Vec<String> = rt.keyword_frames.borrow().iter().map(|f| format!("KeywordTests|{}", f.test)).collect();
+    let fits = |l: &&crate::project::Loose| l.needs.is_none() && wanted.fits(&l.tags) && !running.iter().any(|r| r.eq_ignore_ascii_case(&l.path));
+    let all: Vec<&str> = rt.project.loose.iter().filter(fits).map(|l| l.path.as_str()).collect();
+    if all.is_empty() {
+        return fail(format!("There are no tests that match the \"{text}\" tag expression."));
+    }
+    // Each one with its parameters at their defaults. They give nothing back.
+    for path in all {
+        rt.over()?;
+        let parts: Vec<&str> = path.split('|').collect();
+        rt.log.push_folder(parts[parts.len() - 1]);
+        let done = match parts[..] {
+            [_, unit, routine] => rt.find_routine(Some(unit), routine).ok_or_else(|| Flow::Error(format!("{unit}.{routine} does not exist"))).and_then(|r| rt.call(&r, vec![])),
+            _ => run(rt, parts[parts.len() - 1], vec![]),
+        };
+        rt.log.pop_folder();
+        done?;
+    }
+    Ok(())
 }
 
 /// Compares a stored table with the control it was taken from.

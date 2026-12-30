@@ -72,6 +72,38 @@ programs, without its tests nor its tables. The first one of all is empty, with 
 - `fn blank_suite(id: &mut dyn FnMut() -> String) -> String`: Text of a suite without projects.
 - `fn suite(from: &Path, text: String, id: &mut dyn FnMut() -> String) -> P<String>`: Text of a new suite without projects, with the form of another one.
 
+## dbtable.rs
+
+The rows of a database that `Database Table Checkpoint` compares with (`.tcDB`, `DBTables.X`). Each one is a `.tcBTable`, that says nothing, and its data are next to it, in another file with
+the same name and `.dbt` after it: where they come from, which columns and rows there were and which columns tell one row from another.
+
+- `struct DbTable`
+- `struct Column`
+- `struct Cell`: What there was in a place, as it is written.
+- `enum Sort`
+
+**`Sort`**
+
+- `fn name(self) -> &'static str`: As TestComplete calls it in its messages.
+
+**In the file**
+
+- `fn data(table: &Path) -> PathBuf`: The file with the data of one.
+- `fn new_table() -> &'static str`: What goes in the `.tcBTable`.
+
+**`DbTable`**
+
+- `fn open(table: &Path) -> Result<DbTable, String>`: That of a file of the project.
+- `fn read(text: &str) -> Result<DbTable, String>`
+- `fn written(&self) -> String`: As TestComplete writes it.
+- `fn renewed(&self, columns: &[String], rows: &[Vec<Cell>]) -> DbTable`: The same one with other data: the columns that are looked at, the keys and how many rows, as they were, when there are still some of them.
+- `fn differences(&self, columns: &[String], rows: &[Vec<Cell>]) -> Vec<String>`: In what other data are not the same, as TestComplete says it. With key columns each row is looked for by them; a row that is only in the database is not said then.
+
+**`Cell`**
+
+- `fn same(&self, other: &Cell) -> bool`: Numbers are compared as such: a database may give the same one in another type.
+- `fn shown(&self) -> String`: As it is said: decimals with a comma, and a date as it is written here.
+
 ## describe.rs
 
 Steps told in Spanish, but for the instructions: `If`, `While`, `SetText`... are said as in TestComplete. Only by what each operation means: nothing here knows a particular test.
@@ -369,6 +401,8 @@ Changes in the lists: tests of a project (`.mds`), its keyword tests (`.tcKDT`) 
 - `fn move_items(doc: &Doc, items: &Steps, parent: &[usize], index: usize) -> P<(Vec<Edit>, Steps)>`: Takes entries to another place of the list. Returns also where they end up.
 - `fn with_new_ids(items: &str, mut id: impl FnMut() -> String) -> String`: The same entries with other identifiers: two entries cannot share theirs.
 - `fn new_group(name: &str, id: &str) -> String`
+- `fn new_tagged(id: &str, text: &str) -> P<String>`: An entry that runs all the tests with some tags. Its name says them.
+- `fn with_tags(doc: &Doc, path: &[usize], text: &str) -> P<Vec<Edit>>`: Other tags for one of them. If it was called as they were, it is called as the new ones.
 - `fn new_item(name: &str, id: &str, test_key: &str, declared: &[Declared]) -> String`: An entry that runs a keyword test, with its parameters at their defaults.
 - `fn relative(from: &Path, to: &Path) -> String`: Way from a file to another one, with the bars of Windows.
 - `fn add_file(list: &Doc, name: &str, key: &str, file: &Path) -> P<Vec<Edit>>`: Adds a file to those that a list knows: a keyword test, a script, a table or a project.
@@ -377,11 +411,15 @@ Changes in the lists: tests of a project (`.mds`), its keyword tests (`.tcKDT`) 
 - `fn add_apps(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `TestedApps` in a project that does not have it.
 - `fn add_events(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `Events` in a project that does not have it.
 - `fn add_map(project: &Doc, key: &str, name: &str, file: &Path) -> P<Vec<Edit>>`: Puts a map of names in a project that does not have it.
+- `fn add_tests_or_scripts(project: &Doc, tests: bool, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of keyword tests, or that of scripts, in a project that does not have it.
+- `fn new_tests_or_scripts(tests: bool) -> String`: A new one, with nothing yet.
 - `fn add_tables(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of tables in a `Stores` that does not have it.
 - `fn add_regions(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of pictures in a `Stores` that does not have it.
 - `fn add_files_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of files in a `Stores` that does not have it.
 - `fn new_files_list() -> String`: A new list of files, with nothing yet.
 - `fn add_xmls_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of XML documents in a `Stores` that does not have it.
+- `fn add_databases_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: The same, of the rows of databases.
+- `fn new_databases_list() -> String`
 - `fn new_xmls_list() -> String`: A new list of XML documents, with nothing yet.
 - `fn new_regions() -> String`: A new list of pictures, with nothing yet.
 - `fn new_stores() -> String`: A new `Stores`, with nothing yet.
@@ -431,7 +469,7 @@ editor what can be typed.
 
 - `const HELPERS: &[(&str, &str)]`: The helpers whose members are all known here.
 - `const OBJECTS: &[(&str, &str)]`: The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
-- `const ABSENT: [&str; 12]`: The objects of TestComplete that are not here at all.
+- `const ABSENT: [&str; 10]`: The objects of TestComplete that are not here at all.
 - `const VARIABLES: &str`: Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
 - `const CONTROLS: &[(&str, &str)]`: What TestComplete adds to each class of controls. Values are read with "get".
 - `const CLASSES: &[(&[&str], &[&str], &str)]`: The classes of `CONTROLS` that go with a class of a program, by a part of its name, and what Delphi has in them. The first line that fits. A program may have classes of its own: when none fits, nothing is known.
@@ -554,6 +592,7 @@ all of them are the same in all the projects.
 - `const KNOWN: [Known; 7]`
 - `struct Property`
 - `fn all(doc: &Doc) -> Vec<Property>`: Those that a project has.
+- `fn libraries(doc: &Doc) -> Vec<String>`: The libraries of .NET that `dotNET` has in a project, by their name or their file: those of its page `CLR Bridge`.
 - `fn set(doc: &Doc, property: &Property, value: &str) -> P<Vec<Edit>>`: Changes one, and what goes with it.
 
 ## regions.rs
@@ -665,7 +704,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 
 - `type Offer = (&'static str, &'static str, &'static str)`: Steps that can be created without anything else, by groups: identifier and name. Identifier, name in TestComplete and what it does.
 - `const MENU: [(&str, &[Offer]); 6]`
-- `const KINDS: [Offer; 54]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
+- `const KINDS: [Offer; 55]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
 - `const GROUPS: [(&str, &[&str]); 8]`: The groups of `KINDS`, with the names and the order of TestComplete.
 - `fn groups() -> impl Iterator<Item = (&'static str, Vec<&'static Offer>)>`: Each group with its kinds of step.
 - `const FREQUENT: usize`: How many of the kinds of step that are offered first there are always.
@@ -734,6 +773,7 @@ Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind ea
 
 **`TestItem`**
 
+- `fn tags(&self) -> Option<&str>`: The tags or the expression with which it chooses its tests, when it does; nothing if a variable gives them.
 - `fn is_enabled(&self) -> bool`
 
 **In the file**
@@ -751,7 +791,8 @@ Suites (`.pjs`) and projects (`.mds`): what they contain and the files behind ea
 - `fn users(&self, test: &Path) -> Vec<String>`: Names of the projects that have a test.
 - `fn load(path: &Path) -> Result<Suite, String>`
 - `fn arrange(&mut self, doc: &Doc)`: Puts the projects as the file of the suite says now. Those already read are not read again.
-- `fn relist(&mut self, doc: &Doc)`: Reads again a list of a project that has changed.
+- `fn put_list(&mut self, project: usize, kind: ListKind, list: Option<(Vec<Listed>, PathBuf)>)`: Reads again a list of a project that has changed. The list of keyword tests, or of scripts, of a project, when it is another one or it has gone.
+- `fn relist(&mut self, doc: &Doc)`
 
 **In the file**
 
@@ -844,6 +885,11 @@ Tags of the routines of a script, and the expressions that choose by them: `(@fa
 
 - `fn read(text: &str) -> Result<Wanted, String>`
 - `fn fits(&self, tags: &[String]) -> bool`: Capital letters count.
+
+**In the file**
+
+- `fn of_entry(moniker: &str) -> Option<&str>`: What an entry of the plan that chooses by tags has in its `testMoniker`: one of them or, with an expression that goes in its only parameter, nothing. An entry of another kind gives none.
+- `const EXPRESSION: &str`: The parameter of the entry that has the expression.
 
 ## xml.rs
 

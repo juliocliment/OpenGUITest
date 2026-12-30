@@ -18,6 +18,7 @@ pub(super) enum New {
     Region,
     File,
     Xml,
+    Db,
     Map,
 }
 
@@ -34,6 +35,7 @@ impl New {
             New::Region => (icon::PICTURE, look().accent, "Region", t!("A .png picture to compare the screen with"), ""),
             New::File => (icon::PAGE, look().accent, "File", t!("A file of any kind to compare others with"), ""),
             New::Xml => (icon::CODE, look().accent, "XML", t!("An XML document to compare others with, node by node"), ""),
+            New::Db => (icon::TABLE, look().good, "DB Table", t!("The rows of a database, to compare them with what it has later"), "DBTable"),
             New::Map => (icon::CONTROL, look().accent, "Name Mapping", t!("The name mapping: how the controls that the tests use are recognised"), "NameMapping"),
         }
     }
@@ -80,18 +82,19 @@ impl Studio {
             Node::Tests(_) | Node::Folder(..) | Node::Item(..) | Node::Keyword(..) => vec![New::Test],
             Node::Parts(_, ListKind::Scripts) => vec![New::Script],
             Node::Parts(..) => vec![New::Table],
-            Node::Stores(_) => vec![New::Table, New::Region, New::File, New::Xml],
+            Node::Stores(_) => vec![New::Table, New::Region, New::File, New::Xml, New::Db],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Apps) => vec![New::App],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Regions) => vec![New::Region],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Files) => vec![New::File],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Xml) => vec![New::Xml],
+            Node::Extra(_, e) if kind(e) == Some(ExtraKind::Db) => vec![New::Db],
             _ => vec![],
         }
     }
 
     fn new_in_project(&self, p: usize) -> Vec<New> {
         let Some(project) = self.projects().get(p) else { return vec![] };
-        let mut out = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml];
+        let mut out = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db];
         // Only what it does not have: there is one for the whole project.
         if project.maps.is_empty() {
             out.push(New::Map);
@@ -110,6 +113,7 @@ impl Studio {
                 Some(ExtraKind::Regions) => Some(New::Region),
                 Some(ExtraKind::Files) => Some(New::File),
                 Some(ExtraKind::Xml) => Some(New::Xml),
+                Some(ExtraKind::Db) => Some(New::Db),
                 _ => None,
             },
             _ => None,
@@ -183,6 +187,7 @@ impl Studio {
         let taken: Vec<&str> = match kind {
             New::Suite | New::App | New::Region | New::File | New::Xml => vec![],
             New::Map => return base.into(),
+            New::Db => of(|p| p.extras.iter().filter(|x| x.kind == ExtraKind::Db).flat_map(|x| &x.entries).map(|e| e.name.as_str()).collect()),
             New::Project => self.projects().iter().map(|p| p.name.as_str()).collect(),
             New::Test => of(|p| p.keywords.iter().map(|k| k.name.as_str()).collect()),
             New::Script => of(|p| p.scripts.iter().map(|k| k.name.as_str()).collect()),
@@ -218,7 +223,7 @@ impl Studio {
                     ui.set_min_height(high);
                     ui.spacing_mut().item_spacing.x = 8.0;
                     // A program and a picture are always one that exists.
-                    if !exists(a.now) {
+                    if !exists(a.now) && a.now != New::Db {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 18.0;
                             for (s, name) in [(Side::New, if suite { t!("New¦fem") } else { t!("New") }), (Side::Old, t!("Existing"))] {
@@ -490,6 +495,7 @@ impl Studio {
         }
         if all && lists_ui::project_of(node).is_some() || matches!(node, Node::Project(_) | Node::Tests(_) | Node::Item(..)) {
             entry(ui, icon::FOLDER, t!("New group…"), Change::NewGroup);
+            entry(ui, icon::TAG, t!("Tests with some tags…"), Change::Tagged);
         }
         out
     }
@@ -567,7 +573,7 @@ impl Studio {
 /// is another.
 fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Option<New> {
     let mut out = None;
-    for kind in [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Map] {
+    for kind in [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Map] {
         let (symbol, shade, name, about, _) = kind.about();
         let (on, now) = (a.kinds.contains(&kind), kind == a.now);
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), if on { egui::Sense::click() } else { egui::Sense::hover() });
@@ -607,6 +613,7 @@ fn extensions(kind: New) -> &'static [&'static str] {
         New::File => &[],
         New::Xml => &["xml"],
         New::Map => &["tcNM"],
+        New::Db => &[],
     }
 }
 
@@ -631,5 +638,6 @@ fn singular(kind: New) -> &'static str {
         New::File => t!("a file"),
         New::Xml => t!("an XML document"),
         New::Map => t!("a name mapping"),
+        New::Db => t!("the rows of a database"),
     }
 }

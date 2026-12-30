@@ -45,6 +45,7 @@ pub struct Names {
     pub tables: Vec<String>,
     pub files: Vec<String>,
     pub xmls: Vec<String>,
+    pub databases: Vec<String>,
     pub regions: Vec<String>,
     pub apps: Vec<String>,
     pub variables: Vec<String>,
@@ -290,6 +291,7 @@ fn members_of(names: &Names, chain: &[String], asked: bool) -> Vec<Offer> {
         ("projectsuite", 2, Some("variables")) => return variables(&names.suite_variables),
         ("keywordtests", 2, _) => return words("Parameters Run Variables", Kind::Member).collect(),
         ("tables" | "files" | "regions" | "xml", 2, _) => return words("Check", Kind::Member).collect(),
+        ("dbtables", 2, _) => return words("Check Compare Name ColumnCount ColumnIndex ConnectionString RowCount Values", Kind::Member).collect(),
         ("testedapps", 2, _) => return words("Run", Kind::Member).collect(),
         (_, 1, _) => {}
         _ => return vec![],
@@ -303,6 +305,7 @@ fn members_of(names: &Names, chain: &[String], asked: bool) -> Vec<Offer> {
         "tables" => own(&names.tables),
         "files" => own(&names.files),
         "xml" => own(&names.xmls),
+        "dbtables" => own(&names.databases),
         "regions" => own(&names.regions),
         "testedapps" => own(&names.apps),
         _ => vec![],

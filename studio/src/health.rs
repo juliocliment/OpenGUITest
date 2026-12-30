@@ -150,6 +150,7 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
         Kind::CheckPicture(name) if !entries(ExtraKind::Regions).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the picture {name}"; name = name)),
         Kind::CheckFile(name) | Kind::CheckExcel(name) | Kind::CheckPdf(name) if !entries(ExtraKind::Files).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the file {name}"; name = name)),
         Kind::CheckXml(name) if !entries(ExtraKind::Xml).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the XML document {name}"; name = name)),
+        Kind::CheckDb(name) if !entries(ExtraKind::Db).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the rows of a database {name}"; name = name)),
         Kind::RunApp(name) if !entries(ExtraKind::Apps).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the program {name}"; name = name)),
         Kind::Script { unit, routine } => {
             if !project.scripts.iter().any(|s| s.name.eq_ignore_ascii_case(unit)) {
@@ -327,6 +328,12 @@ impl Session {
             project.each_item(&mut |_, item: &TestItem, _| match project.target(item) {
                 Some(Target::Keyword(k)) => drop(tests.insert(k.name.to_lowercase())),
                 Some(Target::Routine(s, _)) => drop(scripts.insert(s.name.to_lowercase())),
+                Some(Target::Tags(_)) => for n in item.tags().and_then(|t| self.with_tags(project, t).ok()).unwrap_or_default() {
+                    match n.split_once('.') {
+                        Some((unit, _)) => drop(scripts.insert(unit.to_lowercase())),
+                        None => drop(tests.insert(n.to_lowercase())),
+                    }
+                },
                 None => {}
             });
             // What answers an event runs too.
@@ -334,7 +341,7 @@ impl Session {
                 match project.target_of(&h.moniker) {
                     Some(Target::Keyword(k)) => drop(tests.insert(k.name.to_lowercase())),
                     Some(Target::Routine(s, _)) => drop(scripts.insert(s.name.to_lowercase())),
-                    None => {}
+                    Some(Target::Tags(_)) | None => {}
                 }
             }
             // Its own name, as in `KeywordTests.Own.Parameters`, is not a use.
@@ -429,6 +436,17 @@ impl Session {
                     let has = !catalog.problems.is_empty() || catalog.routines.iter().any(|x| x.unit.eq_ignore_ascii_case(&s.name) && x.name.eq_ignore_ascii_case(r));
                     (!has).then(|| tf!("{}: the script {} does not have the routine {r}", item.name, s.name; r = r))
                 }
+                Some(Target::Tags(_)) => match item.tags().map(|t| (t, self.with_tags(project, t))) {
+                    Some((_, Err(e))) => Some(format!("{}: {e}", item.name)),
+                    Some((t, Ok(all))) if all.is_empty() => Some(tf!("{}: no test of the project has the tags {t}", item.name; t = t)),
+                    Some((_, Ok(all))) => {
+                        if on {
+                            run.extend(all.iter().map(|n| n.to_lowercase()));
+                        }
+                        None
+                    }
+                    None => None,
+                },
                 None if item.group || item.moniker.is_empty() => None,
                 None => Some(tf!("{}: what it runs is no longer in the project", item.name)),
             };
@@ -540,7 +558,7 @@ impl Session {
             let mut steps = Vec::new();
             running(&t.steps, &[], &mut 0, true, &mut steps);
             for (path, _) in steps {
-                if let Some(Kind::CheckPicture(n) | Kind::CheckFile(n) | Kind::CheckExcel(n) | Kind::CheckPdf(n) | Kind::CheckXml(n)) = t.step(&path).map(|s| &s.kind) {
+                if let Some(Kind::CheckPicture(n) | Kind::CheckFile(n) | Kind::CheckExcel(n) | Kind::CheckPdf(n) | Kind::CheckXml(n) | Kind::CheckDb(n)) = t.step(&path).map(|s| &s.kind) {
                     let by = compared.entry(n.to_lowercase()).or_default();
                     if !by.contains(&k.name.as_str()) {
                         by.push(&k.name);
@@ -558,6 +576,18 @@ impl Session {
                 Trouble { spot: Spot::Program(i), level, text: if files { tf!("The file {} is missing. {used}", r.name; used = used) } else { tf!("The file of the picture {} is missing. {used}", r.name; used = used) }, more: vec![] }
             }).collect();
             add(if files { Of::Files(e) } else { Of::Regions(e) }, if xml { "XML" } else if files { "Files" } else { "Regions" }, &x.path, project.enabled, troubles);
+        }
+        for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Db) {
+            let troubles = x.entries.iter().enumerate().filter_map(|(i, r)| {
+                let text = match self.database(r.file.as_deref()?) {
+                    Ok(t) if !t.columns.is_empty() => return None,
+                    Ok(_) => tf!("The data of {} have not been read yet", r.name),
+                    Err(e) => tf!("The rows of {} cannot be read: {e}", r.name; e = e),
+                };
+                let level = if compared.contains_key(&r.name.to_lowercase()) { Level::Error } else { Level::Warning };
+                Some(Trouble { spot: Spot::Program(i), level, text, more: vec![] })
+            }).collect();
+            add(Of::Files(e), "DBTables", &x.path, project.enabled, troubles);
         }
         out
     }

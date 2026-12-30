@@ -10,7 +10,7 @@ const BOX: f32 = 92.0;
 
 /// What is inside of `Stores`.
 pub(super) fn in_stores(kind: ExtraKind) -> bool {
-    matches!(kind, ExtraKind::Regions | ExtraKind::Files | ExtraKind::Xml)
+    matches!(kind, ExtraKind::Regions | ExtraKind::Files | ExtraKind::Xml | ExtraKind::Db)
 }
 
 pub(super) fn count(n: usize, one: &str, many: &str) -> String {
@@ -24,6 +24,7 @@ pub(super) fn extra_name(kind: ExtraKind) -> (&'static str, &'static str) {
         ExtraKind::Regions => ("Regions", icon::PICTURE),
         ExtraKind::Files => ("Files", icon::PAGE),
         ExtraKind::Xml => ("XML", icon::CODE),
+        ExtraKind::Db => ("DBTables", icon::TABLE),
     }
 }
 
@@ -254,6 +255,7 @@ impl Studio {
         let to = match project.target(item) {
             Some(Target::Keyword(k)) => project.keywords.iter().position(|x| x.key == k.key).map(|i| Ok(Chosen::Keyword(p, i))),
             Some(Target::Routine(s, routine)) => Some(Err((s.name.clone(), routine.to_string()))),
+            Some(Target::Tags(_)) => return self.change_list(&Node::Item(p, path.to_vec()), lists_ui::Change::Retag),
             None => None,
         };
         match to {

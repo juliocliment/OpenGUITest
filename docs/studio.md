@@ -52,7 +52,8 @@ the place from which it is asked for:
 
 - With the **+** of a project or its right button, all the kinds: test, script, table, program, and name mapping if it has none. With **Add**, above the tree, the same, beginning with the kind of what is being seen.
 - In `KeywordTests`, `Script`, `Tables` or `TestedApps`, with the right button, only what belongs to each one.
-- The name mapping and `TestedApps` are taken out of a project with their menu or with `Del`. Studio says before which tests and scripts use them. The file stays on the disk or, with **Delete also the file**, goes to the Recycle Bin when the suite is saved; not if another project near the suite has it too. `Ctrl+Z` brings back both.
+- **Any part of a project is taken out of it** with its menu or with `Del`: the name mapping, `TestedApps`, `KeywordTests`, `Script`, `Events`, `Stores` or one of its lists. Studio says before what uses it. Its files stay on the disk or, with **Delete also its files**, go to the Recycle Bin when the suite is
+  saved: the list and what it names inside of its folder, and never the programs of `TestedApps`. Not if another project near the suite has any of them. `Ctrl+Z` brings the part back. A project without `KeywordTests` or `Script` gets it again with its first test or script.
 - A new name mapping asks for its folder: that of the project, that of the suite, those where other projects have theirs, or any other.
 - In the suite, a project: in **Existing**, if there is one nearby that it does not have.
 - A program is always a file that already exists, so it has no **New**.
@@ -133,7 +134,7 @@ The log stays in the `Log` folder of the suite or, when only a project or one of
 
 **Accepting the new value.** If a test fails because the application has changed and is now like that, going to its step shows what there was in the run and the button **Accept the new value**. It is also in the log,
 next to **Go to the step**. It works for "equal to" and "contains" checks, and for tables. It should be reviewed first: if the failure is of the application, the test would no longer find it. It is not offered if what is
-expected comes from a variable or from code, or if the step has already changed. **Pictures, files, workbooks, XML documents and the text of a PDF** too: what there was in the run takes the place of the stored one, that goes to the Recycle Bin. That is done at once and is not undone with `Ctrl+Z`. What is ignored of a PDF goes on being so.
+expected comes from a variable or from code, or if the step has already changed. **Pictures, files, workbooks, XML documents and the text of a PDF** too: what there was in the run takes the place of the stored one, that goes to the Recycle Bin. That is done at once and is not undone with `Ctrl+Z`. What is ignored of a PDF goes on being so. **The rows of a database** too, and those can be undone.
 
 ### Log
 
@@ -203,6 +204,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 - **Narrow windows:** the bar at the top cuts the long names and leaves some buttons only with their icon, whose name is read with the mouse on it.
 - **Values of a call and of the plan:** each one says its kind (`abc`, `123`, `1,5`, yes/no). In the plan, that button also lets take a variable of the project or of the suite, as "Test Parameters" of TestComplete: it is read when the test begins, and keeps its own kind. Those that are the default of their parameter, in the test itself, have an asterisk after their name and are in grey italics, and go away when one goes into the box to type another one. Leaving a text empty gives it empty, and a number goes back to its default; `Esc` leaves it as it was. The cross in the box of the others puts the default again, and says which one it is, also when only a space or a tab at the end is different. They are copies: a new default in the test does not change them, and is seen here at once.
 - **Longest time**, in minutes: at the right of an entry or a group of the plan and, with its suite, of a project. 0 is without it.
+- **An entry of the plan can choose its tests by their tags**, as `@fast` or `@fast and not @web`: **Tests with some tags…**, in the menu to add to a project. The window says which ones they are now. **Change its tags…**, in the menu of the entry, or a double click on it, gives it others.
 - **Browse…**, the folder next to a value, chooses the file of the steps that work with one: PDF, Excel, pictures, or any other.
 - **Taking a test out** (`Del`, or its menu) asks first, takes it also out of the execution plan and says which tests and events use it. **Delete also the file** sends it to the Recycle Bin when the suite is saved, unless another project has it.
 - **Find Object** has a value for each property that is looked for, and more can be added by their name. What is done with what is found is chosen in **Operation**, and so is what **Process Action** asks to a program.
@@ -234,7 +236,9 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 - **What is inside:** an XML is seen as a tree, with its elements, attributes, texts and comments, or as a text; the sheets of an Excel and a CSV, as tables; and pictures and texts, as they are. A node of the tree is chosen to change its name or
   its value, to add others inside, before or after it, or to remove it. The texts are written in their box. It can all be undone, and is saved with the rest.
 - **Text of a PDF:** the step "PDF Checkpoint" asks for a PDF whose text is right, and leaves it in `Files`, without the PDF; also **Add the text of a PDF…**. There, each part of the text has a box: without its mark it may be another one, as a date or a number. What is compared is each text and its place.
-- **XML documents (`XML`):** the same, for the step "XML Checkpoint" or `XML.X.Check`. Each one says how it is compared: in any order, without attributes, without prefixes… They cannot be given another name.
+- **XML documents (`XML`):** the same, for the step "XML Checkpoint" or `XML.X.Check`. Each one says how it is compared: in any order, without attributes, without prefixes…
+- **Rows of databases (`DBTables`):** for the step "Database Table Checkpoint" or `DBTables.X.Check`. **Add the rows of a database…** asks for a connection string and a table or a query, and the runner reads them; the database is only read. The mark of a column says that it tells one row from another; without any, the
+  rows are compared in their order. A column can be left out, and only the first rows kept. **Read its data now** brings the ones that there are today. The connection is stored as it is written, also a password.
 - **Changes from outside:** if another program changes a file of the suite, such as TestComplete or Git, it is read again in a few seconds and it is said at the bottom. If it has unsaved changes in Studio, it asks first: read it again, and
   lose them, or go on with the changes. While something is being typed in a box, it waits until the end.
 - **Replacing in the whole suite:** `Ctrl+Shift+H`. Before changing anything it shows each place as it is and as it would be, with a check box to leave it out. Everything is undone with one `Ctrl+Z`, and is not saved until it is asked for.

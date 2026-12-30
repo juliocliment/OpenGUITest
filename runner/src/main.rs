@@ -10,10 +10,12 @@ mod aq;
 mod binary;
 mod chakra;
 mod clipboard;
+mod backtrack;
 mod check;
 mod com;
 mod compat;
 mod data;
+mod databases;
 mod dataset;
 mod dates;
 mod debug;
@@ -42,7 +44,9 @@ mod overlay;
 mod machine;
 mod library;
 mod native;
+mod net;
 mod page;
+mod packer;
 mod pictures;
 mod pdf;
 mod plan;
@@ -377,6 +381,7 @@ fn main() -> ExitCode {
         Some("try") => try_code(&args[1..]),
         Some("calls") => calls(&args[1..]),
         Some("syntax") => syntax(args.get(1)),
+        Some("rows") => databases::read_again(),
         Some("python") => python::found(args.get(1).map(String::as_str)).map(|p| {
             println!("{p}");
             true
@@ -939,6 +944,11 @@ fn execute(rt: &Runtime, item: &project::TestItem, part: keyword::Part) -> Res<V
         Some(Target::Routine(unit, name)) => {
             let r = rt.find_routine(Some(&unit), &name).ok_or_else(|| Flow::Error(format!("{unit}.{name} does not exist")))?;
             rt.call(&r, item.params.iter().map(|(_, a)| keyword::from_plan(rt, a)).collect())
+        }
+        Some(Target::Tags(_)) if !(part.from.is_empty() && part.to.is_empty()) => fail("it runs several tests: only one of them can be begun in a step"),
+        Some(Target::Tags(tag)) => {
+            let given = item.params.iter().find(|(n, _)| n.eq_ignore_ascii_case(openguitest_formats::tags::EXPRESSION)).map(|(_, a)| keyword::from_plan(rt, a).text());
+            keyword::tagged(rt, &if tag.is_empty() { given.unwrap_or_default() } else { tag }).map(|()| Value::Empty)
         }
         None => fail(format!("what '{}' runs was not found", item.name)),
     }

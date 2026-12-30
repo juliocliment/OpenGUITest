@@ -26,6 +26,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 - **`studio`** has two halves: a library without a window (`session*.rs`, `health.rs`, `search.rs`…), and the window (`ui*.rs`), made with `egui`.
 - **`agent`** is a DLL of 32 bits without the standard library. It goes next to `runner.exe`. It is another workspace because it is built for another architecture.
 - **`library`** is `library32.exe`, also of 32 bits and without the standard library: the runner opens it to load the libraries of 32 bits that a script calls. The runner opens itself, with `--library`, for those of 64. `library/src/host.rs` is the same code in both.
+- **`agent/net`** is `net.dll`, in C#, for `dotNET` in the scripts. `runner/build.rs` compiles it with the compiler of the .NET Framework of Windows, and the runner loads it in itself the first time that a script asks for it (`runner/src/net.rs`).
 
 ## What goes from one to another
 

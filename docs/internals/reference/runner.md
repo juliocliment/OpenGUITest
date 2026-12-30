@@ -340,6 +340,19 @@ change the computer are left out on purpose: its clock, its language, starting i
 - `fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqEnvironment`, `aqUtils`, `aqPerformance` and `aqTestCase`.
 - `fn object(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqObject`, except for its checks.
 
+## backtrack.rs
+
+Regular expressions that point back to a part of what they have found, `(\w)\1`. The library that looks for the others does not have them, as they may take for ever; this one goes step by step,
+and only looks for these. It is given the expression as that library writes them: each class of letters is still of the library.
+
+- `struct Expression`
+- `fn points_back(text: &str) -> bool`: Whether an expression has any.
+
+**`Expression`**
+
+- `fn new(text: &str, on: &dyn Fn(char) -> bool) -> Option<Expression>`
+- `fn find(&self, text: &str, from: usize) -> Option<Places>`: The parts of the first one that there is from a place, in bytes. Nothing too when it would take for ever.
+
 ## binary.rs
 
 `aqFile.OpenBinaryFile`, and what a file says of its version and of who has signed it, as TestComplete gives them.
@@ -402,6 +415,7 @@ COM automation objects (ADO), called by name like scripts do.
 - `fn each(o: &Rc<dyn Object>) -> Option<Res<Vec<Value>>>`: What a collection of Windows has, one after another. Nothing when it is not an object of Windows.
 - `fn check(rt: &Runtime, name: &str, v: &Value) -> Res<()>`: When only this computer is to be reached, every connection string is checked before ADO sees it.
 - `fn rows(rt: &Runtime, connection: &str, source: &str, table: bool) -> Res<(Vec<String>, Vec<Vec<Value>>)>`: All the rows of a table or of a query, with the names of their columns: what a variable with data goes through.
+- `fn first_rows(rt: &Runtime, connection: &str, source: &str, table: bool, most: usize) -> Res<(Vec<String>, Vec<Vec<Value>>)>`: Only so many of them.
 
 ## compat.rs
 
@@ -432,6 +446,14 @@ Data for the tests: `DDT`, that goes through the rows of a sheet or of a CSV fil
 - `struct Driver`: What `DDT` gives: it goes from one row to the next.
 - `fn ddt(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `DDT`.
 - `struct TableVariable`: A variable of the type `Table`: it begins empty, and is filled by the script.
+
+## databases.rs
+
+`Database Table Checkpoint` and `DBTables`: the rows of a database with those that are kept. How they are is in `dbtable`, of `formats`; the data come through ADO.
+
+- `fn check(rt: &Runtime, name: &str) -> Res<bool>`: Whether the database still has what is kept. What is not the same is said in one error.
+- `fn table(rt: &Runtime, name: &str) -> Option<Res<Value>>`: `DBTables.Name`.
+- `fn read_again() -> Result<bool, String>`: `runner rows`: reads the data of a database again, for Studio. The table comes through the standard input, as its file has it, because its connection may have a password; the new one goes to the standard output.
 
 ## dataset.rs
 
@@ -765,6 +787,7 @@ Runs keyword tests (.tcKDTest) operation by operation.
 - `fn planned(rt: &Runtime, test: &crate::project::KeywordTest, given: &[(String, Arg)]) -> Vec<Option<Value>>`: What the plan gives to each parameter of a test. A variable is read now, and keeps its own kind; one that does not exist gives nothing, as in TestComplete.
 - `fn from_plan(rt: &Runtime, a: &Arg) -> Value`: The value of something of the plan.
 - `fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) -> Res<Value>`
+- `fn tagged(rt: &Runtime, text: &str) -> Res<()>`: Runs all the tests and routines of the project that fit some tags, each one in its own folder of the log.
 - `fn compare_files(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Files.Compare`, and its step: two files, or the names that they have in the project, the difference that is allowed, whether it is said and how: a warning, unless another thing is said.
 - `fn files(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>>`: `Files` in the scripts: `Files.Report.Check(path)` and `Files.Compare(one, other)`. What `Check` finds different is an error of the test.
 - `fn xmls(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>>`: `XML.Name`.
@@ -868,6 +891,14 @@ they give. Those of Windows are called from here, because many of them are about
 - `fn win32(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `Win32API.…`
 - `fn dll(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `DLL.…`
 
+## net.rs
+
+`dotNET`: the types of the libraries of .NET in the scripts. What reaches them is `net.dll`, made from `agent/net/Bridge.cs`, that is loaded in the runner with the .NET Framework of Windows the
+first time that a script asks for it. Here is what is asked to it; each thing of .NET is a number.
+
+- `fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `dotNET.Something`, with the libraries that the project has chosen in `CLR Bridge`.
+- `fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, String, Vec<String>)>>>`: What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
+
 ## overlay.rs
 
 Small window, always on top, that tells what is being run. It never takes the focus and lets
@@ -876,6 +907,12 @@ held over it can it be dragged; it is remembered for the next time.
 
 - `fn open(place: Place)`
 - `fn blink(at: RECT, times: u32, color: u32)`: A frame that blinks around a place of the screen, as many times as it is told. It lets clicks through, and it does not take the focus.
+
+## packer.rs
+
+`slPacker`: puts files in a `.zip`.
+
+- `fn call(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 
 ## page.rs
 
@@ -913,6 +950,8 @@ TestComplete 15.86 (28/12/2026).
 - `fn given(rt: &Runtime, v: &Value) -> Res<Option<Rc<Picture>>>`: The picture that something is: one that has been taken, a control as it is seen now, the name of one of `Regions` or a file. Nothing when it is not there.
 - `fn regions(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `Regions.…`, besides `Compare` and `CreateRegionInfo`.
 - `fn compare(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Compare Pictures`, and `Regions.Compare`: the two pictures, whether the first colour is transparent, whether the mouse is in them, whether the difference is shown, how many pixels may be different, and how it is said: not at all, or as a message, a warning or an error.
+- `fn configuration(a: &[Value], sure: bool) -> Res<Value>`: How a picture is kept, `CreatePictureConfiguration`: what a script says is checked and remembered. Here all of them are kept as PNG, that loses nothing.
+- `fn configured(of: &dyn Object) -> Option<Vec<&'static str>>`: The names of what one of them has.
 
 ## plan.rs
 
@@ -949,6 +988,7 @@ The programs that are open in this session of Windows.
 **In the file**
 
 - `fn terminate(pid: u32) -> Result<(), String>`
+- `fn dump(pid: u32, file: &std::path::Path, full: bool) -> Result<(), String>`: The memory of a process in a file, for a debugger: the least, or all of it.
 
 ## project.rs
 
@@ -1058,7 +1098,7 @@ A click is held for a moment, until it is known on what it is: the click itself 
 ## regexpr.rs
 
 `HISUtils.RegExpr`: the regular expressions of TestComplete, that are those of a library of Delphi, over the ones of here. Those that point back to a part of what
-they have found, `\1`, are the only ones that are not understood.
+they have found, `\1`, are looked for in `backtrack`.
 
 - `struct RegExpr`
 
@@ -1372,6 +1412,7 @@ same way; and those that the TestComplete/TestExecute plugin of Jenkins reads (v
 - `fn relist(suite: &Path) -> Result<usize, String>`: Puts again in the list of a suite, or a project, the runs of this program that are in its `Log` folder and that the list has lost: TestComplete writes it as it had it in memory when it runs something, or when it closes a suite that was open meanwhile. Those of TestComplete are not touched: whoever took them out did it there. Returns how many.
 - `fn open_in_testcomplete(suite: &Path) -> bool`: Whether TestComplete has a suite open, by the title of its window: it will lose from its list what is put there meanwhile.
 - `fn zip(entries: &[(String, Vec<u8>)]) -> Vec<u8>`: ZIP without compression.
+- `fn packed(entries: &[(String, Vec<u8>)], smaller: bool) -> Vec<u8>`: The same, with its files made smaller when it is asked for.
 
 ## tested.rs
 

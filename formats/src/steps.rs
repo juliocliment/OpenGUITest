@@ -63,7 +63,7 @@ pub const MENU: [(&str, &[Offer]); 6] = [
 
 /// What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on
 /// an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
-pub const KINDS: [Offer; 54] = [
+pub const KINDS: [Offer; 55] = [
     ("click", "On-Screen Action", n!("Do something in a control: click, type, choose…")),
     ("menu", "Menu Action", n!("Choose in the popup menu")),
     ("test", "Run Keyword Test", n!("Do another test")),
@@ -77,6 +77,7 @@ pub const KINDS: [Offer; 54] = [
     ("check-picture", "Region Checkpoint", n!("Compare with a picture")),
     ("check-file", "File Checkpoint", n!("Compare with a file")),
     ("check-xml", "XML Checkpoint", n!("Compare with an XML document")),
+    ("check-db", "Database Table Checkpoint", n!("Compare with the rows of a database")),
     ("compare", "Compare Properties", n!("Compare two values")),
     ("if-object", "If Object", n!("If an object is visible")),
     ("if", "If ... Then", n!("If a condition is met")),
@@ -124,7 +125,7 @@ pub const KINDS: [Offer; 54] = [
 pub const GROUPS: [(&str, &[&str]); 8] = [
     ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "run-tags", "code", "find-object", "if-object"]),
     ("Logging", &["message", "open-folder", "close-folder", "screenshot", "log-attributes"]),
-    ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "check-pdf", "compare", "compare-files", "compare-pictures"]),
+    ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "check-db", "check-pdf", "compare", "compare-files", "compare-pictures"]),
     ("Statements", &["if", "else", "for", "while", "label", "go-to", "set-variable", "stop", "return", "try", "catch", "finally", "group"]),
     ("Miscellaneous", &["comment", "delay", "push-indicator", "pop-indicator"]),
     ("Performance", &["counter-start", "counter-check", "counter-value", "group-time"]),
@@ -173,6 +174,7 @@ pub fn kind_of(kind: &Kind) -> Option<&'static str> {
         Kind::CompareProperty => "compare",
         Kind::CheckFile(_) => "check-file",
         Kind::CheckXml(_) => "check-xml",
+        Kind::CheckDb(_) => "check-db",
         Kind::Process { .. } => "close-process",
         Kind::FindObject { .. } => "find-object",
         Kind::Screenshot => "screenshot",
@@ -251,6 +253,8 @@ pub struct Near {
     pub pdf: Option<String>,
     /// First XML document of the project.
     pub xml: Option<String>,
+    /// First rows of a database of the project.
+    pub database: Option<String>,
     /// First variable that is a table, first label, and how a new one can be called.
     pub rows: Option<String>,
     pub label: Option<String>,
@@ -278,6 +282,7 @@ pub fn create(id: &str, near: &Near) -> Result<String, String> {
         ("@label", &near.label, Some(t!("the test has no labels: a \"Label\" step has to be added first"))),
         ("@new", &near.new_label.clone().or(Some("Label1".into())), None),
         ("@xml", &near.xml, Some(t!("the project has no documents in XML"))),
+        ("@database", &near.database, Some(t!("the project has no rows of databases in DBTables"))),
         ("@process", &near.process, Some(t!("the project has no programs in TestedApps"))),
     ] {
         if text.contains(mark) {

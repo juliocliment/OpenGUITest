@@ -133,6 +133,14 @@ fn one(words: &[&str], at: &mut usize) -> Result<Wanted, String> {
     }
 }
 
+/// What an entry of the plan that chooses by tags has in its `testMoniker`: one of them or, with an expression that goes in its only parameter, nothing. An entry of another kind gives none.
+pub fn of_entry(moniker: &str) -> Option<&str> {
+    moniker.strip_prefix("*|").map(|t| if t == "*" { "" } else { t })
+}
+
+/// The parameter of the entry that has the expression.
+pub const EXPRESSION: &str = "Expression";
+
 #[cfg(test)]
 mod tests {
     use super::*;

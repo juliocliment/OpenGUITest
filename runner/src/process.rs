@@ -287,9 +287,43 @@ pub fn terminate(pid: u32) -> Result<(), String> {
     }
 }
 
+/// The memory of a process in a file, for a debugger: the least, or all of it.
+pub fn dump(pid: u32, file: &std::path::Path, full: bool) -> Result<(), String> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::Win32::System::Threading::{PROCESS_DUP_HANDLE, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
+    use windows::core::{s, w};
+    type Write = unsafe extern "system" fn(HANDLE, u32, HANDLE, u32, *const u8, *const u8, *const u8) -> i32;
+    let why = |e: windows::core::Error| e.message();
+    unsafe {
+        let write = GetProcAddress(LoadLibraryW(w!("dbghelp.dll")).map_err(why)?, s!("MiniDumpWriteDump")).ok_or("dbghelp.dll cannot do it")?;
+        let write: Write = std::mem::transmute(write);
+        let process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | PROCESS_DUP_HANDLE, false, pid).map_err(why)?;
+        let done = std::fs::File::create(file).map_err(|e| e.to_string()).and_then(|f| {
+            // 2 is all its memory, and 4, what it has open.
+            let ok = write(process, pid, HANDLE(f.as_raw_handle()), if full { 2 | 4 } else { 0 }, std::ptr::null(), std::ptr::null(), std::ptr::null()) != 0;
+            if ok { Ok(()) } else { Err(why(windows::core::Error::from_thread())) }
+        });
+        let _ = windows::Win32::Foundation::CloseHandle(process);
+        done
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_memory_of_a_program_is_saved() {
+        let mut c = std::process::Command::new("ping").args(["-n", "20", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
+        let file = std::env::temp_dir().join(format!("guitest-dump-{}.dmp", std::process::id()));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let done = [false, true].map(|full| dump(c.id(), &file, full).map(|()| std::fs::read(&file).unwrap()));
+        let _ = (c.kill(), c.wait(), std::fs::remove_file(&file));
+        let [small, whole] = done.map(Result::unwrap);
+        assert!(small.starts_with(b"MDMP") && whole.starts_with(b"MDMP") && whole.len() > small.len(), "{} {}", small.len(), whole.len());
+        assert!(dump(0, &file, false).is_err());
+    }
 
     #[test]
     fn a_program_says_how_it_ended() {

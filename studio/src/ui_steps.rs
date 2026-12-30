@@ -96,6 +96,7 @@ pub(super) fn kind_look(id: &str) -> (&'static str, Color32) {
         "check-property" | "compare" => (icon::DONE, color(Category::Check)),
         "check-table" => (icon::TABLE, color(Category::Check)),
         "check-picture" => (icon::PICTURE, color(Category::Check)),
+        "check-db" => (icon::TABLE, color(Category::Check)),
         "check-file" | "check-xml" | "check-pdf" | "compare-files" => (icon::PAGE, color(Category::Check)),
         "check-excel" => (icon::TABLE, color(Category::Check)),
         "compare-pictures" => (icon::PICTURE, color(Category::Check)),
@@ -679,7 +680,7 @@ impl Studio {
             rows = t.variables.iter().find(|v| v.data.is_some() || v.kind == "Table").map(|v| v.field.name.clone());
         }
         let new_label = (1..).map(|n| format!("Label{n}")).find(|n| !labels.iter().any(|l| l.eq_ignore_ascii_case(n)));
-        steps::Near { rows, new_label, label: labels.into_iter().next(), xml: self.xml_names().into_iter().next(), file: self.file_names().into_iter().next(), pdf: self.pdf_names().into_iter().next(), process, object, variable, table: self.catalog().and_then(|c| c.tables.first().cloned()), picture: self.picture_names().into_iter().next(), app: self.app_names().into_iter().next() }
+        steps::Near { rows, new_label, label: labels.into_iter().next(), xml: self.xml_names().into_iter().next(), database: self.database_names().into_iter().next(), file: self.file_names().into_iter().next(), pdf: self.pdf_names().into_iter().next(), process, object, variable, table: self.catalog().and_then(|c| c.tables.first().cloned()), picture: self.picture_names().into_iter().next(), app: self.app_names().into_iter().next() }
     }
 
     /// Something that will not work when the test runs, or that may not.
@@ -842,7 +843,7 @@ impl Studio {
         let main = at("Object").map(|i| (i, t!("Object"))).or_else(|| match &step.kind {
             Kind::SetVariable(_) | Kind::DataLoop(_) => first("Variable"),
             Kind::Label(_) | Kind::GoTo(_) => first(t!("Label")),
-            Kind::CheckTable(_) => first(t!("Table")),
+            Kind::CheckTable(_) | Kind::CheckDb(_) => first(t!("Table")),
             Kind::CheckPicture(_) => first(t!("Picture")),
             Kind::RunApp(_) | Kind::Process { .. } => first(t!("Program")),
             Kind::CheckFile(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) => first(t!("File")),
@@ -1121,6 +1122,17 @@ impl Studio {
                     let row = self.session.suite.as_ref().and_then(|s| s.projects.get(project)?.extras.get(e)?.entries.iter().position(|x| x.name.eq_ignore_ascii_case(name)));
                     self.choose(Chosen::Extra(project, e));
                     self.regions.choose(row.unwrap_or(0));
+                    return true;
+                }
+            }
+            Kind::CheckDb(name) => {
+                let found = self.projects().get(project).and_then(|p| {
+                    let e = p.extras.iter().position(|x| x.kind == suite::ExtraKind::Db)?;
+                    Some((e, p.extras[e].entries.iter().position(|x| x.name.eq_ignore_ascii_case(name))?))
+                });
+                if let Some((e, i)) = found.filter(|_| ui.add(theme::button(icon::TABLE, t!("See its rows"))).clicked()) {
+                    self.choose(Chosen::Extra(project, e));
+                    self.see_stored(project, e, i);
                     return true;
                 }
             }
