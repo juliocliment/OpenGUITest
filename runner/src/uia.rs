@@ -322,12 +322,7 @@ impl Seen {
                 Ok(json!({"area": Self::area(e), "visible": !unsafe { e.CurrentIsOffscreen() }.is_ok_and(|b| b.as_bool())}))
             }
             "picture" => {
-                let [x, y, width, height] = Self::area(self.object(q)?);
-                let png = crate::screen::capture(self.pid).and_then(|p| {
-                    let (left, top) = (x.max(p.left), y.max(p.top));
-                    let (right, bottom) = ((x + width).min(p.left + p.width as i32), (y + height).min(p.top + p.height as i32));
-                    if right <= left || bottom <= top { None } else { p.part(left, top, (right - left) as usize, (bottom - top) as usize)?.png() }
-                });
+                let png = crate::screen::capture(self.pid).and_then(|p| p.part(Self::area(self.object(q).ok()?))?.png());
                 Ok(png.map_or(Json::Null, |p| json!({"png": p.iter().map(|b| format!("{b:02x}")).collect::<String>()})))
             }
             "rows" => {

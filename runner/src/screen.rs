@@ -94,11 +94,67 @@ pub fn load(path: &std::path::Path) -> Result<Picture, String> {
 }
 
 pub fn picture(pid: u32) -> Option<Vec<u8>> {
-    capture(pid)?.png()
+    capture(pid)?.picture.png()
 }
 
-/// All the windows of the process, one over another as they are on the screen.
-pub fn capture(pid: u32) -> Option<Picture> {
+/// How a program is seen, with its own pixels. One that adapts itself to the scale of the screen has more than those that Windows tells to who does not, as the runner.
+pub struct Seen {
+    pub picture: Picture,
+    /// How many of its pixels there are in one of the measures of here, and where it begins in these.
+    scale: f64,
+    origin: (i32, i32),
+}
+
+impl Seen {
+    /// One of the tests, with the measures of here.
+    #[cfg(test)]
+    pub fn plain(picture: Picture) -> Seen {
+        Seen { origin: (picture.left, picture.top), scale: 1.0, picture }
+    }
+
+    /// Where a point of the screen, in the measures of here, is in the picture.
+    pub fn inside(&self, x: i32, y: i32) -> (i32, i32) {
+        let of = |n: i32| (f64::from(n) * self.scale).round() as i32;
+        (of(x - self.origin.0), of(y - self.origin.1))
+    }
+
+    /// Some measure of the program, in the pixels of the picture.
+    pub fn long(&self, n: i32) -> i32 {
+        (f64::from(n) * self.scale).round() as i32
+    }
+
+    /// What there is in an area of the screen, `x`, `y`, `width` and `height`, without what goes out of the windows.
+    pub fn part(&self, [x, y, width, height]: [i32; 4]) -> Option<Picture> {
+        let p = &self.picture;
+        let ((left, top), (right, bottom)) = (self.inside(x, y), self.inside(x + width, y + height));
+        let (left, top, right, bottom) = (left.max(0), top.max(0), right.min(p.width as i32), bottom.min(p.height as i32));
+        if right <= left || bottom <= top { None } else { p.part(p.left + left, p.top + top, (right - left) as usize, (bottom - top) as usize) }
+    }
+}
+
+/// All the windows of a process.
+pub fn capture(pid: u32) -> Option<Seen> {
+    use windows::Win32::UI::HiDpi::{GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext};
+    let list = windows(pid);
+    let front = list.first()?;
+    let origin = (list.iter().map(|w| w.area.left).min()?, list.iter().map(|w| w.area.top).min()?);
+    // In the measures of the program: in others, `PrintWindow` draws more than what there is room for.
+    let (picture, own) = unsafe {
+        let before = SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(front.handle));
+        let mut own = RECT::default();
+        let known = GetWindowRect(front.handle, &mut own).is_ok();
+        let picture = whole(pid);
+        if !before.0.is_null() {
+            SetThreadDpiAwarenessContext(before);
+        }
+        (picture?, known.then_some(own.right - own.left))
+    };
+    let scale = own.map_or(1.0, |w| f64::from(w) / f64::from(front.area.right - front.area.left));
+    Some(Seen { picture, scale, origin })
+}
+
+/// All the windows of the process, one over another as they are on the screen, in the measures of this thread.
+fn whole(pid: u32) -> Option<Picture> {
     let list = windows(pid);
     let area = list.iter().map(|w| w.area).reduce(|a, b| RECT {
         left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom),
@@ -209,7 +265,7 @@ mod tests {
             (0..10).for_each(|_| f());
             begun.elapsed().as_secs_f64() * 100.0
         };
-        let p = capture(pid).unwrap();
+        let p = capture(pid).unwrap().picture;
         println!("{}x{}: taken in {:.0} ms", p.width, p.height, time(&mut || drop(capture(pid))));
         for (name, c) in [("fastest", png::Compression::Fastest), ("fast", png::Compression::Fast), ("balanced", png::Compression::Balanced)] {
             let mut size = 0;
@@ -226,5 +282,41 @@ mod tests {
         assert!(p.part(11, 20, 2, 2).is_none() && p.part(9, 20, 1, 1).is_none());
         let left = p.part(10, 20, 1, 2).unwrap();
         assert_eq!((left.different(&right, 0), left.different(&right, 1), p.different(&right, 0)), (Some(2), Some(0), None));
+    }
+
+    #[test]
+    fn a_picture_has_the_pixels_of_the_program() {
+        let picture = Picture { left: 300, top: 150, width: 6, height: 3, rgb: (0..54).collect() };
+        let seen = Seen { picture, scale: 1.5, origin: (200, 100) };
+        assert_eq!((seen.inside(200, 100), seen.inside(202, 102), seen.long(4)), ((0, 0), (3, 3), 6));
+        // The half of the right, and what goes out of it is not there.
+        let half = seen.part([202, 100, 40, 40]).unwrap();
+        assert_eq!((half.width, half.height, &half.rgb[..3]), (3, 3, &[9, 10, 11][..]));
+        assert!(seen.part([204, 100, 9, 9]).is_none());
+    }
+
+    /// With any scale of the screen: a program that adapts itself is seen whole by one that does not.
+    #[test]
+    fn a_program_that_adapts_itself_is_seen_whole() {
+        use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_UNAWARE, SetThreadDpiAwarenessContext};
+        use windows::core::w;
+        let make = || unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Static"), w!("dpi"), WS_POPUP, 10, 10, 300, 150, None, None, None, None).unwrap();
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            h
+        };
+        let window = real(make);
+        let before = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE) };
+        // Others of this process may have windows open too.
+        let own = windows(std::process::id()).into_iter().find(|w| w.title == "dpi").unwrap();
+        let seen = capture(std::process::id()).unwrap();
+        let a = own.area;
+        let part = seen.part([a.left, a.top, a.right - a.left, a.bottom - a.top]).unwrap();
+        unsafe {
+            SetThreadDpiAwarenessContext(before);
+            DestroyWindow(window).unwrap();
+        }
+        // A pixel more or less, of rounding the measures.
+        assert!(part.width.abs_diff(300) <= 2 && part.height.abs_diff(150) <= 2, "{}x{}", part.width, part.height);
     }
 }

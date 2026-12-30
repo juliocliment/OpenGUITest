@@ -1065,7 +1065,15 @@ fn picture_at(rt: &Runtime, place: Place, region: Option<&Region>) -> Res<crate:
     let (x, y, width, height) = region.map_or((0, 0, spot.width, spot.height), |r| (r.x, r.y, r.width, r.height));
     let pid = rt.agent.borrow().as_ref().map_or(0, |a| a.pid);
     let all = crate::screen::capture(pid).ok_or_else(|| Flow::Error("the application could not be captured".into()))?;
-    all.part(spot.x + x, spot.y + y, width.max(0) as usize, height.max(0) as usize).ok_or_else(|| Flow::Error("the area is outside the window".into()))
+    let outside = || Flow::Error("the area is outside the window".into());
+    let whole = all.part([spot.x, spot.y, spot.width, spot.height]);
+    if region.is_none() && all.long(spot.width) != spot.width {
+        return whole.ok_or_else(outside);
+    }
+    // A region is measured in the pixels of the program, as they are seen.
+    let (left, top) = all.inside(spot.x, spot.y);
+    let p = &all.picture;
+    p.part(p.left + left + x, p.top + top + y, width.max(0) as usize, height.max(0) as usize).ok_or_else(outside)
 }
 
 /// What a control says when it is used as a value: its text, or its items separated by '|'.

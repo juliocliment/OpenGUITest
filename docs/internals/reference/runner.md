@@ -1338,7 +1338,18 @@ Pictures of the program's windows, even when other programs cover them.
 
 - `fn load(path: &std::path::Path) -> Result<Picture, String>`: A stored picture, without its transparency.
 - `fn picture(pid: u32) -> Option<Vec<u8>>`
-- `fn capture(pid: u32) -> Option<Picture>`: All the windows of the process, one over another as they are on the screen.
+- `struct Seen`: How a program is seen, with its own pixels. One that adapts itself to the scale of the screen has more than those that Windows tells to who does not, as the runner.
+
+**`Seen`**
+
+- `fn plain(picture: Picture) -> Seen`: One of the tests, with the measures of here.
+- `fn inside(&self, x: i32, y: i32) -> (i32, i32)`: Where a point of the screen, in the measures of here, is in the picture.
+- `fn long(&self, n: i32) -> i32`: Some measure of the program, in the pixels of the picture.
+- `fn part(&self, [x, y, width, height]: [i32; 4]) -> Option<Picture>`: What there is in an area of the screen, `x`, `y`, `width` and `height`, without what goes out of the windows.
+
+**In the file**
+
+- `fn capture(pid: u32) -> Option<Seen>`: All the windows of a process.
 - `fn real<T>(f: impl FnOnce() -> T) -> T`: With the real pixels of each screen, and not those that Windows says to who does not know their scale.
 - `fn desktop() -> Option<Picture>`: All that is on the screens, of any program. Nothing when Windows does not let it be seen, as with the session locked.
 
@@ -1401,8 +1412,8 @@ and compressing one takes longer than taking it.
 **`Shots`**
 
 - `fn new(folder: &Path) -> Shots`
-- `fn take(&mut self, name: String, now: bool, capture: impl FnOnce() -> Option<Picture>) -> Option<String>`: The file with how the program is seen now: `name`, or that of the one before when nothing has changed.
-- `fn origin(&self) -> Option<(i32, i32)>`: Where the upper left corner of the last one was in the screen.
+- `fn take(&mut self, name: String, now: bool, capture: impl FnOnce() -> Option<Seen>) -> Option<String>`: The file with how the program is seen now: `name`, or that of the one before when nothing has changed.
+- `fn inside(&self, x: i32, y: i32) -> Option<(i32, i32)>`: Where a point of the screen is in the last one.
 - `fn keep(&self, name: &str, picture: Picture) -> Option<PathBuf>`: One that somebody asks for, in its own file. Gives where it is.
 - `fn stale(&mut self)`: The program is going to change.
 - `fn wait(&self)`

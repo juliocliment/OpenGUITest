@@ -348,11 +348,7 @@ impl<'a> Look<'a> {
             "picture" => {
                 let spot = fx::describe(self.rt, object()?)?;
                 let pid = self.rt.agent.borrow().as_ref().map_or(0, |a| a.pid);
-                let png = Some(spot).filter(|s| s.visible).zip(crate::screen::capture(pid)).and_then(|(s, p)| {
-                    let (left, top) = (s.x.max(p.left), s.y.max(p.top));
-                    let (right, bottom) = ((s.x + s.width).min(p.left + p.width as i32), (s.y + s.height).min(p.top + p.height as i32));
-                    if right <= left || bottom <= top { None } else { p.part(left, top, (right - left) as usize, (bottom - top) as usize)?.png() }
-                });
+                let png = Some(spot).filter(|s| s.visible).zip(crate::screen::capture(pid)).and_then(|(s, p)| p.part([s.x, s.y, s.width, s.height])?.png());
                 png.map_or(Json::Null, |p| json!({"png": p.iter().map(|b| format!("{b:02x}")).collect::<String>()}))
             }
             "rows" => {

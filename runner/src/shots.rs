@@ -1,7 +1,7 @@
 //! Pictures of a run. They are written as they are taken, by another thread: with one for each step there may be thousands,
 //! and compressing one takes longer than taking it.
 
-use crate::screen::Picture;
+use crate::screen::{Picture, Seen};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Sender, SyncSender, channel, sync_channel};
@@ -18,6 +18,8 @@ pub struct Shots {
     send: SyncSender<Work>,
     /// The last one, its file and when it was taken. Without a time, something has been done since then.
     last: Option<(Arc<Picture>, String, Option<Instant>)>,
+    /// How the measures of the screen are in the last one.
+    seen: Option<Seen>,
 }
 
 /// Several checks one after another see the same.
@@ -40,26 +42,30 @@ impl Shots {
                 }
             }
         });
-        Shots { folder: folder.into(), send, last: None }
+        Shots { folder: folder.into(), send, last: None, seen: None }
     }
 
     /// The file with how the program is seen now: `name`, or that of the one before when nothing has changed.
-    pub fn take(&mut self, name: String, now: bool, capture: impl FnOnce() -> Option<Picture>) -> Option<String> {
+    pub fn take(&mut self, name: String, now: bool, capture: impl FnOnce() -> Option<Seen>) -> Option<String> {
         self.taken(name, now, capture)
     }
 
-    /// Where the upper left corner of the last one was in the screen.
-    pub fn origin(&self) -> Option<(i32, i32)> {
-        self.last.as_ref().map(|l| (l.0.left, l.0.top))
+    /// Where a point of the screen is in the last one.
+    pub fn inside(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        self.seen.as_ref().map(|s| s.inside(x, y))
     }
 
-    fn taken(&mut self, name: String, now: bool, capture: impl FnOnce() -> Option<Picture>) -> Option<String> {
+    fn taken(&mut self, name: String, now: bool, capture: impl FnOnce() -> Option<Seen>) -> Option<String> {
         if let Some((_, file, Some(at))) = self.last.as_ref().filter(|_| !now) {
             if at.elapsed() < SAME {
                 return Some(file.clone());
             }
         }
-        let picture = Arc::new(capture()?);
+        let mut seen = capture()?;
+        // Its measures stay here, and its pixels go to be written.
+        let empty = Picture { left: seen.picture.left, top: seen.picture.top, width: 0, height: 0, rgb: vec![] };
+        let picture = Arc::new(std::mem::replace(&mut seen.picture, empty));
+        self.seen = Some(seen);
         let at = Some(Instant::now());
         if let Some((before, file, taken)) = self.last.as_mut().filter(|l| (l.0.left, l.0.top, l.0.width, l.0.height) == (picture.left, picture.top, picture.width, picture.height) && l.0.rgb == picture.rgb) {
             (*before, *taken) = (picture, at);
@@ -98,7 +104,7 @@ mod tests {
     #[test]
     fn what_is_the_same_is_written_once() {
         let folder = std::env::temp_dir().join(format!("openguitest-shots-{}", std::process::id()));
-        let of = |shade: u8| move || Some(Picture { left: 0, top: 0, width: 2, height: 1, rgb: vec![shade; 6] });
+        let of = |shade: u8| move || Some(Seen::plain(Picture { left: 0, top: 0, width: 2, height: 1, rgb: vec![shade; 6] }));
         let mut s = Shots::new(&folder);
         assert_eq!(s.take("p/1.png".into(), false, of(1)).as_deref(), Some("p/1.png"));
         // At once, it is not even taken.

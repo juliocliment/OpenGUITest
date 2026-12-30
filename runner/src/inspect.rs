@@ -283,13 +283,7 @@ fn picture(rt: &Runtime, o: u32) -> Res<Json> {
         }
         all
     };
-    let png = all.and_then(|p| {
-        // What goes out of the window is not there.
-        let [x, y, width, height] = c.area.map(|n| n as i32);
-        let (left, top) = (x.max(p.left), y.max(p.top));
-        let (right, bottom) = ((x + width).min(p.left + p.width as i32), (y + height).min(p.top + p.height as i32));
-        if right <= left || bottom <= top { None } else { p.part(left, top, (right - left) as usize, (bottom - top) as usize)?.png() }
-    });
+    let png = all.and_then(|p| p.part(c.area.map(|n| n as i32))?.png());
     Ok(png.map_or(Json::Null, |p| json!({"png": p.iter().map(|b| format!("{b:02x}")).collect::<String>()})))
 }
 

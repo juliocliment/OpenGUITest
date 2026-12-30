@@ -333,7 +333,7 @@ impl Log {
     }
 
     /// The picture for the entry that is going to be the number `at` of the test in progress.
-    fn picture(&self, level: Level, test: usize, r: &TestResult) -> Option<(String, (i32, i32))> {
+    fn picture(&self, level: Level, test: usize, r: &TestResult) -> Option<String> {
         let wanted = match self.pictures.get() {
             _ if level == Level::Folder => false,
             Pictures::Errors => level == Level::Error && r.count(Level::Error) < FIRST,
@@ -342,7 +342,7 @@ impl Log {
         let mut shots = self.shots.borrow_mut();
         let shots = shots.as_mut().filter(|_| wanted)?;
         let pid = crate::status::with(|s| s.pid).filter(|p| *p != 0)?;
-        shots.take(format!("{PICTURES}/{test}-{}.png", r.entries.len()), level == Level::Error, || crate::screen::capture(pid)).zip(shots.origin())
+        shots.take(format!("{PICTURES}/{test}-{}.png", r.entries.len()), level == Level::Error, || crate::screen::capture(pid))
     }
 
     #[cfg(test)]
@@ -440,8 +440,13 @@ impl Log {
         let r = results.last_mut()?;
         {
             let seen = seen.then(|| self.picture(level, test, r)).flatten();
-            let mark = mark.zip(seen.as_ref()).map(|(m, (_, (x, y)))| Mark { area: [m.area[0] - x, m.area[1] - y, m.area[2] - x, m.area[3] - y], point: m.point.map(|p| (p.0 - x, p.1 - y)) });
-            r.entries.insert(at, Entry { picture: seen.map(|s| s.0), mark, id: r.entries.len(), ..entry });
+            // In the measures of the picture, that are not always those of the screen.
+            let inside = |x: i32, y: i32| self.shots.borrow().as_ref().and_then(|s| s.inside(x, y));
+            let mark = mark.filter(|_| seen.is_some()).and_then(|m| {
+                let ((left, top), (right, bottom)) = (inside(m.area[0], m.area[1])?, inside(m.area[2], m.area[3])?);
+                Some(Mark { area: [left, top, right, bottom], point: m.point.and_then(|p| inside(p.0, p.1)) })
+            });
+            r.entries.insert(at, Entry { picture: seen, mark, id: r.entries.len(), ..entry });
         }
         Some(at)
     }
