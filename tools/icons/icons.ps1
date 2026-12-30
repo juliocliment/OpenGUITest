@@ -1,5 +1,5 @@
 <#
-Draws the icons of both programs: icon.ico in studio\ and in runner\, and studio\icon.png, for its window.
+Draws the icons of the programs: icon.ico in studio\, in runner\ and in mcp\, and studio\icon.png, for its window.
   .\tools\icons\icons.ps1
 And others that are not used, without the O around, in tools\icons\alternative\. All of them go also, big, to images\.
 #>
@@ -46,7 +46,7 @@ function New-I([float]$x, [float]$top, [float]$end) {
 }
 
 # The O of Open around what each one does: red, as the button to record, with a window and a pencil for the editor; green, with a play,
-# for the runner. The sizes are over 256; the small ones go without letters and with the O filled.
+# for the runner; blue, with a plug, for what joins the agents with the editor. The sizes are over 256; the small ones go without letters and with the O filled.
 # $alone: without the O, the window and the play are as big as the icon, and have letters in all the sizes.
 function New-Drawing([string]$which, [int]$side, [bool]$alone) {
     $bmp = [System.Drawing.Bitmap]::new($side, $side, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -65,7 +65,7 @@ function New-Drawing([string]$which, [int]$side, [bool]$alone) {
     }
     $ring = { param($with, $radius, $width) $g.DrawEllipse([System.Drawing.Pen]::new($with, $width), 128 - $radius, 128 - $radius, 2 * $radius, 2 * $radius) }
     $ink, $white, $body, $bar = '#1E1735', '#FFFFFF', '#5AA2FF', '#DCEBFF' | ForEach-Object { & $brush $_ }
-    $color = & $brush $(if ($which -eq 'studio') { '#F23B3B' } else { '#3DDC84' })
+    $color = & $brush @{ studio = '#F23B3B'; runner = '#3DDC84'; mcp = '#2E9BFF' }[$which]
     $small = -not $alone -and $side -le 24
     $tiny = $alone -and $side -eq 16
     # At 16, the letters are drawn point by point.
@@ -101,6 +101,24 @@ function New-Drawing([string]$which, [int]$side, [bool]$alone) {
             $g.FillPath((& $brush '#FFF1D6'), $wood)
             & $draw (& $shape @(@(-20, 0), @(-20, 62), @(0, 98), @(20, 62), @(20, 0))) $ink 12
             & $draw $wood $ink 12
+        }
+    } elseif ($which -eq 'mcp') {
+        # The prongs, the cable and the body, first with their edge.
+        if ($small) {
+            $parts = (New-Rounded 88 58 24 70 8), (New-Rounded 144 58 24 70 8), (New-Rounded 116 160 24 48 8), (New-Rounded 70 104 116 76 26)
+            foreach ($p in $parts) { & $draw $p $ink 28 }
+            foreach ($p in $parts) { $g.FillPath($white, $p) }
+        } else {
+            $g.TranslateTransform(39, 37); $g.ScaleTransform(0.695, 0.695)
+            $parts = (New-Rounded 68 14 30 84 12), (New-Rounded 158 14 30 84 12), (New-Rounded 112 200 32 52 10)
+            $body_ = New-Rounded 26 76 204 142 46
+            foreach ($p in $parts + $body_) { & $draw $p $ink 28 }
+            foreach ($p in $parts) { $g.FillPath($bar, $p) }
+            $g.FillPath($white, $body_)
+            $g.TranslateTransform(2, -15)
+            & $draw (New-G 48 98 122 202) $ink 22
+            & $draw (New-U 130 170 122 202) $ink 22
+            & $draw (New-I 204 122 202) $ink 22
         }
     } elseif ($small) {
         $play = & $shape @(@(84, 72), @(84, 184), @(196, 128))
@@ -138,7 +156,8 @@ function New-Drawing([string]$which, [int]$side, [bool]$alone) {
 }
 
 New-Item -ItemType Directory -Force "$root\tools\icons\alternative", "$root\images" | Out-Null
-foreach ($alone in $false, $true) { foreach ($which in 'studio', 'runner') {
+# The last one has no other form.
+foreach ($alone in $false, $true) { foreach ($which in @('studio', 'runner', 'mcp' | Where-Object { -not $alone -or $_ -ne 'mcp' })) {
     $sides = 16, 20, 24, 32, 40, 48, 64, 128, 256
     $drawings = $sides | ForEach-Object { , (New-Drawing $which $_ $alone) }
     $m = [System.IO.MemoryStream]::new()

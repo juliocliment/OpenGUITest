@@ -45,6 +45,11 @@ calculated, and is calculated again when that changes.
 | `ui_run.rs`, `ui_debug.rs`, `ui_log.rs`, `ui_log_summary.rs`, `ui_accept.rs`, `ui_picture.rs` | Running, stopping, and the log |
 | `ui_search.rs`, `ui_find.rs`, `ui_health.rs`, `ui_options.rs`, `ui_updates.rs`, `ui_disk.rs` | Searching, problems, settings, versions and changes from outside |
 
+## Only one window
+
+A second Studio gives what it was going to open to the first one, and ends (`only_window`, in `ui_agents.rs`). They talk by a pipe, as the agents of AI ([mcp.md](mcp.md)): whoever has its name, that comes from the path of the program, is the window. One that is closing does not take anything, and the new one waits for the
+name: that is how a later version takes the place of this one. If the first one does not answer in some seconds, the second one is opened all the same. Those that are opened for a picture (`OPENGUITEST_STUDIO_BACKGROUND`) do not count.
+
 ## Using the runner
 
 `runner.rs` makes the command line and follows the run through its API. `trace.rs` and `tclog.rs` read the results, those of the runner and those of TestComplete, and go from an error to its step. `inspect.rs` talks to `OpenGUITestRunner inspect`: the questions have a number, nobody waits

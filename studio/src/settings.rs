@@ -2,14 +2,16 @@
 //! and then, what is usual. The file is not needed. What changes in the window is written in it too, without touching the rest.
 //! How the tests are run is not here, but in `runner.ini`: they run in the same way from the editor and without it.
 
+use crate::agents;
 use openguitest_formats::{ini, lang};
 use std::path::{Component, Path, PathBuf};
 
 /// Those of the runner that can be said also when the editor is opened, only for that time.
 const RUN: &[&str] = &["settings", "on_error", "close_windows", "retry", "fill_map", "max_test", "pictures"];
 
-const KEYS: [(&str, &[&str]); 3] = [
+const KEYS: [(&str, &[&str]); 4] = [
     ("Editor", &["open", "runner", "program", "language", "theme", "steps", "description", "operations", "projects", "values", "invisibles", "zoom", "graphics", "updates", "update_window"]),
+    ("Agents", &["agents", "agent_run", "agent_edit", "agent_save", "agent_folders", "agent_read_folders", "agent_options"]),
     ("Run", RUN),
     ("State", &["suite", "tab", "test", "window", "maximized", "columns", "suite_columns", "plan_columns", "folded_operations", "used_operations", "checked", "newest"]),
 ];
@@ -96,6 +98,8 @@ pub struct Settings {
     pub program: Option<String>,
     /// What draws the window: `opengl`, `directx` or `software`; empty to try them in this order.
     pub graphics: String,
+    /// What the agents of AI can do.
+    pub agents: crate::agents::Allowed,
     /// What the order said.
     order: Vec<(String, String)>,
 }
@@ -139,6 +143,14 @@ impl Settings {
                 "open" => out.open = Some(value.into()),
                 "program" => out.program = Some(value),
                 "graphics" if value != "auto" => out.graphics = value,
+                // What is not understood does not allow anything.
+                "agents" => out.agents.off = !yes(&value),
+                "agent_run" => out.agents.run = yes(&value),
+                "agent_edit" => out.agents.edit = yes(&value),
+                "agent_save" => out.agents.save = yes(&value),
+                "agent_folders" => out.agents.folders = agents::folders(&value),
+                "agent_read_folders" => out.agents.read_folders = agents::folders(&value),
+                "agent_options" => out.agents.options = agents::words(&value),
                 _ => {}
             }
         }
@@ -429,7 +441,7 @@ mod tests {
         assert_eq!(Settings::parse(text, vec![]), Settings::default());
         assert_eq!(ini::values(text).count(), 0);
         // Everything that can be written in it is explained.
-        for (_, keys) in &KEYS[..1] {
+        for (_, keys) in &KEYS[..2] {
             keys.iter().for_each(|k| assert!(text.contains(&format!("\n;{k}=")), "{k}"));
         }
     }

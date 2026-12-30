@@ -12,7 +12,7 @@ if ($env:OPENGUITEST_BUILD) {
 }
 try {
     foreach ($app in @('CoffeeShop', "$PSScriptRoot\CoffeeShop.cs"), @('Roastery', "$PSScriptRoot\Roastery\Launcher.cs")) {
-        & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /optimize /platform:x64 /target:winexe "/out:$Out\$($app[0]).exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll $app[1] $common
+        & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /optimize /platform:x64 /target:winexe "/win32icon:$PSScriptRoot\$($app[0]).ico" "/out:$Out\$($app[0]).exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll $app[1] $common
         if ($LASTEXITCODE) { throw "$($app[0]) does not compile" }
     }
 } finally { if ($version) { Remove-Item $version } }

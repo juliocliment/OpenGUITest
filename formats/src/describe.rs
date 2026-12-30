@@ -248,8 +248,9 @@ pub const OPERATORS: [&str; 16] = [
 ];
 
 /// The same ones, as they are written.
-const CHECK_SIGNS: [&str; 16] = ["=", "<>", ">", "<", ">=", "<=", "contains", "not contains", "starts with", "not starts with", "ends with", "not ends with", "matches", "not matches", "in", "not in"];
-const SIGNS: [&str; 6] = ["=", "<>", ">", ">=", "<", "<="];
+pub const CHECK_SIGNS: [&str; 16] = ["=", "<>", ">", "<", ">=", "<=", "contains", "not contains", "starts with", "not starts with", "ends with", "not ends with", "matches", "not matches", "in", "not in"];
+/// Those of an `If` and of a `While`, that are numbered in another way.
+pub const SIGNS: [&str; 6] = ["=", "<>", ">", ">=", "<", "<="];
 
 fn sign(names: &[&str], code: &str) -> String {
     match code.parse().ok().and_then(|n: usize| names.get(n)) {

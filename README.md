@@ -1,6 +1,6 @@
 # OpenGUITest
 
-<img src="images/studio.png" width="96" alt="OpenGUITest Studio"> <img src="images/runner.png" width="96" alt="OpenGUITest Runner">
+<img src="images/studio.png" width="96" alt="OpenGUITest Studio"> <img src="images/runner.png" width="96" alt="OpenGUITest Runner"> <img src="images/mcp.png" width="96" alt="OpenGUITest MCP">
 
 **Run, edit and record your existing TestComplete projects without a TestComplete license.** A free, open source alternative for testing
 Windows desktop applications: Java, .NET, Win32 and Delphi.
@@ -16,6 +16,7 @@ JScript and DelphiScript. Neither TestComplete nor TestExecute has to be install
   tests, inspects the controls of a program and shows the logs. When it saves, only what you changed changes in the file.
 - **OpenGUITest Runner** (`OpenGUITestRunner.exe`) runs them from the editor, from the command line or in CI. It leaves JUnit, HTML and TestComplete logs, and
   understands the command line of TestExecute.
+- **OpenGUITest MCP** (`OpenGUITestMcp.exe`) is a bridge for agents of AI: they use Studio to run the tests, find out why one fails, and write and change them. [How to set it up](docs/mcp.md).
 
 > **Status:** a personal project, still in its 0.x versions, used with a large set of real suites. Not affiliated with, endorsed by or related to SmartBear
 > Software. TestComplete and TestExecute are trademarks of SmartBear Software.
@@ -73,7 +74,7 @@ With both, a new version can go over the old one: your settings, in the `conf` f
 ## Build
 
 On Windows, with [Rust](https://rustup.rs) and [MinGW-w64](https://www.mingw-w64.org) in the `PATH`, for its `windres`. Visual Studio is not needed; the
-toolchain, the one of `rust-toolchain.toml`, is installed once with the first line. The script builds the agents and the two programs, and leaves everything in `dist`. The agent for JavaFX
+toolchain, the one of `rust-toolchain.toml`, is installed once with the first line. The script builds the agents and the programs, and leaves everything in `dist`. The agent for JavaFX
 needs any JDK, from the 8 on; without one, only that is missing.
 
 ```powershell
@@ -102,6 +103,7 @@ The programs do not send anything about you, your computer or your suites, and t
 - [Comparison with TestComplete](docs/comparison.md): what is supported and what is not.
 - [Runner guide](docs/runner.md): commands, reports, Jenkins and slow computers.
 - [Studio guide](docs/studio.md): the editor, window by window.
+- [For agents of AI](docs/mcp.md): how to join one with Studio, its tools and what it is allowed to do.
 - [How it is made](docs/internals/README.md): technical documentation, with the files of TestComplete and what was measured in it.
 
 ## Contributing

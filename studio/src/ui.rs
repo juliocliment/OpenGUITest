@@ -13,6 +13,9 @@ use openguitest_studio::suite::{self, ListKind, Project, Target, TestItem, file_
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+#[path = "ui_agents.rs"]
+mod agents_ui;
+pub use agents_ui::{Wanted, only_window};
 #[path = "ui_apps.rs"]
 mod apps_ui;
 #[path = "ui_bar.rs"]
@@ -271,6 +274,7 @@ pub struct Studio {
     catalog: Option<(PathBuf, Catalog)>,
     picker: Option<Picker>,
     running: run_ui::Running,
+    agents: agents_ui::Agents,
     /// The log shown, and the runs of the suite.
     log: Option<log_ui::LogView>,
     past: Vec<openguitest_studio::log::Past>,
@@ -551,7 +555,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], examples: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -869,11 +873,26 @@ impl Studio {
         if !self.drafts.is_empty() && !self.commit_all() {
             return;
         }
-        let steps = |s: &Studio| s.test.as_ref().and_then(|(f, _)| s.session.test(f)).map_or(0, |t| t.count());
-        let before = steps(self);
+        let before = self.steps_shown();
         let memory = self.remember();
         let touched = self.session.last_change(!back).to_vec();
         let file = if back { self.session.undo() } else { self.session.redo() };
+        self.settle(memory, before, &touched);
+        if let Some(f) = file {
+            // What changes is what has to be seen.
+            self.show_changed(&f);
+            let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            self.message = Some((true, tf!("{} in {name}", if back { t!("Undone") } else { t!("Redone") }; name = name)));
+        }
+    }
+
+    /// How many steps the test that is being seen has.
+    fn steps_shown(&self) -> usize {
+        self.test.as_ref().and_then(|(f, _)| self.session.test(f)).map_or(0, |t| t.count())
+    }
+
+    /// After something has changed the session from outside of the boxes: what is seen is still there, or something else is seen.
+    fn settle(&mut self, memory: lists_ui::Memory, before: usize, touched: &[PathBuf]) {
         let lost = self.chosen.is_some();
         self.recall(memory);
         if lost && self.chosen.is_none() {
@@ -888,19 +907,13 @@ impl Studio {
         }
         self.catalog = None;
         self.reread_script();
-        if steps(self) != before {
+        if self.steps_shown() != before {
             // The positions of the folded ones are no longer theirs.
             self.folded.clear();
         }
         self.anchor = None;
         let test = self.test.as_ref().and_then(|(f, _)| self.session.test(f));
         self.step = self.step.take().filter(|p| test.is_some_and(|t| t.step(p).is_some()));
-        if let Some(f) = file {
-            // What changes is what has to be seen.
-            self.show_changed(&f);
-            let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            self.message = Some((true, tf!("{} in {name}", if back { t!("Undone") } else { t!("Redone") }; name = name)));
-        }
     }
 
     /// Before losing what has not been saved, when there is something.
@@ -1124,6 +1137,11 @@ fn trouble_color(level: openguitest_studio::health::Level) -> Color32 {
 }
 
 impl eframe::App for Studio {
+    // This one is called also with the window hidden.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.follow_agents(ctx);
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.window(ui);
         // The first one is seen when it is finished: with the second one, it is there.
@@ -1380,6 +1398,7 @@ impl Studio {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 self.update_notice(ui);
+                self.agent_notice(ui);
                 if self.session.suite.as_ref().is_some_and(|s| self.session.locked(&s.path)) {
                     ui.label(RichText::new(t!("Read-only")).small().color(look().warn)).on_hover_text(t!("The file of the suite is marked as read-only in its Windows properties"));
                     ui.label(theme::symbol(icon::LOCK, 12.0, look().warn));

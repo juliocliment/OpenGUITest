@@ -43,6 +43,8 @@ pub(super) struct Running {
     port: Arc<AtomicU16>,
     /// The next one stops at its first step.
     pub(super) stopped: bool,
+    /// An agent of AI asked for it.
+    pub(super) agent: bool,
     /// It has been told to stop once: it may do it again.
     pausing: bool,
     /// Port of the runner and seconds that it has to be free; the tests use their own.
@@ -378,6 +380,25 @@ impl Studio {
     }
 
     pub(super) fn start_run(&mut self, scope: Scope, title: String) {
+        let Some(suite) = &self.session.suite else { return };
+        let project = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Scenarios(p, ..) | Scope::Part { project: p, .. } => Some(*p) };
+        let first: Vec<String> = [Some(self.stops_told()), self.running.stopped.then(|| "pause".into())].into_iter().flatten().collect();
+        let last = if self.running.physical && scope.of_tests() { vec!["--input".into(), "physical".into()] } else { vec![] };
+        let options = runner::options(suite, &scope).map(|o| (o, last));
+        self.launch(options, scope.of_tests(), project, title, &first);
+        self.running.pausing = self.running.stopped && self.busy();
+    }
+
+    /// The last run of here, for the agents.
+    pub(super) fn ran(&self) -> (u16, Option<openguitest_studio::agents::Ran>) {
+        let port = self.running.run.as_ref().filter(|r| r.end.is_none()).and_then(Run::port).unwrap_or(self.run_setup().0);
+        (port, self.running.run.as_ref().map(|r| openguitest_studio::agents::Ran {
+            title: self.running.title.clone(), suite: self.running.suite.clone(), results: r.results.clone(), begun: r.begun(), end: r.end.clone(), output: r.output(), agent: self.running.agent,
+        }))
+    }
+
+    /// Runs what those options say: some go before those of the settings, and the others, after them, count more. `whole`, whole tests; `project`, when it is only of one; `first`, its first orders.
+    pub(super) fn launch(&mut self, options: Result<(Vec<String>, Vec<String>), String>, whole: bool, project: Option<usize>, title: String, first: &[String]) {
         if !self.commit_all() {
             return;
         }
@@ -389,33 +410,31 @@ impl Studio {
         let Some(suite) = &self.session.suite else { return };
         let (port, calm, mut results) = self.run_setup();
         // What is run of a project goes with it.
-        if let Some(p) = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Scenarios(p, ..) | Scope::Part { project: p, .. } => suite.projects.get(*p) }.filter(|_| results == suite.path.with_file_name("Log")) {
+        if let Some(p) = project.and_then(|p| suite.projects.get(p)).filter(|_| results == suite.path.with_file_name("Log")) {
             results = p.path.with_file_name("Log");
         }
-        let first: Vec<String> = [Some(self.stops_told()), self.running.stopped.then(|| "pause".into())].into_iter().flatten().collect();
         // The agent of the program only listens to one at a time.
         self.inspecting.leave();
+        openguitest_studio::agents::app::release();
         let choices = self.run_choices();
-        let started = runner::options(suite, &scope)
-            .map(|mut o| {
+        let started = options
+            .map(|(mut out, last)| {
                 // The rest is in the settings of the runner. The results are read from the junit and from the log, whatever they say.
                 let mut wanted = formats(&choices.get("formats").unwrap_or_else(|| "tclog,html,junit".into()));
                 wanted.extend(["tclog", "junit"].into_iter().filter(|f| !wanted.contains(f)).collect::<Vec<_>>());
-                o.extend(["--formats".into(), wanted.join(",")]);
-                o.extend(run_orders(&choices, scope.of_tests()));
-                if self.running.physical && scope.of_tests() {
-                    o.extend(["--input".into(), "physical".into()]);
-                }
-                o
+                out.extend(["--formats".into(), wanted.join(",")]);
+                out.extend(run_orders(&choices, whole));
+                out.extend(last);
+                out
             })
-            .and_then(|o| Run::start(&self.session.settings, &suite.path, &o, &results, port, calm, &first));
+            .and_then(|o| Run::start(&self.session.settings, &suite.path, &o, &results, port, calm, first));
         match started {
             Ok(run) => {
                 self.message = None;
                 self.running.suite = suite.path.clone();
                 self.running.title = title;
                 self.running.run = Some(run);
-                self.running.pausing = self.running.stopped;
+                (self.running.pausing, self.running.agent) = (false, false);
                 self.running.shown = true;
                 self.running.status = None;
                 self.running.picture = None;

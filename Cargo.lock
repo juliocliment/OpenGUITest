@@ -1971,6 +1971,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "openguitest-mcp"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "openguitest-runner"
 version = "0.1.0"
 dependencies = [

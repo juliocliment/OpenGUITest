@@ -3,6 +3,7 @@
 #[macro_use]
 extern crate openguitest_formats;
 
+pub mod agents;
 pub mod export;
 pub mod frame;
 pub mod guide;

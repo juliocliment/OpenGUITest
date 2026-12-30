@@ -226,6 +226,7 @@ fn messages(folder: &Path, file: &str, start: Option<f64>) -> Vec<Line> {
     all.sort_by_key(|a| a.0);
     let owners: HashMap<i64, i64> = all.iter().map(|(i, n)| (*i, number(*n, "owner id"))).collect();
     let folders: std::collections::HashSet<i64> = owners.values().copied().collect();
+    let units = inside(root, "units");
     let start = start.or_else(|| all.iter().find_map(|(_, n)| days(value(*n, "date")))).unwrap_or(0.0);
     all.iter().map(|(id, n)| {
         let level = match value(*n, "type") { "1" => "Event", "2" => "Warning", "3" => "Error", "7" => "Checkpoint", _ => "Message" };
@@ -244,6 +245,7 @@ fn messages(folder: &Path, file: &str, start: Option<f64>) -> Vec<Line> {
             seconds: days(value(*n, "date")).map_or(0.0, |d| ((d - start) * 86400.0).max(0.0)), depth, level: if folders.contains(id) { "Folder" } else { level }.into(),
             // What the runner says is there too, and tells which control it is.
             text: if let Some(own) = more.strip_prefix(OWN) { own.into() } else if more.trim().is_empty() { said } else { format!("{said}\n\n{more}") }, picture: picture.map(|p| folder.join(p)), mark, step: None, table: None, new: None,
+            code: usize::try_from(number(*n, "line no")).ok().zip(units.map(|u| value(u, &format!("unit {}", number(*n, "unit id"))))).filter(|c| c.1.starts_with('{')).map(|(line, key)| (key.into(), line + 1)),
             link: Some(value(*n, "link")).filter(|l| !l.is_empty()).map(|l| { let own = folder.join(l); if own.is_file() { own.display().to_string() } else { l.into() } }),
         }
     }).collect()
@@ -383,7 +385,7 @@ mod tests {
         write("o", node("log data", row("u")));
         let message = |i: usize, kind: &str, owner: &str, text: &str, more: String| node(&format!("message {i}"), prp(&[("id", &i.to_string()), ("type", kind), ("owner id", owner), ("message", text), ("date", "46381.50015")]) + &more);
         let seen = node("visualizer", node("current", prp(&[("image file name", "v.png"), ("object left", "1"), ("object top", "2"), ("object right", "30"), ("object bottom", "40"), ("click point x", "5"), ("click point y", "6")])));
-        write("t", message(2, "3", "0", "bad", prp(&[("picture", "p.png")])) + &message(1, "1", "0", "click", prp(&[("remarks", "at &#13;&#10;Password=x")]) + &seen) + &message(0, "3", "-1", "Inside", String::new()) + &message(3, "7", "-1", "good", String::new()));
+        write("t", node("units", prp(&[("unit 0", "{KEY}")])) + &message(2, "3", "0", "bad", prp(&[("picture", "p.png"), ("line no", "22"), ("unit id", "0")])) + &message(1, "1", "0", "click", prp(&[("remarks", "at &#13;&#10;Password=x")]) + &seen) + &message(0, "3", "-1", "Inside", String::new()) + &message(3, "7", "-1", "good", String::new()));
         // Of the runner: its own sentence is the one that is seen here.
         write("u", message(0, "1", "-1", "The window was clicked.", prp(&[("remarks", "OpenGUITest: X.Click&#13;&#10;&#13;&#10;Object:")])));
         write("Summary.dat", node("projects", node("project0", prp(&[("name", "P")]) + &node("tests", node("test1", prp(&[("name", "Late"), ("status", "3")])) + &node("test0", prp(&[("name", "Test"), ("status", "2")]))))));
@@ -399,6 +401,8 @@ mod tests {
         assert_eq!(all[0].log[0].text, "X.Click\n\nObject:");
         let log = &all[1].log;
         assert_eq!(log.iter().map(|l| (l.depth, l.level.as_str(), l.text.as_str())).collect::<Vec<_>>(), [(0, "Folder", "Inside"), (1, "Event", "click\n\nat \nPassword=…"), (1, "Error", "bad"), (0, "Checkpoint", "good"), (0, "Message", "stopped")]);
+        // They are counted there from 0.
+        assert_eq!((log[1].code.clone(), log[2].code.clone()), (None, Some(("{KEY}".into(), 23))));
         assert_eq!(log[1].mark, Some(Mark { area: [1.0, 2.0, 30.0, 40.0], point: Some((5.0, 6.0)) }));
         assert_eq!((log[1].picture.clone(), log[2].picture.clone(), all[1].started.as_ref().unwrap().text()), (Some(dir.join("v.png")), Some(dir.join("p.png")), "25/12/2026 12:00:08".into()));
         assert!((log[1].seconds - 4.32).abs() < 0.01 && (all[1].seconds - 8.64).abs() < 0.01);

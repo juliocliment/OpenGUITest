@@ -173,6 +173,29 @@ pub fn status(port: u16) -> Option<Status> {
     })
 }
 
+/// What a run says at a path of its API, such as `/log?after=12`, whole. Nothing when there is none, or it is another program.
+pub fn told(port: u16, path: &str) -> Option<Value> {
+    serde_json::from_slice(&get(port, path)?).ok().filter(|v: &Value| v["program"] == openguitest_formats::NAME)
+}
+
+/// The picture of the program that is being tested, as a file.
+pub fn picture_file(port: u16) -> Option<Vec<u8>> {
+    get(port, "/picture").filter(|p| p.starts_with(b"\x89PNG"))
+}
+
+/// What the runner says of a suite without running it. It waits for it.
+pub fn check(settings: &Settings, suite: &Path) -> Result<String, String> {
+    let said = program(&settings.runner_folder())?.arg("check").arg(suite).ask("").map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
+    // It ends with an error when something is missing, that is what is asked for.
+    if said.output.trim().is_empty() { Err(said.errors.trim().into()) } else { Ok(said.output) }
+}
+
+/// Does some code of DelphiScript, one after another, in a program that is open, with the name mapping of a project. What the runner says of each one.
+pub fn do_code(settings: &Settings, project: &Path, process: u32, code: &[String]) -> Result<String, String> {
+    let said = program(&settings.runner_folder())?.arg("try").arg(project).arg(process.to_string()).args(code).ask("").map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
+    if said.output.trim().is_empty() && !said.is_right() { Err(said.errors.trim().into()) } else { Ok(said.output) }
+}
+
 /// Width, height and RGBA pixels.
 pub type Picture = (usize, usize, Vec<u8>);
 

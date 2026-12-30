@@ -152,6 +152,14 @@ pub(super) struct Inspecting {
 }
 
 impl Inspecting {
+    /// The same, for an agent of AI that is going to look at it.
+    pub(super) fn leave_to_agent(&mut self) {
+        if self.link.is_some() {
+            self.leave();
+            self.message = Some(t!("An agent is looking at the application. Connect again to go on").into());
+        }
+    }
+
     /// Lets go of the program: a run needs it.
     pub(super) fn leave(&mut self) {
         if self.link.take().is_some() {
@@ -524,6 +532,7 @@ impl Studio {
             let ctx = ctx.clone();
             move || ctx.request_repaint()
         };
+        openguitest_studio::agents::app::release();
         self.inspecting.message = None;
         let mut links = self.inspecting.link.take().unwrap_or_default();
         let before = links.programs().len();

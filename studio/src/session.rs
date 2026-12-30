@@ -469,7 +469,7 @@ impl Session {
     }
 
     /// Several changes that are undone together, or none if something fails.
-    fn as_one<T>(&mut self, change: impl FnOnce(&mut Session) -> Result<T, String>) -> Result<T, String> {
+    pub fn as_one<T>(&mut self, change: impl FnOnce(&mut Session) -> Result<T, String>) -> Result<T, String> {
         let before = self.done.len();
         let made = change(self);
         if made.is_ok() {
@@ -1079,6 +1079,11 @@ impl Session {
                 (p.lists.extend(tables.iter().map(|t| (ListKind::Tables, t.0.clone()))), p.tables = tables.map(|t| t.1).unwrap_or_default());
             }
         }
+    }
+
+    /// How many changes can be undone.
+    pub fn changes(&self) -> usize {
+        self.done.len()
     }
 
     pub fn can_undo(&self) -> bool {

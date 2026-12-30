@@ -13,6 +13,8 @@ Each language is a text file of the folder `lang`, next to the program. A transl
 .\OpenGUITestStudio.exe <suite.pjs> <test> <step>        # at a step; also <script.routine> or <table>
 ```
 
+**There is only one window.** Opening Studio again, also with a suite and a test, brings to the front the one that is open, that goes there. A copy of the program in another folder has its own.
+
 **The bar at the top**, from left to right:
 
 - **New:** a suite, a project or, in the project that is being seen, a test, a script, a table and the rest of what can be added.
@@ -323,6 +325,7 @@ They are all in one window, **Settings**, by sections and with a search box. Eac
 
 - **How the tests are run** (what to do on failure, waits, pictures, isolation…) is kept in `conf\runner.ini`, the file of the runner, so they run in the same way from Studio and from the console. The rest is in
   `conf\OpenGUITestStudio.ini`. They are made with the first change, from the examples that are next to them. Both files explain each setting, and writing in them does not touch anything else. If they are changed with Studio open, they are read again.
+- **What an agent of AI can do** is in **Agents**: read, which is the usual, and also run the tests, change the suite in the window and save it; and in which folders. `Ctrl+Z` undoes what it changes. It comes by `OpenGUITestMcp.exe` ([how to set it up](mcp.md)), works with the suite that is open, and what it does is said at the bottom of the window.
 - **Those of each project** are not there, but in its **Properties** tab: they are stored in the project, for everybody who uses it.
 - **The use of the real mouse and keyboard** is turned off by itself when Studio is closed: if it stayed on, it would take the computer in the next run.
 - What is said when opening it (`OpenGUITestStudio.exe --theme=light --pictures=errors`) goes first, only counts that time, and cannot be changed in the window.

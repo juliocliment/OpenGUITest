@@ -1,5 +1,5 @@
 ﻿<#
-Compiles the runner and the editor (64 bits) and what is of 32 bits, the agent and what loads the libraries of the scripts, without internet, and leaves the two programs in dist\, with what they need in dist\libs\, an example of their .ini files in dist\conf\, the languages in dist\lang\, the examples in dist\examples\ and the licenses in dist\docs\.
+Compiles the runner and the editor (64 bits) and what is of 32 bits, the agent and what loads the libraries of the scripts, without internet, and leaves the programs in dist\, with what they need in dist\libs\, an example of their .ini files in dist\conf\, the languages in dist\lang\, the examples in dist\examples\ and the licenses in dist\docs\.
   .\build.ps1 [-App <folder>]    with the runner.ini of that folder, for an application
   .\build.ps1 -Installer         also makes the installer, in target\installer\ (tools\installer.ps1): it needs Inno Setup 6
 #>
@@ -21,8 +21,8 @@ foreach ($part in "$PSScriptRoot\agent", "$PSScriptRoot\library", $PSScriptRoot)
     } finally { Pop-Location }
 }
 Get-ChildItem "$dist\*.old" | Remove-Item -ErrorAction SilentlyContinue
-$built = 'OpenGUITestRunner.exe', 'library32.exe', 'net.dll', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
-$programs = 'OpenGUITestStudio.exe', 'OpenGUITestRunner.exe'
+$built = 'OpenGUITestRunner.exe', 'library32.exe', 'net.dll', 'agent.dll', 'agent.jar', 'OpenGUITestStudio.exe', 'OpenGUITestMcp.exe' | ForEach-Object { "$PSScriptRoot\target\release\$_" } | Where-Object { $_ -notlike '*.jar' -or (Test-Path $_) }
+$programs = 'OpenGUITestStudio.exe', 'OpenGUITestRunner.exe', 'OpenGUITestMcp.exe'
 New-Item -ItemType Directory -Force "$dist\libs", "$dist\docs" | Out-Null
 Get-ChildItem "$dist\libs\*.old" | Remove-Item -ErrorAction SilentlyContinue
 foreach ($f in $built + "$PSScriptRoot\LICENSE.txt", "$PSScriptRoot\CHANGELOG.md") {

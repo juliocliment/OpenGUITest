@@ -304,7 +304,6 @@ It cannot be read	No se puede leer
 It will fail: {}	Fallará {}
 No step that runs uses it	No la usa ningún paso que se ejecute
 The file of the picture {} is missing. {used}	Falta el archivo de la imagen {}. {used}
-{} does not exist	no existe {}
 the runner cannot be opened: {e}	no se puede abrir el ejecutor: {e}
 the application or the runner has been closed	la aplicación o el ejecutor se han cerrado
 The window of the editor cannot be opened.\n\n{e}	No se puede abrir la ventana del editor.\n\n{e}
@@ -2447,3 +2446,66 @@ File	Archivo
 Call a method of any object, such as aqDateTime or Log	Llamar a un método de cualquier objeto, como aqDateTime o Log
 Save its memory in a file, for a debugger	Guardar su memoria en un archivo, para un depurador
 {object} does not have {member}	{object} no tiene {member}
+Agents	Agentes
+What an agent of AI can do here, by OpenGUITestMcp.exe. It works with the suite that is open, and what it does is seen.	Lo que puede hacer aquí un agente de IA, con OpenGUITestMcp.exe. Trabaja con la suite que está abierta, y se ve lo que hace.
+Folders whose suites it can open	Carpetas cuyas suites puede abrir
+Separated by semicolons. Besides those that have been opened here.	Separadas por punto y coma. Además de las que se han abierto aquí.
+Only those that have been opened	Solo las que se han abierto
+Folders where it can only read	Carpetas donde solo puede leer
+Separated by semicolons. It does not run anything of them, whatever is chosen above.	Separadas por punto y coma. No ejecuta nada de ellas, se elija lo que se elija arriba.
+None¦folder	Ninguna
+Options of its runs	Opciones de sus ejecuciones
+As in the command line of the runner. For example, --only-local --hold-documents, to leave the computer alone.	Como en la línea de órdenes del ejecutor. Por ejemplo, --only-local --hold-documents, para no tocar el equipo.
+None¦option	Ninguna
+Agent: {}	Agente: {}
+An agent of AI is using Studio. What it can do is chosen in the settings	Un agente de IA está usando Studio. Lo que puede hacer se elige en los ajustes
+What is open	Qué está abierto
+Find suites	Buscar suites
+Open a suite	Abrir una suite
+Show something in Studio	Enseñar algo en Studio
+What a suite has	Qué tiene una suite
+Read a test	Leer un test
+Read a script	Leer un script
+Read a table	Leer una tabla
+Search a suite	Buscar en la suite
+Check a suite	Comprobar la suite
+Run tests	Ejecutar tests
+Follow a run	Seguir una ejecución
+Stop a run	Detener una ejecución
+Runs of before	Ejecuciones anteriores
+What failed in a run	Qué falló en una ejecución
+Read the log of a run	Leer el registro de una ejecución
+Read the suite	Leer la suite
+Its tests, scripts, tables and logs, and the controls of the programs that it tests. Without it, an agent can do nothing.	Sus tests, scripts, tablas y registros, y los controles de los programas que prueba. Sin esto, un agente no puede hacer nada.
+Run the tests	Ejecutar los tests
+A test does all that it says, also when an agent runs it. It can also open the programs of the suite.	Un test hace todo lo que dice, también cuando lo ejecuta un agente. También puede abrir los programas de la suite.
+Change the suite	Cambiar la suite
+In the window, without saving: it is seen, and Ctrl+Z undoes it.	En la ventana, sin guardar: se ve, y Ctrl+Z lo deshace.
+Save what it changes	Guardar lo que cambia
+With this, it can change a test and run it by itself. With the other two, it can do in this computer all that a test can.	Con esto puede cambiar un test y ejecutarlo por su cuenta. Con las otras dos, puede hacer en este equipo todo lo que puede un test.
+Look at the programs	Mirar los programas
+Look at the controls	Mirar los controles
+Look at a control	Mirar un control
+Look at the application	Mirar la aplicación
+Open a program	Abrir un programa
+Add to the name mapping	Añadir al mapa de nombres
+Read the name mapping	Leer el mapa de nombres
+Kinds of step	Tipos de paso
+Add steps	Añadir pasos
+Change a step	Cambiar un paso
+Remove steps	Quitar pasos
+Move steps	Mover pasos
+Edit a script	Editar un script
+Change a table	Cambiar una tabla
+Change a variable	Cambiar una variable
+Change a test	Cambiar un test
+Change a plan	Cambiar un plan
+Change a project	Cambiar un proyecto
+Change a program	Cambiar un programa
+Create something	Crear algo
+Remove something	Quitar algo
+Rename something	Renombrar algo
+Read a file	Leer un archivo
+Go on step by step	Seguir paso a paso
+An agent is looking at the application. Connect again to go on	Un agente está mirando la aplicación. Vuelve a conectar para seguir
+Use the application	Usar la aplicación

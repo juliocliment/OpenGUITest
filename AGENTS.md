@@ -13,6 +13,7 @@ OpenGUITest edits and runs TestComplete projects without TestComplete. Windows o
 | `formats` | Library that both programs share: reads and changes the files of TestComplete, and parses DelphiScript |
 | `runner` | `OpenGUITestRunner.exe`, 64-bit: runs suites from the command line |
 | `studio` | `OpenGUITestStudio.exe`, 64-bit: the editor, made with `egui`. It runs tests by calling `OpenGUITestRunner.exe` |
+| `mcp` | `OpenGUITestMcp.exe`, 64-bit: a bridge between an agent of AI and Studio, by the Model Context Protocol. The tools are in `studio/src/agents` |
 | `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace. In `agent/java`, the same for applications with JavaFX, Swing and AWT: `agent.jar`. In `agent/net`, what `dotNET` of the scripts reaches, in C#: `net.dll`, that `runner/build.rs` compiles |
 | `library` | `library32.exe`, 32-bit, `no_std`: it loads the 32-bit libraries that a script calls with `DLL`. Its `host.rs` is also in the runner, that does the same for those of 64. It is a separate workspace |
 | `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, `notes.ps1` what is new in it, `toolchain.ps1` installs the version of Rust, `installer.ps1` makes the installer from `dist` with `installer.iss`, and `notices.ps1` gathers the licenses of the libraries |
@@ -68,6 +69,8 @@ The zip only has an example of each file, `conf\<program>.example.ini`, and the 
 3. Add it to `PAGES` in `studio/src/ui_options.rs`. A test fails if it is missing.
 
 **A kind of step.** Recognise it in `formats/src/keyword.rs`, say it in `describe.rs`, turn it into an operation in `runner/src/project.rs` and run it in `runner/src/keyword.rs`. To create it from the editor, `steps.rs` and `templates.xml`.
+
+**A tool for the agents.** A `Tool` in the list of its part, in `studio/src/agents`, with its function. What it needs of the window goes in `Host`, and is done in `ui_agents.rs`. What it needs to be allowed is its `Level`. One that changes something does it with `Host::change`, on the session. Put it in the table of `docs/mcp.md`, and its title in `lang/es.tsv`.
 
 **A script function.** The `aq…` objects are in `runner/src/aq.rs`, with their members in `formats/src/members.rs`, which `check` and the code completion of the editor use. The other objects are in `host.rs`.
 

@@ -46,6 +46,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\dist\OpenGUITestStudio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\OpenGUITestRunner.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\OpenGUITestMcp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\conf\*.example.ini"; DestDir: "{app}\conf"; Flags: ignoreversion
 Source: "..\dist\docs\*"; DestDir: "{app}\docs"; Excludes: "*.old"; Flags: ignoreversion
 Source: "..\dist\lang\*.tsv"; DestDir: "{app}\lang"; Flags: ignoreversion

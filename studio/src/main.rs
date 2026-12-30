@@ -22,6 +22,12 @@ fn main() {
     if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {
         return;
     }
+    // What an agent has to know before Studio is opened: OpenGUITestMcp.exe asks for it when the agent begins, that may never need it.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--agents") {
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout(), "{}", openguitest_studio::agents::about());
+        return;
+    }
     let args = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned());
     if let Some(folder) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("lang"))) {
         lang::load(&folder);
@@ -43,11 +49,20 @@ fn main() {
     let mut args = args.into_iter();
     let first = args.next();
     let empty = first.as_ref().is_some_and(|f| f == "-");
+    let given = first.is_some() && !empty;
     let open = first.filter(|_| !empty).map(Into::into).or_else(|| settings.open.clone());
     let test = args.next();
     let step = args.next().and_then(|n| n.parse().ok());
     // For the captures of `tools\window.ps1`: it does not take the focus from anyone.
     let background = std::env::var_os("OPENGUITEST_STUDIO_BACKGROUND").is_some();
+    // There is only one window: the one that is open takes what this one was going to open.
+    let wanted = ui::Wanted { file: open.clone().filter(|_| given).map(|f| std::path::absolute(&f).unwrap_or(f)), test: test.clone(), step };
+    let window = if background { None } else {
+        match ui::only_window(&wanted) {
+            Some(w) => w,
+            None => return,
+        }
+    };
     let mut recent = Recent::load(Settings::file().unwrap_or_default(), order, !background);
     if background {
         // Nor asks anything outside.
@@ -140,6 +155,10 @@ fn main() {
         // The same, with all the programs: `javaw/save` looks into one of them.
         if let Ok(what) = std::env::var("OPENGUITEST_STUDIO_BROWSE") {
             studio.browse(&what);
+        }
+        // One that is only for a picture is not for them.
+        if !background {
+            studio.attend(&cc.egui_ctx, window);
         }
         studio
     };

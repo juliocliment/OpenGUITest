@@ -28,6 +28,7 @@ fn main() {
         "agent" => ("agent.dll", "0x2L"),
         "library" => ("library32.exe", "0x1L"),
         "studio" => ("OpenGUITestStudio.exe", "0x1L"),
+        "mcp" => ("OpenGUITestMcp.exe", "0x1L"),
         _ => ("OpenGUITestRunner.exe", "0x1L"),
     };
     let title = format!("{PRODUCT} {}{}", short[..1].to_uppercase(), &short[1..]);

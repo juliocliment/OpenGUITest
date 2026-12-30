@@ -7417,3 +7417,112 @@ fn a_method_of_an_object_is_called() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("{CAAA7522-FB54-4521-BF2F-29D327FC9341}") && text.contains(r#"Action="SaveDumpToFile" Process="#), "{text}");
 }
+
+/// An agent of AI, in its thread, while the window goes on: what it asks for is done in it.
+#[test]
+fn an_agent_works_in_the_window() {
+    use openguitest_studio::agents;
+    use serde_json::json;
+    let mut s = Screen::new("agents");
+    let given = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let heard = given.clone();
+    let _status = fake_runner(&mut s, move |mut r| {
+        *heard.lock().unwrap() = r.rest.clone();
+        writeln!(r.talk.output, "── (1/1) P · First").unwrap();
+        std::fs::write(r.results.join("junit.xml"), "<t><testcase classname=\"S.P\" name=\"Group / First\" time=\"1\"/></t>").unwrap();
+        0
+    });
+    let wire = s.app.wire(&s.ctx.clone());
+    let ask = |s: &mut Screen, tool: &str, given: serde_json::Value| {
+        let (wire, line) = (wire.clone(), json!({"tool": tool, "arguments": given}).to_string());
+        let asked = std::thread::spawn(move || agents::answer(&wire, &line));
+        for _ in patience() {
+            // Also when it is hidden.
+            s.app.follow_agents(&s.ctx.clone());
+            s.frame(vec![]);
+            if asked.is_finished() {
+                break;
+            }
+        }
+        let said = asked.join().unwrap();
+        (said["isError"] == true, said["content"][0]["text"].as_str().unwrap().to_string())
+    };
+    // By itself it only reads.
+    let (wrong, said) = ask(&mut s, "run", json!({}));
+    assert!(wrong && said.contains("not allowed"), "{said}");
+    s.app.session.settings.agents.run = true;
+    // It goes to a test, and says what is in front.
+    assert_eq!(ask(&mut s, "show", json!({"name": "First", "step": "0"})), (false, "First is in front, with the step 0 chosen.".into()));
+    assert_eq!(s.app.step, Some(vec![0]));
+    assert!(s.sees("Agente: Enseñar algo en Studio"), "{:?}", s.texts);
+    assert!(ask(&mut s, "show", json!({"name": "First", "step": "9"})).0 && ask(&mut s, "show", json!({"name": "Nobody"})).0);
+    // It sees what is not saved, and does not run without it.
+    let place = Place::Step(s.app.test.clone().unwrap().0, vec![0], 0);
+    s.app.session.set(&place, "3000").unwrap();
+    let (_, said) = ask(&mut s, "read_test", json!({"test": "First"}));
+    assert!(said.contains("3 s"), "{said}");
+    ask(&mut s, "show", json!({"name": "First", "step": "0"}));
+    let (_, said) = ask(&mut s, "studio", json!({}));
+    assert!(said.contains("In front: the test First, with the step 0 chosen") && said.contains("Not saved: "), "{said}");
+    let (wrong, said) = ask(&mut s, "run", json!({}));
+    assert!(wrong && said.contains("unsaved changes"), "{said}");
+    s.app.session.save_all().unwrap();
+    // It runs here, with its options, without what was marked to stop.
+    let (wrong, said) = ask(&mut s, "run", json!({"tests": ["First"], "wait": 50}));
+    assert!(!wrong && said.contains("has ended, without errors") && said.contains("P · Group / First: right"), "{said}");
+    assert!(given.lock().unwrap().join(" ").ends_with("--project P --exact Group / First --keep-map --no-retry"), "{given:?}");
+    assert!(s.app.running.shown && ask(&mut s, "run_stop", json!({})).0);
+    // What it changes is seen at once, with its step, and only its own is undone and saved.
+    s.app.session.settings.agents.edit = true;
+    let (wrong, said) = ask(&mut s, "add_steps", json!({"test": "First", "steps": [{"kind": "comment", "description": "From an agent"}, {"kind": "delay"}]}));
+    assert!(!wrong && said.contains("the person does it"), "{said}");
+    assert!(s.sees("From an agent") && s.app.step == Some(vec![1]), "{:?}", s.texts);
+    assert!(!ask(&mut s, "undo", json!({})).0 && !s.sees("From an agent"));
+    ask(&mut s, "add_steps", json!({"test": "First", "steps": [{"kind": "delay"}]}));
+    s.app.session.set(&place, "4000").unwrap();
+    assert!(ask(&mut s, "undo", json!({})).1.contains("not of an agent"));
+    s.app.session.settings.agents.save = true;
+    let script = s.app.session.suite.as_ref().unwrap().projects[0].scripts[0].path.clone();
+    s.app.session.open_script(&script).unwrap();
+    let text = s.app.session.script(&script).unwrap();
+    s.app.session.set_script(&script, &format!("{text}\n// mine\n")).unwrap();
+    let (wrong, said) = ask(&mut s, "save", json!({}));
+    assert!(wrong && said.contains("the person has something that is not saved"), "{said}");
+    s.app.session.undo();
+    assert!(ask(&mut s, "save", json!({})).1.contains("First.tcKDTest") && s.app.session.modified().is_empty());
+    // Where it can only read, nothing changes.
+    s.app.session.settings.agents.read_folders = vec![s.dir.join("P")];
+    let (wrong, said) = ask(&mut s, "add_steps", json!({"test": "First", "steps": [{"kind": "delay"}]}));
+    assert!(wrong && said.contains("only read") && s.app.session.modified().is_empty(), "{said}");
+}
+
+/// Studio is opened again: this window takes what was going to be opened in the other one.
+#[test]
+fn another_window_gives_way_to_this_one() {
+    let mut s = Screen::new("only-window");
+    let ctx = s.ctx.clone();
+    let suite = s.dir.join("S/S.pjs");
+    let other = s.dir.join("S/Other.pjs");
+    std::fs::copy(&suite, &other).unwrap();
+    let wanted = |file: Option<&PathBuf>, test: Option<&str>| Wanted { file: file.cloned(), test: test.map(Into::into), step: test.map(|_| 1) };
+    // The same suite goes on as it was, with what is not saved, and its step is chosen.
+    s.app.go_to("First", None);
+    let place = Place::Step(s.app.test.clone().unwrap().0, vec![0], 0);
+    s.app.session.set(&place, "3000").unwrap();
+    s.app.step = None;
+    assert!(s.app.take_from_another(&ctx, wanted(Some(&suite), Some("First"))));
+    s.frame(vec![]);
+    assert!(s.orders.contains(&egui::ViewportCommand::Focus) && s.app.step == Some(vec![0]) && !s.app.session.modified().is_empty());
+    // Another one does not lose it: it is asked.
+    assert!(s.app.take_from_another(&ctx, wanted(Some(&other), None)));
+    wait_for(&mut s, "Hay cambios sin guardar");
+    assert_eq!(s.app.session.suite.as_ref().unwrap().path, suite);
+    // A window takes its size in its first frames.
+    (0..4).for_each(|_| s.frame(vec![]));
+    s.click("Descartar los cambios");
+    s.frame(vec![]);
+    assert_eq!(s.app.session.suite.as_ref().unwrap().path, other);
+    // One that is closing, as when a later version takes its place, does not take anything.
+    s.app.leaving = true;
+    assert!(!s.app.take_from_another(&ctx, wanted(None, None)));
+}

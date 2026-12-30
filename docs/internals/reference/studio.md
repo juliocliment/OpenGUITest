@@ -4,6 +4,115 @@
 
 Made from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand. Only what a file offers to the others.
 
+## agents/app.rs
+
+The applications that a suite tests: their controls, how the map calls them, and how they are seen. The runner looks inside, as for the inspector of Studio.
+
+- `const TOOLS: &[Tool]`
+- `fn release()`: Lets go of the program: a run needs it, or the inspector of the window.
+- `fn rows(desk: &Desk, p: usize, given: &Given) -> P<(Shown, Option<String>)>`: What a grid or a list has, and its alias in a project, to make a table of it.
+
+## agents/edits.rs
+
+Changing a suite: its tests, scripts, tables, plans and the rest. Nothing reaches the disk until it is saved, and all that a tool does is undone at once.
+
+- `const TOOLS: &[Tool]`
+- `fn one_project(session: &Session, given: &Given) -> P<usize>`: The project that is given, or the only one.
+
+## agents/mod.rs
+
+What an agent of AI can ask Studio for. It comes through a pipe of Windows (`pipe`), from `OpenGUITestMcp.exe`, that only takes it from one side to the other.
+
+The tools do not know the window: they ask it, through `Host`, for what is open and to do things. So they work with the same suite that the person has in front, also
+with what is not saved, and what they do is seen.
+
+## agents/pipe.rs
+
+Where the agents come: a pipe of Windows, only for this user of this computer. A web page cannot reach it, as it could a port. Each line that comes is a question, and
+has its answer in another one.
+
+- `fn name() -> String`: The one of Studio. `OpenGUITestMcp.exe` looks for it by the same name.
+- `struct Claim`: A name that is of this program, and of no other one while it lives.
+- `fn claim(name: &str) -> Option<Claim>`: Takes a name, when no other program has it.
+
+**`Claim`**
+
+- `fn serve(self, answer: impl Fn(&str) -> String + Clone + Send + 'static)`: Attends whoever comes, each one in its thread, while the program lives.
+
+**In the file**
+
+- `fn serve(name: String, answer: impl Fn(&str) -> String + Clone + Send + 'static)`: The same with a name that another program may have now: it is taken when that one is closed.
+- `fn tell(name: &str, line: &str, patience: Duration) -> Option<String>`: Says something to the program that has a name, and gives its answer. Nothing when there is none, or it does not answer.
+- `fn window() -> String`: The window of this program: each copy of it, in its folder, has its own.
+
+## agents/runs.rs
+
+Running the tests, following a run and finding out what failed in it. The runner does it, in the same way as for Studio: the runs of both are seen in both.
+
+- `const TOOLS: &[Tool]`
+
+## agents/suites.rs
+
+What Studio has open, and what a suite has: its projects, its tests, its scripts and its problems, as they are now, saved or not.
+
+- `const TOOLS: &[Tool]`
+- `fn projects(session: &Session) -> &[Project]`
+- `fn chosen(session: &Session, given: &Given) -> Result<Option<usize>, String>`: The position of the project that is given, if any.
+- `fn entries(project: &Project) -> Vec<(String, &TestItem, bool)>`: The entries of a plan, without its groups: their names, with those of their groups, and whether they run.
+- `fn listed<'a>(session: &'a Session, project: Option<usize>, kind: ListKind, name: &str, what: &str) -> Result<(usize, &'a Listed), String>`: One thing of the lists of the projects by its name, and the project where it is. The same file in several projects is one.
+- `fn at(path: &[usize]) -> String`
+- `fn step_path(text: &str) -> Result<Vec<usize>, String>`: `4/1`, as it is written.
+- `fn sentence(step: &Step) -> String`
+- `fn told_step(session: &Session, project: &str, test: &str, path: &[usize]) -> Option<String>`: A step of a test by the name of the test, as the errors say it.
+- `fn told_line(session: &Session, project: &str, key: &str, line: usize) -> Option<String>`: A line of a script by the key of the script, as the errors say it.
+- `fn tell_step(s: &Step, path: &[usize], details: bool, out: &mut Vec<String>)`
+- `fn tell_declared(title: &str, list: &[Declared], out: &mut Vec<String>)`
+- `fn tell_plan(p: &Project, out: &mut Vec<String>)`: The entries of a plan, with what they run.
+- `fn routines(file: &Path, code: &str) -> Vec<script::Place>`: The routines of a script, whatever its language is.
+- `fn tell_table(t: &crate::table::Table) -> Vec<String>`
+- `fn tell_app(e: &Entry) -> String`: A program of TestedApps, and how it is opened.
+- `fn spot(s: &Spot) -> String`: Where something is inside of its file.
+
+## agents/tools.rs
+
+The tools that an agent has: how each one is told, what it needs and how what it says is cut. What they do is in a file for each part.
+
+A new one is a `Tool` in the list of its part, and a new part, one more in `all`.
+
+- `const INSTRUCTIONS: &str`: What an agent has to know before it begins.
+- `enum Content`
+- `type Answer = Result<Vec<Content>, String>`: What a tool says, or why it could not do it.
+- `fn text(t: impl Into<String>) -> Answer`
+- `type Parameter = (&'static str, &'static str, &'static str)`: Something that a tool takes: its name, its kind for JSON Schema and what it is. A kind that ends in `[]` is a list, `rows` is a list of lists of texts, and `any` takes anything.
+- `struct Tool`
+- `const PROJECT: Parameter`
+- `const SKIP: Parameter`
+- `struct Given<'a>(&'a Map<String, Value>)`: What an agent gives to a tool.
+
+**`Given<'_>`**
+
+- `fn text(&self, name: &str) -> Option<&str>`
+- `fn value(&self, name: &str) -> &Value`: As it comes; nothing when it is not given.
+- `fn raw(&self, name: &str) -> &str`: With its spaces.
+- `fn needed(&self, name: &str) -> Result<&str, String>`
+- `fn number(&self, name: &str) -> Option<u64>`
+- `fn is(&self, name: &str) -> bool`
+- `fn list(&self, name: &str) -> Vec<&str>`
+- `fn skip(&self) -> usize`
+
+**In the file**
+
+- `fn page(lines: &[String], skip: usize) -> String`: The lines of an answer, up to what an agent can read at once.
+- `fn list() -> Vec<Value>`: The tools, as the protocol tells them. All of them, also those that are not allowed: they say how to allow them.
+- `fn call(host: &dyn Host, name: &str, given: &Value) -> Answer`
+- `struct Desk<'a>`: Studio, as a tool finds it.
+
+**`Desk<'_>`**
+
+- `fn has_suite(&self) -> Result<(), String>`: There is a suite, or it is said how to open one.
+- `fn near(&self, file: &Path) -> Result<(), String>`: Whether a file is with the suite, or in one of the folders of the settings: the others are not for the agents.
+- `fn reaches(&self, file: &Path, run: bool) -> Result<(), String>`: Whether a suite can be opened or, with `run`, run: it has been opened in Studio, or is in one of the folders of the settings.
+
 ## engines.rs
 
 What is not right in the scripts that are not of DelphiScript. Only the engines of their languages know, and it is the runner that has them.
@@ -340,6 +449,10 @@ Only one run fits in the computer, whoever started it.
 - `struct Status`: A run in progress, as the runner tells it.
 - `fn pretend(port: u16, status: Arc<Mutex<String>>)`: From now on, this is the status that there is in a port.
 - `fn status(port: u16) -> Option<Status>`: What is running now, whoever started it.
+- `fn told(port: u16, path: &str) -> Option<Value>`: What a run says at a path of its API, such as `/log?after=12`, whole. Nothing when there is none, or it is another program.
+- `fn picture_file(port: u16) -> Option<Vec<u8>>`: The picture of the program that is being tested, as a file.
+- `fn check(settings: &Settings, suite: &Path) -> Result<String, String>`: What the runner says of a suite without running it. It waits for it.
+- `fn do_code(settings: &Settings, project: &Path, process: u32, code: &[String]) -> Result<String, String>`: Does some code of DelphiScript, one after another, in a program that is open, with the name mapping of a project. What the runner says of each one.
 - `type Picture = (usize, usize, Vec<u8>)`: Width, height and RGBA pixels.
 - `fn picture(port: u16) -> Option<Picture>`: How the program looks now.
 - `fn decode(png: &[u8]) -> Option<Picture>`
@@ -416,6 +529,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn field(&self, place: &Place) -> Option<&Field>`
 - `fn is_secret(&self, place: &Place) -> bool`: The value of a password, that is written as `secrets` does.
 - `fn set(&mut self, place: &Place, value: &str) -> Result<(), String>`: Changes a value in memory. Nothing reaches the disk until it is saved.
+- `fn as_one<T>(&mut self, change: impl FnOnce(&mut Session) -> Result<T, String>) -> Result<T, String>`: Several changes that are undone together, or none if something fails.
 - `fn assign(&mut self, place: &Place, source: Source, value: &str) -> Result<(), String>`: Takes a value from another place: a variable, an expression...
 - `fn copy_steps(&self, file: &Path, steps: &Steps) -> Result<String, String>`
 - `fn group_steps(&mut self, file: &Path, steps: &Steps, name: &str) -> Result<Vec<usize>, String>`: Puts some steps inside a new group. Returns where it is.
@@ -452,6 +566,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn retype_declared(&mut self, file: &Path, variable: bool, index: usize, kind: Type) -> Result<(), String>`: Another kind, with the same value when it can be.
 - `fn move_declared(&mut self, file: &Path, variable: bool, index: usize, up: bool) -> Result<(), String>`: Takes a variable or a parameter one place up or down.
 - `fn uses_of(&self, code: &str) -> Vec<(PathBuf, Vec<Vec<usize>>)>`: Steps of all the tests that name an object, or something of it. In the order of the names of the tests.
+- `fn changes(&self) -> usize`: How many changes can be undone.
 - `fn can_undo(&self) -> bool`
 - `fn can_redo(&self) -> bool`
 - `fn last_change(&self, undone: bool) -> &[PathBuf]`: Files of the change that would be undone, or done again.
@@ -992,6 +1107,23 @@ From an error of a run to the test: what the program had becomes what the test e
 - `fn accept_offer(&mut self)`
 - `fn failed_side(&mut self, ui: &mut Ui, file: &Path)`: Beside a table that has just been changed with what its control had in a run.
 
+## ui_agents.rs
+
+What the agents of AI ask for, done in the window: they work with what is open here, and what they do is seen.
+
+- `struct Agents`
+- `struct Wire`: The window, from the thread of an agent.
+- `struct Wanted`: What was going to be opened in another window.
+- `fn only_window(wanted: &Wanted) -> Option<Option<agents::pipe::Claim>>`: Takes the place of the only window of this program or, when there is one, gives it what was going to be opened. Nothing in the second case: there is nothing else to do. Without a claim, there is one that does not answer, and this one is opened all the same.
+
+**`Studio`**
+
+- `fn take_from_another(&mut self, ctx: &egui::Context, wanted: Wanted) -> bool`: Comes to the front with what somebody wanted to open in another window. Not when it is closing.
+- `fn wire(&mut self, ctx: &egui::Context) -> Wire`: The way for the agents to get here.
+- `fn attend(&mut self, ctx: &egui::Context, window: Option<agents::pipe::Claim>)`: From now on, the agents can come, and another Studio that is opened gives way to this one.
+- `fn follow_agents(&mut self, ctx: &egui::Context)`: Does what they have asked for. Also with the window hidden.
+- `fn agent_notice(&self, ui: &mut Ui)`: That one is here, and what it does, at the bottom.
+
 ## ui_aim.rs
 
 Pointing at the controls of the open program: choosing one by dragging the target over it, and showing where one is.
@@ -1356,6 +1488,7 @@ controls with their properties and methods.
 
 **`Inspecting`**
 
+- `fn leave_to_agent(&mut self)`: The same, for an agent of AI that is going to look at it.
 - `fn leave(&mut self)`: Lets go of the program: a run needs it.
 
 **`Studio`**
@@ -1723,6 +1856,8 @@ Running tests from the window: what to run, how it goes and what went wrong.
 - `fn last_report(&self) -> Option<PathBuf>`: Report of the last run made from here.
 - `fn show_run(&mut self)`: Opens the panel, also for the captures.
 - `fn start_run(&mut self, scope: Scope, title: String)`
+- `fn ran(&self) -> (u16, Option<openguitest_studio::agents::Ran>)`: The last run of here, for the agents.
+- `fn launch(&mut self, options: Result<(Vec<String>, Vec<String>), String>, whole: bool, project: Option<usize>, title: String, first: &[String])`: Runs what those options say: some go before those of the settings, and the others, after them, count more. `whole`, whole tests; `project`, when it is only of one; `first`, its first orders.
 - `fn follow_run(&mut self, ctx: &egui::Context)`: Every frame: what the thread has found out, and whether the run has ended.
 - `fn run_panel(&mut self, ui: &mut Ui)`
 - `fn go_to_line(&mut self, result: &TestResult, line: usize) -> Result<(), String>`: The step that a line of the log of a test is about.

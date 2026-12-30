@@ -73,13 +73,6 @@ static class Look {
         }
     }
 
-    public static Icon Cup() {
-        using (var picture = new Bitmap(32, 32)) {
-            using (var g = Graphics.FromImage(picture)) Draw(g, new RectangleF(1, 1, 30, 30), Dark);
-            return Icon.FromHandle(picture.GetHicon());
-        }
-    }
-
     public static void Draw(Graphics g, RectangleF r, Color color) {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         float u = r.Width / 16;
@@ -142,7 +135,7 @@ class CoffeeShop : Form {
         AutoScaleMode = AutoScaleMode.None;
         Name = "MainForm";
         Text = "Coffee Shop";
-        Icon = Look.Cup();
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         ClientSize = new Size(900, 576);
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;

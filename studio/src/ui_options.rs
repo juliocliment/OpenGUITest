@@ -41,6 +41,10 @@ const fn own(key: &'static str, name: &'static str, about: &'static str, usual: 
     Opt { runner: false, section: "Editor", key, name, about, usual, how }
 }
 
+const fn agent(key: &'static str, name: &'static str, about: &'static str, usual: &'static str, how: How) -> Opt {
+    Opt { runner: false, section: "Agents", key, name, about, usual, how }
+}
+
 const fn run(section: &'static str, key: &'static str, name: &'static str, about: &'static str, usual: &'static str, how: How) -> Opt {
     Opt { runner: true, section, key, name, about, usual, how }
 }
@@ -54,7 +58,7 @@ struct Page {
 
 pub(super) const RUN: usize = 2;
 
-const PAGES: [Page; 7] = [
+const PAGES: [Page; 8] = [
     Page { icon: icon::SUN, name: n!("Appearance"), about: "", list: &[
         own("language", n!("Language"), n!("That of the windows and the messages of Studio. What a run writes in its log is in English."), "auto", How::Language),
         own("theme", n!("Colours"), "", "auto", How::Choice(&[("auto", n!("Those of Windows")), ("dark", n!("Dark")), ("light", n!("Light"))])),
@@ -100,6 +104,15 @@ const PAGES: [Page; 7] = [
         run("Isolation", "hold_documents", n!("Do not open documents or pages"), n!("Those that the program opens with others are written in the log. A test that waits for the browser will fail."), "no", How::Yes),
         run("Isolation", "files", n!("Leave in another folder what the tests write"), n!("What is out of the folder of the program."), "", How::Folder(n!("Where each test says"))),
         run("Isolation", "only_local", n!("Do not leave this computer"), n!("The tests do not reach databases or services of others. What the program does by itself is not prevented."), "no", How::Yes),
+    ] },
+    Page { icon: icon::POINTER, name: n!("Agents"), about: n!("What an agent of AI can do here, by OpenGUITestMcp.exe. It works with the suite that is open, and what it does is seen."), list: &[
+        agent("agents", n!("Read the suite"), n!("Its tests, scripts, tables and logs, and the controls of the programs that it tests. Without it, an agent can do nothing."), "yes", How::Yes),
+        agent("agent_run", n!("Run the tests"), n!("A test does all that it says, also when an agent runs it. It can also open the programs of the suite."), "no", How::Yes),
+        agent("agent_edit", n!("Change the suite"), n!("In the window, without saving: it is seen, and Ctrl+Z undoes it."), "no", How::Yes),
+        agent("agent_save", n!("Save what it changes"), n!("With this, it can change a test and run it by itself. With the other two, it can do in this computer all that a test can."), "no", How::Yes),
+        agent("agent_folders", n!("Folders whose suites it can open"), n!("Separated by semicolons. Besides those that have been opened here."), "", How::Text(n!("Only those that have been opened"))),
+        agent("agent_read_folders", n!("Folders where it can only read"), n!("Separated by semicolons. It does not run anything of them, whatever is chosen above."), "", How::Text(n!("None¦folder"))),
+        agent("agent_options", n!("Options of its runs"), n!("As in the command line of the runner. For example, --only-local --hold-documents, to leave the computer alone."), "", How::Text(n!("None¦option"))),
     ] },
     Page { icon: icon::SLIDERS, name: n!("Advanced"), about: "", list: &[
         own("runner", n!("Folder of the runner"), n!("Where OpenGUITestRunner.exe is, with its settings."), "", How::Folder(n!("The same as Studio"))),

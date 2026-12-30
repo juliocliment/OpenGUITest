@@ -393,6 +393,7 @@ These features are not part of the comparison. TestComplete may have similar one
 - **Checking a suite without running it:** `OpenGUITestRunner check`, and the list of problems of the editor.
 - **Leaving the computer alone:** redirecting printers and files, not opening documents and not reaching other computers.
 - **Slow computers:** `--patience` multiplies the waits, and `--cpu` imitates a slow computer.
+- **For agents of AI**, a bridge of the Model Context Protocol with Studio: they read the suite that is open, run its tests, say what failed, look at the application and write tests.
 - **Following a run from outside**, with a local, read-only API: what it is doing, its log, the errors with their steps, and the windows of the application.
 - **Small changes:** when saving, what has not been touched stays the same, byte by byte.
 - **Nothing to install and no paid licence:** the programs and their settings are in one folder. Open source, GPL 3.

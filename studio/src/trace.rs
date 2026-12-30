@@ -33,6 +33,8 @@ pub struct Line {
     pub table: Option<PathBuf>,
     /// File with what was compared with a stored one, when it was not the same.
     pub new: Option<PathBuf>,
+    /// The line of a script that wrote it, from 1, and the key of the script in its project.
+    pub code: Option<(String, usize)>,
     /// A file or an address that it points to.
     pub link: Option<String>,
 }

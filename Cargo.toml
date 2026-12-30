@@ -1,7 +1,7 @@
 # The agent is apart: it is compiled for 32 bits and without the standard library.
 [workspace]
 resolver = "3"
-members = ["formats", "runner", "studio"]
+members = ["formats", "runner", "studio", "mcp"]
 exclude = ["agent"]
 
 # The first version. The later ones come from the tags of Git, with tools/version.ps1: it is only changed for a bigger one, such as 1.0.0.

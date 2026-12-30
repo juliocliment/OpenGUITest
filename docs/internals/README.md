@@ -6,9 +6,10 @@ Technical documentation, for whoever changes the code. How the programs are used
 |---|---|
 | [runner.md](runner.md) | The runner: how a suite becomes a run, the interpreter, the controls, the log |
 | [studio.md](studio.md) | The editor: the session, the window, and how it uses the runner |
+| [mcp.md](mcp.md) | The agents of AI: the bridge, their tools and what they are allowed |
 | [files.md](files.md) | The files of TestComplete, one by one, and how they are changed |
 | [testcomplete.md](testcomplete.md) | What TestComplete does and its documentation does not say, measured |
-| [reference](reference) | Functions and types of [formats](reference/formats.md), [runner](reference/runner.md), [studio](reference/studio.md) and the agents, one for each kind of program: [Delphi](reference/agent-delphi.md) and [Java](reference/agent-java.md), taken from the comments of the code |
+| [reference](reference) | Functions and types of [formats](reference/formats.md), [runner](reference/runner.md), [studio](reference/studio.md), [mcp](reference/mcp.md) and the agents, one for each kind of program: [Delphi](reference/agent-delphi.md) and [Java](reference/agent-java.md), taken from the comments of the code |
 
 ## The parts
 
@@ -24,6 +25,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 - **`formats`** knows neither of the programs. It reads the files, says where each value is, and gives the changes as a list of `Edit`.
 - **`runner`** turns what `formats` reads into something that can be run (`project.rs`), and runs it.
 - **`studio`** has two halves: a library without a window (`session*.rs`, `health.rs`, `search.rs`…), and the window (`ui*.rs`), made with `egui`.
+- **`mcp`** is `OpenGUITestMcp.exe`, a bridge from the agents of AI to Studio, that has their tools (`studio/src/agents`).
 - **`agent`** is a DLL of 32 bits without the standard library. It goes next to `OpenGUITestRunner.exe`. It is another workspace because it is built for another architecture.
 - **`library`** is `library32.exe`, also of 32 bits and without the standard library: the runner opens it to load the libraries of 32 bits that a script calls. The runner opens itself, with `--library`, for those of 64. `library/src/host.rs` is the same code in both.
 - **`agent/net`** is `net.dll`, in C#, for `dotNET` in the scripts. `runner/build.rs` compiles it with the compiler of the .NET Framework of Windows, and the runner loads it in itself the first time that a script asks for it (`runner/src/net.rs`).
@@ -36,12 +38,14 @@ Technical documentation, for whoever changes the code. How the programs are used
 | Studio | Runner, to stop between two steps | Orders through the standard input with `--debug`, described in `runner/src/debug.rs` |
 | Studio | Runner, to look at a program | `OpenGUITestRunner inspect <process>`: JSON objects, one per line, described in `runner/src/inspect.rs`. Recording goes the same way |
 | Studio | Runner, after a run | `junit.xml` and its attachments, or the log of TestComplete in the `Log` folder |
+| An agent of AI | MCP bridge | JSON-RPC, a message in each line of its standard input and output |
+| MCP bridge | Studio | A named pipe, only for the same user: a JSON object in each line ([mcp.md](mcp.md)) |
 | Runner | Agent | A named pipe. A message is its length and a list of values (`agent/src/protocol.rs`), whose first one is the name of the request |
 | Runner | `library32.exe`, or another runner | Its standard input and output. Each question and each answer goes with its length before (`library/src/host.rs`) |
 
 ## Building and testing
 
-`build.ps1` builds what is of 32 bits first, `agent` and `library`, then the two programs, and leaves everything in `dist`. All the scripts work without a network, once `cargo fetch` has been done.
+`build.ps1` builds what is of 32 bits first, `agent` and `library`, then the programs, and leaves everything in `dist`. All the scripts work without a network, once `cargo fetch` has been done.
 
 | Tests | Where | What they are |
 |---|---|---|
@@ -50,6 +54,8 @@ Technical documentation, for whoever changes the code. How the programs are used
 | `runner` | `runner/src/tests.rs`, and in each file | Scripts, steps, results. The ones that need a program open are ignored, and say which one |
 | `studio` | `studio/src/ui_tests.rs` | The window without a screen: it paints in memory, clicks where a text is and looks at the files |
 | `studio/tests` | `session.rs` | What the window does, without the window |
+| `studio/src/agents` | `tests.rs` | What each tool of the agents says, without a window and with a false runner |
+| `mcp` | `main.rs` | The protocol, with a false Studio |
 
 The profile `testing` optimises the libraries and not the code of here, so that building is quick and the tests too. Every test uses its own folder in the temporary one, with its name and the number of the process: they run at the same time.
 
