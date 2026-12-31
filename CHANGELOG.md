@@ -29,6 +29,10 @@ What is new for who uses OpenGUITest.
 - **Code completion knows what a call gives**: after `Sys.Process("App").Window("TMain").`, `ADO.CreateADOQuery().` or a variable that keeps it, what that object has is offered, in all the languages. Also the constants, functions and structures of `Win32API`.
 - **Searching and replacing in the whole suite looks at the scenarios too**, and so do the agents. The name of a scenario that the plan runs is not replaced: its entry would run nothing.
 - **Made-up data for a loop**: **Make them up…**, in the data of a variable, creates a CSV file with names, dates, numbers, emails or codes, between the limits of each column. The same seed gives the same rows.
+- **`JavaClasses`**: the scripts can use any class of Java that the project has in its page `Java Bridge`, with its `.jar` files. It needs Java 8 or later; which one is said with `java` in `runner.ini`, with `--java` or in the options of Studio. With it, PDFBox is the real one; without it, the text of a PDF is still read.
+- **`Win32API` and `DLL` call routines of the script**: `Win32API.EnumWindows('Unit1.EachWindow', 0)` and, for any library, `DLL.Callback`. TestComplete does not have it.
+- **`DLL`** takes and gives texts of OLE, variants, currency and values by reference (`vt_bstr`, `vt_variant`, `vt_cy`, `vt_byref`), `DefineType` gives the number of the type, and `DefineEnvironment`, an object with its own libraries. Without a parameter it is now the one of 32 bits, as in TestComplete.
+- What a method of `dotNET` or a library gives by reference comes back to the variable also in VBScript.
 - The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
 
 ## 0.4.1 - 2026-12-31

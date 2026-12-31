@@ -36,7 +36,7 @@ pub const CONSTANTS: &[&str] = &[
     "spNone", "spNearestToCenter", "spLeftMost", "spRightMost", "spTopMost", "spBottomMost", "spLargest", "spSmallest", "toLeft", "toTop", "toRight", "toBottom",
     "clAqua", "clBlack", "clBlue", "clDkGray", "clFuchsia", "clGray", "clGreen", "clLime", "clLtGray", "clMaroon", "clNavy", "clOlive", "clPurple", "clRed", "clSilver", "clTeal", "clWhite", "clYellow",
     "lesCurrentProject", "lesCurrentTestItem", "lesFull", "lsHTML", "lsJUnit", "lsMHT", "lsPackedHTML", "lsXML", "lsZip", "HKEY_CLASSES_ROOT", "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE", "HKEY_USERS", "HKEY_CURRENT_CONFIG", "AQRT_32_BIT", "AQRT_64_BIT",
-    "vt_i2", "vt_i4", "vt_r4", "vt_r8", "vt_date", "vt_bstr", "vt_bool", "vt_b4", "vt_variant", "vt_i1", "vt_ui1", "vt_ui2", "vt_ui4", "vt_i8", "vt_ui8", "vt_int", "vt_uint", "vt_void", "vt_ptr", "vt_lpstr", "vt_lpwstr", "vt_b1",
+    "vt_i2", "vt_i4", "vt_r4", "vt_r8", "vt_date", "vt_bstr", "vt_bool", "vt_b4", "vt_variant", "vt_i1", "vt_ui1", "vt_ui2", "vt_ui4", "vt_i8", "vt_ui8", "vt_int", "vt_uint", "vt_void", "vt_ptr", "vt_lpstr", "vt_lpwstr", "vt_b1", "vt_empty", "vt_cy", "vt_dispatch", "vt_error", "vt_hresult", "vt_clsid", "vt_b2", "vt_byref",
 ];
 /// Besides those that the editor knows.
 const OTHERS: &[&str] = &["Xml"];
@@ -581,6 +581,17 @@ impl IDispatch_Impl for Bridge_Impl {
                 let to = &*(*given.rgvarg.add(i)).Anonymous.Anonymous;
                 if i < given.cArgs as usize && to.vt.0 == VT_BYREF.0 | VT_VARIANT.0 && !unchanged(&read(&*given.rgvarg.add(i)), v) {
                     *to.Anonymous.pvarVal = give(v);
+                }
+            }
+        }
+        // And what a function of .NET or of a library gives by reference, that only VBScript asks for.
+        for (at, v) in rt.given_back.take() {
+            if let Some(i) = (given.cArgs as usize).checked_sub(at + 1).filter(|_| matches!(self.what, What::Object(_))) {
+                unsafe {
+                    let to = &*(*given.rgvarg.add(i)).Anonymous.Anonymous;
+                    if to.vt.0 == VT_BYREF.0 | VT_VARIANT.0 {
+                        *to.Anonymous.pvarVal = give(&v);
+                    }
                 }
             }
         }

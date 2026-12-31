@@ -54,6 +54,8 @@ pub struct Settings {
     pub place: Place,
     /// The program that runs the scripts of Python. `None`: one that is installed.
     pub python: Option<String>,
+    /// The folder of the Java that has the classes of `JavaClasses`, or its java.exe. `None`: one that is installed.
+    pub java: Option<String>,
     /// Folder with the suites, to find them by their name.
     pub suites: Option<String>,
 }
@@ -62,7 +64,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             away: Away::default(), on_error: None, retry: false, close_windows: false, fill_map: true, any_scale: true, heal: false, formats: Formats::default(), pictures: Pictures::default(), follow: Follow::default(), wait: Duration::from_secs(10),
-            longest: 0, whole: 0, patience: 1.0, pace: Duration::from_millis(400), physical: false, processor: None, place: Place::default(), python: None, suites: None,
+            longest: 0, whole: 0, patience: 1.0, pace: Duration::from_millis(400), physical: false, processor: None, place: Place::default(), python: None, java: None, suites: None,
         }
     }
 }
@@ -297,6 +299,7 @@ impl Settings {
                 ("run", "max_run") => s.whole = value.parse().map_err(|_| "'max_run' needs the seconds".to_string())?,
                 ("run", "wait") => s.wait = parse_wait(value)?,
                 ("run", "python") => s.python = Some(value.trim().to_string()).filter(|v| !v.is_empty()),
+                ("run", "java") => s.java = Some(value.trim().to_string()).filter(|v| !v.is_empty()),
                 ("run", "patience") => s.patience = parse_patience(value)?,
                 ("run", "pace") => s.pace = parse_pace(value)?,
                 ("run", "close_windows") => s.close_windows = parse_yes(value)?,

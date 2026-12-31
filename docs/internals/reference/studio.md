@@ -1516,6 +1516,7 @@ program or from a file.
 
 - `fn image_sets(&mut self, p: usize) -> Vec<(String, Vec<Item>)>`
 - `fn images_view(&mut self, ui: &mut Ui, p: usize)`
+- `fn commit_images(&mut self) -> bool`: Takes what is being written in a box, before going to another control or saving.
 - `fn ask_which_part(&mut self, ctx: &egui::Context, p: usize, set: &str, name: &str, png: Vec<u8>) -> Result<(), String>`: Asks which part of a picture is looked for, and how it is called: at first, all of it.
 - `fn image_window(&mut self, ctx: &egui::Context)`: What is asked for before a picture enters, or goes.
 - `fn picture_taken(&mut self, ctx: &egui::Context, png: Option<Vec<u8>>)`: The picture of a control of the open program has come.

@@ -1,5 +1,5 @@
 //! `dotNET`: the types of the libraries of .NET in the scripts. What reaches them is `net.dll`, made from `agent/net/Bridge.cs`, that is loaded in the runner with the .NET Framework of Windows the
-//! first time that a script asks for it. Here is what is asked to it; each thing of .NET is a number.
+//! first time that a script asks for it. Here is what is asked to it; each thing of .NET is a number. Those of Java are asked the same: see `classes.rs`.
 
 use crate::agent::Val;
 use crate::runtime::Runtime;
@@ -16,7 +16,7 @@ const RUNTIME_HOST: windows::core::GUID = windows::core::GUID::from_u128(0x90f1a
 
 type Asked = unsafe extern "system" fn(i32, i32, *const u16, *const u16, *mut VARIANT, *mut VARIANT, *mut VARIANT) -> i32;
 
-const OPEN: i32 = 0;
+pub const OPEN: i32 = 0;
 const FORGET: i32 = 1;
 const TEXT: i32 = 2;
 const MEMBERS: i32 = 3;
@@ -58,8 +58,19 @@ fn begin() -> Result<Asked, String> {
     }
 }
 
-/// Where the things are: in the runner, for `dotNET`, or in the program that is tested.
-type Where = Option<Rc<RefCell<crate::clr::Link>>>;
+/// Where the things are: in the runner, for `dotNET`, in the program that is tested, or in the Java of `JavaClasses`.
+#[derive(Clone)]
+enum Where {
+    Here,
+    Program(Rc<RefCell<crate::clr::Link>>),
+    Java(Rc<RefCell<crate::classes::Link>>),
+}
+
+impl Where {
+    fn is_program(&self) -> bool {
+        matches!(self, Where::Program(_))
+    }
+}
 
 thread_local! {
     /// The last thing that was asked to a program has called a method: it may have changed something.
@@ -80,16 +91,27 @@ fn sent(v: &Value) -> Val {
 }
 
 /// What it says, and what goes out by the parameters.
-fn ask(at: &Where, what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value, Vec<(usize, Value)>)> {
+fn ask(rt: Option<&Runtime>, at: &Where, what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value, Vec<(usize, Value)>)> {
     // Something of another place is only its text there.
-    let same = |n: &Net| match (&n.at, at) { (None, None) => true, (Some(a), Some(b)) => Rc::ptr_eq(a, b), _ => false };
+    let same = |n: &Net| match (&n.at, at) { (Where::Here, Where::Here) => true, (Where::Program(a), Where::Program(b)) => Rc::ptr_eq(a, b), (Where::Java(a), Where::Java(b)) => Rc::ptr_eq(a, b), _ => false };
     let number = |v: &Value| if let Value::Obj(o) = v { o.as_any().downcast_ref::<Net>().filter(|n| same(n)).map_or(0, |n| n.n) } else { 0 };
     let marks: String = args.iter().map(|a| number(a).to_string()).collect::<Vec<_>>().join(",");
+    // Something of ours is not a text of Java.
+    let ours = |a: &Value| matches!(a, Value::Obj(o) if !o.is_absent()) && number(a) == 0 || matches!(a, Value::List(l) if l.iter().any(|v| matches!(v, Value::Obj(_))));
+    if matches!(at, Where::Java(_)) && args.iter().any(ours) {
+        return fail("Parameter type mismatch");
+    }
     // Those of .NET go by their number.
     let plain: Vec<Value> = args.iter().map(|a| if number(a) != 0 { Value::Empty } else { a.clone() }).collect();
     let (how, result, back) = match at {
-        None => here(what, of, name, &marks, &plain)?,
-        Some(link) => {
+        Where::Here => here(what, of, name, &marks, &plain)?,
+        Where::Java(link) => {
+            let request = Val::List(vec![Val::Int(what.into()), Val::Int(of.into()), Val::Str(name.into()), Val::Str(marks), Val::List(plain.iter().map(sent).collect())]);
+            let said = link.borrow_mut().ask(rt, &request)?;
+            let part = |i: usize| said.list().get(i).cloned().map_or(Value::Empty, crate::app::to_value);
+            (part(0).to_int()? as i32, part(1), Value::Empty)
+        }
+        Where::Program(link) => {
             let request = vec![Val::Str("ask".into()), Val::Int(what.into()), Val::Int(of.into()), Val::Str(name.into()), Val::Str(marks), Val::List(plain.iter().map(sent).collect())];
             let said = link.borrow_mut().ask(request).map_err(crate::app::trouble)?;
             let part = |i: usize| said.list().get(i).cloned().map_or(Value::Empty, crate::app::to_value);
@@ -99,7 +121,7 @@ fn ask(at: &Where, what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value
     };
     let value = |how: i32, v: Value| match how {
         1 => Value::obj(Net { at: at.clone(), n: v.to_int().unwrap_or(0) as i32 }),
-        2 => Value::obj(Net { at: None, n: 0 }),
+        2 => Value::obj(Net { at: Where::Here, n: 0 }),
         _ => v,
     };
     Err(Flow::Error(match how {
@@ -140,7 +162,7 @@ pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
                 let near: PathBuf = rt.project.dir.join(l);
                 Value::str(if near.is_file() { near.to_string_lossy().into_owned() } else { l.clone() })
             };
-            let (Value::List(all), _) = ask(&None, OPEN, 0, "", &rt.project.libraries.iter().map(place).collect::<Vec<_>>())? else { return fail(".NET did not answer") };
+            let (Value::List(all), _) = ask(Some(rt), &Where::Here, OPEN, 0, "", &rt.project.libraries.iter().map(place).collect::<Vec<_>>())? else { return fail(".NET did not answer") };
             if let Some(Value::List(wrong)) = all.get(1) {
                 for w in wrong.iter() {
                     rt.log.add(crate::report::Level::Warning, format!("a library of CLR Bridge cannot be read: {}", w.text()), "");
@@ -154,7 +176,12 @@ pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
     if !a.is_empty() {
         return fail("Wrong number of parameters or invalid property assignment");
     }
-    ask(&None, GET, root, name, a).map(|r| r.0)
+    ask(Some(rt), &Where::Here, GET, root, name, a).map(|r| r.0)
+}
+
+/// `JavaClasses.some_package`, once its Java is open.
+pub fn of_java(rt: &Runtime, link: Rc<RefCell<crate::classes::Link>>, root: i32, name: &str, a: &[Value]) -> Res<Value> {
+    ask(Some(rt), &Where::Java(link), GET, root, name, a).map(|r| r.0)
 }
 
 /// What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
@@ -166,11 +193,15 @@ pub fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, Strin
             if let Err(e) = call(rt, "System", &[]) {
                 return Some(Err(e));
             }
-            (None, ROOT.with_borrow(|r| r.as_ref().map_or(0, |r| r.1)))
+            (Where::Here, ROOT.with_borrow(|r| r.as_ref().map_or(0, |r| r.1)))
         }
+        None if crate::host::is_global(&**of) && of.describe().eq_ignore_ascii_case("JavaClasses") => match crate::classes::root(rt) {
+            Ok((link, root)) => (Where::Java(link), root),
+            Err(e) => return Some(Err(e)),
+        },
         None => return None,
     };
-    Some(ask(&at, MEMBERS, of, "", &[]).map(|(all, _)| {
+    Some(ask(Some(rt), &at, MEMBERS, of, "", &[]).map(|(all, _)| {
         let Value::List(all) = all else { return vec![] };
         all.iter().map(|m| {
             let m = m.text();
@@ -180,7 +211,7 @@ pub fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, Strin
     }))
 }
 
-/// Something of .NET, by its number: a namespace, a type or an object. 0 is nothing.
+/// Something of .NET or of Java, by its number: a namespace, a type or an object. 0 is nothing.
 struct Net {
     at: Where,
     n: i32,
@@ -190,13 +221,13 @@ struct Net {
 pub fn control(link: &Rc<RefCell<crate::clr::Link>>, window: isize, id: &[i32], kind: &str) -> Res<Option<Rc<dyn Object>>> {
     let id = Val::List(id.iter().map(|i| Val::Int(i64::from(*i))).collect());
     let found = link.borrow_mut().ask(vec![Val::Str("find".into()), Val::Int(window as i64), id, Val::Str(kind.into())]).map_err(crate::app::trouble)?;
-    Ok(Some(found.int() as i32).filter(|n| *n != 0).map(|n| Rc::new(Net { at: Some(link.clone()), n }) as Rc<dyn Object>))
+    Ok(Some(found.int() as i32).filter(|n| *n != 0).map(|n| Rc::new(Net { at: Where::Program(link.clone()), n }) as Rc<dyn Object>))
 }
 
 impl Drop for Net {
     fn drop(&mut self) {
         if self.n != 0 {
-            let _ = ask(&self.at, FORGET, self.n, "", &[]);
+            let _ = ask(None, &self.at, FORGET, self.n, "", &[]);
         }
     }
 }
@@ -204,7 +235,7 @@ impl Drop for Net {
 impl Object for Net {
     /// A text is its text.
     fn describe(&self) -> String {
-        if self.n == 0 { String::new() } else { ask(&self.at, TEXT, self.n, "", &[]).map(|r| r.0.text()).unwrap_or_default() }
+        if self.n == 0 { String::new() } else { ask(None, &self.at, TEXT, self.n, "", &[]).map(|r| r.0.text()).unwrap_or_default() }
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -216,21 +247,21 @@ impl Object for Net {
         if self.n == 0 {
             return fail(format!("Undeclared identifier: {name}"));
         }
-        if self.at.is_some() {
+        if self.at.is_program() {
             crate::app::finish(rt);
         }
-        let (value, back) = ask(&self.at, GET, self.n, name, a)?;
-        if self.at.is_some() && ACTED.get() {
+        let (value, back) = ask(Some(rt), &self.at, GET, self.n, name, a)?;
+        if self.at.is_program() && ACTED.get() {
             rt.unsettled.set(true);
         }
         rt.given_back.replace(back);
         Ok(value)
     }
     fn assign(&self, rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
-        if self.at.is_some() {
+        if self.at.is_program() {
             crate::app::finish(rt);
             rt.unsettled.set(true);
         }
-        ask(&self.at, PUT, self.n, name, &[a, &[value]].concat()).map(drop)
+        ask(Some(rt), &self.at, PUT, self.n, name, &[a, &[value]].concat()).map(drop)
     }
 }

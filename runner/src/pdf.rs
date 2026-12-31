@@ -1,4 +1,4 @@
-//! What the scripts ask for of a PDF: `PDF.ConvertToText`, and the classes of PDFBox that reach through `JavaClasses`. It is read in `openguitest_formats::pdf`.
+//! What the scripts ask for of a PDF: `PDF.ConvertToText`, and the classes of PDFBox that reach through `JavaClasses` when there is no Java (`classes.rs`). It is read in `openguitest_formats::pdf`.
 
 use crate::host::readable;
 use crate::runtime::Runtime;
@@ -20,7 +20,7 @@ impl Object for Document {
         match name.to_ascii_lowercase().as_str() {
             "getnumberofpages" => Ok(Value::Int(self.0.len() as i64)),
             "close" => Ok(Value::Empty),
-            _ => fail(format!("'{name}' is not implemented for a PDF document")),
+            _ => fail(format!("'{name}' cannot be used in this document: it needs Java, and its class in the page Java Bridge of the project. Without it, only the text of a PDF is read")),
         }
     }
 }
@@ -55,7 +55,7 @@ impl Object for Stripper {
                 let (from, to) = (self.from.get().max(1), self.to.get().unwrap_or(i64::MAX).min(d.0.len() as i64));
                 return Ok(Value::str((from..=to).map(|p| d.0.text(p as usize - 1, &self.paragraph.borrow())).collect::<String>()));
             }
-            _ => return fail(format!("'{name}' is not implemented for PDFTextStripper")),
+            _ => return fail(format!("'{name}' cannot be used in PDFTextStripper: it needs Java, and its class in the page Java Bridge of the project. Without it, only the text of a PDF is read")),
         }
         Ok(Value::Empty)
     }
@@ -82,17 +82,17 @@ impl Object for Class {
         }
         match name {
             "PDDocument" | "PDFTextStripper" => Ok(Value::obj(Class(format!("{}.{name}", self.0)))),
-            _ => fail(format!("JavaClasses.{}.{name} is not implemented: of Java, only the text of a PDF is read, with PDFBox", self.0)),
+            _ => fail(format!("JavaClasses.{}.{name} cannot be used: it needs Java, and its class in the page Java Bridge of the project. Without it, only the text of a PDF is read", self.0)),
         }
     }
 }
 
-/// `JavaClasses.<package>`.
+/// `JavaClasses.<package>`, of PDFBox, when Java cannot be reached.
 pub fn java(name: &str) -> Res<Value> {
     if name.to_ascii_lowercase().starts_with("org_apache_pdfbox") {
         return Ok(Value::obj(Class(name.into())));
     }
-    fail(format!("JavaClasses.{name} is not implemented: of Java, only the text of a PDF is read, with PDFBox"))
+    fail(format!("JavaClasses.{name} cannot be used: it needs Java, and its class in the page Java Bridge of the project. Without it, only the text of a PDF is read"))
 }
 
 /// The texts of a PDF, for `PDF.ConvertToText` and the steps. One that cannot be read ends the test.

@@ -272,6 +272,26 @@ Measured on 28 December 2026 on a label of WinForms, from a script, with *Delay 
 - **What is given:** a date is a number for a parameter that takes anything, and nothing is 0. What cannot be converted is *Parameter type mismatch*, and something that is not an array for one that has to be, the message of Windows for types that do not match. An exception of .NET is said with the name of its library in the first line and then as .NET says it. What
   goes out by a parameter is put in its variable.
 
+## Libraries
+
+What its documentation says, that has not been measured:
+
+- `DefineType` gives a number, that is used as a type in `DefineProc` and in other structures. In a function, a structure always goes by its place, with `vt_byref` or without it. *Here a type can also be said by its name, and then it goes whole.*
+- `DefineEnvironment` gives an object with the same members as `DLL`, and without saying anything it is the one of 32 bits.
+- Yes is -1 in all the types of yes or no.
+- In JavaScript, JScript, Python, C#Script and C++Script what a function leaves by reference is lost, but in what `DLL.New` gives. A function cannot give a text (*here it can*), `void *` is not a type (*here it is `vt_ptr`*) and only `stdcall` is supported.
+- Nothing is said of functions that call a routine of the script, and the functions of `Win32API` that take a pointer cannot be used. *`DLL.Callback`, and the name of a routine for `EnumWindows` and the like, are only here.*
+
+## JavaClasses
+
+What its documentation says, and what comes from scripts that work there. It has not been measured.
+
+- **What it has:** the classes of the project (`JavaBridge_Classes`, in its settings: rows with the whole name of the class in `val0`), that are looked for in `JavaBridge_ClassPaths`: folders and `.jar` files, from the folder of the project or with their whole path. The points of a package are `_`, and a class inside of another one is a member of it. Of a class, what is static; an object, what it has.
+- **The constructors** are `newInstance`, `newInstance_2`… A name that begins with `_` begins with `z`.
+- **Several methods with the same name** end in `_2`, `_3`… The order is not said. Scripts that work call `PDDocument.load_3` of PDFBox 1.8 with a text, `PDFTextStripper.getText_2` with a `PDDocument` and `ImageIO.write` with a `File`: that is the order of `dotNET`, first by how many parameters they have and then by the names of their types, and not that of the class. *Here it is that one, also for the constructors, and for the private methods of an object, that count too.*
+- **What is given back:** numbers and `Boolean`, as they are. A text, a decimal, a date, one of a list of names and an array are objects with `OleValue`; an array has `Items` and `Length`. *Here nothing is as in `dotNET`, an object that is not there, and a number that is declared as any object is still a number.*
+- **An exception** is its class and what it says: `java.lang.ArithmeticException: / by zero`.
+
 ## Database tables
 
 Seen in 15.86, with a database of Access and the 32-bit TestComplete.

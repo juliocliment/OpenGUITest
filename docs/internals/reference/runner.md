@@ -57,6 +57,8 @@ Starts the program, loads the agent in it and talks to it through a named pipe.
 
 **In the file**
 
+- `fn framed(request: &Val) -> Vec<u8>`: A request with its length before, as it goes.
+- `fn parsed(body: &[u8]) -> Option<Val>`: An answer, without its length.
 - `fn exchange(pipe: &mut File, request: &Val) -> std::io::Result<Val>`: Sends a request and gives its answer, both with their length before.
 - `struct Agent`
 - `enum Trouble`: How a request ended without a value.
@@ -452,6 +454,23 @@ Static check: reads everything a suite uses and lists what this runner would not
 
 - `fn run(files: &[PathBuf]) -> Result<bool, String>`
 - `fn findings(files: &[PathBuf]) -> Result<(Vec<String>, Vec<String>), String>`: The problems and the warnings.
+
+## classes.rs
+
+`JavaClasses`: the classes of Java that the project has chosen in its page `Java Bridge`. They are in a Java of its own, with `agent/java/Classes.java`, that the runner opens the first time
+that a script asks for one. What is asked is in `net.rs`, as for `dotNET`; here is that program.
+
+- `struct Link`: That Java, open.
+
+**`Link`**
+
+- `fn ask(&mut self, rt: Option<&Runtime>, request: &Val) -> Res<Val>`
+
+**In the file**
+
+- `fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `JavaClasses.java_util`. The text of a PDF is read also without Java, with the classes of PDFBox that do it: when they cannot be reached, they are those of `pdf.rs`.
+- `fn close()`: Ends it, that has its files open.
+- `fn root(rt: &Runtime) -> Res<(Rc<RefCell<Link>>, i32)>`: All of them, for who asks for its members.
 
 ## clipboard.rs
 
@@ -947,6 +966,13 @@ it goes and comes: a structure does not measure the same in both, and what it po
 
 - `const ORDER: &str`: With this order the runner is where the libraries of 64 bits are loaded.
 - `fn leave(id: u64)`: A structure or a text is no longer used.
+- `fn tie(child: &Child)`: It ends when the runner does, however it ends.
+- `fn read_whole(m: &Memory, bytes: &[u8], narrow: bool) -> Res<()>`: The bytes of a structure that a library has, in one of ours.
+- `fn write_whole(m: &Memory, narrow: bool) -> Res<Vec<u8>>`: The other way.
+- `enum One`: What goes to a function and may come back changed.
+- `enum Went`: What a function has given.
+- `fn as_variant(v: &Value) -> Res<Vec<u8>>`: A value as a variant, for a library.
+- `struct Ended`: How a call has ended.
 - `enum Given`: What is given to a function.
 - `struct Library`: A library that a script has loaded. If what has it fails, it is loaded again when it is needed.
 
@@ -954,11 +980,11 @@ it goes and comes: a structure does not measure the same in both, and what it po
 
 - `fn load(rt: &Runtime, path: &str, first: bool) -> Res<Library>`: Of 64 bits or of 32: it is seen when it is loaded. `first` says which one is tried before, as those of Windows are in both.
 - `fn find(&self, rt: &Runtime, name: &str) -> Res<Option<u64>>`: Where a function is, or nothing when it does not have it.
-- `fn call(&self, rt: &Runtime, name: &str, at: u64, gives: u8, failed: u32, args: &[Given]) -> Res<(u64, f64, Vec<u8>, u32)>`: Calls it: what it gives as a number, with decimals and as a text, and the error of Windows that it has left.
+- `fn call(&self, rt: &Runtime, name: &str, at: u64, gives: u8, failed: u32, args: &[Given]) -> Res<Ended>`: Calls it. `failed` is the error of Windows that it finds.
 
 **In the file**
 
-- `fn environment(a: &[Value]) -> Res<bool>`: Whether the first libraries that are tried are those of 32 bits, as the script says it.
+- `fn environment(a: &[Value]) -> Res<bool>`: Whether the first libraries that are tried are those of 32 bits, as the script says it; without saying it, they are.
 - `fn environment_of(rt: &Runtime, a: &[Value]) -> Res<bool>`: The same, as a library is: what its file says.
 - `static APART: std::cell::Cell<bool>`: The libraries are loaded in another program, as out of the tests.
 
@@ -1025,7 +1051,7 @@ they give. Those of Windows are called from here, because many of them are about
 
 - `fn is_constant(name: &str) -> bool`: Whether a member of `Win32API` is only read.
 - `fn has(name: &str) -> bool`
-- `const TYPES: [(&str, i64); 22]`: `vt_i4` and the like.
+- `const TYPES: [(&str, i64); 30]`: `vt_i4` and the like. Those that Windows does not have, from 100, are only known here.
 - `struct Memory`: Where a structure or a text is. It does not move while somebody has it.
 
 **`Memory`**
@@ -1038,15 +1064,25 @@ they give. Those of Windows are called from here, because many of them are about
 
 **In the file**
 
+- `struct Routine`: A routine of the script that a function of a library calls: `DLL.Callback("Unit.Routine", vt_ptr, vt_ptr, vt_b4)`, with what it takes and, at the end, what it gives. TestComplete has nothing like it.
+
+**`Routine`**
+
+- `fn does(&self, rt: &Runtime, given: &[(u64, Vec<u8>)], narrow: bool) -> Res<(u64, Vec<Vec<u8>>)>`: Runs it with what a library has given: each thing as it comes and, of a text or of a structure, what there is where it says. Gives its value and, of the structures that it has changed, their bytes.
+
+**In the file**
+
 - `fn win32(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `Win32API.…`
 - `fn dll(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `DLL.…`
 
 ## net.rs
 
 `dotNET`: the types of the libraries of .NET in the scripts. What reaches them is `net.dll`, made from `agent/net/Bridge.cs`, that is loaded in the runner with the .NET Framework of Windows the
-first time that a script asks for it. Here is what is asked to it; each thing of .NET is a number.
+first time that a script asks for it. Here is what is asked to it; each thing of .NET is a number. Those of Java are asked the same: see `classes.rs`.
 
+- `const OPEN: i32`
 - `fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `dotNET.Something`, with the libraries that the project has chosen in `CLR Bridge`.
+- `fn of_java(rt: &Runtime, link: Rc<RefCell<crate::classes::Link>>, root: i32, name: &str, a: &[Value]) -> Res<Value>`: `JavaClasses.some_package`, once its Java is open.
 - `fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, String, Vec<String>)>>>`: What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
 - `fn control(link: &Rc<RefCell<crate::clr::Link>>, window: isize, id: &[i32], kind: &str) -> Res<Option<Rc<dyn Object>>>`: A control of the program that is tested, as .NET has it: by its window or, in WPF, also by what the accessibility calls it.
 
@@ -1093,9 +1129,9 @@ The files that go with the runner: what it loads in the programs and what loads 
 
 ## pdf.rs
 
-What the scripts ask for of a PDF: `PDF.ConvertToText`, and the classes of PDFBox that reach through `JavaClasses`. It is read in `openguitest_formats::pdf`.
+What the scripts ask for of a PDF: `PDF.ConvertToText`, and the classes of PDFBox that reach through `JavaClasses` when there is no Java (`classes.rs`). It is read in `openguitest_formats::pdf`.
 
-- `fn java(name: &str) -> Res<Value>`: `JavaClasses.<package>`.
+- `fn java(name: &str) -> Res<Value>`: `JavaClasses.<package>`, of PDFBox, when Java cannot be reached.
 - `fn content(rt: &Runtime, file: &str) -> Res<openguitest_formats::pdf::Content>`: The texts of a PDF, for `PDF.ConvertToText` and the steps. One that cannot be read ends the test.
 
 ## pictures.rs

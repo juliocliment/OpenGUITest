@@ -83,10 +83,28 @@ pub fn all(doc: &Doc) -> Vec<Property> {
 
 /// The libraries of .NET that `dotNET` has in a project, by their name or their file: those of its page `CLR Bridge`.
 pub fn libraries(doc: &Doc) -> Vec<String> {
+    rows(doc, "CLRBridge_SelectedComponents")
+}
+
+/// The first value of each row of a setting that is a list.
+fn rows(doc: &Doc, id: &str) -> Vec<String> {
     doc.read(|root, _| {
-        let rows = setting(root, "CLRBridge_SelectedComponents").into_iter().flat_map(|n| n.descendants()).filter(|r| r.has_tag_name("row"));
+        let rows = setting(root, id).into_iter().flat_map(|n| n.descendants()).filter(|r| r.has_tag_name("row"));
         rows.filter_map(|r| r.attribute("val0")).filter(|v| !v.trim().is_empty()).map(String::from).collect()
     })
+}
+
+/// What a project says in its page `Java Bridge`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Java {
+    /// The classes that `JavaClasses` has, by their whole name.
+    pub classes: Vec<String>,
+    /// The folders and the `.jar` files where they are, from the folder of the project or with their whole path.
+    pub paths: Vec<String>,
+}
+
+pub fn java(doc: &Doc) -> Java {
+    Java { classes: rows(doc, "JavaBridge_Classes"), paths: rows(doc, "JavaBridge_ClassPaths") }
 }
 
 /// Changes one, and what goes with it.
@@ -166,5 +184,12 @@ mod tests {
         let mut d = Doc::create(std::path::Path::new("P.mds"));
         d.apply(vec![Edit { range: 0..0, text: r#"<Root><settings><setting name="CLRBridge_SelectedComponents" type="6" rowIndex="-1" colIndex="1"><columns><column type="5" enabled="True" /><column type="1" enabled="True" /></columns><data><row val0="System, Version=4.0.0.0" val1="True" /><row val0="C:\a\B.dll" val1="False" /></data></setting></settings></Root>"#.into() }]).unwrap();
         assert_eq!(libraries(&d), ["System, Version=4.0.0.0", r"C:\a\B.dll"]);
+    }
+
+    #[test]
+    fn the_classes_of_java_are_read() {
+        let mut d = Doc::create(std::path::Path::new("P.mds"));
+        d.apply(vec![Edit { range: 0..0, text: r#"<Root><settings><setting name="JavaBridge_ClassPaths" type="6" rowIndex="0" colIndex="0"><columns><column type="5" enabled="True" /></columns><data><row val0="..\lib\a.jar" /></data></setting><setting name="JavaBridge_Classes" type="6" rowIndex="1" colIndex="0"><columns><column type="5" enabled="True" /></columns><data><row val0="java.io.File" /><row val0="com.acme.Box" /></data></setting></settings></Root>"#.into() }]).unwrap();
+        assert_eq!(java(&d), Java { classes: vec!["java.io.File".into(), "com.acme.Box".into()], paths: vec![r"..\lib\a.jar".into()] });
     }
 }

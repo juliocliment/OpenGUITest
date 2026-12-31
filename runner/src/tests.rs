@@ -13,7 +13,7 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, images: HashMap::new(), xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], java: Default::default(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, images: HashMap::new(), xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     // Those that open windows are also run with the real mouse, in a computer where nobody is working: OPENGUITEST_INPUT=physical.
     let physical = std::env::var("OPENGUITEST_INPUT").is_ok_and(|i| i == "physical");
@@ -3213,6 +3213,97 @@ fn libraries_are_called_from_the_scripts() {
     assert_eq!(call("v", "f").unwrap(), "4 15 31");
 }
 
+/// The functions of Windows that call a routine of the script: by its name, as a function of JavaScript, with a structure, and what the routine does wrong.
+#[test]
+fn windows_calls_the_routines_of_the_scripts() {
+    let rt = runtime_of(&[("U.sd", "var n, last; function Each(h, p); begin n := n + p; last := h; result := n < 3; end; function Kinds(t); begin n := n + 1; last := t; result := n < 2; end;
+        function f; begin n := 0; result := VarToStr(Win32API.EnumSystemCodePages('U.Kinds', 1)) + VarToStr(n) + VarToStr(last <> ''); n := 0; Win32API.EnumSystemCodePages('Kinds', 1); result := result + VarToStr(n); end;
+        function Wrong(t); begin n := n + 1; result := aqConvert.StrToInt('x'); end; function g; begin n := 0; try Win32API.EnumSystemCodePages('U.Wrong', 1); except result := ExceptionMessage + VarToStr(n); end; end;
+        function h; begin Win32API.EnumWindows('U.Nobody', 0); end; function k; begin Win32API.SetTimer(0, 0, 10, 'U.Each'); end;
+        function Bit(o, p); begin n := n + 1; result := 1; end; function m; begin n := 0; result := Win32API.EnumObjects(Win32API.GetDC(0), 1, DLL.Callback('U.Bit', vt_ptr, vt_ptr, vt_i4), 0) = 1; result := result and (n > 1); end;"),
+        ("J.sj", "function f() { var all = [], one = ''; Win32API.EnumSystemLocales(function (t) { all.push(t); return all.length < 3; }, 1); Win32API.EnumFontFamiliesEx(Win32API.GetDC(0), Win32API.LOGFONT(), function (l, m, t, p) { one = l.lfFaceName.length > 0 && m.tmHeight > 0 && p == -7; return 0; }, -7, 0); return [all.length, all[0].length, one].join(' '); }")]);
+    let call = |u: &str, n: &str| rt.call(&rt.find_routine(Some(u), n).unwrap(), vec![]).map(|v| v.text());
+    assert_eq!(call("u", "f").unwrap(), "true2true2");
+    assert_eq!(call("u", "g").unwrap(), "EnumSystemCodePages\r\n'x' is not a number [U.Wrong:3]1");
+    assert!(matches!(call("u", "h"), Err(Flow::Error(m)) if m.contains("the routine 'U.Nobody' does not exist")) && matches!(call("u", "k"), Err(Flow::Error(m)) if m.contains("cannot be given to it")));
+    assert_eq!(call("u", "m").unwrap(), "True");
+    assert_eq!(call("j", "f").unwrap(), "3 8 true");
+}
+
+/// What a library has of OLE, what goes by reference and the routines that it calls: with the program where it is asked for, that only knows what comes by its input.
+const OF_OLE: &str = "var n, seen, inner; function Each(t); begin n := n + 1; seen := seen + t + ','; inner.Item(0).V := inner.Item(0).V + 5; seen := seen + VarToStr(k.MulDiv(n, 6, 3)) + ' '; result := n < 3; end; var k;
+    function Bad(t); begin n := n + 1; result := aqConvert.StrToInt('x'); end;
+    function f(narrow); var e, d, o, v, s, t, id, a, b; begin e := DLL.DefineEnvironment(narrow); n := 0; seen := '';
+        d := e.DefineDLL('oleaut32'); d.DefineProc('SysAllocString', vt_lpwstr, vt_bstr); d.DefineProc('SysStringLen', vt_bstr, vt_ui4); d.DefineProc('VarBstrCat', vt_bstr, vt_bstr, vt_byref or vt_bstr, vt_ui4); d.DefineProc('VarAdd', vt_byref or vt_variant, vt_byref or vt_variant, vt_byref or vt_variant, vt_ui4); d.DefineProc('VarCyFromR8', vt_r8, vt_byref or vt_cy, vt_ui4); d.DefineProc('VarI4FromStr', vt_lpwstr, vt_ui4, vt_ui4, vt_byref or vt_i4, vt_ui4);
+        o := e.Load('oleaut32.dll'); result := o.SysAllocString('añb') + VarToStr(o.SysStringLen('abcd')) + VarToStr(o.SysStringLen(nil)) + ' '; o.VarBstrCat('one', 'two', s); result := result + s + ' ';
+        o.VarAdd(2, 0.5, v); result := result + VarToStr(v) + ' '; o.VarAdd('a', 'b', v); result := result + v + ' '; o.VarCyFromR8(12.25, a); result := result + VarToStr(a) + ' '; t := 7; o.VarI4FromStr('-41', 0, 0, t); result := result + VarToStr(t) + ' ';
+        id := e.DefineType('MyLong', vt_i4, 'V'); inner := e.New('MyLong', 2); o.VarI4FromStr('6', 0, 0, inner.Item(1)); result := result + VarToStr(inner.Item(1).V) + ' ';
+        d := e.DefineDLL('kernel32'); d.DefineProc('EnumSystemCodePagesW', vt_ptr, vt_ui4, vt_b4); d.DefineProc('MulDiv', vt_i4, vt_i4, vt_i4, vt_i4); k := e.Load('kernel32.dll'); result := result + VarToStr(k.EnumSystemCodePagesW(DLL.Callback('U.Each', vt_lpwstr, vt_b4), 1)) + VarToStr(n) + VarToStr(inner.Item(0).V) + VarToStr(Pos(',2 ', seen) > 0) + VarToStr(Pos(',6 ', seen) > 0) + ' ';
+        n := 0; try k.EnumSystemCodePagesW(DLL.Callback('U.Bad', vt_lpwstr, vt_b4), 1); except result := result + ExceptionMessage + VarToStr(n); end;
+        try d.DefineProc('X', vt_dispatch, vt_void); except result := result + ' refused'; end; result := result + VarToStr(k.MulDiv(9, 2, 3)); DLL.DefineEnvironment(False); end;";
+const OF_OLE_SAYS: &str = "añb40 onetwo 2,5 ab 12,25 -41 6 true315truetrue 'x' is not a number [U.Bad:2]1 refused6";
+
+#[test]
+fn libraries_give_texts_of_ole_and_variants_and_call_routines() {
+    let rt = runtime(&[("U", OF_OLE)]);
+    assert_eq!(rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::Bool(false)]).map(|v| v.text()).unwrap(), OF_OLE_SAYS);
+}
+
+/// In VBScript, what goes by reference comes back to the variable; and a routine that is called from another thread is not run, and it is said.
+#[test]
+fn libraries_write_in_the_variables_and_only_call_while_they_run() {
+    let rt = runtime_of(&[("V.svb", "Function f\n Dim d, l, x, y\n Set d = DLL.DefineDLL(\"oleaut32\")\n d.DefineProc \"VarI4FromStr\", vt_lpwstr, vt_ui4, vt_ui4, vt_byref or vt_i4, vt_ui4\n Set l = DLL.DefineEnvironment(False).Load(\"oleaut32.dll\")\n x = 5\n y = l.VarI4FromStr(\"-41\", 0, 0, x)\n f = x & \" \" & y\nEnd Function"),
+        ("J.sj", "function f() { var d = DLL.DefineDLL('kernel32'), n = 0; d.DefineProc('CreateThread', vt_ptr, vt_ptr, vt_ptr, vt_ptr, vt_ui4, vt_ptr, vt_ptr); d.DefineProc('WaitForSingleObject', vt_ptr, vt_ui4, vt_ui4); d.DefineProc('EnumSystemCodePagesW', vt_ptr, vt_ui4, vt_b4);
+            var l = DLL.DefineEnvironment(false).Load('kernel32.dll'); l.EnumSystemCodePagesW(DLL.Callback(function (t) { n++; return n < 4; }, vt_lpwstr, vt_b4), 1); var h = l.CreateThread(0, 0, DLL.Callback(function (p) { n = 100; return 0; }, vt_ptr, vt_ui4), 0, 0, 0); return l.WaitForSingleObject(h, 20000) + ' ' + n; }")]);
+    rt.log.start("p", "t");
+    let call = |u: &str| rt.call(&rt.find_routine(Some(u), "f").unwrap(), vec![]).map(|v| v.text()).unwrap();
+    assert_eq!((call("v").as_str(), call("j").as_str()), ("-41 0", "0 4"));
+    let said = |e: &crate::report::Entry| e.level == Level::Error && e.text.contains("from another thread");
+    assert_eq!(rt.log.results.borrow().iter().flat_map(|r| &r.entries).filter(|e| said(e)).count(), 1);
+}
+
+/// The same with each kind of library in its program, and with one made for it, that gives a variant and takes another one whole.
+#[test]
+#[ignore = "opens other programs"]
+fn libraries_of_both_kinds_have_ole_and_routines() {
+    crate::library::tests::APART.set(true);
+    let dir = std::env::temp_dir().join(format!("openguitest-native-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("own.rs"), r##"#![cfg_attr(target_arch = "x86", no_std)]
+#[cfg(target_arch = "x86")] #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop {} }
+#[cfg(target_arch = "x86")] #[unsafe(no_mangle)] pub extern "system" fn _DllMainCRTStartup(_: usize, _: u32, _: usize) -> i32 { 1 }
+#[cfg(target_arch = "x86")] #[unsafe(no_mangle)] pub static _fltused: i32 = 0;
+#[repr(C)] #[derive(Clone, Copy)] pub struct Variant { kind: u16, rest: [u16; 3], value: [usize; 2] }
+#[repr(C)] pub struct Two { a: i32, b: *const Two, c: f64 }
+#[unsafe(no_mangle)] pub extern "system" fn Next(v: Variant, by: i32) -> Variant { Variant { value: [v.value[0].wrapping_add(by as usize), 0], ..v } }
+#[unsafe(no_mangle)] pub extern "system" fn Through(f: extern "system" fn(i32, f64, i64, *mut Two, f32) -> i32, t: *mut Two) -> i32 {
+    let mut two = Two { a: 4, b: core::ptr::null(), c: 0.5 };
+    let one = f(-3, 1.5, -5_000_000_000, &mut two, 0.25);
+    unsafe { (*t).a = two.a; (*t).c = two.c };
+    f(one, 0.0, 0, core::ptr::null_mut(), 0.0)
+}
+"##).unwrap();
+    let code = format!("{OF_OLE} var got; function Took(a, b, c, t, d); begin got := got + VarToStr(a) + ' ' + VarToStr(b) + ' ' + VarToStr(c) + ' ' + VarToStr(d) + ';'; result := 9; if a = -3 then begin got := got + VarToStr(t.A) + VarToStr(t.C) + ';'; t.A := 11; t.C := 2.5; end; end;
+        function g(narrow, p); var e, d, l, id, t; begin got := ''; e := DLL.DefineEnvironment(narrow); d := e.DefineDLL('own'); id := e.DefineType('Two', vt_i4, 'A', vt_ptr, 'B', vt_r8, 'C'); d.DefineProc('Next', vt_variant, vt_i4, vt_variant); d.DefineProc('Through', vt_ptr, id, vt_i4); l := e.Load(p, 'own'); t := e.New('Two');
+        result := VarToStr(l.Next(40, 2)) + ' ' + VarToStr(l.Through(DLL.Callback('U.Took', vt_i4, vt_r8, vt_i8, vt_byref or id, vt_r4, vt_i4), t)) + ' ' + VarToStr(t.A) + VarToStr(t.C) + ' ' + got; DLL.DefineEnvironment(False); end;");
+    let rt = runtime(&[("U", &code)]);
+    let call = |n: &str, a: Vec<Value>| rt.call(&rt.find_routine(Some("u"), n).unwrap(), a).map(|v| v.text());
+    for (narrow, target) in [(false, "x86_64-pc-windows-gnu"), (true, "i686-pc-windows-msvc")] {
+        assert_eq!(call("f", vec![Value::Bool(narrow)]).unwrap(), OF_OLE_SAYS, "{narrow}");
+        let made = dir.join(format!("{target}.dll"));
+        let mut order = std::process::Command::new("rustc");
+        order.args(["--edition=2024", "--crate-type=cdylib", "-Cpanic=abort", "-Copt-level=1", "--target", target]);
+        if narrow {
+            // Without a C runtime, that may not be here.
+            order.args(["-Clinker=rust-lld", "-Clinker-flavor=lld-link", "-Clink-arg=/NODEFAULTLIB", "-Clink-arg=/ENTRY:_DllMainCRTStartup", "-Clink-arg=/SAFESEH:NO"]);
+        }
+        let made_it = order.arg(dir.join("own.rs")).arg("-o").arg(&made).output().unwrap();
+        assert!(made_it.status.success(), "{}", String::from_utf8_lossy(&made_it.stderr));
+        assert_eq!(call("g", vec![Value::Bool(narrow), Value::str(made.to_string_lossy())]).unwrap(), "42 9 112,5 -3 1,5 -5000000000 0,25;40,5;9 0 0 0;", "{narrow}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// `Regions` from a script, as TestComplete 15.86 does: what is added goes also to the list of the project.
 #[test]
 fn pictures_are_kept_and_looked_for() {
@@ -3427,6 +3518,63 @@ const CARS: &str = "<xml xmlns:s='uuid:BDC6E3F0-6DA3-11d1-A2A3-00AA00C14882' xml
 <s:AttributeType name='Sold' rs:number='4' rs:nullable='true'><s:datatype dt:type='dateTime' rs:dbtype='variantdate' dt:maxLength='16' rs:fixedlength='true'/></s:AttributeType>
 <s:extends type='rs:rowbase'/></s:ElementType></s:Schema>
 <rs:data><z:row Id='1' Name='Uno' Price='PRICE' Sold='2020-01-02T00:00:00'/><z:row Id='2' Name='Dos' Sold='2021-03-04T05:06:07'/></rs:data></xml>";
+
+/// Without classes in the project, or without Java, it is said; the text of a PDF does not need either.
+#[test]
+fn classes_of_java_that_cannot_be_reached_are_said() {
+    let mut rt = runtime(&[("U", "function f; begin result := JavaClasses.java_util.ArrayList.newInstance.size; end; function g; begin JavaClasses.org_apache_pdfbox_util.PDFTextStripper.newInstance.setStartPage(1); JavaClasses.org_apache_pdfbox_pdmodel.PDDocument.load_3('Z:\\nothing.pdf'); end;")]);
+    let error = |rt: &Runtime, n: &str| match rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]) { Err(Flow::Error(m)) => m, _ => panic!("{n}") };
+    assert!(error(&rt, "f").starts_with("JavaClasses.java_util is not there: the project has no class in its page Java Bridge"));
+    rt.project.java.classes = vec!["java.util.ArrayList".into(), "org.apache.pdfbox.pdmodel.PDDocument".into()];
+    rt.config.settings.java = Some(r"Z:\nothing".into());
+    assert!(error(&rt, "f").starts_with(r"JavaClasses: there is no Java in Z:\nothing"));
+    assert!(error(&rt, "g").contains("nothing.pdf"));
+}
+
+/// `JavaClasses`, with classes of Java and one that is made here: constructors, methods with the same name, lists, exceptions, and what is not as it has to be.
+#[test]
+#[ignore = "opens other programs"]
+fn classes_of_java_are_used_from_the_scripts() {
+    let dir = std::env::temp_dir().join(format!("openguitest-classes-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    std::fs::write(dir.join("Box.java"), "package com.acme; import java.util.*; public class Box { public static int made; public String _note = \"n\"; private int size; public static final long BIG = 5000000000L; public enum Color { RED, GREEN }
+        public Box() { this(1); } public Box(int n) { size = n; made++; } public Box(String s) { this(s.length()); } public int size() { return size; } public Color color(Color c) { return c == Color.RED ? Color.GREEN : null; }
+        public static String of(java.net.URL u) { return \"url\"; } public static String of(int n, int m) { return \"two\"; } public static String of(String s) { return \"text\"; } public static String of(java.io.File f) { return \"file\"; } public static String of(byte[] b) { return \"bytes\" + b.length; }
+        public int[][] grid() { return new int[][] {{1, 2}, {3, 4}}; } public Object any(Object o) { return o; } public String kind(Object o) { return o == null ? \"none\" : o.getClass().getSimpleName(); } public Date day(Date d) { return new Date(d.getTime() + 86400000L); } public double half(double d) { System.out.println(d); return d / 2; } public void nothing() { }
+        public java.math.BigDecimal price() { return new java.math.BigDecimal(\"12.50\"); } public static class Lid { public static String name() { return \"lid\"; } } public void stop() { System.exit(3); } public void forever() { while (true) ; } }").unwrap();
+    let made = std::process::Command::new("javac").args(["--release", "8", "-Xlint:-options", "-d"]).arg(dir.join("lib")).arg(dir.join("Box.java")).output().unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let good = [
+        ("r(b.size) + r(B.newInstance_2(7).size()) + r(B.newInstance_3('abc').size) + r(B.made)", "1733"), ("B.of_2(o).OleValue + B.of_3('x').OleValue + B.of_5(1, 2).OleValue + B.of_3(1, 2).OleValue", "filetexttwotwo"),
+        ("b.znote.OleValue + r(B.BIG) + b.color('red').OleValue + b.color(0).name.OleValue + r(b.color(1) = nil)", "n5000000000GREENGREENtrue"),
+        ("r(b.grid.Length) + r(b.grid.Items(1).Items(0)) + r(b.half(5)) + r(b.half('3,5' = ''))", "232,50"), ("b.kind(1).OleValue + b.kind('a').OleValue + b.kind(1.5).OleValue + b.kind(true).OleValue + b.kind(5000000000).OleValue", "IntegerStringDoubleBooleanLong"),
+        ("VarToStr(b.day(aqConvert.StrToDate('01/02/2024')).OleValue)", "02/02/2024"), ("r(b.price.OleValue) + b.price.toString.OleValue + b.nothing + B.Lid.name.OleValue", "12,512.50lid"),
+        ("r(l.add(b)) + r(l.add('x')) + r(l.size) + r(l.get(0).size) + l.get(1).OleValue + l.iterator.next.JavaClassName", "truetrue21xBox"), ("l.JavaFullClassName + r(aqObject.GetPropertyValue(l, 'JavaClassName'))", "java.util.ArrayListArrayList"),
+    ];
+    let wrong = [("b.nosuch", "Undeclared identifier: nosuch"), ("JavaClasses.java_util.HashMap", "Undeclared identifier: HashMap"), ("JavaClasses.java_text", "Undeclared identifier: java_text. The classes"), ("b.size(1)", "Wrong number of parameters"), ("b.half('x')", "Parameter type mismatch"), ("b.any(Log)", "Parameter type mismatch"),
+        ("l.get(9)", "java.lang.IndexOutOfBoundsException: "), ("b.stop", "JavaClasses: the Java of the scripts has ended")];
+    let code: String = good.iter().map(|g| g.0).chain(wrong.iter().map(|w| w.0)).enumerate().map(|(i, c)| format!("function f{i}; begin start; result := {}; end; ", c.replace("B.", "JavaClasses.com_acme.Box."))).collect();
+    let mut rt = runtime(&[("U", &format!("var b, l, o; procedure start; begin b := JavaClasses.com_acme.Box.newInstance; l := JavaClasses.java_util.ArrayList.newInstance; o := JavaClasses.java_io.File.newInstance('a'); end; function r(v); begin result := VarToStr(v); end; {code} function last; begin start; b.forever; end;"))]);
+    rt.project.dir = dir.clone();
+    rt.project.java = openguitest_formats::properties::Java { classes: ["com.acme.Box", "java.util.ArrayList", "java.io.File", "com.acme.None"].map(String::from).to_vec(), paths: vec!["lib".into()] };
+    rt.log.start("p", "t");
+    let call = |i: usize| rt.call(&rt.find_routine(Some("u"), &format!("f{i}")).unwrap(), vec![]).map(|v| v.text());
+    for (i, (code, says)) in good.iter().enumerate() {
+        assert_eq!(call(i).unwrap(), *says, "{code}");
+    }
+    for (i, (code, says)) in wrong.iter().enumerate() {
+        assert!(matches!(call(good.len() + i), Err(Flow::Error(m)) if m.starts_with(says)), "{code}");
+    }
+    let said = rt.log.results.borrow().iter().flat_map(|r| &r.entries).filter(|e| e.level == Level::Warning && e.text.starts_with("Java Bridge: the class com.acme.None")).count();
+    assert_eq!(said, 1);
+    // It is opened again after it has ended.
+    assert_eq!(call(0).unwrap(), "1733");
+    // One that does not end is cut with the test.
+    rt.log.until.set(Some(std::time::Instant::now() + Duration::from_millis(1500)));
+    assert!(rt.call(&rt.find_routine(Some("u"), "last").unwrap(), vec![]).is_err());
+    crate::classes::close();
+    std::fs::remove_dir_all(&dir).ok();
+}
 
 /// `dotNET`, with what TestComplete 15.86 says: the names of what is repeated, what is given as an object and what is given as it is.
 #[test]

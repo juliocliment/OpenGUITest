@@ -90,7 +90,8 @@ fn call(l: Option<Language>, of: &str, method: &str, args: &[String]) -> String 
     match l {
         None if args.is_empty() => format!("{of};"),
         None => format!("{of}({args});"),
-        Some(Language::VBScript) => format!("Call {of}({args})").replace("()", ""),
+        Some(Language::VBScript) if args.is_empty() => format!("Call {of}"),
+        Some(Language::VBScript) => format!("Call {of}({args})"),
         Some(Language::Python) => format!("{of}({args})"),
         _ => format!("{of}({args});"),
     }
@@ -118,6 +119,8 @@ pub fn lines(l: Option<Language>, s: &Step) -> P<Vec<String>> {
     Ok(match &s.kind {
         Kind::Comment => comment(l, first()),
         Kind::Action { method, property: false, .. } => vec![call(l, first(), method, &arguments(l, s)?)],
+        // What is chosen in a menu that comes out of a control.
+        Kind::Menu(menu) => vec![call(l, &format!("{}.{menu}", first()), "Click", &arguments(l, s)?)],
         Kind::CheckProperty => {
             let field = |name: &str| s.field(name).ok_or_else(|| tf!("that step has no {name}"; name = name));
             let condition = field("Condition")?.value.parse::<usize>().ok().and_then(|n| CONDITIONS.get(n)).ok_or(t!("that step cannot be written as code"))?;
@@ -176,6 +179,9 @@ mod tests {
         assert_eq!(write("a\r\nb")[..4], ["Aliases.App.Name.SetText('a' + #13 + #10 + 'b');", "Aliases.App.Name.SetText(\"a\\r\\nb\");", "Call Aliases.App.Name.SetText(\"a\" & Chr(13) & Chr(10) & \"b\")", "Aliases.App.Name.SetText(\"a\\r\\nb\")"]);
         let check = steps::given("check-property", "Aliases.App.Vip", &[("Property".into(), Given::Text("Enabled".into())), ("Value".into(), Given::Truth(true))]).unwrap();
         assert_eq!(all(&check)[..4], ["aqObject.CheckProperty(Aliases.App.Vip, 'Enabled', cmpEqual, True);", "aqObject.CheckProperty(Aliases.App.Vip, \"Enabled\", cmpEqual, true);", "Call aqObject.CheckProperty(Aliases.App.Vip, \"Enabled\", cmpEqual, True)", "aqObject.CheckProperty(Aliases.App.Vip, \"Enabled\", cmpEqual, True)"]);
+        assert_eq!(write("print()")[2], "Call Aliases.App.Name.SetText(\"print()\")");
+        let popup = steps::given("menu", "Aliases.App.Name", &[("Item".into(), Given::Text("Copy".into()))]).unwrap();
+        assert_eq!(all(&popup)[..3], ["Aliases.App.Name.PopupMenu.Click('Copy');", "Aliases.App.Name.PopupMenu.Click(\"Copy\");", "Call Aliases.App.Name.PopupMenu.Click(\"Copy\")"]);
         // What is code already is a line as it is.
         for l in EACH {
             let menu = of_xml(l, &steps::main_menu("Aliases.App.Main", "MainMenu", "File|Open", l).unwrap()).unwrap();

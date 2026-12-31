@@ -99,7 +99,49 @@ What the runner loads inside of a program with JavaFX, to see its controls and u
 **Encoding**
 
 - `Object read(ByteBuffer b)`
+- `class Moment`: A date, as the days that go from the last but one of 1899.
 - `class Writer`
+
+## Classes.java
+
+What `JavaClasses` of the scripts reaches: the classes that the project has chosen in `Java Bridge`, in a Java of its own that the runner opens. It is asked by its standard input, with the encoding of `runner/src/agent.rs`, the same things as `agent/net/Bridge.cs`: each thing that it gives is a number, that comes back when it is no longer needed.
+
+- `class Space`: A package, or all of them: what it has, by its name.
+- `class Static`: A class by itself, with what is static, and not the Class that describes it.
+- `class Shape`: What the members of a class are called.
+- `class Stop extends RuntimeException`
+- `void main(String[] args) throws IOException`
+- `List<Object> answer(List<?> asked)`
+- `Object find(long of)`
+- `List<Object> kept(Object o)`
+- `String called(String name)`: Letters, numbers and `_`: a name that would begin with it begins with `z`.
+- `Object open(List<?> classes, List<?> paths) throws IOException`: Looks for the classes. What cannot be found is said, and the rest goes on.
+- `Class<?> named(String name, ClassLoader loader) throws ClassNotFoundException`: One inside of another one may come with a point, as it is written in Java.
+
+**What there is**
+
+- `String signature(Executable m)`
+- `Shape shape(Object me)`
+- `Shape made(Class<?> c, boolean type)`
+- `int depth(Class<?> c, Executable m)`: How far from `Object` is the first class that has it.
+- `void number(Shape shape, String name, List<Executable> family)`
+- `List<Object> members(Object me)`
+- `String told(Object me)`
+
+**What goes out**
+
+- `boolean isPlain(Object o)`
+- `boolean hasValue(Object o)`: What is an object with its value in `OleValue`.
+- `Object value(Object o)`
+- `List<Object> give(Object v, boolean nothing)`
+- `List<Object> get(Object me, String name, List<Object> args) throws Exception`
+- `Method reached(Method m, Object me)`: A method that can be called: what is public in a class that is not, or that its module keeps, is called as a class or an interface that anybody can use has it.
+- `void put(Object me, String name, List<Object> args) throws Exception`: The last one is the value.
+
+**What comes in**
+
+- `Object as(Object v, Class<?> declared)`
+- `BigDecimal decimal(Object v)`
 
 ## Swing.java
 

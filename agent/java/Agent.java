@@ -938,7 +938,7 @@ public class Agent {
 
     // ---- Encoding ----
 
-    private static Object read(ByteBuffer b) {
+    static Object read(ByteBuffer b) {
         switch (b.get()) {
             case 1: return b.getLong();
             case 2: case 7: return b.getDouble();
@@ -950,7 +950,13 @@ public class Agent {
         }
     }
 
-    private static class Writer {
+    /** A date, as the days that go from the last but one of 1899. */
+    static class Moment {
+        final double days;
+        Moment(double days) { this.days = days; }
+    }
+
+    static class Writer {
         private ByteBuffer b = ByteBuffer.allocate(4096).order(ByteOrder.LITTLE_ENDIAN);
 
         Writer() { b.putInt(0); }
@@ -969,6 +975,7 @@ public class Agent {
             else if (v instanceof Double) room(9).put((byte) 2).putDouble((Double) v);
             else if (v instanceof Boolean) room(2).put((byte) 3).put((byte) ((Boolean) v ? 1 : 0));
             else if (v instanceof String) { byte[] t = ((String) v).getBytes(StandardCharsets.UTF_8); room(5 + t.length).put((byte) 4).putInt(t.length).put(t); }
+            else if (v instanceof Moment) room(9).put((byte) 7).putDouble(((Moment) v).days);
             else if (v instanceof Handle) room(5).put((byte) 5).putInt(((Handle) v).number);
             else { List<?> l = (List<?>) v; room(5).put((byte) 6).putInt(l.size()); for (Object k : l) value(k); }
         }

@@ -49,6 +49,20 @@ impl Val {
     }
 }
 
+/// A request with its length before, as it goes.
+pub fn framed(request: &Val) -> Vec<u8> {
+    let mut body = Vec::new();
+    write(request, &mut body);
+    let mut all = (body.len() as u32).to_le_bytes().to_vec();
+    all.append(&mut body);
+    all
+}
+
+/// An answer, without its length.
+pub fn parsed(body: &[u8]) -> Option<Val> {
+    read(&mut &body[..])
+}
+
 fn write(v: &Val, out: &mut Vec<u8>) {
     match v {
         Val::Nil => out.push(0),
@@ -84,16 +98,12 @@ fn read(b: &mut &[u8]) -> Option<Val> {
 
 /// Sends a request and gives its answer, both with their length before.
 pub fn exchange(pipe: &mut File, request: &Val) -> std::io::Result<Val> {
-    let mut body = Vec::new();
-    write(request, &mut body);
-    let mut all = (body.len() as u32).to_le_bytes().to_vec();
-    all.append(&mut body);
-    pipe.write_all(&all)?;
+    pipe.write_all(&framed(request))?;
     let mut head = [0u8; 4];
     pipe.read_exact(&mut head)?;
     let mut body = vec![0u8; u32::from_le_bytes(head) as usize];
     pipe.read_exact(&mut body)?;
-    read(&mut &body[..]).ok_or_else(|| std::io::Error::other("the answer is not valid"))
+    parsed(&body).ok_or_else(|| std::io::Error::other("the answer is not valid"))
 }
 
 pub struct Agent {

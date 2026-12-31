@@ -2104,6 +2104,9 @@ Python for the scripts	Python para los scripts
 Scripts	Scripts
 The python.exe that runs the scripts of Python: 3.8 or later, better the last 3.x. TestComplete brings 3.13, in case a script needs to be the same.	El python.exe que ejecuta los scripts de Python: la 3.8 o posterior, mejor la última 3.x. TestComplete lleva la 3.13, por si un script necesita que sea la misma.
 The last one that is installed	El último que esté instalado
+Java for the scripts	Java para los scripts
+The folder of the Java, 8 or later, that has the classes that the scripts use with JavaClasses.	La carpeta del Java, 8 o posterior, donde están las clases que usan los scripts con JavaClasses.
+The one that is installed	El que esté instalado
 Choose the Python that runs the scripts	Elegir el Python que ejecuta los scripts
 It is used now: {found}	Se usa ahora: {found}
 Language of the scripts	Lenguaje de los scripts
@@ -2545,7 +2548,7 @@ Record: open first the test or the script to record in	Grabar: abre antes el tes
 What is done with the open application is a new routine, at the end of the script	Lo que se haga con la aplicación abierta será una rutina nueva, al final del script
 This script is read-only	Este script es de solo lectura
 Recorded in the routine {name}: {}	Grabado en la rutina {name}: {}
-What was recorded could not be written: {e}	No se ha podido escribir lo grabado: {e}
+What was recorded could not be written, and has been copied to the clipboard: {e}	No se ha podido escribir lo grabado, y se ha copiado al portapapeles: {e}
 the script cannot be read	no se puede leer el script
 that step cannot be written as code	ese paso no se puede escribir como código
 the value of {} cannot be written as code	el valor de {} no se puede escribir como código
@@ -2603,3 +2606,4 @@ the column {}: '{}' is not a right value	la columna {}: «{}» no es un valor co
 the column {}: it ends before it begins	la columna {}: termina antes de empezar
 a column has no name	hay una columna sin nombre
 there are two columns called {}	hay dos columnas que se llaman {}
+{said}. Not recorded: {}	{said}. Sin grabar: {}

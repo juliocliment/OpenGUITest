@@ -69,6 +69,9 @@ A script like these can make objects of Windows that nobody watches, so it is no
 | `data.rs` | `DDT`, and the variables that are a table: `DataVariable` reads its rows from a CSV, from a sheet or, with `com::rows`, from a database, when they are first needed and each time the loop begins |
 | `pictures.rs` | `Utils`, the pictures that a script has, and how two of them are compared: `Regions.Compare` and the step |
 | `images.rs` | `ImageRepository` and the step `Image Based Action`: where a picture is inside of another one, with its tolerance, and what is done there |
+| `native.rs` | `Win32API`, with `win32.txt`, and `DLL`: the types, the structures and what is given to each function. Those of Windows are called from the runner itself |
+| `library.rs` | The libraries of `DLL`, each kind in its program. A call may stop half way: a function that calls a routine of the script says `CALLS`, with what the routine takes and how the structures are at that moment; the runner runs it, answers whatever else it asks for in between, and says `RETURN`. What the library is given as a function is a `Hook` (`library/src/host.rs`), a few bytes of code made for it, that knows who has to be told; those of `Win32API` are the same, without another program |
+| `classes.rs` | `JavaClasses`: opens a Java with `agent/java/Classes.java`, that is in `agent.jar`, and talks to it by its input and its output. What is asked and what is given back are the same as in `dotNET`, in `net.rs`, and each thing of Java is a number too. One of its methods is called as a class or an interface that anybody can use has it, when its own is closed by its module |
 | `clr.rs` | Gets into a program of .NET, for what the accessibility does not tell. The runtime is asked to load `net.dll` from a thread that is started in the program, as its hosts do: `GetCLRRuntimeHost` of `coreclr.dll`, or `CorBindToRuntimeEx` of `mscoree.dll`, and `ExecuteInDefaultAppDomain`. `Door.cs` answers by a pipe, does all in the thread of the window, and gives back the turn when a method has opened a dialog. A control of WPF is told by the number of its automation peer |
 | `alike.rs` | The same picture with the screen at another scale: how alike it is, whole and in pieces. Its limits come from the two captures of `scales\`, and its tests use them |
 | `machine.rs` | What `Sys` and `Sys.Desktop` say of the computer |
@@ -124,8 +127,8 @@ other one, and ends when the pipe is closed. It is loaded again by the next run.
 
 ### Self-healing
 
-`app/heal.rs`, when `locate_ref` is going to say that a control does not exist, and only for an `Alias`: who asks whether something exists, or waits for it, gets the truth. `instead` goes through what is directly inside of the parent in the map (`below`), leaves out what
-is of another class (`KINDS`) or is another node of the map, and gives points to the rest by their texts, `alike`: by their words, without those that only say what a control is, or by pairs of letters. The first one needs enough points, and to be ahead of the second. Otherwise `by_picture` compares how each one is
+`app/heal.rs`, when `locate_ref` is going to say that a control does not exist, and only for an `Alias` that is going to be used: asking whether something exists, or waiting for it, does not replace it. Once it has been replaced, though, it is the other one for everything until the run ends. `instead` goes through what is directly inside of the parent in the map (`below`), leaves out what
+is of another class (`KINDS`) or is another node of the map, and gives points to the rest by their texts, `alike`: the same words, without those that only say what a control is, or as many of them that begin alike. The first one needs enough points, and to be ahead of the second. Otherwise `by_picture` compares how each one is
 seen with its picture in the map (`NameMap::picture`, `alike::likeness`), and only one can be like it.
 The node, with what the control says now, goes to `Runtime::healed`, and `Alias::find` uses it after the map itself: that is how what is inside of a container that has changed is found too.
 

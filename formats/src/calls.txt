@@ -178,6 +178,7 @@ DDT	CSVDriver	FileName
 DDT	CurrentDriver	=
 DDT	DriverByName	=
 DDT	ExcelDriver	ExcelFile,Sheet,UseACEDriver
+DLL	Callback	Routine
 DLL	DefineDLL	NickName
 DLL	DefineEnvironment	IsX86
 DLL	DefineEnvironmentByDLL	DLLPath

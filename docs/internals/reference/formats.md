@@ -746,6 +746,8 @@ all of them are the same in all the projects.
 - `struct Property`
 - `fn all(doc: &Doc) -> Vec<Property>`: Those that a project has.
 - `fn libraries(doc: &Doc) -> Vec<String>`: The libraries of .NET that `dotNET` has in a project, by their name or their file: those of its page `CLR Bridge`.
+- `struct Java`: What a project says in its page `Java Bridge`.
+- `fn java(doc: &Doc) -> Java`
 - `fn set(doc: &Doc, property: &Property, value: &str) -> P<Vec<Edit>>`: Changes one, and what goes with it.
 
 ## regions.rs

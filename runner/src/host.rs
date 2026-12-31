@@ -580,7 +580,7 @@ impl Object for Global {
                 }),
                 _ => None,
             },
-            "javaclasses" => Some(crate::pdf::java(name)),
+            "javaclasses" => Some(crate::classes::call(rt, name, a)),
             "imagerepository" => crate::images::set(rt, name),
             "ocr" => crate::ocr::call(rt, &low, a),
             "pdf" if low == "converttotext" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.text()))),

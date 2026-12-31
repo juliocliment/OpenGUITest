@@ -28,6 +28,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 - **`mcp`** is `OpenGUITestMcp.exe`, a bridge from the agents of AI to Studio, that has their tools (`studio/src/agents`).
 - **`agent`** is a DLL of 32 bits without the standard library. It goes next to `OpenGUITestRunner.exe`. It is another workspace because it is built for another architecture.
 - **`library`** is `library32.exe`, also of 32 bits and without the standard library: the runner opens it to load the libraries of 32 bits that a script calls. The runner opens itself, with `--library`, for those of 64. `library/src/host.rs` is the same code in both.
+- **`agent/java/Classes.java`** goes in `agent.jar` too, but it is not loaded in any program: the runner opens a Java with it, for `JavaClasses` in the scripts.
 - **`agent/net`** is `net.dll`, in C#: `Bridge.cs`, for `dotNET` in the scripts, and `Door.cs`, that answers from inside of the programs of .NET. `runner/build.rs` compiles it with the compiler of the .NET Framework of Windows, and the runner loads it in itself the first time that a script asks for it (`runner/src/net.rs`).
 
 ## What goes from one to another
@@ -41,7 +42,8 @@ Technical documentation, for whoever changes the code. How the programs are used
 | An agent of AI | MCP bridge | JSON-RPC, a message in each line of its standard input and output |
 | MCP bridge | Studio | A named pipe, only for the same user: a JSON object in each line ([mcp.md](mcp.md)) |
 | Runner | Agent | A named pipe. A message is its length and a list of values (`agent/src/protocol.rs`), whose first one is the name of the request |
-| Runner | `library32.exe`, or another runner | Its standard input and output. Each question and each answer goes with its length before (`library/src/host.rs`) |
+| Runner | Java, for `JavaClasses` | Its standard input and output, with the encoding of the agent (`runner/src/classes.rs`) |
+| Runner | `library32.exe`, or another runner | Its standard input and output. Each question and each answer goes with its length before (`library/src/host.rs`). Before the answer there may be routines of the script that the library calls |
 
 ## Building and testing
 

@@ -17,7 +17,7 @@ impl Healed {
     /// The details of its warning.
     pub fn said(&self) -> String {
         // One to a line, whatever they have.
-        let list = |all: &[(String, String)]| all.iter().map(|(k, v)| format!("  {k}: {}\n", v.replace('\\', "\\\\").replace('\r', "\\r").replace('\n', "\\n"))).collect::<String>();
+        let list = |all: &[(String, String)]| all.iter().map(|(k, v)| format!("  {k}: {}\n", marked(v))).collect::<String>();
         format!("{PLACE}{}\n{WANTED}\n{}{HAS}\n{}", self.path.join(" > "), list(&self.wanted), list(&self.has)).trim_end().into()
     }
 
@@ -44,12 +44,21 @@ impl Healed {
     }
 }
 
+/// In one line, and with its spaces at both ends: whoever shows a log may take them away.
+fn marked(v: &str) -> String {
+    let v = v.replace('\\', "\\\\").replace('\r', "\\r").replace('\n', "\\n");
+    let inside = v.trim_matches(' ');
+    let (before, after) = if inside.is_empty() { (v.len(), 0) } else { (v.len() - v.trim_start_matches(' ').len(), v.len() - v.trim_end_matches(' ').len()) };
+    format!("{}{inside}{}", "\\s".repeat(before), "\\s".repeat(after))
+}
+
 fn plain(written: &str) -> String {
     let (mut out, mut all) = (String::new(), written.chars());
     while let Some(c) = all.next() {
         match (c, if c == '\\' { all.next() } else { None }) {
             (_, Some('n')) => out.push('\n'),
             (_, Some('r')) => out.push('\r'),
+            (_, Some('s')) => out.push(' '),
             (_, Some(other)) => out.push(other),
             (c, None) => out.push(c),
         }
@@ -64,7 +73,7 @@ mod tests {
     #[test]
     fn what_is_said_is_read() {
         let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
-        let h = Healed { path: vec!["App".into(), "Main".into(), "Save".into()], wanted: vec![pair("ClassName", "TButton"), pair("Text", "a: b")], has: vec![pair("ClassName", "TButton"), pair("Text", "C:\\new\r\nline")] };
+        let h = Healed { path: vec!["App".into(), "Main".into(), "Save".into()], wanted: vec![pair("ClassName", "TButton"), pair("Text", " a: b  ")], has: vec![pair("ClassName", "TButton"), pair("Text", "C:\\new\r\nline")] };
         assert_eq!(Healed::read(&format!("Object 'Save' was replaced with a similar object\n{}", h.said())), Some(h.clone()));
         // Also with the margin that a log puts, and an empty value at the end of a line.
         let empty = Healed { has: vec![pair("ClassName", "TButton"), pair("Text", "")], ..h };

@@ -756,7 +756,7 @@ impl Studio {
     }
 
     fn commit_those(&mut self, which: impl Fn(&Place) -> bool) -> bool {
-        if !self.commit_script() {
+        if !self.commit_script() || !self.commit_images() {
             return false;
         }
         if let Some(mut t) = self.typing.take() {

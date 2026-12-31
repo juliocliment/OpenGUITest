@@ -7334,8 +7334,23 @@ fn pictures_of_controls_are_taken_and_changed() {
     s.frame(vec![]);
     assert!(items(&s).len() == 2 && items(&s)[1].1[0].looks[0].area == [0, 0, 30, 30] && s.sees("Other"));
     assert!(s.app.ask_which_part(&ctx, 0, "Other", "x", b"no".to_vec()).is_err());
+    // What is being written in a box goes too: when another control is chosen, and when it is saved.
+    let type_in = |s: &mut Screen, id: &str, text: &str| {
+        s.ctx.memory_mut(|m| m.request_focus(egui::Id::unique(("image value", id.to_string().leak() as &str))));
+        s.frame(vec![]);
+        s.key(Key::A, Modifiers::COMMAND);
+        s.frame(vec![Event::Text(text.into())]);
+    };
+    s.app.images.go((0, 0));
+    s.frame(vec![]);
+    type_in(&mut s, "pixels", "301");
+    s.click("Pay");
+    s.frame(vec![]);
+    assert_eq!((items(&s)[0].1[0].looks[0].pixels, items(&s)[1].1[0].looks[0].pixels), (301, 0));
+    type_in(&mut s, "pixels", "7");
     // Saved, it is read as the runner does.
     s.key(Key::S, Modifiers::CTRL);
+    assert!(items(&s)[1].1[0].looks[0].pixels == 7 && !s.app.session.is_modified(&project));
     let read = suite::Project::load(&project, true);
     let found: Vec<_> = read.extras.iter().filter(|x| x.kind == suite::ExtraKind::Images).flat_map(|x| &x.entries).map(|e| (e.name.as_str(), e.inside.join(" "))).collect();
     assert!(read.problems.is_empty() && found == [("ImageSet1", "Accept".to_string()), ("Other", "Pay".into())], "{found:?} {:?}", read.problems);

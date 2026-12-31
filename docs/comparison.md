@@ -241,7 +241,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | Regions | ✅ | With its list, that a script changes, and looking for a picture inside of another one. Without masks |
 | BuiltIn | 🟡 | What is used most. TestComplete calls it obsolete |
 | HISUtils | ✅ | `StopWatch` and `RegExpr`, with all their members |
-| JavaClasses | 🟡 | Only reading the text of a PDF with PDFBox |
+| JavaClasses | 🟡 | The classes and the .jar files of Java Bridge, with Java 8 or later installed. Without Java, only the text of a PDF with PDFBox. The numbers of the methods that have the same name have not been compared with TestComplete |
 | WshShell | ✅ | The one of Windows |
 | XML | ✅ | The same |
 | OCR | 🟡 | `Recognize`, with its blocks: reading, checking, clicking and typing. Windows reads the text, in this computer, instead of a service of SmartBear: the words may not be the same. Without `AsTable`, `DetectTable` or the old `CreateObject` |
@@ -249,8 +249,8 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | Indicator | ✅ | Its text is seen in the status window |
 | UserForms | ❌ | |
 | Utils | ✅ | Timers call their routine between two lines and while something is waited for |
-| Win32API | 🟡 | Its constants, functions and structures, almost all of them. Without callbacks |
-| DLL | ✅ | Libraries of 32 and of 64 bits, with their own structures. Without texts of OLE, variants or callbacks |
+| Win32API | 🟡 | Its constants, functions and structures, almost all of them. Those that end the program or the session are refused. A routine of the script can be given to EnumWindows and the like, that TestComplete does not do |
+| DLL | ✅ | Libraries of 32 and of 64 bits, with their own structures, texts of OLE, variants and routines that they call. Without objects of OLE (vt_dispatch), vt_clsid, or vt_bstr and vt_variant inside of a structure |
 | dotNET | ✅ | The basic types of .NET Framework and the libraries of `CLR Bridge`. In 64 bits: one that is only of 32 cannot be read. Without events |
 | WMI | 🟡 | Only of this computer. `RestartComputer` is an error, on purpose |
 | BDE | ❌ | |

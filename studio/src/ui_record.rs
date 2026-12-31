@@ -38,6 +38,8 @@ pub(in super::super) struct Recording {
     version: u64,
     /// What has gone wrong with the last thing that was done.
     missed: Option<String>,
+    /// How many things that were done are not there.
+    lost: usize,
     /// What is being written, and whether its box has not been seen yet.
     comment: Option<(String, bool)>,
     /// It has been told to stop, and its last steps are on their way.
@@ -98,7 +100,7 @@ impl Studio {
             None => (vec![], self.session.test(&test).map_or(0, |t| t.steps.len())),
         };
         self.inspecting.recording = Some(Recording {
-            test, code, project, parent, index, paused: false, checking: false, asked: Instant::now(), under: None, done: vec![], version: self.session.version, missed: None, comment: None, ending: None, away: false,
+            test, code, project, parent, index, paused: false, checking: false, asked: Instant::now(), under: None, done: vec![], version: self.session.version, missed: None, lost: 0, comment: None, ending: None, away: false,
         });
         self.tell_recorder(true);
         self.leave_the_screen(ctx);
@@ -166,11 +168,18 @@ impl Studio {
             self.message = Some(match r.there().count() {
                 n if n > 0 && written.is_some() => match written.unwrap() {
                     Ok(name) => (true, tf!("Recorded in the routine {name}: {}", plan_ui::count(n, t!("step"), t!("steps")); name = name)),
-                    Err(e) => (false, tf!("What was recorded could not be written: {e}"; e = e)),
+                    Err(e) => {
+                        // It is the only place where it is.
+                        ctx.copy_text(r.code.map(|c| c.1.join("\r\n")).unwrap_or_default());
+                        (false, tf!("What was recorded could not be written, and has been copied to the clipboard: {e}"; e = e))
+                    }
                 },
                 0 => (false, tf!("No step was recorded{}", r.missed.map(|m| format!(". {m}")).unwrap_or_default())),
                 n => (true, tf!("Recorded: {}", plan_ui::count(n, t!("step"), t!("steps")))),
             });
+            if let Some((right, said)) = self.message.as_mut().filter(|m| r.lost > 0 && m.0) {
+                (*right, *said) = (false, tf!("{said}. Not recorded: {}", r.lost; said = said));
+            }
             if r.away {
                 for order in [egui::ViewportCommand::Minimized(false), egui::ViewportCommand::Focus] {
                     ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, order);
@@ -239,6 +248,7 @@ impl Studio {
     pub(super) fn recorded(&mut self, v: &serde_json::Value) {
         if let (Some(m), Some(r)) = (v["missed"].as_str(), &mut self.inspecting.recording) {
             r.missed = Some(tf!("It was not possible to record {m}"; m = t!(m)));
+            r.lost += 1;
             r.checking = false;
         }
         if let Some(r) = self.inspecting.recording.as_mut().filter(|_| v["steps"].as_array().is_some_and(|s| s.iter().any(|s| s["step"] == "check-property"))) {
@@ -248,6 +258,7 @@ impl Studio {
             if let Err(e) = self.put_recorded(s) {
                 if let Some(r) = &mut self.inspecting.recording {
                     r.missed = Some(tf!("A step could not be recorded: {e}"; e = e));
+                    r.lost += 1;
                 }
             }
         }
@@ -332,7 +343,7 @@ impl Studio {
     fn put_recorded(&mut self, s: &serde_json::Value) -> Result<(), String> {
         self.find_recorded();
         let r = self.inspecting.recording.as_ref().ok_or(t!("it is no longer recording"))?;
-        let (test, project, parent, index) = (r.test.clone(), r.project, r.parent.clone(), r.index);
+        let (test, project, parent, index, in_script) = (r.test.clone(), r.project, r.parent.clone(), r.index, r.code.is_some());
         let p = aim_ui::pointed(&s["at"]).ok_or(t!("it is not known in which control it was"))?;
         let (alias, changed, _) = self.alias_of(project, &test, &p)?;
         let args: Vec<(String, steps::Given)> = s["args"].as_array().into_iter().flatten().map(|a| {
@@ -347,7 +358,7 @@ impl Studio {
             let item = args.iter().find_map(|a| if let steps::Given::Text(t) = &a.1 { Some(t.clone()) } else { None }).ok_or(t!("it is not known what was chosen in the menu"))?;
             let xml = steps::main_menu(&alias, s["at"]["member"].as_str().unwrap_or("MainMenu"), &item, self.session.language_of(project))?;
             self.put_at(&test, &parent, index, &xml)?;
-            if changed {
+            if changed && !in_script {
                 self.session.join_last();
             }
             return Ok(());
@@ -358,7 +369,7 @@ impl Studio {
             None => steps::given(s["step"].as_str().unwrap_or(""), &alias, &args)?,
         };
         self.put_at(&test, &parent, index, &xml)?;
-        if changed {
+        if changed && !in_script {
             // Undoing one takes away the other too.
             self.session.join_last();
         }

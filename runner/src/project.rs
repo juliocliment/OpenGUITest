@@ -314,6 +314,8 @@ pub struct Project {
     pub chosen: Option<tags::Wanted>,
     /// Those of .NET that `dotNET` has.
     pub libraries: Vec<String>,
+    /// Those of Java that `JavaClasses` has.
+    pub java: openguitest_formats::properties::Java,
     pub tables: HashMap<String, PathBuf>,
     /// Stored pictures and files, by name.
     pub pictures: HashMap<String, PathBuf>,
@@ -598,7 +600,7 @@ impl Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
             items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, images: HashMap::new(), xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], java: Default::default(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, images: HashMap::new(), xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -606,13 +608,13 @@ impl Project {
         // One that cannot be read is an error; the rest of what is wrong is told apart.
         let doc = Doc::open(path)?;
         let (wait, playback) = playback(&doc);
-        let libraries = openguitest_formats::properties::libraries(&doc);
+        let (libraries, java) = (openguitest_formats::properties::libraries(&doc), openguitest_formats::properties::java(&doc));
         let key = doc.read(|root, _| root.attribute("key").unwrap_or("").to_string());
         let read = suite::Project::load(path, true);
         let on = |id: &str| read.properties.iter().any(|p| p.known.id == id && p.field.value == "True");
         let mut p = Project {
             name: read.name, dir: path.parent().unwrap_or(Path::new("")).into(), items: read.items.iter().map(test_item).collect(),
-            variables: declared(&read.variables, path), notes: notes(&read.variables), key, wait, playback, libraries, problems: read.problems,
+            variables: declared(&read.variables, path), notes: notes(&read.variables), key, wait, playback, libraries, java, problems: read.problems,
             stops_outlines: on(openguitest_formats::properties::STOP_OUTLINE), examples_are_tests: on(openguitest_formats::properties::EXAMPLES_ARE_TESTS), ..Project::empty()
         };
         let loose = |path: String, name: String, moniker: String, tags, needs| Loose {

@@ -12,6 +12,7 @@ mod app;
 mod aq;
 mod binary;
 mod chakra;
+mod classes;
 mod clr;
 mod clipboard;
 mod backtrack;
@@ -159,6 +160,8 @@ How:
                         limit, default)
   --wait <seconds>      Longest wait for each control, instead of the one of each project (10 in those that do not say it)
   --python <file>       The python.exe that runs the scripts of Python. Without it, the last one that is installed
+  --java <folder>       The Java, 8 or later, that has the classes of JavaClasses. Without it, that of JAVA_HOME, the one that
+                        is installed or that of the PATH
   --patience <times>    Multiplies the waits in slow computers, like a node of Jenkins (1; for example, 3)
   --pace <ms>           The least that each click, key or order lasts, so that it can be seen (400). What the program takes
                         counts: a slow one does not wait for anything else. 0, as fast as it can. Not for --input physical
@@ -229,6 +232,7 @@ struct Options {
     longest: Option<u64>,
     whole_run: Option<u64>,
     python: Option<String>,
+    java: Option<String>,
     patience: Option<f64>,
     pace: Option<std::time::Duration>,
     physical: Option<bool>,
@@ -308,6 +312,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--calm" => o.calm = v.parse().map_err(|_| "--calm needs the seconds".to_string())?,
             "--input" => o.physical = Some(settings::parse_input(v)?),
             "--python" => o.python = Some(v.clone()),
+            "--java" => o.java = Some(v.clone()),
             "--patience" => o.patience = Some(settings::parse_patience(v)?),
             "--pace" => o.pace = Some(settings::parse_pace(v)?),
             "--cpu" => o.processor = Some(v.parse().ok().filter(|n| (5..=100).contains(n)).ok_or("--cpu needs a number between 5 and 100")?),
@@ -361,6 +366,7 @@ fn suite_named(name: &Path, suites: &Path) -> Result<PathBuf, String> {
 fn settings_of(o: &Options) -> Result<settings::Settings, String> {
     let mut s = settings::Settings::load()?;
     s.python = o.python.clone().or(s.python.take());
+    s.java = o.java.clone().or(s.java.take());
     s.patience = o.patience.unwrap_or(s.patience);
     s.pace = o.pace.unwrap_or(s.pace);
     s.processor = o.processor;

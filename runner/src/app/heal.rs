@@ -9,7 +9,7 @@ use std::collections::HashMap;
 /// What tells the class or the kind: it has to be the same.
 const KINDS: [&str; 12] = ["ClassName", "WndClass", "ClrClassName", "ClrFullClassName", "JavaClassName", "JavaFullClassName", "FrameworkId", "ControlType", "LocalizedControlType", "ObjectType", "ObjectGroupIndex", "RowIndex"];
 /// How it is at some moment, or where it goes among its equals: it neither helps nor prevents.
-const LOOSE: [&str; 6] = ["Visible", "VisibleOnScreen", "Enabled", "Index", "ObjectIndex", "ChildCount"];
+const LOOSE: [&str; 8] = ["Visible", "VisibleOnScreen", "Enabled", "Index", "ObjectIndex", "ChildCount", "AWTComponentIndex", "JavaFXObjectIndex"];
 /// How alike it has to be at least, when its class is known and when it is not.
 const ALIKE: (f64, f64) = (0.5, 0.75);
 /// How much more alike than the next one.
@@ -51,8 +51,12 @@ pub(super) fn instead(rt: &Runtime, alias: &Alias) -> Res<Option<Place>> {
         if map.nodes.iter().enumerate().any(|(i, n)| i != own && n.parent == missing.parent && !n.criteria.is_empty() && is_it(n, &has)) {
             continue;
         }
+        // And so is one that has already taken the place of another.
+        if rt.healed.borrow().iter().any(|(i, n)| *i != own && n.parent == missing.parent && is_it(n, &has)) {
+            continue;
+        }
         if let Some(points) = likeness(missing, &has) {
-            best.push((points, p, missing.criteria.iter().map(|(k, v)| (k.clone(), has(k).unwrap_or_else(|| v.clone()))).collect()));
+            best.push((points, p, missing.criteria.iter().map(|(k, v)| (k.clone(), has(k).filter(|h| !matches_pattern(v, h)).unwrap_or_else(|| v.clone()))).collect()));
         }
     }
     let known = missing.criteria.iter().any(|(k, _)| KINDS.contains(&k.as_str()));
@@ -147,7 +151,8 @@ fn words(text: &str) -> Vec<String> {
     if own.is_empty() { out } else { own }
 }
 
-/// How alike two names are, by their words or by their letters.
+/// How alike two names are. The same words are the same name, whatever their order. Otherwise they need as many words, each one with the beginning of its own: `Connect` and
+/// `Disconnect`, or `Delete` and `DeleteAll`, share most of their letters and do the opposite, or much more.
 fn alike(a: &str, b: &str) -> f64 {
     fn shared<T: PartialEq>(a: &[T], mut b: Vec<T>) -> f64 {
         let all = a.len() + b.len();
@@ -156,10 +161,15 @@ fn alike(a: &str, b: &str) -> f64 {
     }
     let (a, b) = (words(&a.replace(['*', '?'], " ")), words(b));
     let pairs = |w: &[String]| w.iter().flat_map(|w| w.chars().collect::<Vec<_>>().windows(2).map(|p| (p[0], p[1])).collect::<Vec<_>>()).collect::<Vec<_>>();
-    let numbers = |w: &[String]| w.iter().filter(|w| w.starts_with(char::is_numeric)).cloned().collect::<Vec<_>>();
-    let points = shared(&a, b.clone()).max(shared(&pairs(&a), pairs(&b)));
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    if shared(&a, b.clone()) == 1.0 {
+        return 1.0;
+    }
     // `Name1` and `Name2` are two, and not one that has changed.
-    if numbers(&a) == numbers(&b) { points } else { points / 3.0 }
+    let begins = |a: &str, b: &str| if a.starts_with(char::is_numeric) { a == b } else { a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count() >= a.chars().count().min(b.chars().count()).min(3) };
+    if a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| begins(a, b)) { shared(&pairs(&a), pairs(&b)) } else { 0.0 }
 }
 
 #[cfg(test)]
@@ -168,10 +178,10 @@ mod tests {
 
     #[test]
     fn names_that_are_the_same_control() {
-        for (a, b) in [("btnSave", "saveButton"), ("Save", "Save_order"), ("customerName", "customer_name"), ("Customer", "Customers"), ("*Total*", "TotalLabel")] {
+        for (a, b) in [("btnSave", "saveButton"), ("customerName", "customer_name"), ("Customer", "Customers"), ("*Total*", "TotalLabel")] {
             assert!(alike(a, b) >= ALIKE.0, "{a} {b}: {}", alike(a, b));
         }
-        for (a, b) in [("btnSave", "btnCancel"), ("btnSave", "btnDelete"), ("Name1", "Name2"), ("Yes", "No"), ("Ok", ""), ("City", "Card")] {
+        for (a, b) in [("btnSave", "btnCancel"), ("btnSave", "btnDelete"), ("Name1", "Name2"), ("Yes", "No"), ("Ok", ""), ("City", "Card"), ("Connect", "Disconnect"), ("Lock", "Unlock"), ("Enable", "Disable"), ("btnDelete", "btnDeleteAll"), ("btnSaveAs", "saveButton"), ("Save", "Save order")] {
             assert!(alike(a, b) < ALIKE.0, "{a} {b}: {}", alike(a, b));
         }
     }
@@ -183,6 +193,9 @@ mod tests {
         let save = node(&[("ClassName", "TButton"), ("ObjectIdentifier", "btnSave"), ("Index", "1")]);
         assert_eq!(likeness(&save, &of(&[("ClassName", "TButton"), ("ObjectIdentifier", "btnSave")])), Some(1.0));
         assert_eq!(likeness(&save, &of(&[("ClassName", "TEdit"), ("ObjectIdentifier", "btnSave")])), None);
+        // The place among its equals says nothing: another one is there when it has gone.
+        let first = node(&[("JavaFullClassName", "JButton"), ("AWTComponentAccessibleName", "Save"), ("AWTComponentIndex", "0")]);
+        assert_eq!(likeness(&first, &of(&[("JavaFullClassName", "JButton"), ("AWTComponentAccessibleName", "Cancel"), ("AWTComponentIndex", "0")])), Some(0.0));
         assert_eq!(likeness(&node(&[("ClassName", "TButton"), ("Index", "2")]), &of(&[("ClassName", "TButton")])), Some(0.0));
         assert_eq!((clearly(&[0.4, 0.9, 0.7], 0.5), clearly(&[0.8, 0.9], 0.5), clearly(&[0.4], 0.5), clearly(&[], 0.5)), (Some(1), None, None, None));
         assert!(is_it(&save, &of(&[("ClassName", "TButton"), ("ObjectIdentifier", "btnSave")])) && !is_it(&save, &of(&[("ClassName", "TButton"), ("ObjectIdentifier", "x")])));

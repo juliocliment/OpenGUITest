@@ -48,7 +48,7 @@ if (-not $Folder) {
 $runner = Join-Path (Resolve-Path $Folder).ProviderPath 'OpenGUITestRunner.exe'
 if (-not (Test-Path $runner)) { throw "There is no OpenGUITestRunner.exe in $Folder" }
 
-$Results = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Results)
+$Results = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Results).TrimEnd('\', '/')
 # What another run left would be taken for what this one says.
 Remove-Item "$Results\junit.xml" -ErrorAction SilentlyContinue
 # The arguments go as they are. It waits only for the runner: with -Wait, it would also be for the programs that the tests leave open.
@@ -59,9 +59,12 @@ $run.WaitForExit()
 $code = $run.ExitCode
 
 if ($env:GITHUB_OUTPUT) { "results=$Results", "code=$code" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8 }
-if ($env:GITHUB_STEP_SUMMARY -and (Test-Path "$Results\junit.xml")) {
+$said = $null
+if (Test-Path "$Results\junit.xml") {
     $said = [xml]::new()
     $said.Load("$Results\junit.xml")
+}
+if ($env:GITHUB_STEP_SUMMARY -and $said) {
     $all = $said.testsuite
     # In a table, what is written cannot have bars, lines nor marks.
     $cell = { param($text) $line = ("$text".Trim() -split '\r?\n')[0]; [Net.WebUtility]::HtmlEncode($line.Substring(0, [Math]::Min(300, $line.Length))) -replace '\|', '&#124;' -replace '([\\`*_\[\]])', '\$1' }
@@ -75,5 +78,7 @@ if ($env:GITHUB_STEP_SUMMARY -and (Test-Path "$Results\junit.xml")) {
     }
     $page + '' | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 }
-if ($code -eq 1 -and $Fail -eq 'no') { $code = 0 }
+# The runner says 1 too when nothing has run, or when the run has been cut: that is not a test that fails.
+$failed = if ($said) { @($said.SelectNodes('//testcase[failure or error]')).Count } else { 0 }
+if ($code -eq 1 -and $Fail -eq 'no' -and $failed) { $code = 0 }
 exit $code

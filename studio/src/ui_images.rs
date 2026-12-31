@@ -16,6 +16,8 @@ pub(super) struct Images {
     uses: Option<((PathBuf, u64, String), Vec<Use>)>,
     /// What is being written in one of its boxes, and in which one: its set, itself, which of its pictures and the box.
     typed: Option<((String, usize, usize, Value), String)>,
+    /// The project that is being seen.
+    project: usize,
     asking: Option<Asking>,
     /// Where the picture that has been asked for to the open program goes: its project, its set and its name.
     pub wanted: Option<(usize, String, String)>,
@@ -111,6 +113,10 @@ impl Studio {
     }
 
     pub(super) fn images_view(&mut self, ui: &mut Ui, p: usize) {
+        if self.images.project != p {
+            self.commit_images();
+            (self.images.project, self.images.typed) = (p, None);
+        }
         let sets = self.image_sets(p);
         let Some(extra) = self.projects().get(p).and_then(|x| x.extras.iter().find(|x| x.kind == suite::ExtraKind::Images)) else { return };
         let files: Vec<PathBuf> = std::iter::once(extra.path.clone()).chain(extra.entries.iter().filter_map(|e| e.file.clone())).collect();
@@ -170,7 +176,7 @@ impl Studio {
                         }
                         let mut row = Row::flat(icon::PICTURE, look().accent, line);
                         row.selected = (self.images.at.0, self.images.at.1) == (s, i);
-                        if theme::row(ui, row).response.clicked() {
+                        if theme::row(ui, row).response.clicked() && self.commit_images() {
                             self.images.at = (s, i, 0);
                         }
                     }
@@ -187,6 +193,28 @@ impl Studio {
         if let Some(d) = done {
             self.image_done(ui.ctx(), p, &sets, d);
         }
+    }
+
+    /// Takes what is being written in a box, before going to another control or saving.
+    pub(super) fn commit_images(&mut self) -> bool {
+        let Some((key, text)) = self.images.typed.take() else { return true };
+        let (p, (set, index, look, which)) = (self.images.project, key.clone());
+        let sets = self.projects().get(p).map(|x| self.session.image_sets(x)).unwrap_or_default();
+        let Some(item) = sets.iter().find(|x| x.0 == set).and_then(|x| x.1.get(index)) else { return true };
+        let Some(l) = item.looks.get(look).or(item.looks.first()) else { return true };
+        let number = text.trim().parse::<i64>().ok();
+        let done = match which {
+            Value::Name if text != item.name => self.session.rename_image(p, &set, index, &text),
+            Value::Pixels => number.filter(|n| *n != l.pixels && u32::try_from(*n).is_ok()).map_or(Ok(()), |n| self.session.tolerate_image(p, &set, (index, look), n, l.colour)),
+            Value::Colour => number.filter(|n| *n != l.colour && u8::try_from(*n).is_ok()).map_or(Ok(()), |n| self.session.tolerate_image(p, &set, (index, look), l.pixels, n)),
+            Value::Name => Ok(()),
+        };
+        if let Err(e) = done {
+            self.message = Some((false, e));
+            self.images.typed = Some((key, text));
+            return false;
+        }
+        true
     }
 
     /// One of the values of the chosen control: what has been written, once its box is left.
@@ -208,7 +236,7 @@ impl Studio {
             ui.horizontal_wrapped(|ui| {
                 for (n, l) in item.looks.iter().enumerate() {
                     let name = if l.about.is_empty() { (n + 1).to_string() } else { l.about.clone() };
-                    if ui.selectable_label(self.images.at.2 == n, name).clicked() {
+                    if ui.selectable_label(self.images.at.2 == n, name).clicked() && self.commit_images() {
                         self.images.at.2 = n;
                     }
                 }
