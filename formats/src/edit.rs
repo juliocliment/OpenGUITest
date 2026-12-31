@@ -204,7 +204,7 @@ pub fn holds(kind: &Kind) -> bool {
 /// click, and so do the description that someone wrote, the wait and whether it is disabled.
 pub fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>> {
     /// Those of each line can be changed for one another: on an object, of a script, another test, and what is written in the log.
-    const SAME: [&[&str]; 7] = [&["CAAA7522"], &["575D0372", "CE294ABA"], &["206B0810", "16DC8186"], &["E8089E1C", "16DC8186"], &["BFB3C418"], &["1C967ED8"], &["180A2D9C"]];
+    const SAME: [&[&str]; 8] = [&["CAAA7522"], &["575D0372", "CE294ABA"], &["206B0810", "16DC8186"], &["E8089E1C", "16DC8186"], &["BFB3C418"], &["1C967ED8"], &["180A2D9C"], &["5156EB31"]];
     let new = roxmltree::Document::parse(fresh).map_err(|e| e.to_string())?;
     let kind = |n: Node| n.attribute("Type").unwrap_or("").to_string();
     let among = |n: Node, list: &[&str]| list.iter().any(|a| kind(n).to_uppercase().trim_start_matches('{').starts_with(a));
@@ -231,6 +231,8 @@ pub fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>> {
             data += &format!(" Description=\"{}\" DescriptionEdited=\"True\"", escape(from.attribute("Description").unwrap_or("")));
         }
         data += ">\n";
+        // What a drag of a text takes as its point has no default, and that of a click does.
+        let like = |o: Node, p: Node| kind(old).to_uppercase().trim_start_matches('{').starts_with("5156EB31").then(|| o.attribute("DefValueType") == p.attribute("DefValueType")).unwrap_or(true);
         // What is common to all the steps goes where it was: the first.
         if let Some(c) = child(from, "CommonData") {
             data += &indented(&kept(c), 1, "\n");
@@ -238,7 +240,7 @@ pub fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>> {
         if let Some(list) = child(to, "Parameters") {
             data += &format!("\t<Parameters LangId=\"{}\">\n", list.attribute("LangId").unwrap_or(""));
             for p in elements(list) {
-                let same = child(from, "Parameters").into_iter().flat_map(elements).find(|o| o.attribute("Name").is_some() && o.attribute("Name") == p.attribute("Name") && o.attribute("DefVarType") == p.attribute("DefVarType"));
+                let same = child(from, "Parameters").into_iter().flat_map(elements).find(|o| o.attribute("Name").is_some() && o.attribute("Name") == p.attribute("Name") && o.attribute("DefVarType") == p.attribute("DefVarType") && like(*o, p));
                 data += &indented(&same.map_or_else(|| given(p), &kept), 2, "\n");
             }
             data += "\t</Parameters>\n";

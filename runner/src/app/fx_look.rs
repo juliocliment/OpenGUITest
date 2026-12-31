@@ -1,10 +1,12 @@
-//! What the inspector and the recording need of a program with JavaFX, or with Swing or AWT: its tree with places, its members, and the control that a test would name for
+//! What the inspector and the recording need of a program with JavaFX, or with Swing, AWT or SWT: its tree with places, its members, and the control that a test would name for
 //! what has been touched. The questions and the answers are those of `inspect.rs`.
 
 use super::*;
+use crate::java::Made;
 use crate::record::{Eyes, Target};
 use crate::uia::Seen;
 use serde_json::{Value as Json, json};
+use std::collections::HashMap;
 
 pub struct Look<'a> {
     rt: &'a Runtime,
@@ -48,6 +50,18 @@ const SWING_DOES: [(&str, &str); 10] = [
     ("JList JComboBox JTree List Choice", "ClickItem"), ("JList JTree", "DblClickItem"), ("JTree", "ExpandItem CollapseItem"), ("JTabbedPane", "ClickTab"), ("JTable", "ClickCell DblClickCell wValue"),
 ];
 
+/// The same, of SWT. Only what TestComplete has in them, that is what it has in the controls of Windows: others, as the box that SWT draws, may be used too.
+const SWT_READS: [(&str, &str); 12] = [
+    ("", "Exists VisibleOnScreen JavaFullClassName JavaClassName WndClass WndCaption Index Handle ChildCount"),
+    ("Text Combo", "wText"), ("Button#CHECK Button#TOGGLE", "wState"), ("Button#RADIO", "wChecked"), ("List Combo Table Tree", "wItemCount"), ("List Combo", "wItemList"), ("Combo", "wSelectedItem"),
+    ("TabFolder", "wTabCount wFocusedTab"), ("Table", "wColumnCount"), ("Scale", "wPosition wMin wMax"), ("DateTime", "wDate wTime"), ("ToolBar", "wButtonCount"),
+];
+const SWT_DOES: [(&str, &str); 8] = [
+    ("Shell#BAR", "MainMenu"),
+    ("", "Click ClickR DblClick HoverMouse Drag WaitProperty Keys SetFocus PopupMenu"), ("Button", "ClickButton"), ("Text Combo", "SetText"),
+    ("List Combo Tree Table ToolBar", "ClickItem"), ("List Tree Table", "DblClickItem"), ("Tree", "ExpandItem CollapseItem"), ("TabFolder", "ClickTab"),
+];
+
 /// The names of a list that go with these classes.
 fn of_classes(list: &'static [(&'static str, &'static str)], kinds: &[String]) -> impl Iterator<Item = &'static str> {
     let has = |c: &str| c.is_empty() || c.split(' ').any(|c| kinds.iter().any(|k| k == c));
@@ -77,25 +91,33 @@ impl<'a> Look<'a> {
     }
 
     fn all(&self) -> Res<Vec<Part>> {
-        let list = fx::tell(self.rt, vec![s("look")])?;
-        Ok(list.list().iter().filter_map(|n| Some(Part { node: fx::Node::read(n.list()), spot: fx::spot(n.list().last()?.list()).0 })).collect())
+        let trees = fx::trees(self.rt, vec![s("look")])?;
+        let mut spots: HashMap<u32, Spot> = trees.iter().flat_map(|t| t.list()).filter_map(|n| Some((n.list()[0].int() as u32, fx::spot(n.list().last()?.list()).0))).collect();
+        let (mut out, mut at): (Vec<Part>, HashMap<usize, usize>) = Default::default();
+        // What Windows puts inside of a control is of that control, and its dialogs are seen from outside.
+        for (i, mut node) in fx::in_windows(self.rt, &trees).into_iter().enumerate() {
+            node.parent = node.parent.and_then(|p| at.get(&p).copied());
+            let own = if node.part { node.parent } else { spots.remove(&node.number).map(|spot| { out.push(Part { node, spot }); out.len() - 1 }) };
+            own.map(|o| at.insert(i, o));
+        }
+        Ok(out)
     }
 
     fn kinds(&self, n: u32) -> Vec<String> {
         let all = fx::tell(self.rt, vec![s("kinds"), Val::Obj(n)]).map(|v| v.list().to_vec()).unwrap_or_default();
-        all.iter().map(Val::str).filter(|c| c.starts_with("java")).map(|c| fx::short(c).to_string()).collect()
+        all.iter().map(Val::str).filter(|c| c.starts_with("java") || c.starts_with("org.eclipse.swt.")).map(|c| fx::short(c).to_string()).collect()
     }
 
     /// How the map would recognise it (`mapping::Control`).
     fn in_map(&self, all: &[Part], i: usize) -> Json {
         let own = &all[i].node;
-        let twin = all.iter().filter(|p| p.node.parent == own.parent && p.node.class == own.class && p.node.text == own.text).count() > 1;
-        json!({"class": format!("{}:{}/{}/{}/{}", if fx::swing(self.rt) { "Swing" } else { "JavaFX" }, own.class, own.index, if twin { "twin" } else { "" }, own.id), "name": own.text})
+        let twin = all.iter().filter(|p| own.twin(&p.node)).count() > 1;
+        json!({"class": format!("{}:{}/{}/{}/{}", match fx::made(self.rt, own.number) { Made::JavaFX => "JavaFX", Made::Swing => "Swing", Made::Swt => "SWT" }, own.class, own.index, if twin { "twin" } else { "" }, own.id), "name": own.text})
     }
 
     /// The property with the text of a control.
-    fn said_by(&self) -> &'static str {
-        if fx::swing(self.rt) { "AWTComponentAccessibleName" } else { "JavaFXObjectText" }
+    fn said_by(&self, n: u32) -> &'static str {
+        match fx::made(self.rt, n) { Made::JavaFX => "JavaFXObjectText", Made::Swing => "AWTComponentAccessibleName", Made::Swt => "WndCaption" }
     }
 
     fn node(&self, all: &[Part], i: usize, hidden: bool, depth: u64) -> Option<Json> {
@@ -116,13 +138,16 @@ impl<'a> Look<'a> {
         let top = under(x, y);
         let has = |i: &usize| { let s = &all[*i].spot; s.visible && (s.x..s.x + s.width).contains(&x) && (s.y..s.y + s.height).contains(&y) };
         let mut at = (0..all.len()).find(|i| all[*i].node.parent.is_none() && all[*i].spot.window == top)?;
-        // The last ones are drawn over the first; in Swing, the first over the last.
-        let first = fx::swing(self.rt);
+        // The last ones are drawn over the first; in Swing and SWT, the first over the last.
         loop {
             let mut inside = (0..all.len()).filter(|i| all[*i].node.parent == Some(at)).filter(has);
-            match if first { inside.next() } else { inside.next_back() } {
+            match if !fx::javafx(self.rt, all[at].node.number) { inside.next() } else { inside.next_back() } {
                 Some(i) => at = i,
-                None => return Some(at),
+                // Something of AWT that is inside of one of SWT.
+                None => match (0..all.len()).filter(|i| all[*i].node.parent.is_none() && unsafe { IsChild(all[at].spot.window, all[*i].spot.window) }.as_bool()).find(has) {
+                    Some(i) => at = i,
+                    None => return Some(at),
+                },
             }
         }
     }
@@ -138,8 +163,11 @@ impl<'a> Look<'a> {
 
     /// The control that a step has to name for one that has been touched: a cell is of its list, and the arrow of a box, of the box.
     fn target(&self, all: &[Part], touched: usize) -> Target {
-        if fx::swing(self.rt) {
+        if fx::swing(self.rt, all[touched].node.number) {
             return self.swing_target(all, touched);
+        }
+        if fx::swt(self.rt, all[touched].node.number) {
+            return self.swt_target(all, touched);
         }
         let kinds = |i: usize| self.kinds(all[i].node.number);
         let is = |k: &[String], names: &[&str]| k.iter().any(|k| names.contains(&k.as_str()));
@@ -207,15 +235,37 @@ impl<'a> Look<'a> {
         Target { object: all[found].node.number, kind, about: self.about(all, found) }
     }
 
+    /// As TestComplete uses them: the box that SWT draws is one of text and a button, that unfold a list in a window of its own, and in a counter only keys can be typed.
+    fn swt_target(&self, all: &[Part], touched: usize) -> Target {
+        let k = self.kinds(all[touched].node.number);
+        let is = |names: &[&str]| k.iter().any(|k| names.contains(&k.as_str()));
+        let kind = match () {
+            _ if is(&["Button#CHECK"]) => "check",
+            _ if is(&["Text"]) => "edit",
+            _ if is(&["Combo"]) => "combo",
+            _ if is(&["Button"]) => "button",
+            _ if is(&["List", "Tree", "Table"]) => "list",
+            _ if is(&["TabFolder"]) => "tabs",
+            _ if is(&["Shell"]) => "form",
+            _ => "other",
+        };
+        Target { object: all[touched].node.number, kind, about: self.about(all, touched) }
+    }
+
     /// An entry of an open menu, with the control that has it; or one of a bar, that by itself does nothing.
     fn menu_at(&self, all: &[Part], x: i32, y: i32) -> Option<Target> {
+        // Those of SWT are of Windows, and the recorder itself knows them.
+        let under_it = self.deepest(all, x, y);
+        if under_it.is_some_and(|i| fx::swt(self.rt, all[i].node.number)) {
+            return None;
+        }
         let touched = |i: usize, menu: &str, member: &str| {
             let mut about = self.about(all, i);
             (about["menu"], about["member"]) = (json!(menu), json!(member));
             Target { object: all[i].node.number, kind: "other", about }
         };
-        if fx::swing(self.rt) {
-            let Val::List(found) = fx::tell(self.rt, vec![s("menuof"), Val::Obj(all[self.deepest(all, x, y)?].node.number)]).ok()? else { return None };
+        if under_it.is_some_and(|i| fx::swing(self.rt, all[i].node.number)) {
+            let Val::List(found) = fx::tell(self.rt, vec![s("menuof"), Val::Obj(all[under_it?].node.number)]).ok()? else { return None };
             let of = if let Val::Obj(o) = found[0] { Some(o) } else { self.last };
             let owner = all.iter().position(|p| Some(p.node.number) == of)?;
             return Some(touched(owner, if found[3] == Val::Bool(true) { "" } else { found[2].str() }, if found[1] == Val::Bool(true) { "SwingMenu" } else { "SwingPopupMenu" }));
@@ -287,12 +337,12 @@ impl<'a> Look<'a> {
         }
         // Only a control, a scene and a window have those of the tests.
         if fx::is(self.rt, o, Kind::Control) {
-            let (reads, does) = self.lists();
+            let (reads, does) = self.lists(o);
             for name in of_classes(reads, &kinds) {
                 let value = super::member(self.rt, &me, Place::Java(o), name, &[]).map_or(Json::Null, |v| json!({"value": v.text(), "object": null}));
                 out.push(row(name, "testcomplete", "TestComplete", "", false, value, vec![], ""));
             }
-            let own = fx::swing(self.rt) && fx::own_button(self.rt, o).is_some();
+            let own = fx::own_button(self.rt, o).is_some();
             for name in of_classes(does, &kinds).filter(|n| !own || *n != "ClickButton") {
                 out.push(row(name, "testcomplete", "TestComplete", "", false, Json::Null, vec![], ""));
             }
@@ -302,8 +352,8 @@ impl<'a> Look<'a> {
 
     /// What it has of TestComplete: what is read and what does something.
     #[allow(clippy::type_complexity)]
-    fn lists(&self) -> (&'static [(&'static str, &'static str)], &'static [(&'static str, &'static str)]) {
-        if fx::swing(self.rt) { (&SWING_READS, &SWING_DOES) } else { (&READS, &DOES) }
+    fn lists(&self, n: u32) -> (&'static [(&'static str, &'static str)], &'static [(&'static str, &'static str)]) {
+        match fx::made(self.rt, n) { Made::JavaFX => (&READS, &DOES), Made::Swing => (&SWING_READS, &SWING_DOES), Made::Swt => (&SWT_READS, &SWT_DOES) }
     }
 
     /// Reads a member, and never does anything.
@@ -316,8 +366,8 @@ impl<'a> Look<'a> {
             at = next;
         }
         // The inspector asks this to know how it is told from others.
-        let last = if last.eq_ignore_ascii_case("caption") { self.said_by() } else { last };
-        if self.lists().0.iter().flat_map(|r| r.1.split(' ')).any(|r| r.eq_ignore_ascii_case(last)) && fx::is(self.rt, at, Kind::Control) {
+        let last = if last.eq_ignore_ascii_case("caption") { self.said_by(at) } else { last };
+        if self.lists(at).0.iter().flat_map(|r| r.1.split(' ')).any(|r| r.eq_ignore_ascii_case(last)) && fx::is(self.rt, at, Kind::Control) {
             return Ok(json!({"value": super::member(self.rt, &fx::Control(at), Place::Java(at), last, &[])?.text(), "object": null}));
         }
         fx::tell(self.rt, vec![s("read"), Val::Obj(at), s(last)]).map(Self::shown)
@@ -467,15 +517,22 @@ impl Eyes for Look<'_> {
         match t.kind {
             "edit" | "combo" => return self.text(o).map(|v| ("wText", json!(v))),
             "check" => return fx::checked(self.rt, o).ok().map(|v| ("wState", json!(v))),
+            // Those of SWT do not say in that way what is chosen.
+            "list" if fx::swt(self.rt, o) => if let Some(n) = fx::items(self.rt, o).ok().filter(|_| !self.kinds(o).iter().any(|k| k == "Tree")) { return Some(("wItemCount", json!(n.len()))); },
             "list" => if let Some(v @ Json::String(_)) = self.item(o) { return Some(("wText", v)); },
             "grid" => return fx::whole_table(self.rt, o).ok().map(|t| ("wRowCount", json!(t.1.len()))),
             _ => {}
         }
         let kinds = self.kinds(o);
-        if kinds.iter().any(|k| k == "ToggleButton" || k == "JToggleButton") {
+        if kinds.iter().any(|k| k == "Button#RADIO") {
+            return fx::checked(self.rt, o).ok().map(|v| ("wChecked", json!(v != 0)));
+        }
+        if kinds.iter().any(|k| ["ToggleButton", "JToggleButton", "Button#TOGGLE"].contains(&k.as_str())) {
             return fx::checked(self.rt, o).ok().map(|v| ("wState", json!(v)));
         }
         let text = if kinds.iter().any(|k| ["Labeled", "JLabel", "AbstractButton", "Label", "Button"].contains(&k.as_str())) { self.text(o).filter(|t| !t.is_empty()) } else { None };
-        Some(text.map_or(("VisibleOnScreen", json!(true)), |t| (self.said_by(), json!(t))))
+        // What it is compared with is the text of its window, that may end its lines in another way than Java.
+        let text = if fx::swt(self.rt, o) { text.and_then(|_| fx::says(self.rt, o, "WndCaption")).filter(|t| !t.is_empty()) } else { text };
+        Some(text.map_or(("VisibleOnScreen", json!(true)), |t| (self.said_by(o), json!(t))))
     }
 }

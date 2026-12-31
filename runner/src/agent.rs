@@ -118,8 +118,11 @@ pub struct Agent {
     pub foreign: bool,
     /// The agent inside of a program of Java, once it has been needed.
     pub java: Option<crate::jvm::Link>,
-    /// Its windows are of Swing or AWT, and not of JavaFX.
-    pub swing: bool,
+    /// What its windows are made with, as that agent says.
+    pub made: Option<crate::java::Made>,
+    /// Besides SWT, it has windows of Swing or AWT, and which controls are of them.
+    pub mixed: bool,
+    pub awt: std::collections::HashSet<u32>,
     /// What is loaded inside of a program of .NET, once it has been needed, or why it is not.
     net: Option<Result<Rc<RefCell<crate::clr::Link>>, String>>,
     /// It is not the first one with its name: it was asked for in particular, and its name alone is of the other.
@@ -168,7 +171,7 @@ impl Agent {
     }
 
     fn of(process: HANDLE, pid: u32) -> Agent {
-        let mut out = Agent { pipe: None, process, pid, name: String::new(), closed: false, foreign: false, java: None, swing: false, net: None, picked: false, away: None };
+        let mut out = Agent { pipe: None, process, pid, name: String::new(), closed: false, foreign: false, java: None, made: None, mixed: false, awt: Default::default(), net: None, picked: false, away: None };
         out.name = out.exe().map(|e| crate::process::name_of(&e.to_string_lossy()).to_string()).unwrap_or_default();
         let mut small = windows::core::BOOL(0);
         out.closed = unsafe { IsWow64Process(process, &mut small) }.is_ok() && !small.as_bool();
@@ -290,9 +293,8 @@ impl Agent {
         }
         if self.java.is_none() {
             self.java = Some(crate::jvm::Link::open(self.process, self.pid, !self.closed)?);
-            self.swing = crate::java::made(self.pid) == Some(crate::java::Made::Swing);
         }
-        let answer = self.java.as_mut().unwrap().ask(request);
+        let answer = self.asked_java(request);
         if matches!(answer, Err(Trouble::Gone)) {
             self.java = None;
             if self.alive() {
@@ -300,6 +302,24 @@ impl Agent {
             }
         }
         answer
+    }
+
+    /// What its windows are made with is asked before the first request, and again when its whole tree is: a program that has SWT and Swing does not open both at once.
+    fn asked_java(&mut self, request: Vec<Val>) -> Result<Val, Trouble> {
+        use crate::java::Made;
+        let link = self.java.as_mut().unwrap();
+        let whole = matches!(&request[..], [Val::Str(what), Val::Nil] if what == "all") || matches!(&request[..], [Val::Str(what)] if what == "look");
+        if self.made.is_none() || self.made != Some(Made::JavaFX) && whole {
+            match link.ask(vec![Val::Str("made".into())]) {
+                Ok(said) => (self.made, self.mixed) = (Made::named(said.str()), said.str().contains('+')),
+                Err(Trouble::Gone) => return Err(Trouble::Gone),
+                Err(_) => self.made = Some(Made::loaded(&crate::java::of(self.pid).map(|j| j.windows).unwrap_or_default()).map_err(Trouble::Failed)?),
+            }
+            if self.made.is_none() {
+                return Err(Trouble::Busy("the application is loading".into()));
+            }
+        }
+        link.ask(request)
     }
 
     /// The way into a program of .NET. It is tried once: one that does not let anything in will not do it later.

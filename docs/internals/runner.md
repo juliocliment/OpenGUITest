@@ -75,7 +75,7 @@ A script like these can make objects of Windows that nobody watches, so it is no
 | `data.rs` | `DDT`, and the variables that are a table: `DataVariable` reads its rows from a CSV, from a sheet or, with `com::rows`, from a database, when they are first needed and each time the loop begins |
 | `pictures.rs` | `Utils`, the pictures that a script has, and how two of them are compared: `Regions.Compare` and the step |
 | `pixels.rs` | The pictures in BMP, JPEG, TIFF, GIF and ICO, that Windows reads and writes |
-| `ocr.rs` | `OCR`: the texts that Windows reads in a picture, in blocks, and the tables that are deduced from where each block is |
+| `ocr.rs` | `OCR`: the texts that Windows reads in a picture, in blocks, the steps `OCR Action` and `OCR Checkpoint`, and the tables that are deduced from where each block is |
 | `images.rs` | `ImageRepository` and the step `Image Based Action`: where a picture is inside of another one, with its tolerance, and what is done there |
 | `native.rs` | `Win32API`, with `win32.txt`, and `DLL`: the types, the structures and what is given to each function. Those of Windows are called from the runner itself |
 | `library.rs` | The libraries of `DLL`, each kind in its program. A call may stop half way: a function that calls a routine of the script says `CALLS`, with what the routine takes and how the structures are at that moment; the runner runs it, answers whatever else it asks for in between, and says `RETURN`. What the library is given as a function is a `Hook` (`library/src/host.rs`), a few bytes of code made for it, that knows who has to be told; those of `Win32API` are the same, without another program |
@@ -106,7 +106,7 @@ A test names a control by its alias. `namemap.rs` says how that one is recognise
 |---|---|---|
 | `Delphi` | An object of a program made with Delphi | The agent; what is only of Delphi is in `app/vcl.rs` |
 | `Window` | A window of Windows, such as a dialog | `app/win.rs` |
-| `Java` | An object of a program with JavaFX, Swing or AWT | Its own agent: `app/fx.rs`, `jvm.rs` and `agent/java` |
+| `Java` | An object of a program with JavaFX, Swing, AWT or SWT | Its own agent: `app/fx.rs`, `jvm.rs` and `agent/java` |
 | `Seen` | A control of any other program | UI Automation: `app/seen.rs` and `uia.rs` |
 
 Before each action, `app.rs` waits for the program to be idle, for the control to be visible and enabled, and looks at whether another window is in the way. After it, it is noted that nobody has waited for the result yet (`unsettled`): the next one that needs it, waits. There
@@ -137,7 +137,18 @@ other one, and ends when the pipe is closed. It is loaded again by the next run.
 - The buttons of the mouse go in by `SceneHelper.processMouseEvent`, where JavaFX receives what the real mouse does. Messages of Windows do not do: JavaFX asks Windows which buttons are down, and Windows says at once that the mouse, that is in another place, has left the window. Each event is left for later (`runLater`), because what a click does may not end until a window is closed.
   The keys do go as messages.
 
-**Swing and AWT** use the same agent and the same requests, that `Swing.java` answers in their own thread. `agent.rs` keeps which of the two a program has (`swing`), and `fx.rs` asks it where they are not the same: the names, the classes, and what is only drawn. A cell of a table or a row of a tree is not a control there, so `cell` gives where it is and the click goes to that place. The mouse goes in by the queue of events, over the window, that finds the control as with the real one. The keys go in by the inside too: with another program in front, Swing gives those of Windows to nobody. A button or a list of AWT is a window of Windows (`native`), but Java draws the items of its lists: their position is asked to Java and chosen in Windows.
+**Swing and AWT** use the same agent and the same requests, that `Swing.java` answers in their own thread. `agent.rs` keeps what a program is made with (`made`), and `fx.rs` asks it where they are not the same: the names, the classes, and what is only drawn. A cell of a table or a row of a tree is not a control there, so `cell` gives where it is and the click goes to that place. The mouse goes in by the queue of events, over the window, that finds the control as with the real one. The keys go in by the inside too: with another program in front, Swing gives those of Windows to nobody. A button or a list of AWT is a window of Windows (`native`), but Java draws the items of its lists: their position is asked to Java and chosen in Windows.
+
+**SWT** too, with `Swt.java`, that answers in the thread of the `Display` (`asyncExec`, that SWT also attends while a message box or a menu is open). SWT is a library of the program, so all of it is named by reflection.
+
+- **Which one a program has** is said by the agent (`made`), and not by the libraries that it has loaded: many programs have several. It looks for a `Display` with a window that is seen and is not inside of one of AWT; it does not ask for the usual one, because SWT would make it. The runner asks each time that it wants the whole tree, because a program that opens slowly has a `Display` before its windows of Swing, and the agent keeps the answer for everything else. A thread of SWT that does not attend is waited for only once.
+- **With both** (`SWT+Swing`) there are two trees, each one asked in its thread (`trees`; `awt` is the question for the second one). `Agent::awt` keeps which numbers are of Swing and AWT, and `made` says of each control what it is made with. What is asked of a control goes by itself to its thread.
+- **A program that has inside the agent of an earlier version** does not know that question. Java does not load it again, so it is used as before, by the libraries that it has loaded; one of SWT has to be closed and opened again, and the error says so.
+- **The tree is that of the windows** (`in_windows`): the agent says which control each window is, and the runner goes through them in the order of Windows and gives them its text and its position, as TestComplete does. A window that is of no control, as the header of a table, is a part of the one that has it, without a number: it is used as any window. So are the other windows of the program, next to the shells. A `Tree` with columns is inside of another window that SWT makes only for it (`outer`), and here both are one.
+- **All its controls are windows of Windows,** so `describe` gives that window, and the mouse and the keyboard are the ones of any other program (`press`). SWT gives its measures without the scale of the screen: it is how much bigger the window is than what SWT says (`spot`).
+- **The items are not windows:** `cell` gives where they are, inside of the border, and they are clicked there. A box with a list, some tabs, a slider and a counter are changed by their methods, that do not tell the program: `tell` sends the event that SWT would have sent, and before unfolding an item of a tree or a menu too, that many programs fill then.
+- **`Button` is several controls**, by its style: `kinds` adds `org.eclipse.swt.widgets.Button#CHECK` to its classes, and `Text#PASSWORD` and `Shell#BAR` in the same way.
+- The menus are chosen inside, without unfolding them, with the texts as Windows shows them. In the recording they are of Windows, and the recorder reads them as in any program.
 
 ### Self-healing
 

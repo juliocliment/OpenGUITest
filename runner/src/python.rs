@@ -309,10 +309,9 @@ impl Python {
         match of("ask") {
             "get" => asked(rt, &object()?, of("name"), &args),
             "set" => assigned(rt, &object()?, of("name"), &args, self.read(&m["value"])).map(|_| Value::Empty),
-            // One that was looked for and is not there cannot be used as a text or in a condition: only asked whether it exists.
-            "text" | "there" if crate::app::is_nowhere(&*object()?) => fail(format!("the object {} does not exist: it is neither a text nor true or false", object()?.describe())),
+            // One that was looked for and is not there cannot be used as a text: only asked whether it exists.
+            "text" if crate::app::is_nowhere(&*object()?) => fail(format!("the object {} does not exist: it is not a text", object()?.describe())),
             "text" => Ok(Value::str(Value::Obj(object()?).text())),
-            "there" => Ok(Value::Bool(true)),
             "same" => Ok(Value::Bool(args.len() == 2 && args[0].same(&args[1]))),
             "method" => {
                 let o = object()?;
@@ -575,6 +574,17 @@ mod tests {
         assert_eq!(py(code), Ok("'b91'".into()));
         assert_eq!(said(&[("U.py", "def f(a, b='y'):\n    return a + b\n")], vec![Value::str("x")]), Ok("'xy'".into()));
         assert_eq!(py("import asyncio\nasync def f():\n    await asyncio.sleep(0)\n    return 1\n"), Ok("1".into()));
+    }
+
+    /// Also one that is there: what has to be asked is whether it `Exists`. As TestComplete says it.
+    #[test]
+    #[ignore = "needs Python"]
+    fn an_object_is_neither_true_nor_false() {
+        for code in ["bool(d)", "not d", "1 if d else 2", "d and 1", "bool(Sys.WaitProcess('nobody-has-this-name', 0))"] {
+            let e = py(&format!("def f():\n    d = Sys.OleObject['Scripting.Dictionary']\n    return {code}\n")).unwrap_err();
+            assert!(e.contains("RuntimeError: Unable to convert the specified object to the bool object."), "{code}: {e}");
+        }
+        assert_eq!(py("def f():\n    p = Sys.WaitProcess('nobody-has-this-name', 0)\n    return [bool(p.Exists), p is None, p == p]\n"), Ok("False,False,True".into()));
     }
 
     #[test]

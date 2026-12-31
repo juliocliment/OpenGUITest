@@ -226,6 +226,14 @@ impl Checker<'_> {
                     }
                     args.extend(a);
                 }
+                Kind::Ocr { object, action, args: a } => {
+                    self.expr(object);
+                    if !crate::ocr::ACTIONS.contains(&action.to_ascii_lowercase().as_str()) {
+                        *self.out.later.entry(format!("OCR Action {action}  [{test}]")).or_default() += 1;
+                    }
+                    args.extend(a);
+                }
+                Kind::CheckOcr(a) => args.extend(a),
                 Kind::For { from, to, step, .. } => [from, to, step].iter().for_each(|a| self.arg(a, test, vars)),
                 Kind::SetVariable { value, .. } => self.arg(value, test, vars),
                 Kind::DataLoop { rows, .. } => self.arg(rows, test, vars),

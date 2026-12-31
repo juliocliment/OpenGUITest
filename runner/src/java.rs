@@ -1,4 +1,4 @@
-//! Which Java a program runs with, from outside, and what its windows are made with. What is done with the ones of JavaFX is in `jvm.rs` and `app/fx.rs`.
+//! Which Java a program runs with, from outside, and what its windows are made with. What is done with them is in `jvm.rs` and `app/fx.rs`.
 
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{CloseHandle, HMODULE};
@@ -57,21 +57,25 @@ pub enum Made {
     JavaFX,
     /// Or with AWT, that is below.
     Swing,
+    Swt,
 }
 
-impl Java {
-    pub fn made(&self) -> Option<Made> {
-        // A program with JavaFX may have loaded AWT too.
-        [("JavaFX", Made::JavaFX), ("Swing or AWT", Made::Swing)].iter().find(|m| self.windows.contains(&m.0)).map(|m| m.1)
+impl Made {
+    /// As `made` of the agent says it.
+    pub fn named(name: &str) -> Option<Made> {
+        [("JavaFX", Made::JavaFX), ("Swing", Made::Swing), ("SWT", Made::Swt), ("SWT+Swing", Made::Swt)].iter().find(|m| m.0 == name).map(|m| m.1)
+    }
+
+    /// The same, by the libraries that it has loaded. For a program that is open with the agent of an earlier version, that does not say it and does not know SWT.
+    pub fn loaded(windows: &[&str]) -> Result<Made, String> {
+        [("JavaFX", Made::JavaFX), ("Swing or AWT", Made::Swing)].iter().find(|m| windows.contains(&m.0)).map(|m| m.1)
+            .ok_or_else(|| "the application has inside the agent of an earlier version, that does not know SWT: close it and open it again".into())
     }
 }
 
-pub fn made(pid: u32) -> Option<Made> {
-    of(pid)?.made()
-}
-
+/// Whether its windows can be seen from the inside. With which of them they are made, when it has several, only the agent knows.
 pub fn seen_inside(pid: u32) -> bool {
-    made(pid).is_some()
+    of(pid).is_some_and(|j| !j.windows.is_empty())
 }
 
 fn starts(p: &Path, text: &str) -> bool {
@@ -113,5 +117,10 @@ mod tests {
         let text = "IMPLEMENTOR=\"Eclipse Adoptium\"\r\nJAVA_VERSION=\"1.8.0_402\"\r\n";
         assert_eq!((super::value(text, "JAVA_VERSION").as_deref(), super::value(text, "IMPLEMENTOR").as_deref(), super::value(text, "OTHER")), (Some("1.8.0_402"), Some("Eclipse Adoptium"), None));
         assert!(super::of(std::process::id()).is_none());
+        assert_eq!(["JavaFX", "Swing", "SWT", ""].map(super::Made::named), [Some(super::Made::JavaFX), Some(super::Made::Swing), Some(super::Made::Swt), None]);
+        assert_eq!(super::Made::named("SWT+Swing"), Some(super::Made::Swt));
+        // With the agent of before, what it did before.
+        assert_eq!([&["JavaFX", "Swing or AWT"][..], &["SWT", "Swing or AWT"]].map(super::Made::loaded), [Ok(super::Made::JavaFX), Ok(super::Made::Swing)]);
+        assert!(super::Made::loaded(&["SWT"]).unwrap_err().contains("open it again"));
     }
 }

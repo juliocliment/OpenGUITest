@@ -42,6 +42,8 @@ use win::*;
 #[cfg(test)]
 pub use win::first_window;
 pub use win::{window_class, window_text};
+#[cfg(test)]
+pub use win::menu_on_screen;
 
 const POLL: Duration = Duration::from_millis(100);
 /// How long the program may be busy. Apart from the auto-wait, which the scripts change to look for windows
@@ -139,7 +141,7 @@ enum Place {
     Window(isize),
     /// Control of a program that is not of Delphi, by its number in `seen`.
     Seen(u32),
-    /// Object of a program with JavaFX, Swing or AWT, by its number in its agent.
+    /// Object of a program with JavaFX, Swing, AWT or SWT, by its number in its agent.
     Java(u32),
 }
 
@@ -488,7 +490,7 @@ fn doubted(rt: &Runtime, name: &str) {
 const GONE: &str = "the control is no longer there";
 
 /// Pause between two looks at the program.
-fn pause() {
+pub fn pause() {
     std::thread::sleep(POLL);
 }
 
@@ -744,7 +746,7 @@ fn keys(rt: &Runtime, p: Place, text: &str) -> Res<()> {
     });
     // Swing gives the keys to who has the focus of Windows, that may be of another program: they are given to it from the inside.
     let inside = match p {
-        Place::Java(n) if fx::swing(rt) && !hand::real(rt) && fx::native(rt, n).is_none() => Some(n),
+        Place::Java(n) if fx::swing(rt, n) && !hand::real(rt) && fx::native(rt, n).is_none() => Some(n),
         _ => None,
     };
     let mut rest = known.as_str();
@@ -1047,7 +1049,7 @@ pub fn click_menu(rt: &Runtime, o: &Rc<dyn Object>, args: &[Value]) -> Res<Value
         let Some(menu) = fx::menu(rt, n, bar)? else { return fail("no menu is open, and the control has none of its own") };
         let path = args.first().map(Value::text).unwrap_or_default();
         rt.action(|| crate::report::Action {
-            text: format!("{}.{}.Click({path})", shown(rt, &**o), if bar { "JavaFXMenu" } else { "JavaFXPopupMenu" }), detail: format!("Object:\n{}", full_name(rt, &**o)), mark: None, said: Some(crate::said::menu(&path)),
+            text: format!("{}.{}.Click({path})", shown(rt, &**o), match (fx::swt(rt, n), bar) { (true, true) => "MainMenu", (true, false) => "PopupMenu", (_, true) => "JavaFXMenu", _ => "JavaFXPopupMenu" }), detail: format!("Object:\n{}", full_name(rt, &**o)), mark: None, said: Some(crate::said::menu(&path)),
         });
         return menu.click(rt, &path, None).inspect(|_| rest(rt));
     }
@@ -1382,6 +1384,13 @@ fn not_yet(from: Asked, member: &str, a: &[Value]) -> Value {
     Value::obj(Missing(what, Some((from, member.into(), a.to_vec()))))
 }
 
+/// Why there is no picture of a control that was not in its program when it was looked for.
+#[cfg(test)]
+pub fn picture_of_one_to_come(rt: &Runtime, program: &str, name: &str) -> String {
+    let Value::Obj(o) = not_yet(Asked::Process(program.into(), None), "winformsobject", &[Value::str(name)]) else { unreachable!() };
+    if let Err(Flow::Error(why)) = picture_of(rt, &o) { why } else { String::new() }
+}
+
 impl Missing {
     /// What was looked for, once it is there.
     fn arrived(&self, rt: &Runtime) -> Res<Rc<dyn Object>> {
@@ -1474,7 +1483,7 @@ pub fn arrived(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Rc<dyn Object>> {
 }
 
 /// `WaitWinFormsObject('Save', 5000)`: the same as without `Wait`, again until it is there or the time is over. The time goes the last.
-const AWAITED: [&str; 8] = ["waitjavafxobject", "waitswingobject", "waitawtobject", "waitwinformsobject", "waituiaobject", "waitwpfobject", "waitvclobject", "waitwindow"];
+const AWAITED: [&str; 9] = ["waitjavafxobject", "waitswingobject", "waitawtobject", "waitswtobject", "waitwinformsobject", "waituiaobject", "waitwpfobject", "waitvclobject", "waitwindow"];
 
 fn awaited(rt: &Runtime, me: &dyn Object, low: &str, a: &[Value]) -> Res<Value> {
     let (args, time) = match a.split_last() {
@@ -1538,6 +1547,10 @@ fn locate(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Place> {
 }
 
 fn locate_ref(rt: &Runtime, o: &dyn Object) -> Res<Place> {
+    // One that was looked for and was not there yet is looked for again: by itself it never comes.
+    if let Some(m) = o.as_any().downcast_ref::<Missing>() {
+        return locate(rt, &m.arrived(rt)?);
+    }
     let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());
     let mut turn = 0;
     loop {
@@ -1796,7 +1809,7 @@ pub fn note(rt: &Runtime, me: &dyn Object, place: Option<Placed>, name: &str, a:
 fn sort_for_log(rt: &Runtime, p: Place) -> &'static str {
     let Place::Delphi(o) = p else {
         let list = || matches!(p, Place::Seen(n) if seen::element(rt, n).is_ok_and(|e| seen::sort(&e) == "List"));
-        let own = if let Place::Java(n) = p && fx::swing(rt) { fx::sort_for_log(rt, n) } else { "" };
+        let own = if let Place::Java(n) = p && !fx::javafx(rt, n) { fx::sort_for_log(rt, n) } else { "" };
         let of_windows = describe(rt, p).map(|s| window_class(s.window)).unwrap_or_default();
         return match () {
             _ if !own.is_empty() => own,
@@ -1858,7 +1871,7 @@ fn path_of(rt: &Runtime, me: &dyn Object) -> Option<Vec<String>> {
     if let Some(alias) = any.downcast_ref::<Alias>() {
         return Some(rt.project.map.chain(alias.0).iter().map(|n| match (n.get("ProcessName"), n.component(), n.get("WndClass")) {
             (Some(p), ..) => format!("Process('{p}')"),
-            _ if n.is_java() => fx::named_in_map(n),
+            _ if n.is_java() => fx::named_in_map(rt, n),
             _ if n.accessible().is_some() => {
                 let (kind, id) = n.accessible().unwrap();
                 format!("{}('{id}')", match kind { "WinFormsControlName" => "WinFormsObject", "ObjectIdentifier" => "UIAObject", _ => "WPFObject" })
@@ -2135,7 +2148,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         }
         "witemcount" => return Ok(Value::Int(items(rt, p)?.len() as i64)),
         // Each kind of control has its usual separator (`wListSeparator`).
-        "witemlist" => return Ok(Value::str(items(rt, p)?.join(if is(rt, p, &[Kind::ListBox]) || fx::swing(rt) { "|" } else { "\r\n" }))),
+        "witemlist" => return Ok(Value::str(items(rt, p)?.join(if is(rt, p, &[Kind::ListBox]) || matches!(p, Place::Java(n) if fx::swing(rt, n)) { "|" } else { "\r\n" }))),
         "witem" => {
             // In a list with columns, the text of one of them.
             let cell = match (p, a.get(1)) {
@@ -2705,7 +2718,7 @@ impl Process {
     /// Its windows; with Java, the last one first.
     fn children(&self, rt: &Runtime) -> Res<Vec<Rc<dyn Object>>> {
         let all = if process::with_java(&self.name).is_some() && reach_java(rt, &self.name, self.own())? {
-            fx::windows(rt)?.into_iter().map(Place::Java).collect()
+            fx::windows(rt)?
         } else if reach(rt, &self.name, self.own())? {
             below(rt, None)?
         } else {
@@ -2819,12 +2832,12 @@ impl Object for Process {
                     _ => not_yet(Asked::Process(self.name.clone(), self.own()), &low, a),
                 });
             }
-            "javafxobject" | "swingobject" | "awtobject" => {
+            "javafxobject" | "swingobject" | "awtobject" | "swtobject" => {
                 if !reach_java(rt, &self.name, self.own())? {
                     return Ok(not_yet(Asked::Process(self.name.clone(), self.own()), &low, a));
                 }
-                return Ok(match fx::child(rt, None, a)? {
-                    Some(Place::Java(n)) => Value::obj(fx::Control(n)),
+                return Ok(match fx::child(rt, None, &low, a)? {
+                    Some(p) => made(p),
                     _ => not_yet(Asked::Process(self.name.clone(), self.own()), &low, a),
                 });
             }
@@ -2859,7 +2872,7 @@ impl Object for Process {
                 let wanted = conditions(&arg(0), &arg(1))?;
                 if process::with_java(&self.name).is_some() && reach_java(rt, &self.name, self.own())? {
                     return Ok(match fx::with_properties(rt, None, &wanted, fx::depth(a))? {
-                        Some(Place::Java(n)) => Value::obj(fx::Control(n)),
+                        Some(p) => made(p),
                         _ => missing(told(&wanted)),
                     });
                 }
@@ -2895,12 +2908,12 @@ impl Object for Process {
 const CLOSING: Duration = Duration::from_secs(5);
 
 /// What a process can do here.
-pub const OF_PROCESS: [&str; 55] = [
+pub const OF_PROCESS: [&str; 57] = [
     "path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "index", "memusage", "vmsize", "priority", "processtype", "sessionid", "system", "threadcount", "username", "isopen", "mappedname", "parent",
     "close", "terminate", "exists", "waitproperty", "name", "fullname", "processname", "childcount", "child", "waitchild", "refresh", "validate", "savedumptofile", "savedumptolog",
     "find", "findchild", "findall", "findallchildren", "findex", "findchildex", "findid",
-    "window", "vclobject", "uiaobject", "winformsobject", "wpfobject", "javafxobject", "swingobject", "awtobject",
-    "waitwindow", "waitvclobject", "waituiaobject", "waitwinformsobject", "waitwpfobject", "waitjavafxobject", "waitswingobject", "waitawtobject",
+    "window", "vclobject", "uiaobject", "winformsobject", "wpfobject", "javafxobject", "swingobject", "awtobject", "swtobject",
+    "waitwindow", "waitvclobject", "waituiaobject", "waitwinformsobject", "waitwpfobject", "waitjavafxobject", "waitswingobject", "waitawtobject", "waitswtobject",
 ];
 
 /// A step on a process: the one of that number, from 1, among those of the same program.

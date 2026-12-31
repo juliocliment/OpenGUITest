@@ -110,6 +110,9 @@ pub enum Kind {
     RunApp(String, Vec<Named>),
     Process { name: String, method: String, index: usize, args: Vec<Named> },
     Image { set: String, item: String, action: String, args: Vec<Named> },
+    /// Something done with a text that is read in an object, and the check of all that is read.
+    Ocr { object: Rc<Expr>, action: String, args: Vec<Named> },
+    CheckOcr(Vec<Named>),
     Stop(Vec<Named>),
     Return(Vec<Named>),
     /// What is looked for inside an object, by the values of its properties, and what is done with it.
@@ -458,6 +461,8 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::RunApp(name) => Kind::RunApp(name.clone(), args()?),
         keyword::Kind::Process { name, action, index } => Kind::Process { name: name.clone(), method: action.clone(), index: *index, args: args()? },
         keyword::Kind::Image { set, item, action } => Kind::Image { set: set.clone(), item: item.clone(), action: action.clone(), args: args()? },
+        keyword::Kind::Ocr { action } => Kind::Ocr { object: object()?, action: action.clone(), args: args()? },
+        keyword::Kind::CheckOcr => Kind::CheckOcr(args()?),
         keyword::Kind::Stop => Kind::Stop(args()?),
         keyword::Kind::Return => Kind::Return(args()?),
         keyword::Kind::Try => Kind::Try,

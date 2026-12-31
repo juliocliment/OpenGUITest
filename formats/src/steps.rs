@@ -26,11 +26,12 @@ pub const MENU: [(&str, &[Offer]); 6] = [
         ("focus", "SetFocus", n!("Set the focus")), ("unfocus", "RemoveFocus", n!("Remove the focus")), ("clear", "Clear", n!("Empty it")), ("set-checked", "SetChecked", n!("Check or uncheck")),
         ("front", "BringToFront", n!("Bring to the front")), ("activate", "Activate", n!("Activate the window")), ("close", "Close", n!("Close the window")),
         ("wait-property", "WaitProperty", n!("Wait for a property")),
-        ("run-app", "Run TestedApp", n!("Open a program of the project")), ("close-process", "Close Process", n!("Close a program")), ("image", "Image Based Action", n!("Click where a picture is")),
+        ("run-app", "Run TestedApp", n!("Open a program of the project")), ("close-process", "Close Process", n!("Close a program")), ("image", "Image Based Action", n!("Click where a picture is")), ("ocr", "OCR Action", n!("Click where a text is read")),
         ("find-object", "Find Object", n!("Look for an object by its properties")),
     ]),
     (n!("Check¦group"), &[("check-property", "Property Checkpoint", n!("Check a property")), ("check-table", "Table Checkpoint", n!("Compare with a table")), ("check-picture", "Region Checkpoint", n!("Compare with a picture")),
-        ("compare", "Compare Properties", n!("Compare two values")), ("check-file", "File Checkpoint", n!("Compare with a file")), ("check-xml", "XML Checkpoint", n!("Compare with an XML document"))]),
+        ("compare", "Compare Properties", n!("Compare two values")), ("check-file", "File Checkpoint", n!("Compare with a file")), ("check-xml", "XML Checkpoint", n!("Compare with an XML document")),
+        ("check-ocr", "OCR Checkpoint", n!("Check the text that is read in a control"))]),
     ("Control", &[
         ("if", "If", n!("If a condition is met")), ("if-object", "If Object", n!("If an object is visible")), ("else", "Else", n!("If not")), ("while", "While", n!("While it is met")),
         ("for", "For", n!("Repeat counting")), ("data-loop", "Data-Driven Loop", n!("Repeat with each row of some data")), ("label", "Label", n!("A place to jump to")), ("go-to", "Go to Label", n!("Jump to a label")), ("stop", "Stop Execution", n!("Stop the test")), ("return", "Return", n!("End and return a value")),
@@ -63,7 +64,7 @@ pub const MENU: [(&str, &[Offer]); 6] = [
 
 /// What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on
 /// an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
-pub const KINDS: [Offer; 57] = [
+pub const KINDS: [Offer; 59] = [
     ("click", "On-Screen Action", n!("Do something in a control: click, type, choose…")),
     ("call", "Call Object Method", n!("Call a method of any object, such as aqDateTime or Log")),
     ("menu", "Menu Action", n!("Choose in the popup menu")),
@@ -74,6 +75,7 @@ pub const KINDS: [Offer; 57] = [
     ("close-process", "Process Action", n!("Close a program, or ask something about it")),
     ("code", "Run Code Snippet", n!("Run code")),
     ("image", "Image Based Action", n!("Do something in a control that is found by its picture")),
+    ("ocr", "OCR Action", n!("Do something where a text is read, also one that is only drawn")),
     ("check-property", "Property Checkpoint", n!("Check a property")),
     ("check-table", "Table Checkpoint", n!("Compare with a table")),
     ("check-picture", "Region Checkpoint", n!("Compare with a picture")),
@@ -121,13 +123,14 @@ pub const KINDS: [Offer; 57] = [
     ("pop-indicator", "Pop Indicator Text", n!("Give back its previous text to the status window")),
     ("pdf-text", "PDF to Text", n!("Read the text of a PDF")),
     ("check-pdf", "PDF Checkpoint", n!("Compare the text of a PDF")),
+    ("check-ocr", "OCR Checkpoint", n!("Check the text that is read in a control")),
 ];
 
 /// The groups of `KINDS`, with the names and the order of TestComplete.
 pub const GROUPS: [(&str, &[&str]); 8] = [
-    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "run-tags", "code", "call", "image", "find-object", "if-object"]),
+    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "run-tags", "code", "call", "image", "ocr", "find-object", "if-object"]),
     ("Logging", &["message", "open-folder", "close-folder", "screenshot", "log-attributes"]),
-    ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "check-db", "check-pdf", "compare", "compare-files", "compare-pictures"]),
+    ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "check-db", "check-pdf", "check-ocr", "compare", "compare-files", "compare-pictures"]),
     ("Statements", &["if", "else", "for", "while", "label", "go-to", "set-variable", "stop", "return", "try", "catch", "finally", "group"]),
     ("Miscellaneous", &["comment", "delay", "push-indicator", "pop-indicator"]),
     ("Performance", &["counter-start", "counter-check", "counter-value", "group-time"]),
@@ -180,6 +183,8 @@ pub fn kind_of(kind: &Kind) -> Option<&'static str> {
         Kind::CheckDb(_) => "check-db",
         Kind::Process { .. } => "close-process",
         Kind::Image { .. } => "image",
+        Kind::Ocr { .. } => "ocr",
+        Kind::CheckOcr => "check-ocr",
         Kind::FindObject { .. } => "find-object",
         Kind::Screenshot => "screenshot",
         Kind::LogAttributes => "log-attributes",
@@ -237,7 +242,7 @@ pub fn named(o: &Offer) -> &'static str {
 
 /// Operations that a step on an object can do, to change one for another: those of the first group that need only the object.
 pub fn methods() -> impl Iterator<Item = &'static Offer> {
-    MENU[0].1.iter().filter(|o| !["run-app", "menu", "close-process", "image", "find-object"].contains(&o.0))
+    MENU[0].1.iter().filter(|o| !["run-app", "menu", "close-process", "image", "ocr", "find-object"].contains(&o.0))
 }
 
 /// What a new step takes from the place where it is added.
@@ -274,6 +279,15 @@ pub fn create(id: &str, near: &Near) -> Result<String, String> {
     if id == "call" {
         return call_member("aqDateTime", "Today");
     }
+    if id == "ocr" {
+        return of_ocr(near.object.as_deref().unwrap_or("Aliases"), "Click");
+    }
+    // In some languages an object ends in `;`, but not as a value.
+    let object = near.object.as_deref().map(|o| if id == "check-ocr" { o.trim().trim_end_matches(';').into() } else { o.to_string() });
+    template(id, &Near { object, ..near.clone() })
+}
+
+fn template(id: &str, near: &Near) -> Result<String, String> {
     let xml = roxmltree::Document::parse(TEMPLATES).expect("the templates are part of the program");
     let step = xml.descendants().find(|n| n.attribute("Id") == Some(id)).and_then(|n| n.first_element_child()).ok_or(t!("unknown step"))?;
     let start = TEMPLATES[..step.range().start].rfind('\n').map_or(0, |i| i + 1);
@@ -376,6 +390,46 @@ pub fn of_image(set: &str, item: &str, action: &str) -> Result<String, String> {
         }
         _ => step,
     })
+}
+
+/// What a step can do with a text that is read, as TestComplete offers it, but for what is not done here: `DblClickM`, `DragM` and `DragR`.
+pub const OF_OCR: [Offer; 11] = [
+    ("Bounds", "", n!("Where it is")),
+    ("Click", "", n!("Click¦grid")),
+    ("ClickM", "", n!("Click with the middle button")),
+    ("ClickNextTo", "", n!("Click next to the text")),
+    ("ClickR", "", n!("Click with the right button")),
+    ("DblClick", "", n!("Double-click¦grid")),
+    ("DblClickR", "", n!("Double-click with the right button")),
+    ("Drag", "", n!("Drag")),
+    ("HoverMouse", "", n!("Put the mouse over it")),
+    ("SendKeys", "", n!("Click next to the text and type")),
+    ("Text", "", n!("All the text of its block")),
+];
+
+/// A new step on a text that is read in what is seen of an object. The template has the values of all the actions, and each one takes its own.
+pub fn of_ocr(object: &str, action: &str) -> Result<String, String> {
+    let (own, ..) = OF_OCR.iter().find(|a| a.0.eq_ignore_ascii_case(action)).ok_or(t!("unknown step"))?;
+    let step = template("ocr", &Near { object: Some(object.trim().trim_end_matches(';').into()), ..Default::default() })?;
+    let get = if ["Text", "Bounds"].contains(own) { " InvokeKind=\"1\"" } else { "" };
+    let step = step.replacen(" TBlockIntType", &format!(" Action=\"{own}\"{get} TBlockIntType"), 1);
+    let (from, to) = step.find("\t\t\t<Parameter Name=\"Keys\"").zip(step.find("\t\t</Parameters>")).ok_or(t!("malformed step"))?;
+    // Each value goes from its line to that of the next one.
+    let all: Vec<String> = step[from..to].split("\t\t\t<Parameter ").skip(1).map(|p| format!("\t\t\t<Parameter {p}")).collect();
+    let wanted: &[&str] = match *own {
+        "ClickNextTo" => &["Direction", "Offset"],
+        "SendKeys" => &["Keys", "Direction", "Offset"],
+        "HoverMouse" => &["ClientX", "ClientY"],
+        "Drag" => &["x", "y", "ToX", "ToY", "Shift"],
+        "Text" | "Bounds" => &[],
+        _ => &["x", "y", "Shift"],
+    };
+    let mut more: String = wanted.iter().filter_map(|n| all.iter().find(|p| p.contains(&format!("Name=\"{n}\"")))).cloned().collect();
+    if *own == "Drag" {
+        // There its point has to be given.
+        more = more.replace(" DefValueType=\"1\" DefValueValue=\"-1\"", "").replace("ValueValue=\"-1\"", "ValueValue=\"0\"");
+    }
+    Ok(format!("{}{more}{}", &step[..from], &step[to..]))
 }
 
 /// A new step that looks for an object and does with it what the step `id`, of those of `methods`, does; without `id`, it asks whether it exists.
@@ -709,6 +763,59 @@ mod tests {
         assert!(OF_IMAGE.iter().all(|o| names(o.0).ends_with("SearchArea")));
         assert_eq!(["DblClickR", "Drag", "HoverMouse", "Exists"].map(names), ["X Y Shift SearchArea", "X Y DragX DragY Shift SearchArea", "X Y SearchArea", "SearchArea"]);
         assert!(of_image("Shop", "Pay", "Fly").is_err());
+    }
+
+    /// Those of the fixture are as TestComplete 15.86 saved them, in a project of JavaScript, but the last two, of an older version: a `Click` and, in Python, a `ClickR`.
+    #[test]
+    fn a_step_that_reads_a_text_is_as_that_of_testcomplete() {
+        use crate::describe::{columns, plain, step};
+        let saved = include_str!("../tests/fixture/Ocr.xml").replace("\r\n", "\n");
+        let js = |xml: String| xml.replace(Language::id(None), Language::id(Some(Language::JavaScript)));
+        // Those of another version, that nobody creates, are the last ones.
+        let old = saved.find("<Operation Type=\"{5156EB31-13EC-472C-B819-9EC8D4E9E546}\">\n\t<Data Action").unwrap();
+        let named = |action: &str, text: &str| js(of_ocr("Aliases.Shop.MainForm;", action).unwrap()).replacen("ValueValue=\"\"", &format!("ValueValue=\"{text}\""), 1);
+        let check = js(create("check-ocr", &Near { object: Some("Aliases.Shop.MainForm;".into()), ..Default::default() }).unwrap()).replace("ValueValue=\"\"", "ValueValue=\"*Coffee*\"");
+        let others = [("DblClick", "CoffeeEspresso"), ("SendKeys", "Coffee"), ("HoverMouse", "Coffee"), ("Drag", "Coffee"), ("Bounds", "Coffee"), ("Click", "Coffee")].map(|(a, t)| named(a, t) + "\n").concat();
+        assert_eq!(format!("{}\n{check}\n{others}", named("ClickNextTo", "CoffeeEspresso")), saved[..old]);
+        let of = |steps: &str| {
+            let mut doc = Doc::create(Path::new("a.tcKDTest"));
+            doc.apply(vec![crate::xml::Edit { range: 0..0, text: format!("<Root><TestData><Children>\n{steps}</Children></TestData></Root>") }]).unwrap();
+            doc
+        };
+        let mut doc = of(&saved);
+        let said = |doc: &Doc| crate::keyword::KeywordTest::read(doc).unwrap().steps.iter().map(|s| (plain(&step(s)), plain(&columns(s).item), plain(&columns(s).operation), plain(&columns(s).value))).collect::<Vec<_>>();
+        let all = said(&doc);
+        assert_eq!(all[0].0, "On the text 'CoffeeEspresso' that is read in MainForm, ClickNextTo: Direction = 'toBottom', Offset = '0'");
+        assert_eq!((all[0].1.as_str(), all[0].2.as_str(), all[0].3.as_str()), ("MainForm", "ClickNextTo", "\"CoffeeEspresso\", spNone, toBottom, 0"));
+        assert_eq!((all[1].0.as_str(), all[1].1.as_str(), all[1].2.as_str(), all[1].3.as_str()), ("Check that the text that is read in MainForm is as '*Coffee*'", "MainForm", "OCR Checkpoint", "\"*Coffee*\""));
+        // Its object is that without the `;`, and changing it leaves all the rest as it was.
+        let test = crate::keyword::KeywordTest::read(&doc).unwrap();
+        let object = test.steps[0].field("Object").unwrap();
+        assert_eq!((object.value.as_str(), object.language, test.steps[1].fields[0].language), ("Aliases.Shop.MainForm", Some(Language::JScript), Some(Language::JavaScript)));
+        let edits = object.set("Aliases.Shop.Other").unwrap();
+        doc.apply(edits).unwrap();
+        assert_eq!(doc.text(), of(&saved.replacen("MainForm;", "Other;", 1)).text());
+        assert_eq!((all[2].0.as_str(), all[2].3.as_str()), ("On the text 'CoffeeEspresso' that is read in MainForm, DblClick", "\"CoffeeEspresso\""));
+        // One of another version is read, and changing it adds nothing to it.
+        let test = crate::keyword::KeywordTest::read(&doc).unwrap();
+        assert_eq!((all[8].0.as_str(), test.steps[8].fields.len()), ("On the text 'File' that is read in Toolbar (MainForm), Click", 3));
+        let before = doc.text().to_string();
+        let edits = test.steps[8].field("Selected Text").unwrap().set("Edit").unwrap();
+        doc.apply(edits).unwrap();
+        assert_eq!(doc.text(), before.replace("ValueValue=\"File\"", "ValueValue=\"Edit\""));
+        // Another action keeps the text, which one it is and the object, and has only what it needs.
+        for (action, own, more) in [("SendKeys", "Action=\"SendKeys\" T", "Keys Direction Offset"), ("Click", "Action=\"Click\" T", "x y Shift"), ("Drag", "Action=\"Drag\" T", "x y ToX ToY Shift"), ("Bounds", "Action=\"Bounds\" InvokeKind=\"1\" T", "")] {
+            let edits = crate::edit::set_method(&doc, &[0], &js(of_ocr("Aliases", action).unwrap())).unwrap();
+            doc.apply(edits).unwrap();
+            let test = crate::keyword::KeywordTest::read(&doc).unwrap();
+            let names: Vec<&str> = test.steps[0].fields.iter().map(|f| f.name.as_str()).collect();
+            assert_eq!(names.join(" "), format!("Object Selected Text Selected Preferences {more}").trim_end());
+            // As if it had been created: a point that has a default in one and not in the other is that of the new one.
+            assert_eq!(doc.text()[..doc.text().find("{0C2E7372").unwrap()].matches("DefValueValue=\"-1\"").count(), if action == "Click" { 2 } else { 0 });
+            assert!(doc.text().contains(own) && doc.text().contains("Code=\"Aliases.Shop.Other;\"") && doc.text().contains("CoffeeEspresso"), "{}", doc.text());
+        }
+        assert!(OF_OCR.iter().all(|o| of_ocr("Aliases.A", o.0).is_ok_and(|x| kind_of(&crate::keyword::KeywordTest::read(&of(&x)).unwrap().steps[0].kind) == Some("ocr"))));
+        assert!(["Fly", "Exists", "DragM"].iter().all(|a| of_ocr("Aliases.A", a).is_err()));
     }
 
     #[test]

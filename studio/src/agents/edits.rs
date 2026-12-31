@@ -355,6 +355,7 @@ fn fresh(s: &Session, p: usize, spec: &Value) -> P<String> {
             let (set, item) = said("object").and_then(|o| o.split_once('.')).ok_or("object is missing: Set.Image, of the image repository")?;
             steps::of_image(set, item, name.unwrap_or("Click"))
         }
+        "ocr" => steps::of_ocr(said("object").ok_or("object is missing: in which one the text is read")?, name.unwrap_or("Click")),
         "find-object" => steps::found(name, said("object").ok_or("object is missing: inside of which one it is looked for")?),
         _ => {
             let n = name.map(String::from);
@@ -463,7 +464,7 @@ fn change_step(desk: Desk, given: &Given) -> Answer {
             } else {
                 let text = fresh(s, p, &serde_json::json!({"kind": kind, "name": name, "object": object}))?;
                 // One that only names something has its value for it.
-                if ["test", "routine", "call", "find-object", "image"].contains(&kind.as_str()) { s.change_step(&file, &path, &text)? } else { s.replace_step(&file, &path, &text)? }
+                if ["test", "routine", "call", "find-object", "image", "ocr"].contains(&kind.as_str()) { s.change_step(&file, &path, &text)? } else { s.replace_step(&file, &path, &text)? }
             }
         } else if let Some(kind) = &kind {
             let same = s.set_method(&file, &path, kind);
@@ -548,6 +549,7 @@ fn kinds(desk: Desk, given: &Given) -> Answer {
         "routine" => return text("routine: name is Unit.Routine. Its values are the parameters of that routine, by their names."),
         "call" => return text("call: object is any object, such as aqDateTime or Log, and name its method. Its values are the parameters of that method, by their names."),
         "image" => (steps::of_image("Set", "Name", given.text("name").unwrap_or("Click"))?, "\nobject is Set.Image, of the image repository of the project, and name what is done: Click, ClickR, DblClick, HoverMouse, Drag, Exists, FindPosition… Click without it."),
+        "ocr" => (steps::of_ocr("Aliases.App.Form", given.text("name").unwrap_or("Click"))?, "\nobject is in which one the text is read, and name what is done with it: Click, ClickR, DblClick, ClickNextTo, SendKeys, HoverMouse, Drag, Text, Bounds… Click without it. It is for what is only drawn: a control is better used by its name."),
         "find-object" => (steps::found(None, "Aliases.App.Form")?, "\nobject is where it is looked for, and name one of the kinds that act on an object: what is done with what is found. Without it, only whether it is there."),
         _ => (steps::create(kind, &near)?, ""),
     };

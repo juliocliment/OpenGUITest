@@ -16,7 +16,7 @@ pub struct Control {
     /// `UIA:WPF/TextBox/edit` (framework, class and kind, and `/window` when it has its own), with its identifier as the name.
     /// Both may end in how TestComplete knows it in .NET: `|WinForms:save` and `|WPF:save`, the name that the program gives it, or `|WPFText:Save`, its text.
     /// In JavaFX, `JavaFX:javafx.scene.control.Button/2/twin/save`: class, position among those of its class, whether another one by its side has
-    /// the same text (or nothing), and its id, with its text as the name. In Swing and AWT the same, with `Swing:`.
+    /// the same text (or nothing), and its id, with its text as the name. In Swing and AWT the same, with `Swing:`, and in SWT with `SWT:`, without an id and with the text and the position of its window.
     pub class: String,
     /// Name in Delphi; a container may have none.
     pub name: String,
@@ -38,7 +38,7 @@ fn children<'a, 'b>(n: Node<'a, 'b>) -> impl Iterator<Item = Node<'a, 'b>> {
 
 impl Control {
     fn is_delphi(&self) -> bool {
-        ![WINDOW, ACCESSIBLE, JAVAFX, SWING].iter().any(|k| self.class.starts_with(k))
+        ![WINDOW, ACCESSIBLE, JAVAFX, SWING, SWT].iter().any(|k| self.class.starts_with(k))
     }
 
     /// Whether there is no way to say it. In Java there always is.
@@ -74,18 +74,18 @@ impl Control {
 
     /// A control of a program of Java.
     fn java(&self) -> Option<Java<'_>> {
-        let (words, rest) = [(JAVAFX, &OF_JAVAFX), (SWING, &OF_SWING)].iter().find_map(|(k, w)| Some((*w, self.class.strip_prefix(k)?)))?;
+        let (kind, words, rest) = [(JAVAFX, &OF_JAVAFX), (SWING, &OF_SWING), (SWT, &OF_SWT)].iter().find_map(|(k, w)| Some((*k, *w, self.class.strip_prefix(k)?)))?;
         let mut parts = rest.splitn(4, '/');
         let mut part = || parts.next().unwrap_or("");
-        Some(Java { words, class: part(), index: part(), twin: part() == "twin", id: part() })
+        Some(Java { kind, words, class: part(), index: part(), twin: part() == "twin", id: part() })
     }
 
-    /// How a control of Java is reached from the one that contains it: `JavaFXObject('save')`, `SwingObject('save')`.
+    /// How a control of Java is reached from the one that contains it: `JavaFXObject('save')`, `SwingObject('save')`, `SWTObject('Button', 'Save')`.
     pub fn in_java(&self) -> Option<String> {
-        let Java { words, class, index, twin, id } = self.java()?;
-        let method = java_method(*words == OF_SWING, class);
+        let Java { kind, class, index, twin, id, .. } = self.java()?;
+        let method = if kind == SWT { "SWTObject" } else { java_method(kind == SWING, class) };
         Some(if id.is_empty() {
-            format!("{method}('{}', '{}'{})", class.rsplit('.').next().unwrap_or(class), self.name.replace('\n', "\\n"), if twin || *words == OF_SWING { format!(", {index}") } else { String::new() })
+            format!("{method}('{}', '{}'{})", class.rsplit('.').next().unwrap_or(class), self.name.replace('\n', "\\n"), if twin || kind == SWING { format!(", {index}") } else { String::new() })
         } else {
             format!("{method}('{id}')")
         })
@@ -108,7 +108,7 @@ impl Control {
             out.extend((!self.name.is_empty()).then(|| ("WndCaption", self.name.clone())));
             return out;
         }
-        if let Some(Java { words: [name, text, position], class, index, twin, id }) = self.java() {
+        if let Some(Java { words: [name, text, position], class, index, twin, id, .. }) = self.java() {
             if !id.is_empty() {
                 return vec![(name, id.into())];
             }
@@ -131,12 +131,12 @@ impl Control {
 
     /// The name that it is given in the map, before looking at whether it is free.
     fn usual_name(&self) -> String {
-        if let Some(Java { words, class, id, .. }) = self.java() {
+        if let Some(Java { kind, words, class, id, .. }) = self.java() {
             if !id.is_empty() {
                 return if *words == OF_SWING { identifier(id) } else { id.into() };
             }
             // `JButton` is `Button`, without its text.
-            if *words == OF_SWING {
+            if kind != JAVAFX {
                 let class = class.rsplit(['.', '$']).next().unwrap_or(class);
                 let plain = class.strip_prefix('J').filter(|c| c.starts_with(|c: char| c.is_ascii_uppercase())).unwrap_or(class);
                 return if plain.is_empty() || plain.starts_with(|c: char| c.is_ascii_digit()) { "Object".into() } else { plain.into() };
@@ -164,11 +164,14 @@ const WINDOW: &str = "Window:";
 const ACCESSIBLE: &str = "UIA:";
 const JAVAFX: &str = "JavaFX:";
 const SWING: &str = "Swing:";
+const SWT: &str = "SWT:";
 /// By which properties each one is known: its name, its text and its position.
 const OF_JAVAFX: [&str; 3] = ["JavaFXObjectName", "JavaFXObjectText", "JavaFXObjectIndex"];
 const OF_SWING: [&str; 3] = ["AWTComponentName", "AWTComponentAccessibleName", "AWTComponentIndex"];
+const OF_SWT: [&str; 3] = ["", "WndCaption", "Index"];
 
 struct Java<'a> {
+    kind: &'static str,
     words: &'static [&'static str; 3],
     class: &'a str,
     index: &'a str,
@@ -484,7 +487,7 @@ fn inside(list: &[Fresh]) -> String {
 
 /// As TestComplete writes a number, and a text of several lines: the value, and its kind.
 fn valued(property: &str, v: &str) -> (String, &'static str) {
-    if property == OF_JAVAFX[2] || property == OF_SWING[2] { (v.to_string(), " Type=\"0\"") } else if v.contains(['\n', '\r', '\t']) { (encode_hex(v), " Type=\"7\"") } else { (escape(v), "") }
+    if [OF_JAVAFX[2], OF_SWING[2], OF_SWT[2]].contains(&property) { (v.to_string(), " Type=\"0\"") } else if v.contains(['\n', '\r', '\t']) { (encode_hex(v), " Type=\"7\"") } else { (escape(v), "") }
 }
 
 /// An object as it is written, with those inside it.
@@ -870,6 +873,24 @@ mod tests {
         // TestComplete always writes the position, and tells those of AWT.
         let said = [add, c("javax.swing.JRootPane/0//", ""), c("java.awt.Button/0//send", "Send"), c("com.app.Button/0//go", "")].map(|c| c.in_java().unwrap());
         assert_eq!(said, ["SwingObject('JButton', 'Add', 2)", "SwingObject('JRootPane', '', 0)", "AWTObject('send')", "SwingObject('go')"]);
+    }
+
+    #[test]
+    fn controls_of_swt() {
+        let c = |class: &str, name: &str| Control { class: format!("SWT:org.eclipse.swt.widgets.{class}"), name: name.into() };
+        let chain = |last: Control| vec![c("Shell/1//", "Sample"), last];
+        let mut doc = Doc::create(std::path::Path::new("m.tcNM"));
+        doc.apply(vec![Edit { range: 0..0, text: include_str!("../tests/fixture/Map.tcNM").into() }]).unwrap();
+        let mut n = 0;
+        let add = c("Button/6/twin/", "Add");
+        let done = super::add(&doc, "java", &chain(add.clone()), || { n += 1; format!("{{J{n}}}") }).unwrap();
+        doc.apply(done.edits).unwrap();
+        assert_eq!(done.alias, "Aliases.java.Shell.Button");
+        assert_eq!(Map::read(&doc).alias_for(Some("java.exe"), &chain(add.clone())), Some(done.alias.as_str()));
+        assert_eq!(Map::read(&doc).alias_for(Some("java.exe"), &chain(c("Button/5/twin/", "Add"))), None);
+        assert!(doc.text().contains("org.eclipse.swt.widgets.Button") && doc.text().contains(r#"<Property Name="Index">"#) && doc.text().contains("WndCaption") && !doc.text().contains("AWTComponent"));
+        // The position, only when it is needed.
+        assert_eq!([add, c("Button/3//", "Save")].map(|c| c.in_java().unwrap()), ["SWTObject('Button', 'Add', 6)", "SWTObject('Button', 'Save')"]);
     }
 
     #[test]

@@ -12,7 +12,7 @@ const PARTS: [(&str, &str, &str); 7] = [
     ("mcp", "mcp/src", "`OpenGUITestMcp.exe`: the bridge between an agent of AI and Studio."),
     ("agent-delphi", "agent/src", "`agent.dll`: what is loaded in the Delphi programs."),
     ("library", "library/src", "`library32.exe`: where the libraries of 32 bits of the scripts are loaded, and what the runner does for those of 64."),
-    ("agent-java", "agent/java", "`agent.jar`: what is loaded in the programs of Java. `Agent` has all of JavaFX and what is common, and `Swing`, the rest: here is what each one has inside, by its parts."),
+    ("agent-java", "agent/java", "`agent.jar`: what is loaded in the programs of Java. `Agent` has all of JavaFX and what is common, `Swing` has what is of Swing and AWT, and `Swt`, what is of SWT: here is what each one has inside, by its parts."),
 ];
 
 /// Kinds of things that are listed, in their order inside of a line.

@@ -66,6 +66,53 @@ fn control_flow() {
     assert_eq!(ok("function f; var i; begin i := 0; while true do begin inc(i); if i = 4 then begin result := i; exit; end; end; end;"), "4");
 }
 
+/// As TestComplete 15.86 does it: what is between numbers that are written is not done as what has a variable.
+#[test]
+fn whole_numbers_and_decimals_of_delphiscript() {
+    let of = |code: &str| ok(&format!("function f; var a, b, i, r; begin {code} result := VarToStr(VarType(r)) + ':' + VarToStr(r); end;"));
+    for (a, op, b, written, held) in [
+        ("10", "/", "2", "3:5", "5:5"),
+        ("7", "/", "2", "5:3,5", "5:3,5"),
+        ("65536", "*", "65536", "5:4294967296", "3:0"),
+        ("2147483647", "+", "1", "5:2147483648", "3:-2147483648"),
+        ("2147483647", "*", "2", "5:4294967294", "3:-2"),
+        ("1", "shl", "31", "3:-2147483648", "3:-2147483648"),
+        ("1", "shl", "32", "3:1", "3:1"),
+        ("1", "shl", "33", "3:2", "3:2"),
+        ("8", "shr", "33", "3:4", "3:4"),
+        ("1.5", "*", "2", "3:3", "5:3"),
+        ("1.5", "+", "1.5", "3:3", "5:3"),
+        ("2.5", "-", "0.5", "3:2", "5:2"),
+        ("3000000000", "+", "1", "3:-1294967295", "3:-1294967295"),
+        ("3000000000", "-", "1", "3:-1294967297", "3:-1294967297"),
+        ("3000000000", "*", "2", "5:-2589934592", "3:1705032704"),
+        ("100000", "*", "100000", "5:10000000000", "3:1410065408"),
+        ("7", "mod", "2", "3:1", "3:1"),
+    ] {
+        assert_eq!(of(&format!("r := {a} {op} {b};")), written, "{a} {op} {b}, written");
+        assert_eq!(of(&format!("a := {a}; b := {b}; r := a {op} b;")), held, "{a} {op} {b}, held");
+    }
+    for (code, told) in [
+        ("r := 3000000000;", "3:-1294967296"), ("r := 2147483648;", "3:-2147483648"), ("r := -2147483648;", "3:-2147483648"),
+        ("a := -8; b := 1; r := a shr b;", "3:2147483644"), ("a := -7; b := 2; r := a div b;", "3:-3"), ("a := -7; b := 2; r := a mod b;", "3:-1"),
+        ("a := 10 / 2; r := a + 1;", "3:6"), ("a := 10; b := 2; a := a / b; r := a + 2147483647;", "5:2147483652"),
+        ("a := 2147483647; b := 0 - 2; r := a * b;", "3:2"), ("a := -2147483647; b := 2; r := a - b;", "3:2147483647"), ("a := -2147483647; r := -a;", "3:2147483647"),
+        ("r := 1.5 * 2 * 1000000000;", "5:3000000000"),
+        // Bit by bit, also with a decimal: a way to stop waiting that the scripts use.
+        ("a := 5000; b := true; r := a / 2 and b;", "3:2500"), ("a := 5000; b := false; if 100 < a / 2 and not b then r := 1 else r := 0;", "3:1"), ("a := 5000; b := false; if 100 < a * 0.5 and not b then r := 1 else r := 0;", "3:1"),
+        ("a := 8; r := (a / 2) and 1;", "3:0"), ("a := 8; r := (a / 2) or 1;", "3:5"), ("a := 8; r := (a / 2) xor 5;", "3:1"), ("a := 8; r := not (a / 2);", "3:-5"), ("a := 2.5; r := not a;", "3:-3"),
+        ("a := 2.5; r := a and 7;", "3:2"), ("a := 3.5; r := a and 7;", "3:4"), ("a := 2.5; b := 1.5; r := a and b;", "3:2"), ("a := 2.5; r := a and true;", "3:2"),
+        // There is no zero with a minus.
+        ("a := 0; b := -5; r := a / b;", "5:0"), ("a := 0; b := -5; if a / b < 0 then r := 1 else r := 0;", "3:0"), ("a := 0; b := a / 2; r := -b;", "5:0"), ("a := 0; r := a * -1.5;", "5:0"),
+        ("r := $FFFFFFFF;", "3:-1"), ("r := $80000000;", "3:-2147483648"), ("a := 9; b := 4.0; r := a mod b;", "3:1"),
+        ("a := 2147483647; Inc(a); r := a;", "3:-2147483648"), ("a := -2147483647; Dec(a); Dec(a); r := a;", "3:2147483647"), ("a := 1.5; Inc(a); r := a;", "5:2,5"), ("a := 2147483647; r := Succ(a);", "3:-2147483648"),
+        ("a := 65536; r := Sqr(a);", "5:4294967296"), ("a := -2147483647; Dec(a); r := Abs(a);", "5:2147483648"),
+        ("a := 7; r := 0; for i := 1 to a / 2 do r := r + 1;", "3:3"), ("a := 5; r := 0; for i := 1 to a / 2 do r := r + 1;", "3:2"), ("a := 10; r := aqString.Format('%d', a / 2);", "8:5"), ("a := 5; r := IntToStr(a / 2);", "8:2"),
+    ] {
+        assert_eq!(of(code), told, "{code}");
+    }
+}
+
 /// What DelphiScript does in TestComplete and is not as in Delphi, or was not here: `private/tests/ask_language.py`.
 #[test]
 fn delphiscript_is_as_in_testcomplete() {
@@ -77,7 +124,7 @@ fn delphiscript_is_as_in_testcomplete() {
     assert_eq!(of("i, n, r", "r := ''; n := 3; for i := 1 to n do begin n := 5; r := r + IntToStr(i); end; result := r;"), "123");
     assert_eq!(of("a, b", "a := CreateVariantArray(0, 1); a[0] := 1; b := a; b[0] := 2; result := VarToStr(a[0]) + VarToStr(b[0]) + VarToStr(VarArrayHighBound(a, 1));"), "121");
     assert_eq!(of("s", "s := 'abcd'; s[2] := 'x'; Delete(s, 3, 1); Insert('yz', s, 2); result := s;"), "ayzxd");
-    assert_eq!(of("n", "n := 2147483647; result := VarToStr(n + 1) + VarToStr(-n - 2) + VarToStr(n * 2) + VarToStr(n + 0) + VarToStr(65536 * 65536);"), "-2147483648-2147483649429496729421474836474294967296");
+    assert_eq!(of("n", "n := 2147483647; result := VarToStr(n + 1) + VarToStr(-n - 2) + VarToStr(n * 2) + VarToStr(n + 0) + VarToStr(65536 * 65536);"), "-21474836482147483647-221474836474294967296");
     assert_eq!(of("s", "with aqString do result := ToUpper('a') + ListSeparator;"), "A|");
     assert_eq!(of("s", "result := VarToStr(true = 1) + VarToStr(true = -1) + VarToStr(false = 0) + VarToStr(VarType(Now)) + VarToStr(VarType(4 / 2)) + IntToStr(2.6) + VarToStr(StrToInt('$1F'));"), "falsetruetrue53331");
     assert_eq!(of("s", "result := VarToStr(aqConvert.DateTimeToStr(Now) = DateTimeToStr(Now)) + VarToStr(DateToStr(Date) = aqConvert.DateTimeToStr(aqDateTime.Today));"), "truetrue");
@@ -1228,6 +1275,119 @@ fn a_program_with_swing() {
     done.unwrap();
 }
 
+/// How to open one of the samples of Java, with what its script of `runner/sample` left: `swt`.
+fn java_sample(kind: &str) -> std::process::Command {
+    let read = |end: &str| {
+        let name = format!("openguitest-{kind}.{end}");
+        std::fs::read_to_string(std::env::current_exe().unwrap().ancestors().map(|f| f.join(&name)).find(|f| f.is_file()).unwrap_or_else(|| panic!("{kind}.ps1"))).unwrap()
+    };
+    let mut c = std::process::Command::new(read("java"));
+    c.args(read("args").lines()).stderr(std::process::Stdio::null());
+    c
+}
+
+/// A program with SWT, with the names that TestComplete gives to its controls.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/swt.ps1"]
+fn a_program_with_swt() {
+    const MAP: &str = r#"<Root><Nodes Name="NameMapping"><Children><Child Name="Sys" Key="{0}"><Children><Child Name="j" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="javaw"/></Property></Properties><Children>
+        <Child Name="shell" Key="{2}"><Properties><Property Name="JavaFullClassName"><Value Value="org.eclipse.swt.widgets.Shell"/></Property><Property Name="WndCaption"><Value Value="Sample (*"/></Property></Properties><Children>
+        <Child Name="save" Key="{3}"><Properties><Property Name="JavaClassName"><Value Value="Button"/></Property><Property Name="WndCaption"><Value Value="Save"/></Property></Properties></Child>
+        <Child Name="second" Key="{4}"><Properties><Property Name="JavaFullClassName"><Value Value="org.eclipse.swt.widgets.Button"/></Property><Property Name="WndCaption"><Value Value="Add"/></Property><Property Name="Index"><Value Value="6" Type="0"/></Property></Properties></Child>
+        </Children></Child></Children></Child></Children></Child></Children></Nodes>
+        <LogicalNodes Name="Aliases"><Child Name="J" Owner="{1}"><Child Name="Shell" Owner="{2}"><Child Name="Save" Owner="{3}"/><Child Name="Second" Owner="{4}"/></Child></Child></LogicalNodes></Root>"#;
+    const SCRIPT: &str = r"
+        procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
+        function f; var p, s, o, n, status, i, lines, customer;
+        begin
+          for i := 1 to 200 do if not Aliases.J.Shell.Exists then Delay(100);
+          p := Sys.Process('javaw'); s := p.SWTObject('Shell', 'Sample (SWT)'); status := s.SWTObject('Label', 'Ready');
+          Check('by the map', Aliases.J.Shell.Save.WndCaption, 'Save'); Check('name', s.SWTObject('Button', 'Save').FullName, 'Sys.Process(''javaw'').SWTObject(''Shell'', ''Sample (SWT)'').SWTObject(''Button'', ''Save'')');
+          Check('with its index', s.SWTObject('Button', 'Add').Name, 'SWTObject(''Button'', ''Add'', 5)'); Check('counted by its window', s.SWTObject('CCombo', '').Name + s.SWTObject('Spinner', '').Name, 'SWTObject(''CCombo'', '''', 2)SWTObject(''Spinner'', '''', 1)'); Check('no other index', s.WaitSWTObject('Button', 'Add', 1, 0).Exists, False); Check('with stars', s.SWTObject('B*', 'Sa?e').JavaClassName, 'Button'); Check('full class', s.SWTObject('Button', 'Save').JavaFullClassName, 'org.eclipse.swt.widgets.Button');
+          Check('children', s.ChildCount, 23); Check('the first child', s.Child(0).Name + s.Child(22).Name, 'SWTObject(''Label'', ''Customer'')SWTObject(''Label'', ''Ready'')'); Check('inside of others', s.SWTObject('Spinner', '').ChildCount, 2); Check('its header', p.FindChild('JavaClassName', 'Table', 20).Child(0).WndClass, 'SysHeader32'); Check('hidden too', p.SWTObject('Shell', '').SWTObject('List', '').Visible, False); Check('not of AWT', aqObject.IsSupported(s, 'AWTComponentIndex'), False); Check('of the window', s.SWTObject('Button', 'Save').WndClass, 'Button'); Check('parent', s.SWTObject('Button', 'Save').Parent.JavaClassName, 'Shell');
+          Check('any depth', p.FindChild('JavaClassName', 'Table', 20).wRowCount, 2); Check('off', s.SWTObject('Button', 'Off').Enabled, False); Check('seen', s.SWTObject('Button', 'Save').VisibleOnScreen, True); Check('not there', p.WaitSWTObject('Shell', 'Other', 1, 100).Exists, False);
+          Aliases.J.Shell.Second.ClickButton; Check('click', status.wText, 'Add 2'); s.SWTObject('Button', 'Add', 5).Click; Check('the other', status.wText, 'Add 1');
+          customer := s.SWTObject('Text', '', 1); customer.SetText('Eva'); customer.Keys('[End] Rñ[BS]x[Home]y'); Check('keys', customer.wText, 'yEva Rx'); customer.Keys('^aLeo'); Check('all chosen', customer.wText, 'Leo'); Check('native', customer.getText, 'Leo');
+          o := s.SWTObject('Combo', ''); o.ClickItem('Madrid'); Check('combo', o.wText, 'Madrid'); Check('items', o.wItemList, 'Alicante'#13#10'Madrid'#13#10'Málaga'); Check('which', o.wSelectedItem, 1);
+          o := s.SWTObject('CCombo', ''); o.ClickItem('Green'); Check('its own combo', o.wText, 'Green'); Check('and the program knows', status.wText, 'Green');
+          o := s.SWTObject('Button', 'VIP'); o.ClickButton(cbChecked); o.ClickButton(cbChecked); Check('checked', o.wState, 1); o.wState := cbUnchecked; Check('not now', o.wState, 0);
+          o := s.SWTObject('Group', 'Payment').SWTObject('Button', 'Card'); o.ClickButton; Check('radio', o.wChecked, True); o := s.SWTObject('Button', 'Hold'); o.ClickButton; Check('toggle', status.wText + VarToStr(o.wState), 'Hold true1');
+          o := s.SWTObject('List', ''); o.DblClickItem('Chains'); Check('twice', status.wText, 'Opened Chains'); o.ClickItem('Baby seat'); Check('list', o.wSelectedItem, 1); Check('an item', o.wItem(1), 'Baby seat');
+          s.SWTObject('Button', 'Save').Click(8, 8); Check('saved', status.wText, 'Saved: Leo, Madrid, false, card, Baby seat');
+          lines := p.FindChild('JavaClassName', 'Table', 20); Check('columns', lines.wColumnCount, 2); Check('a column', lines.wItem(1, 1), '40'); Check('cell', lines.wValue(1, 'Price'), '40'); lines.ClickCell(1, 'Price'); Check('its row', lines.getSelectionIndex, 1);
+          lines.ClickItem('Car'); Check('by its text', lines.wSelectedItem, 0); lines.DblClickCell(1, 'Item'); Check('opened', status.wText, 'Opened Fuel'); Check('of Java', lines.getItem(1).getText(1), '40');
+          o := s.SWTObject('TabFolder', ''); Check('tabs', o.wTabCount, 4); o.ClickTab('Fleet'); Check('tab', o.wFocusedTab, 2); Check('its page', o.SWTObject('Tree', '').Visible, True); Check('not the other', lines.Visible, False);
+          o := o.SWTObject('Tree', ''); o.ExpandItem('|Fleet'); Check('unfolded', status.wText, 'Unfolded Fleet'); o.ClickItem('|Fleet|Cars|Big'); Check('tree', o.wText + VarToStr(o.wSelectedItem), 'Big3'); o.CollapseItem('|Fleet'); Check('folded', o.wItemCount, 1);
+          s.SWTObject('TabFolder', '').ClickTab('Costs'); o := nil; for i := 0 to s.SWTObject('TabFolder', '').ChildCount - 1 do if s.SWTObject('TabFolder', '').Child(i).JavaClassName = 'Tree' then o := s.SWTObject('TabFolder', '').Child(i);
+          Check('with columns', o.WndClass + VarToStr(o.wItemCount) + o.Parent.JavaClassName, 'SysTreeView321TabFolder'); o.ClickItem('|Year|Taxes'); Check('its item', o.wText, 'Taxes'); Check('its own header', o.Child(0).WndClass, 'SysHeader32');
+          s.SWTObject('TabFolder', '').ClickTab('Notes'); o := s.SWTObject('TabFolder', '').SWTObject('Text', ''); o.SetText('three'); Check('several lines', o.wText, 'three');
+          s.SWTObject('Scale', '').wPosition := 55; Check('slider', status.wText, 'Level 55'); s.SWTObject('Spinner', '').wValue := 4; Check('counter', status.wText, 'Count 4'); Check('limits', s.SWTObject('Spinner', '').wMax, 9);
+          i := ''; try s.SWTObject('Spinner', '').wValue := 2.7; except i := ExceptionMessage; end; Check('decimals', Pos('does not have so many decimals', i) > 0, True); Check('as it was', s.SWTObject('Spinner', '').wValue, 4);
+          i := ''; try s.SWTObject('ProgressBar', '').wValue := 80; except i := ExceptionMessage; end; Check('a bar', Pos('only moved by its program', i) > 0, True); Check('still there', s.SWTObject('ProgressBar', '').wValue, 30);
+          Check('its buttons', s.SWTObject('ToolBar', '').wButtonCount, 2); s.SWTObject('ToolBar', '').ClickItem('Mail'); Check('bar', status.wText, 'Mail pressed'); o := s.SWTObject('DateTime', ''); Check('day', aqConvert.DateTimeToFormatStr(o.wDate, '%Y-%m-%d'), '2025-05-06'); o.wDate := EncodeDate(2024, 2, 29); Check('other day', o.getDay, 29);
+          o := s.MainMenu; Check('menus', o.Count, 2); Check('caption', o.Items(0).Caption, 'File'); o.Click('File|New'); Check('entry', status.wText, 'New chosen'); o.Click('File|Recent|One.txt'); Check('deeper', status.wText, 'One.txt chosen'); o.Click('[0]|[0]'); Check('by its place', status.wText, 'New chosen');
+          i := ''; try o.Click('File|Never'); except i := ExceptionMessage; end; Check('disabled', Pos('the menu item ''Never'' is disabled', i), 1); o.Check('Edit|Bold', True); Check('box', o.Items(1).SubMenu.Items(0).Checked, True); o.Check('Edit|Bold', True); Check('still', o.Items(1).SubMenu.Items(0).Checked, True);
+          status.PopupMenu.Click('Copy it'); Check('popup', status.wText, 'Copy it chosen'); customer.SetText('x'); status.ClickR; status.PopupMenu.Click('Copy it'); Check('open', status.wText, 'Copy it chosen');
+          s.SWTObject('Button', 'Ask').ClickButton; o := p.WaitWindow('#32770', 'Question', 1, 10000); Check('dialog', o.Exists, True);
+          Check('also looked for', p.FindChild('WndCaption', 'Question').WndClass, '#32770'); Check('inside of it', p.FindChild('WndCaption', '*No', 5).WndClass, 'Button'); i := p.FindAll('WndClass', '#32770', 1); Check('all of them', VarArrayHighBound(i, 1), 1);
+          n := ''; for i := 0 to p.ChildCount - 1 do n := n + p.Child(i).Name; Check('among the others', (Pos('Window(''#32770'', ''Question''', n) > 0) and (Pos('SWTObject(''Shell'', ''Sample (SWT)'')', n) > 0) and (Pos('tooltips_class32', n) > 0), True);
+          Check('while it is open', status.wText, 'Copy it chosen'); o.Window('Button', '*No').Click; Check('answer', status.WaitProperty('WndCaption', 'No', 10000), True);
+          s.SWTObject('Button', 'More...').ClickButton; o := p.WaitSWTObject('Shell', 'More', 10000); Check('its own dialog', o.Exists, True); o.SWTObject('Button', '&Close it').ClickButton; Check('closed', status.WaitProperty('WndCaption', 'Closed', 10000), True);
+          i := aqObject.GetProperties(customer); o := aqObject.GetMethods(customer); Check('members', (i.Count > 20) and (o.Count > 20), True);
+          Check('nothing of Swing', s.WaitSwingObject('x', 0).Exists, False); s.Close; for i := 1 to 100 do if p.Exists then Delay(100); Check('closed', p.Exists, False);
+        end;";
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let mut program = java_sample("swt").spawn().unwrap();
+    let mut rt = runtime(&[("U", SCRIPT)]);
+    rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
+    let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+    let _ = program.kill();
+    done.unwrap();
+}
+
+/// Windows of SWT with one of AWT inside and another of Swing, and the other way: each program is seen as what its own windows are.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/swt.ps1"]
+fn programs_with_swt_and_swing_at_once() {
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    for (how, script) in [
+        ("with-swing", "function f; var p, s, i; begin for i := 1 to 200 do if not Sys.Process('javaw').WaitSWTObject('Shell', 'Sample (SWT)', 0).Exists then Delay(100);
+            s := Sys.Process('javaw').SWTObject('Shell', 'Sample (SWT)'); s.SWTObject('Button', 'Save').ClickButton; result := s.Child(s.ChildCount - 1).wText;
+            p := Sys.Process('javaw'); p.FindChild('AWTComponentName', 'pressAwt', 20).Click; result := result + ' ' + p.FindChild('AWTComponentName', 'ofAwt', 20).AWTComponentAccessibleName;
+            p.SwingObject('JFrame', 'Other', 0).FindChild('AWTComponentName', 'own', 20).ClickButton; result := result + ' ' + p.FindChild('AWTComponentName', 'own', 20).AWTComponentAccessibleName; end;"),
+        ("inside-swing", "function f; var s, i; begin for i := 1 to 200 do if not Sys.Process('javaw').FindChild('AWTComponentName', 'press', 20).Exists then Delay(100);
+            s := Sys.Process('javaw'); s.FindChild('AWTComponentName', 'press', 20).ClickButton; result := s.FindChild('AWTComponentName', 'press', 20).AWTComponentAccessibleName; end;"),
+    ] {
+        let mut program = java_sample("swt").arg(how).spawn().unwrap();
+        let rt = runtime(&[("U", script)]);
+        let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+        let ended = program.try_wait();
+        let _ = program.kill();
+        let _ = program.wait();
+        assert!(matches!(ended, Ok(None)), "{how}: {ended:?}");
+        assert_eq!(done.unwrap().text(), if how == "with-swing" { "Saved: Ana, , false, none, null Pressed Done" } else { "Pressed" });
+    }
+}
+
+/// A program of Swing that shows something of SWT, whose thread does not attend: it is waited for once, and not each time that something is looked for.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/swt.ps1"]
+fn a_thread_of_swt_that_does_not_attend_is_not_waited_for() {
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let rt = runtime(&[("U", "procedure wait; var i; begin for i := 1 to 200 do if not Sys.Process('javaw').FindChild('AWTComponentName', 'press', 20).Exists then Delay(100); end;
+        function f; var i; begin for i := 1 to 30 do Sys.Process('javaw').FindChild('AWTComponentName', 'press', 20); Sys.Process('javaw').FindChild('AWTComponentName', 'press', 20).ClickButton; result := Sys.Process('javaw').FindChild('AWTComponentName', 'press', 20).AWTComponentAccessibleName; end;")]);
+    let mut program = java_sample("swt").args(["inside-swing", "busy"]).spawn().unwrap();
+    let ready = rt.call(&rt.find_routine(Some("u"), "wait").unwrap(), vec![]);
+    let begun = std::time::Instant::now();
+    let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+    let _ = program.kill();
+    let _ = program.wait();
+    ready.unwrap();
+    assert_eq!(done.unwrap().text(), "Pressed");
+    // A second for each one of them would be more than half a minute.
+    assert!(begun.elapsed() < Duration::from_secs(20), "{:?}", begun.elapsed());
+}
+
 /// The same program made with WinForms and with WPF, used as somebody would without the mouse.
 #[test]
 #[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
@@ -1436,19 +1596,10 @@ fn an_action_that_a_modal_window_prevents_is_not_logged() {
 }
 
 #[test]
-#[ignore = "opens windows for a moment; first, runner/sample/fx.ps1 and swing.ps1"]
+#[ignore = "opens windows for a moment; first, runner/sample/fx.ps1, swing.ps1 and swt.ps1"]
 fn an_action_that_a_modal_window_of_java_prevents_is_not_logged() {
     let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
-    let open = |kind: &str| {
-        let read = |end: &str| {
-            let name = format!("openguitest-{kind}.{end}");
-            std::fs::read_to_string(std::env::current_exe().unwrap().ancestors().map(|f| f.join(&name)).find(|f| f.is_file()).expect("fx.ps1 and swing.ps1")).unwrap()
-        };
-        let mut c = std::process::Command::new(read("java"));
-        c.args(read("args").lines());
-        c
-    };
-    only_the_error_is_logged("swing", &mut open("swing"), r"
+    only_the_error_is_logged("swing", &mut java_sample("swing"), r"
         function s(name); begin result := Sys.Process('javaw').FindChild('AWTComponentName', name, 20); end;
         procedure open; var i; begin for i := 1 to 200 do if not s('ask').Exists then Delay(100); s('ask').ClickButton; if not Sys.Process('javaw').WaitSwingObject('JDialog', 'Question', 0, 20000).Exists then raise 'no dialog'; end;
         procedure no_click; begin s('save').Click; end;
@@ -1459,7 +1610,7 @@ fn an_action_that_a_modal_window_of_java_prevents_is_not_logged() {
         procedure no_menu; begin s('bar').SwingMenu.Click('File|New'); end;
         procedure close; begin Sys.Process('javaw').FindChild('JavaClassName', 'JDialog').FindChild('AWTComponentAccessibleName', 'No', 20).ClickButton; if not s('status').WaitProperty('AWTComponentAccessibleName', 'No', 20000) then raise 'still there'; end;
         procedure after; begin s('save').ClickButton; end;");
-    only_the_error_is_logged("fx", &mut open("fx"), r"
+    only_the_error_is_logged("fx", &mut java_sample("fx"), r"
         function s(name); begin result := Sys.Process('javaw').JavaFXObject('Stage', 'Sample (JavaFX)').JavaFXObject('Scene', '').JavaFXObject(name); end;
         procedure open; var i; begin for i := 1 to 200 do if not Sys.Process('javaw').FindChild('JavaFXObjectName', 'drop', 20).Exists then Delay(100);
             s('drop').JavaFXPopupMenu.Click('Modal'); if not Sys.Process('javaw').WaitJavaFXObject('Stage', 'Modal', 20000).Exists then raise 'no dialog'; end;
@@ -1471,6 +1622,17 @@ fn an_action_that_a_modal_window_of_java_prevents_is_not_logged() {
         procedure no_menu; begin s('bar').JavaFXMenu.Click('_File|_New'); end;
         procedure close; begin Sys.Process('javaw').JavaFXObject('Stage', 'Modal').JavaFXObject('Scene', '').JavaFXObject('close').ClickButton; end;
         procedure after; begin s('save').ClickButton; end;");
+    only_the_error_is_logged("swt", &mut java_sample("swt"), r"
+        function s(class, text); begin result := Sys.Process('javaw').SWTObject('Shell', 'Sample (SWT)').SWTObject(class, text); end;
+        procedure open; var i; begin for i := 1 to 200 do if not Sys.Process('javaw').WaitSWTObject('Shell', 'Sample (SWT)', 0).Exists then Delay(100); s('Button', 'More...').ClickButton; if not Sys.Process('javaw').WaitSWTObject('Shell', 'More', 20000).Exists then raise 'no dialog'; end;
+        procedure no_click; begin s('Button', 'Save').Click; end;
+        procedure no_text; begin s('Text', '').SetText('x'); end;
+        procedure no_keys; begin s('Text', '').Keys('x'); end;
+        procedure no_item; begin s('Combo', '').ClickItem('Madrid'); end;
+        procedure no_check; begin s('Button', 'VIP').wState := 1; end;
+        procedure no_menu; begin Sys.Process('javaw').SWTObject('Shell', 'Sample (SWT)').MainMenu.Click('File|New'); end;
+        procedure close; begin Sys.Process('javaw').SWTObject('Shell', 'More').SWTObject('Button', '&Close it').ClickButton; end;
+        procedure after; begin s('Button', 'Save').ClickButton; end;");
 }
 
 /// A control of what the inspector says, by its name in the map.
@@ -1556,6 +1718,189 @@ fn the_text_of_the_screen_is_read_and_used() {
         let _ = open.wait();
         assert_eq!(said.unwrap(), "Save|Saved: , , False, ?, |Eva|truetruetrue|true|0");
     }
+}
+
+/// A keyword test with the steps that read a text, made as the editor does: each one, what it does, and its values.
+fn reading(rt: &mut Runtime, steps: &[(&str, &str, &[(&str, &str)])]) -> Vec<String> {
+    let mut all = String::new();
+    for (object, action, values) in steps {
+        let near = openguitest_formats::steps::Near { object: Some(object.to_string()), ..Default::default() };
+        // One that TestComplete does not offer, and one of an older version, without a point.
+        let mut text = match *action {
+            "Check" => openguitest_formats::steps::create("check-ocr", &near).unwrap(),
+            "Exists" => openguitest_formats::steps::of_ocr(object, "Bounds").unwrap().replace("\"Bounds\"", "\"Exists\""),
+            "Old" => openguitest_formats::steps::of_ocr(object, "Bounds").unwrap().replace("\"Bounds\" InvokeKind=\"1\"", "\"Click\""),
+            _ => openguitest_formats::steps::of_ocr(object, action).unwrap(),
+        };
+        for (name, value) in *values {
+            let from = text.find(&format!("Name=\"{name}\"")).unwrap_or_else(|| panic!("{action} has no {name}"));
+            let from = from + text[from..].find(" ValueValue=\"").unwrap() + " ValueValue=\"".len();
+            let to = from + text[from..].find('"').unwrap();
+            text.replace_range(from..to, value);
+        }
+        all += &(text + SAY_LAST);
+    }
+    let file = std::env::temp_dir().join(format!("openguitest-reading-{}-{:?}.tcKDTest", std::process::id(), std::thread::current().id()));
+    std::fs::write(&file, format!("<Root><TestData><Children>{all}</Children></TestData><Parameters /></Root>")).unwrap();
+    rt.project.keywords.insert("t".into(), Rc::new(crate::project::load_keyword("T", &file).unwrap()));
+    std::fs::remove_file(file).unwrap();
+    rt.log.start("p", "t");
+    crate::keyword::run(rt, "T", vec![]).unwrap();
+    rt.log.finish();
+    let results = rt.log.results.borrow();
+    results.last().unwrap().entries.iter().map(|e| format!("{:?} {}", e.level, e.text)).collect()
+}
+
+/// What is read is pretended, and so is the control: the clicks are written down.
+#[test]
+fn the_steps_that_read_a_text() {
+    use crate::value::{Object, fail};
+    struct Drawn(std::cell::RefCell<Vec<String>>);
+    impl Object for Drawn {
+        fn describe(&self) -> String {
+            "drawn".into()
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn invoke(&self, _rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+            match name {
+                // Twice as big as its picture, as with another scale of the screen.
+                "Width" => return Ok(Value::Int(400)),
+                "Height" => return Ok(Value::Int(200)),
+                _ => self.0.borrow_mut().push(format!("{name} {}", a.iter().map(Value::text).collect::<Vec<_>>().join(" "))),
+            }
+            if name == "ClickM" { fail("no middle button here") } else { Ok(Value::Empty) }
+        }
+    }
+    crate::ocr::pretended::put("drawn", Some(&[("Total", [10.0, 10.0, 20.0, 10.0]), ("Save", [10.0, 40.0, 40.0, 10.0]), ("Save", [100.0, 40.0, 60.0, 20.0]), ("Save", [140.0, 80.0, 20.0, 10.0])]), (200, 100));
+    let mut rt = runtime(&[]);
+    // With the real mouse nobody asks Windows what is at a point. The control is not one of Windows, and nothing moves.
+    rt.config.settings.physical = true;
+    let drawn = Rc::new(Drawn(Default::default()));
+    rt.variables.borrow_mut().insert("shop".into(), Value::Obj(drawn.clone()));
+    const SHOP: &str = "Project.Variables.Shop";
+    let mut run = |action: &str, values: &[(&str, &str)]| (reading(&mut rt, &[(SHOP, action, values)]), drawn.0.take().join("; "));
+    let done = |s: &str| (vec!["Message True".to_string()], s.to_string());
+    assert_eq!(run("Click", &[("Selected Text", "T?tal")]), done("Click 40 30 0"));
+    assert_eq!(run("Old", &[("Selected Text", "T?tal")]), done("Click 40 30"));
+    // In a point of the text, with a key held down.
+    assert_eq!(run("DblClickR", &[("Selected Text", "Total"), ("x", "2"), ("y", "3"), ("Shift", "8192")]), done("DblClickR 24 26 8192"));
+    assert_eq!(run("Exists", &[("Selected Text", "Total")]), done(""));
+    // Which one: near the middle, left, right, top, bottom, large and small.
+    for (how, at) in [("-11", "260 100"), ("-12", "60 90"), ("-13", "260 100"), ("-14", "60 90"), ("-15", "300 170"), ("-16", "260 100"), ("-17", "300 170")] {
+        assert_eq!(run("ClickR", &[("Selected Text", "Save"), ("Selected Preferences", how)]), done(&format!("ClickR {at} 0")), "{how}");
+    }
+    // Without saying which one it is the first, and it is said.
+    let (said, at) = run("DblClick", &[("Selected Text", "S*")]);
+    assert!(said.len() == 2 && said[0].contains("in 3 places") && said[0].starts_with("Warning") && at == "DblClick 60 90 0", "{said:?} {at}");
+    for (side, at) in [("-18", "10 30"), ("-19", "40 10"), ("-20", "70 30"), ("-21", "40 50")] {
+        assert_eq!(run("ClickNextTo", &[("Selected Text", "Total"), ("Direction", side), ("Offset", "5")]), done(&format!("Click {at}")), "{side}");
+    }
+    assert_eq!(run("Drag", &[("Selected Text", "Total"), ("x", "2"), ("y", "3"), ("ToX", "50"), ("ToY", "-7")]), done("Drag 24 26 50 -7 0"));
+    assert_eq!(run("HoverMouse", &[("Selected Text", "Total")]), done("HoverMouse 40 30"));
+    assert_eq!(run("Text", &[("Selected Text", "T*")]), (vec!["Message Total".to_string()], String::new()));
+    // A side that is not one, what the control does not do and a text that is not there: an error, and nothing that looks right.
+    for (action, values, why) in [
+        ("ClickNextTo", &[("Selected Text", "Total"), ("Direction", "3")][..], "is not a direction"), ("ClickM", &[("Selected Text", "Total")], "no middle button here"),
+        ("Click", &[("Selected Text", "Lost")], "'Lost' has not been recognized"), ("Exists", &[("Selected Text", "Lost")], "'Lost' has not been recognized"), ("SendKeys", &[("Selected Text", "")], "has not been recognized"),
+    ] {
+        let (said, _) = run(action, values);
+        assert!(said.len() == 2 && said[0].starts_with("Error") && said[0].contains(why) && said[1] == "Message False", "{action}: {said:?}");
+    }
+    let check = |rt: &mut Runtime, object: &str, wanted: &str| reading(rt, &[(object, "Check", &[("Text", wanted)])]);
+    assert_eq!(check(&mut rt, SHOP, "*Total*Save*"), ["Checkpoint recognized text equal to '*Total*Save*'", "Message "]);
+    assert_eq!(check(&mut rt, SHOP, "Total"), ["Error recognized text is not 'Total'", "Message "]);
+    assert_eq!((check(&mut rt, SHOP, "*TOTAL*")[0].as_str(), check(&mut rt, SHOP, "")[0].as_str()), ("Checkpoint recognized text equal to '*TOTAL*'", "Error recognized text is not ''"));
+    // What does not say which one of several.
+    for how in ["3", "0", "-9", "-20"] {
+        let said = reading(&mut rt, &[(SHOP, "Click", &[("Selected Text", "Save"), ("Selected Preferences", how)])]);
+        assert!(said.len() == 2 && said[0].starts_with("Error") && said[0].contains("does not say which one") && said[1] == "Message False" && drawn.0.take().is_empty(), "{how}: {said:?}");
+    }
+    // A program that is not open, and a window that is hidden: neither is read.
+    let hidden = unsafe { windows::Win32::UI::WindowsAndMessaging::CreateWindowExW(Default::default(), windows::core::w!("Static"), windows::core::w!("Total"), Default::default(), 0, 0, 90, 40, None, None, None, None) }.unwrap();
+    for (object, why) in [("Sys.Process('openguitest-nothing').WinFormsObject('A')", "not running"), (&format!("Sys.FindId({})", hidden.0 as isize), "visible")] {
+        for (action, values, last) in [("Click", ("Selected Text", "Total"), "Message False"), ("Exists", ("Selected Text", "Total"), "Message False"), ("Check", ("Text", "*"), "Message ")] {
+            let said = reading(&mut rt, &[(object, action, &[values])]);
+            assert!(said.len() == 2 && said[0].starts_with("Error") && said[0].contains(why) && said[1] == last, "{object} {action}: {said:?}");
+        }
+    }
+    unsafe { windows::Win32::UI::WindowsAndMessaging::DestroyWindow(hidden) }.unwrap();
+    // Without a text, an empty one and `*` are right, as in TestComplete, but it is said.
+    crate::ocr::pretended::put("drawn", Some(&[]), (200, 100));
+    for (wanted, how) in [("", "Checkpoint"), ("*", "Checkpoint"), ("*x*", "Error")] {
+        let said = check(&mut rt, SHOP, wanted);
+        assert!(said.len() == 3 && said[0] == "Warning no text has been read" && said[1].starts_with(how), "{wanted}: {said:?}");
+    }
+    // A Windows without a language to read with.
+    crate::ocr::pretended::put("drawn", None, (200, 100));
+    for said in [check(&mut rt, SHOP, "*"), reading(&mut rt, &[(SHOP, "Exists", &[("Selected Text", "Total")])])] {
+        assert!(said.len() == 2 && said[0].starts_with("Error Windows has no language to read texts with"), "{said:?}");
+    }
+}
+
+/// In a script too: what it gives does not exist, and the script goes on.
+#[test]
+fn which_text_of_several_has_to_be_one_of_those_that_there_are() {
+    struct Drawn;
+    impl crate::value::Object for Drawn {
+        fn describe(&self) -> String {
+            "drawn".into()
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+            crate::value::fail(name)
+        }
+    }
+    crate::ocr::pretended::put("drawn", Some(&[("Save", [10.0, 10.0, 20.0, 10.0])]), (200, 100));
+    let rt = runtime(&[("U", "function f(o); var d; begin d := OCR.Recognize(o); result := VarToStr(d.BlockByText('Save', 3).Exists) + VarToStr(d.BlockByText('Save', -17).Exists) + VarToStr(d.DetectTable(-20).RowCount) + VarToStr(Log.ErrCount); end;")]);
+    rt.log.start("p", "t");
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::obj(Drawn)]).unwrap().text();
+    assert_eq!(said, "falsetrue02");
+}
+
+/// What a step looks for before its program has it is looked for again, also when all that is wanted is its picture. It was waited for until the time was over, without asking.
+#[test]
+fn a_control_that_is_not_there_yet_is_asked_for_again() {
+    let mut rt = runtime(&[]);
+    rt.config.auto_wait = Duration::from_secs(2).into();
+    let why = crate::app::picture_of_one_to_come(&rt, "openguitest-nothing", "Sample*");
+    assert!(why.contains("the process openguitest-nothing is not running"), "{why}");
+}
+
+/// An action that is not done here is an error.
+#[test]
+fn what_cannot_be_done_with_a_text_is_said() {
+    let folder = std::env::temp_dir().join(format!("openguitest-ocr-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let step = openguitest_formats::steps::of_ocr("Sys.Desktop", "Click").unwrap().replace("Action=\"Click\"", "Action=\"DragM\"");
+    let (said, end) = keyword_test(&folder, "", &(step + SAY_LAST));
+    assert!(end.is_none() && said.len() == 2 && said[0].0 == Level::Error && said[0].1.contains("'DragM' is not implemented") && said[1].1 == "False", "{said:?} {end:?}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// The same with a window, read by Windows. Its objects are written in JScript, as TestComplete does.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn the_steps_that_read_a_text_use_a_window() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let mut rt = runtime(&[("U", "function f; var w; begin w := Sys.Process('openguitest-sample').WinFormsObject('Sample*'); w.WinFormsObject('customer').WaitProperty('wText', 'Eva', 5000); w.WinFormsObject('status').WaitProperty('wText', 'Saved: Eva*', 5000);
+        result := w.WinFormsObject('customer').wText + '|' + w.WinFormsObject('status').wText; end;")]);
+    rt.config.auto_wait = Duration::from_secs(60).into();
+    let mut open = std::process::Command::new(&exe).arg("forms").spawn().unwrap();
+    const FORM: &str = "Sys.Process('openguitest-sample').WinFormsObject('Sample*')";
+    let said = reading(&mut rt, &[
+        (FORM, "SendKeys", &[("Selected Text", "File"), ("Keys", "Eva"), ("Direction", "-21"), ("Offset", "28")]), (FORM, "Click", &[("Selected Text", "Save"), ("Selected Preferences", "-12")]),
+        (FORM, "Check", &[("Text", "*Cash*Card*")]), (FORM, "Check", &[("Text", "*Nothing like it*")]), (FORM, "Click", &[("Selected Text", "Nothing like it")]),
+    ]);
+    let after = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    let _ = open.kill();
+    let _ = open.wait();
+    let said: Vec<_> = said.iter().filter(|s| !s.starts_with("Event")).collect();
+    assert!(after.as_ref().is_ok_and(|a| a.starts_with("Eva|Saved: Eva")), "{after:?} {said:?}");
+    assert!(said.iter().filter(|s| s.starts_with("Error")).count() == 2 && said.iter().filter(|s| s.starts_with("Checkpoint")).count() == 1, "{said:?}");
 }
 
 /// A table that is only drawn, read by Windows.
@@ -1945,6 +2290,111 @@ fn a_program_with_swing_is_inspected_and_recorded() {
     rt.project.map = map.read(|root, _| openguitest_formats::names::NameMap::load(root)).unwrap();
     rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.MainFrame.RootPane.null_layeredPane.all; result := s.customer.wText + s.city.wText + s.Button.AWTComponentIndex; end;").unwrap()));
     assert_eq!(rt.call(&rt.find_routine(Some("v"), "f").unwrap(), vec![]).unwrap().text(), "EvaMadrid2");
+}
+
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/swt.ps1"]
+fn a_program_with_swt_is_inspected_and_recorded() {
+    use crate::inspect::Program;
+    use crate::record::{Raw, Recorder};
+    use openguitest_formats::{mapping, xml::{Doc, Edit}};
+    use serde_json::{Value as Json, json};
+    struct Open(std::process::Child);
+    impl Drop for Open {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    /// By its class and its text: `Button:Save`, `List:`.
+    fn part<'a>(list: &'a Json, name: &str) -> Option<&'a Json> {
+        list.as_array()?.iter().find_map(|c| if format!("{}:{}", c["class"].as_str()?, c["text"].as_str()?) == name { Some(c) } else { part(&c["children"], name) })
+    }
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let open = Open(java_sample("swt").spawn().unwrap());
+    let mut rt = runtime(&[("U", "procedure f(name, what, value); var c, n; begin n := Pos(':', name); if name = 'Costs' then for n := 0 to 9 do begin c := Sys.Process('javaw').SWTObject('Shell', 'Sample (SWT)').SWTObject('TabFolder', '').Child(n); if (c.JavaClassName = 'Tree') and c.Visible then break; end else if name = 'List:' then c := Sys.Process('javaw').SWTObject('Shell', 'Sample (SWT)').SWTObject('List', '') else if name = 'Text:' then c := Sys.Process('javaw').SWTObject('Shell', 'Sample (SWT)').SWTObject('Text', '', 1) else if n = Length(name) then c := Sys.Process('javaw').FindChild('JavaClassName', Copy(name, 1, n - 1), 20) else c := Sys.Process('javaw').FindChild('WndCaption', Copy(name, n + 1, 99), 20);
+        if what = 'click' then c.Click; if what = 'menu' then c.ClickR; if what = 'pick' then c.PopupMenu.Click(value); if what = 'choose' then c.ClickItem(value); if what = 'tab' then c.ClickTab(value); if what = 'write' then c.SetText(value); if what = 'row' then c.ClickItem(value); end;")]);
+    for _ in patience() {
+        if crate::java::seen_inside(open.0.id()) { break; }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    *rt.agent.borrow_mut() = Some(crate::agent::Agent::attach(open.0.id()).unwrap());
+    let act = |name: &str, what: &str, value: &str| {
+        let r = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::str(name), Value::str(what), Value::str(value)]);
+        assert!(r.is_ok(), "{name}: {:?}", r.err());
+    };
+    let done = crate::inspect::real(|| {
+        let mut eyes = crate::app::fx_look::Look::new(&rt);
+        let mut recorder = Recorder::default();
+        let tree = patience().find_map(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            eyes.answer(&json!({"do": "tree", "hidden": false})).ok().filter(|t| part(t, "Label:Ready").is_some())
+        }).expect("no window");
+        // The pages that are not seen are not there unless they are asked for.
+        assert!(part(&tree, "Tree:").is_none() && part(&tree, "Table:").is_some() && part(&eyes.answer(&json!({"do": "tree", "hidden": true})).unwrap(), "Tree:").is_some());
+        let save = part(&tree, "Button:Save").unwrap()["object"].clone();
+        let members = eyes.answer(&json!({"do": "members", "object": save})).unwrap();
+        let member = |n: &str| members.as_array().unwrap().iter().find(|m| m["name"] == n).unwrap_or_else(|| panic!("{n}")).clone();
+        assert_eq!((member("text")["value"].clone(), member("text")["writable"].clone(), member("JavaClassName")["value"].clone(), member("setFocus")["kind"].clone()), (json!("Save"), json!(true), json!("Button"), json!("method")));
+        assert!(eyes.answer(&json!({"do": "get", "object": save, "member": "setFocus"})).is_err());
+        assert!(eyes.answer(&json!({"do": "picture", "object": save})).unwrap()["png"].as_str().is_some_and(|p| p.starts_with("89504e47")));
+        // Where, and what the runner does meanwhile.
+        for (at, name, what, value) in [("Text:", "Text:", "click", ""), ("", "Text:", "write", "Eva"), ("Button:VIP", "Button:VIP", "click", ""), ("Combo:", "Combo:", "choose", "Madrid"), ("List:", "List:", "choose", "Baby seat"),
+            ("Table:", "Table:", "row", "Fuel"), ("TabFolder:", "TabFolder:", "tab", "Costs"), ("Tree:", "Costs", "row", "|Year|Taxes"), ("Button:Card", "Button:Card", "click", ""), ("Button:Add", "", "", ""), ("Button:Save", "Button:Save", "click", "")] {
+            let known = || std::sync::mpsc::sync_channel(1).0;
+            if at.is_empty() {
+                recorder.note(&mut eyes, Raw::Key { code: 0x41, scan: 0, known: known() });
+                act(name, what, value);
+                continue;
+            }
+            let tree = eyes.answer(&json!({"do": "tree"})).unwrap();
+            let c = part(&tree, at).unwrap_or_else(|| panic!("{at}"));
+            let n = |k: &str| c[k].as_i64().unwrap() as i32;
+            let (x, y) = if what == "tab" { (n("x") + n("width") - 9, n("y") + 9) } else { (n("x") + n("width") / 2, n("y") + n("height") / 2) };
+            recorder.note(&mut eyes, Raw::Down { x, y, right: what == "menu", known: known() });
+            if !what.is_empty() { act(name, what, value); }
+            recorder.note(&mut eyes, Raw::Up { x, y });
+        }
+        let tree = eyes.answer(&json!({"do": "tree"})).unwrap();
+        let c = tree.as_array().unwrap()[0]["children"].as_array().unwrap().iter().find(|c| c["text"].as_str().unwrap().starts_with("Saved")).unwrap();
+        let n = |k: &str| c[k].as_i64().unwrap() as i32;
+        let (x, y) = (n("x") + 3, n("y") + 3);
+        recorder.note(&mut eyes, Raw::Check { x, y });
+        for at in ["Button:Card", "Label:two\r\nlines"] {
+            let c = part(&tree, at).unwrap_or_else(|| panic!("{at}"));
+            recorder.note(&mut eyes, Raw::Check { x: c["x"].as_i64().unwrap() as i32 + 3, y: c["y"].as_i64().unwrap() as i32 + 3 });
+        }
+        // Its menus are of Windows. That of the bar is known without unfolding it, and here only one with others inside is pressed; that of a control is on the screen.
+        let sender = || std::sync::mpsc::sync_channel(1).0;
+        recorder.note(&mut eyes, Raw::Down { x, y, right: true, known: sender() });
+        let status = format!("Label:{}", c["text"].as_str().unwrap());
+        act(&status, "menu", "");
+        recorder.note(&mut eyes, Raw::Up { x, y });
+        let (x, y) = patience().find_map(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            crate::app::menu_on_screen(open.0.id())
+        }).expect("no menu");
+        recorder.note(&mut eyes, Raw::Down { x, y, right: false, known: sender() });
+        act(&status, "pick", "Copy it");
+        recorder.end(&mut eyes);
+        recorder.take(&mut eyes)
+    });
+    let mut map = Doc::create(std::path::Path::new("m.tcNM"));
+    map.apply(vec![Edit { range: 0..0, text: include_str!("../../formats/tests/fixture/Map.tcNM").into() }]).unwrap();
+    let mut n = 0;
+    let said: Vec<String> = done["steps"].as_array().unwrap().iter().map(|s| {
+        let chain: Vec<mapping::Control> = s["at"]["chain"].as_array().unwrap().iter().map(|c| mapping::Control { class: c["class"].as_str().unwrap().into(), name: c["name"].as_str().unwrap().into() }).collect();
+        let mapped = mapping::add(&map, "javaw", &chain, || { n += 1; format!("{{SW{n}}}") }).unwrap();
+        map.apply(mapped.edits).unwrap();
+        let args: Vec<String> = s["args"].as_array().unwrap().iter().filter(|a| !a[0].as_str().unwrap().starts_with("Client")).map(|a| a[1].to_string().replace('"', "")).collect();
+        format!("{} {} {}", mapped.alias.trim_start_matches("Aliases.javaw."), s["step"].as_str().unwrap(), args.join(",")).trim().to_string()
+    }).collect();
+    assert_eq!(said, ["Shell.Text click", "Shell.Text write Eva", "Shell.Button check-box 1", "Shell.Combo choose Madrid", "Shell.List choose Baby seat", "Shell.TabFolder.Table choose Fuel", "Shell.TabFolder tab Costs", "Shell.TabFolder.Tree choose |Year|Taxes",
+        "Shell.Group.Button button", "Shell.Button2 button", "Shell.Button3 button", "Shell.Label check-property WndCaption,Saved: Eva, Madrid, true, card, Baby seat", "Shell.Group.Button check-property wChecked,true", "Shell.Label2 check-property WndCaption,two\\r\\nlines", "Shell.Label right-click", "Shell menu Copy it"], "{}", done["missed"]);
+    // And back: the runner finds all of them by that map.
+    rt.project.map = map.read(|root, _| openguitest_formats::names::NameMap::load(root)).unwrap();
+    rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.Shell; result := s.Text.wText + s.Combo.wText + s.Button2.WndCaption + VarToStr(s.Button2.Index) + s.TabFolder.Table.JavaClassName + s.TabFolder.Tree.wText; end;").unwrap()));
+    assert_eq!(rt.call(&rt.find_routine(Some("v"), "f").unwrap(), vec![]).unwrap().text(), "EvaMadridAdd5TableTaxes");
 }
 
 /// The order, the folders and the numbers are those that TestComplete gives to the same script (`private/tests/ask_log.py`).
@@ -2927,7 +3377,7 @@ fn a_wrong_name_is_not_something_that_does_not_exist() {
     std::fs::create_dir_all(&folder).unwrap();
     let say = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ValueType="6" ValueValue="done" /></Parameters></Data></Operation>"#;
     let run = |mode: &str, code: &str| keyword_test(&folder, "", &format!(r#"<Operation Type="{{A41774FA-0}}"><Data CheckMode="{{{mode}-0}}"><ObjectSyntax Code="{code}" /></Data><Children>{say}</Children></Operation>"#));
-    let (not_exists, not_visible) = ("73E6B7BF", "0C953BA0");
+    let not_exists = "73E6B7BF";
     // A program that nobody has opened is not there.
     let there = run(not_exists, "Sys.Process('openguitest-nothing').Window('A')");
     assert!(there.1.is_none() && there.0.len() == 1 && there.0[0].1 == "done", "{there:?}");
@@ -2935,9 +3385,14 @@ fn a_wrong_name_is_not_something_that_does_not_exist() {
         let r = run(not_exists, wrong);
         assert!(r.1.is_some() && r.0.iter().all(|e| e.1 != "done"), "{wrong}: {r:?}");
     }
-    // As it always was, but it is said.
-    let r = run(not_visible, "Aliases.Mispelled.Main");
-    assert!(r.1.is_none() && matches!(&r.0[..], [(Level::Warning, m), (Level::Message, _)] if m.contains("not in the name mapping")), "{r:?}");
+    // Whether it is seen, or enabled, cannot be asked of what is not there: neither its `Else` nor what follows is run.
+    let other = format!(r#"<Operation Type="{{92F2155F-0}}"><Data /><Children>{say}</Children></Operation>{say}"#);
+    for mode in ["C0FB15D7", "0C953BA0", "D20EFEF6", "6AAAB843"] {
+        for code in ["Sys.Process('openguitest-nothing').Window('A')", "Sys.WaitProcess('openguitest-nothing', 0)", "Aliases.Mispelled.Main"] {
+            let r = keyword_test(&folder, "", &format!(r#"<Operation Type="{{A41774FA-0}}"><Data CheckMode="{{{mode}-0}}"><ObjectSyntax Code="{code}" /></Data><Children>{say}</Children></Operation>{other}"#));
+            assert!(r.1.is_some() && r.0.iter().all(|e| e.1 != "done"), "{mode} {code}: {r:?}");
+        }
+    }
     std::fs::remove_dir_all(folder).unwrap();
 }
 

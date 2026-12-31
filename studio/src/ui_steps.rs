@@ -851,6 +851,7 @@ impl Studio {
             Kind::RunApp(_) | Kind::Process { .. } => first(t!("Program")),
             Kind::CheckFile(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) => first(t!("File")),
             Kind::CheckXml(_) => first("XML"),
+            Kind::CheckOcr => at("SearchArea").map(|i| (i, t!("Object"))),
             Kind::CompareProperty => at("Property").map(|i| (i, t!("Object"))),
             Kind::For => at("Loop Variable").map(|i| (i, "Variable")),
             _ => None,
@@ -984,6 +985,7 @@ impl Studio {
                 Setting::Wait(ms) => self.session.set_wait(file, path, ms),
                 Setting::Method(id) => self.session.set_method(file, path, id),
                 Setting::OfImage(action) => self.session.set_image_action(file, path, action),
+                Setting::OfOcr(action) => self.session.set_ocr_action(file, path, action),
                 Setting::OfProcess(action) => self.session.set_process_action(file, path, action),
                 Setting::Found(id) => self.session.set_found_action(file, path, id),
                 Setting::Called(object, member) => self.session.set_call(file, path, object, member),
@@ -1094,6 +1096,10 @@ impl Studio {
                     self.images.go(at.unwrap_or_default());
                     return true;
                 }
+            }
+            Kind::Ocr { action } => {
+                section(ui, t!("Operation"));
+                list(ui, action, &mut steps::OF_OCR.iter().map(|o| (Setting::OfOcr(o.0), o.0, t!(o.2).split('¦').next().unwrap_or(""))), done);
             }
             Kind::FindObject { action, .. } => {
                 section(ui, t!("Operation"));
@@ -1353,6 +1359,7 @@ enum Setting {
     /// What is asked to a process, and what is done with what has been found.
     OfProcess(&'static str),
     OfImage(&'static str),
+    OfOcr(&'static str),
     Found(Option<&'static str>),
     /// The object and the method of a call.
     Called(Option<&'static str>, Option<&'static str>),

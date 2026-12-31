@@ -136,7 +136,12 @@ fn read(p: &Picture) -> Result<Vec<Block>, String> {
         }
         Ok(Some(lines))
     };
-    match std::thread::spawn(work).join() {
+    understood(std::thread::spawn(work).join())
+}
+
+/// The lines of words that Windows gives, in blocks, or why there are none.
+fn understood(done: std::thread::Result<windows::core::Result<Option<Vec<Vec<Block>>>>>) -> Result<Vec<Block>, String> {
+    match done {
         Ok(Ok(Some(lines))) => Ok(in_order(lines.into_iter().flat_map(blocks_of).collect())),
         Ok(Ok(None)) => Err("Windows has no language to read texts with: it is added in Settings, Time and language, Language, with its optical character recognition".into()),
         Ok(Err(e)) => Err(format!("Windows could not read the text: {}", e.message())),
@@ -259,16 +264,77 @@ fn table(mut rows: Vec<Vec<Block>>) -> Option<Table> {
 /// `OCR.Recognize`: a control, or a picture.
 pub fn call(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
     (low == "recognize").then(|| {
-        let what = arg(a, 0);
-        let picture = crate::pictures::given(rt, &what)?.ok_or_else(|| Flow::Error(format!("OCR.Recognize needs a control or a picture, and '{}' is not one", what.text())))?;
-        let blocks = read(&picture).map_err(Flow::Error)?;
-        // A picture is not used: only what is on the screen.
-        let of = match &what {
-            Value::Obj(o) if !o.as_any().is::<crate::pictures::Taken>() => Some(o.clone()),
-            _ => None,
-        };
-        Ok(Value::obj(Document { of, blocks, size: (picture.width, picture.height) }))
+        recognized(rt, &arg(a, 0)).map(Value::obj)
     })
+}
+
+/// What is read in a control, or in a picture.
+fn recognized(rt: &Runtime, what: &Value) -> Res<Document> {
+    // A picture is not used: only what is on the screen.
+    let of = match what {
+        Value::Obj(o) if !o.as_any().is::<crate::pictures::Taken>() => Some(o.clone()),
+        _ => None,
+    };
+    #[cfg(test)]
+    if let Some((lines, size)) = pretended::read(what) {
+        return Ok(Document { of, blocks: understood(Ok(Ok(lines))).map_err(Flow::Error)?, size });
+    }
+    let picture = crate::pictures::given(rt, what)?.ok_or_else(|| Flow::Error(format!("OCR.Recognize needs a control or a picture, and '{}' is not one", what.text())))?;
+    let blocks = read(&picture).map_err(Flow::Error)?;
+    Ok(Document { of, blocks, size: (picture.width, picture.height) })
+}
+
+/// What a test says that is read in one object, without a window and without Windows. The others are looked at as always.
+#[cfg(test)]
+pub mod pretended {
+    use super::{Block, Value};
+    use std::cell::RefCell;
+
+    /// Its lines, or nothing when Windows has no language to read with, and its size.
+    type Read = (Option<Vec<Vec<Block>>>, (usize, usize));
+
+    thread_local!(static READ: RefCell<Option<(String, Read)>> = const { RefCell::new(None) });
+
+    /// From now on, these texts, each one with its left, its top, its width and its height, in the object that is called so, of this size. Without them, Windows cannot read.
+    pub fn put(object: &str, texts: Option<&[(&str, [f64; 4])]>, size: (usize, usize)) {
+        let lines = texts.map(|all| all.iter().map(|(t, [x, y, w, h])| vec![Block { text: t.to_string(), left: *x, top: *y, right: x + w, bottom: y + h }]).collect());
+        READ.set(Some((object.into(), (lines, size))));
+    }
+
+    pub(super) fn read(what: &Value) -> Option<Read> {
+        let Value::Obj(o) = what else { return None };
+        READ.with_borrow(|r| r.as_ref().filter(|r| r.0 == o.describe()).map(|r| r.1.clone()))
+    }
+}
+
+/// What can be done with a text that is read, in lower case.
+pub const ACTIONS: [&str; 12] = ["click", "clickr", "clickm", "dblclick", "dblclickr", "hovermouse", "drag", "clicknextto", "sendkeys", "exists", "text", "bounds"];
+
+/// The step `OCR Action`: a text, by its pattern and which one of several it is, and what is done with it. Whether it was there, or what was asked of it.
+pub fn step(rt: &Runtime, object: Rc<dyn Object>, [wanted, how]: [Value; 2], action: &str, more: &[Value]) -> Res<Value> {
+    if !ACTIONS.contains(&action.to_ascii_lowercase().as_str()) {
+        return fail(format!("'{action}' is not implemented for a block of recognized text"));
+    }
+    let all = recognized(rt, &Value::Obj(object))?;
+    let Some(block) = all.by_text(rt, &wanted.text(), &how)? else { return Ok(Value::Bool(false)) };
+    let done = all.block(&block).invoke(rt, action, more)?;
+    Ok(if done.is_empty() { Value::Bool(true) } else { done })
+}
+
+/// The step `OCR Checkpoint`: all that is read, as `CheckText` does.
+pub fn check(rt: &Runtime, area: &Value, wanted: &str) -> Res<()> {
+    recognized(rt, area).map(|d| d.check(rt, wanted))
+}
+
+/// Which one of several, when it is said: one of those that begin with `sp`. Another one is an error, that is said here.
+fn preference(rt: &Runtime, how: &Value) -> Res<Option<i64>> {
+    let how = if how.is_empty() { constant("spNone") } else { how.to_int()? };
+    if CONSTANTS[..8].iter().any(|c| c.1 == how) {
+        return Ok(Some(how));
+    }
+    rt.log.as_testcomplete(|| Some(format!("Invalid value of the selector parameter: {how}.")));
+    rt.note(Level::Error, format!("{how} does not say which one of several"), "It has to be spNone, spNearestToCenter, spLeftMost, spRightMost, spTopMost, spBottomMost, spLargest or spSmallest.");
+    Ok(None)
 }
 
 /// `OCRTextDocument`.
@@ -283,8 +349,38 @@ impl Document {
         self.blocks.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\n")
     }
 
+    fn block(&self, block: &Block) -> TextBlock {
+        TextBlock { of: self.of.clone(), block: block.clone(), size: self.size }
+    }
+
     fn give(&self, block: &Block) -> Value {
-        Value::obj(TextBlock { of: self.of.clone(), block: block.clone(), size: self.size })
+        Value::obj(self.block(block))
+    }
+
+    /// The one with a text, or with its pattern. That there is none is said here, and that there are several, when nobody says which one.
+    fn by_text(&self, rt: &Runtime, wanted: &str, how: &Value) -> Res<Option<Block>> {
+        let Some(how) = preference(rt, how)? else { return Ok(None) };
+        let all: Vec<Block> = self.blocks.iter().filter(|b| matches_pattern(wanted, &b.text)).cloned().collect();
+        let one = chosen(&all, how, self.size).cloned();
+        if one.is_none() {
+            rt.log.as_testcomplete(|| Some(format!("The text '{wanted}' was not found.")));
+            rt.note(Level::Error, format!("the text '{wanted}' has not been recognized"), format!("What has been read:\n{}", self.text()));
+        } else if all.len() > 1 && how == constant("spNone") {
+            rt.log.as_testcomplete(|| Some(format!("{} blocks were found by the text '{wanted}'. The first block was returned.", all.len())));
+            rt.note(Level::Warning, format!("the text '{wanted}' is in {} places: the first one is used", all.len()), "The second value of BlockByText says which one, as spLeftMost or spLargest; in a step, Selected Preferences.");
+        }
+        Ok(one)
+    }
+
+    fn check(&self, rt: &Runtime, wanted: &str) {
+        let text = self.text();
+        let right = matches_pattern(wanted, &text);
+        // In TestComplete an empty text and `*` are right then: so are they here, but not in silence.
+        if self.blocks.is_empty() {
+            rt.log.add(Level::Warning, "no text has been read", format!("It has been compared with '{wanted}'. Perhaps what is looked at has none, or it cannot be read."));
+        }
+        rt.log.as_testcomplete(|| Some(format!("The checkpoint '{wanted}' {}", if right { "passed." } else { "failed. See Additional Information for details." })));
+        rt.note(if right { Level::Checkpoint } else { Level::Error }, format!("recognized text {} '{wanted}'", if right { "equal to" } else { "is not" }), text);
     }
 
     /// With or without a header, as the script says or as it seems.
@@ -316,22 +412,15 @@ impl Object for Document {
                 usize::try_from(i).ok().and_then(|i| self.blocks.get(i)).map(|b| self.give(b)).ok_or_else(|| Flow::Error(format!("there is no block {i} of text: there are {}", self.blocks.len())))
             }
             "blockbytext" => {
-                let wanted = arg(a, 0).text();
-                let how = a.get(1).filter(|v| !v.is_empty()).map_or(Ok(constant("spNone")), Value::to_int)?;
-                let all: Vec<Block> = self.blocks.iter().filter(|b| matches_pattern(&wanted, &b.text)).cloned().collect();
-                let Some(b) = chosen(&all, how, self.size) else {
-                    rt.note(Level::Error, format!("the text '{wanted}' has not been recognized"), format!("What has been read:\n{}", self.text()));
-                    return Ok(Value::obj(Absent(written("BlockByText", &a[..1.min(a.len())]))));
-                };
-                if all.len() > 1 && !CONSTANTS[1..8].iter().any(|c| c.1 == how) {
-                    rt.note(Level::Warning, format!("the text '{wanted}' is in {} places: the first one is used", all.len()), "The second value of BlockByText says which one, as spLeftMost or spLargest.");
-                }
-                Ok(self.give(b))
+                Ok(match self.by_text(rt, &arg(a, 0).text(), &arg(a, 1))? {
+                    Some(b) => self.give(&b),
+                    None => Value::obj(Absent(written("BlockByText", &a[..1.min(a.len())]))),
+                })
             }
             // Without a table, an empty one.
             "astable" => self.as_table(tables(&self.blocks).into_iter().next().unwrap_or_default(), a.first()),
             "detecttable" => {
-                let how = a.first().filter(|v| !v.is_empty()).map_or(Ok(constant("spNone")), Value::to_int)?;
+                let Some(how) = preference(rt, &arg(a, 0))? else { return self.as_table(Table::default(), a.get(1)) };
                 let all = tables(&self.blocks);
                 let places: Vec<Block> = all.iter().map(Table::bounds).collect();
                 let one = chosen(&places, how, self.size).and_then(|b| places.iter().position(|p| p == b));
@@ -341,9 +430,7 @@ impl Object for Document {
                 self.as_table(one.map(|i| all[i].clone()).unwrap_or_default(), a.get(1))
             }
             "checktext" => {
-                let (wanted, text) = (arg(a, 0).text(), self.text());
-                let right = matches_pattern(&wanted, &text);
-                rt.note(if right { Level::Checkpoint } else { Level::Error }, format!("recognized text {} '{wanted}'", if right { "equal to" } else { "is not" }), text);
+                self.check(rt, &arg(a, 0).text());
                 Ok(Value::Empty)
             }
             _ => fail(format!("'{name}' is not implemented for a recognized text")),
@@ -436,7 +523,7 @@ impl Object for TextBlock {
             "bounds" => Ok(Value::obj(Bounds(b.clone()))),
             // With a point, it is one of the block.
             "hover" => self.invoke(rt, "HoverMouse", a),
-            "click" | "clickr" | "clickm" | "dblclick" | "dblclickr" | "hovermouse" => {
+            "click" | "clickr" | "clickm" | "dblclick" | "dblclickr" | "hovermouse" | "drag" => {
                 let at = match (a.first().filter(|v| !v.is_empty()), a.get(1).filter(|v| !v.is_empty())) {
                     (Some(x), Some(y)) if x.to_int()? >= 0 && y.to_int()? >= 0 => (b.left + x.to_int()? as f64, b.top + y.to_int()? as f64),
                     _ => b.middle(),

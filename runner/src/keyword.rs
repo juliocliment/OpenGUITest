@@ -8,7 +8,7 @@ use crate::report::Level;
 use crate::runtime::{KeywordFrame, Runtime};
 use crate::value::{Flow, Object, Res, Value, fail};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The code that TestComplete gives to what goes wrong in a script. Its other steps have codes of their own, that are not known here.
 const UNEXPECTED: i64 = -2147418113;
@@ -317,16 +317,10 @@ fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
             }
             Kind::IfObject(o, check) => {
                 taken = begins || waiting(rt, op.wait, || {
-                    // An object that cannot be reached is one that does not exist: it is what is asked.
                     let object = match rt.eval(o) {
-                        // Only that it is not there: a name that is not in the map, or a sum that goes wrong, says nothing of the object, and would be taken for it.
-                        Err(Flow::Error(why)) if *check == ObjectCheck::NotExists && !crate::absent::says_lost(rt, &why) => return fail(why),
-                        Err(Flow::Error(why)) => {
-                            if *check == ObjectCheck::NotVisible && !crate::absent::says_lost(rt, &why) {
-                                rt.note(Level::Warning, format!("If Object takes as not visible something that could not be looked for: {why}"), "");
-                            }
-                            crate::app::missing(why)
-                        }
+                        // An object that cannot be reached is one that does not exist, when that is what is asked. Only that it is not there: a name that is not in the map,
+                        // or a sum that goes wrong, says nothing of the object, and would be taken for it.
+                        Err(Flow::Error(why)) if *check == ObjectCheck::Exists || *check == ObjectCheck::NotExists && crate::absent::says_lost(rt, &why) => crate::app::missing(why),
                         r => r?,
                     };
                     object_is(rt, &object, *check)
@@ -412,11 +406,22 @@ fn waiting<T>(rt: &Runtime, wait: Option<Duration>, f: impl FnOnce() -> Res<T>) 
 }
 
 fn object_is(rt: &Runtime, o: &Value, check: ObjectCheck) -> Res<bool> {
-    let Value::Obj(o) = o else { return Ok(matches!(check, ObjectCheck::NotVisible | ObjectCheck::NotExists)) };
+    // Of one that is not there only that can be asked: the rest ends the test, as in TestComplete, and not even the `Else` is run. One that is hidden is there.
+    let nowhere = |name: String| match check {
+        ObjectCheck::Exists => Ok(false),
+        ObjectCheck::NotExists => Ok(true),
+        _ => fail(format!("The '{name}' object does not exist")),
+    };
+    let Value::Obj(o) = o else { return nowhere(o.text()) };
     let read = |p: &str| o.invoke(rt, p, &[]).and_then(|v| v.truthy());
-    if !read("Exists")? {
-        // It is not disabled either: nobody knows.
-        return Ok(matches!(check, ObjectCheck::NotVisible | ObjectCheck::NotExists));
+    // It may be about to come: before ending the test it is waited for, as in TestComplete. One that was looked for and was not there has already been.
+    let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());
+    while !read("Exists")? {
+        if matches!(check, ObjectCheck::Exists | ObjectCheck::NotExists) || crate::app::is_nowhere(&**o) || Instant::now() > limit {
+            return nowhere(o.describe());
+        }
+        rt.over()?;
+        crate::app::pause();
     }
     match check {
         ObjectCheck::Exists => Ok(true),
@@ -679,6 +684,31 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
             Err(e) => return Err(e),
         },
+        // What fails is an error in the log, and the test goes on. It leaves whether the text was there, or what was asked of it.
+        Kind::Ocr { object, action, args } => {
+            let done = (|| -> Res<Value> {
+                let Value::Obj(o) = rt.eval(object)? else { return fail("the operation does not point to an object") };
+                let own = |n: &Named| ["Selected Text", "Selected Preferences"].iter().any(|o| n.name.eq_ignore_ascii_case(o));
+                let more = args.iter().filter(|n| !own(n)).map(|n| value(rt, &n.arg)).collect::<Res<Vec<_>>>()?;
+                crate::ocr::step(rt, o, [named(rt, args, "Selected Text")?, named(rt, args, "Selected Preferences")?], action, &more)
+            })();
+            let last = match done {
+                Err(Flow::Error(m)) => {
+                    rt.note(Level::Error, m, "");
+                    Value::Bool(false)
+                }
+                r => r?,
+            };
+            frame(rt, |f| f.last = last);
+        }
+        // It leaves nothing, as its documentation says.
+        Kind::CheckOcr(args) => {
+            match (|| crate::ocr::check(rt, &named(rt, args, "SearchArea")?, &named(rt, args, "Text")?.text()))() {
+                Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
+                r => r?,
+            }
+            frame(rt, |f| f.last = Value::Empty);
+        }
         Kind::Stop(args) => {
             let message = named(rt, args, "ErrorMessage")?.text();
             if !message.is_empty() {
@@ -1178,8 +1208,33 @@ mod tests {
         };
         assert_eq!(all(true, true, false), [true, false, true, false, false, true]);
         assert_eq!(all(true, false, true), [true, false, false, true, true, false]);
-        // Nobody can say that something that is not there is disabled.
-        assert_eq!(all(false, true, true), [false, true, false, true, false, false]);
+        // One that comes a little later is waited for, but not to know whether it exists.
+        struct Late(std::cell::Cell<u32>);
+        impl Object for Late {
+            fn describe(&self) -> String {
+                "late".into()
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+                self.0.set(self.0.get() + 1);
+                Ok(Value::Bool(name != "Exists" || self.0.get() > 3))
+            }
+        }
+        let late = || Value::obj(Late(Default::default()));
+        rt.config.auto_wait.set(Duration::from_secs(600));
+        assert!(!object_is(&rt, &late(), ObjectCheck::Exists).unwrap() && object_is(&rt, &late(), ObjectCheck::NotExists).unwrap());
+        assert!(object_is(&rt, &late(), ObjectCheck::Visible).unwrap() && !object_is(&rt, &late(), ObjectCheck::Disabled).unwrap());
+        rt.config.auto_wait.set(Duration::ZERO);
+        // Of something that is not there only that can be asked.
+        let gone = Value::obj(Control { there: false, visible: true, enabled: true });
+        for o in [&gone, &Value::Empty] {
+            assert!(!object_is(&rt, o, ObjectCheck::Exists).unwrap() && object_is(&rt, o, ObjectCheck::NotExists).unwrap());
+            for c in [ObjectCheck::Visible, ObjectCheck::NotVisible, ObjectCheck::Enabled, ObjectCheck::Disabled] {
+                assert!(matches!(object_is(&rt, o, c), Err(Flow::Error(why)) if why.ends_with("object does not exist")), "{c:?}");
+            }
+        }
     }
 
     #[test]

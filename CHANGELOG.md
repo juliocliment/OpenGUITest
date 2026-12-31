@@ -4,9 +4,14 @@ What is new for who uses OpenGUITest.
 
 ## 0.5.0
 
-- **Reading the text of the screen, `OCR.Recognize`**, in the scripts: what is only drawn is read, checked, clicked by its text and typed next to it. Windows reads it, in this computer: nothing is sent anywhere, as TestComplete does, and the words may not be the same. Its steps, "OCR Action" and "OCR Checkpoint", are still missing. Tables too: `AsTable` and `DetectTable` give the texts in rows and columns.
+- **Reading the text of the screen, `OCR.Recognize`**, in the scripts: what is only drawn is read, checked, clicked by its text and typed next to it. Windows reads it, in this computer: nothing is sent anywhere, as TestComplete does, and the words may not be the same. Its steps too, **OCR Action** and **OCR Checkpoint**: they run, and Studio and the agents create and change them. Tables too: `AsTable` and `DetectTable` give the texts in rows and columns.
 - **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the pictures are taken too: a target is dragged to a control of the open application, or a `.png` is added, and the part that is looked for is chosen over it; a control may have several. Their name, that changes in the steps too, and their tolerance are changed there.
   - **They are found at any scale of the screen**: a picture taken at 150 % works in a computer at 100 %, and TestComplete does not find it. The log says when it happens, and `--same-scale` turns it off.
+- **Programs of Java with SWT**, as those that come from Eclipse, from the inside: running tests, inspecting and recording, with `SWTObject` and `WaitSWTObject`, the menus and the methods of Java, also when it has windows of Swing too. Until now they were only seen through UI Automation.
+- **The numbers of DelphiScript are those of TestComplete**: whole numbers go round in 32 bits also in products, in subtractions and with `shl` and `shr`, a division is a decimal also when it is exact, and what is between numbers that are written in the script is done with decimals.
+- **In Python, an object in a condition is an error**, `if Sys.WaitProcess("X"):`, as in TestComplete: it was true, also for a program that was not open. `Exists` is what has to be asked.
+- A step that is changed for another one, or for another operation, in a project that is not of DelphiScript says the language of its project: it said DelphiScript.
+- A step that needs the picture of a window that is still opening, given by its name and not by an alias, finds it as soon as it is there: it waited until the time was over and failed.
 - `Position(x, y, width, height)` moves the windows of .NET too, and not only those of Delphi.
 - **Scripts of C#Script and C++Script**, the two languages of TestComplete that were missing. Both are JScript with another name.
 - **JScript has what it has in TestComplete**: `JSON`, `"abc"[0]`, `Date.now`, and the kind of an error in its text, `TypeError: …`. Until now a script with `JSON` failed.
@@ -46,7 +51,7 @@ What is new for who uses OpenGUITest.
 - When recording, a program that is slow to answer is waited for, and a menu item that could not be recorded is said.
 - **The step Process Action, and the scripts, reach more of a process**: `VMSize`, `SessionId`, `System`, `IsOpen`, `Parent`, `MappedName`, `FindId` and `SaveDumpToLog` are new, and the step also takes `FindAll`, `WaitChild`, `WaitWindow` and the others that only the scripts could use.
 - The event `OnValidate`, and the method `Validate` of any object, that makes it happen.
-- **The step If Object has its six conditions**: *does not exist* and *is disabled* were missing.
+- **The step If Object has its six conditions**: *does not exist* and *is disabled* were missing. Of an object that is not there only whether it exists can be asked: *is visible*, *is not visible*, *is enabled* and *is disabled* end the test with an error, as in TestComplete, and until now they were taken as true or false.
 - The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
 
 ## 0.4.1 - 2026-12-31

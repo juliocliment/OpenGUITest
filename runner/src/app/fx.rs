@@ -1,7 +1,9 @@
-//! Controls of the programs with JavaFX, and with Swing or AWT, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
+//! Controls of the programs with JavaFX, and with Swing, AWT or SWT, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
 //! they are looked for and how they are named is decided here, as TestComplete does (measured with its version 15.86).
 
 use super::*;
+use crate::java::Made;
+use std::collections::HashMap;
 use openguitest_formats::mapping::java_method;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
@@ -16,16 +18,45 @@ pub(super) fn inside(rt: &Runtime) -> bool {
     rt.agent.borrow().as_ref().is_some_and(|a| a.java.is_some() && a.alive())
 }
 
-/// Whether it is of Swing or AWT: they are not called as those of JavaFX, nor have the same classes.
-pub(super) fn swing(rt: &Runtime) -> bool {
-    rt.agent.borrow().as_ref().is_some_and(|a| a.java.is_some() && a.swing)
+/// What the windows of the program are made with. One of SWT may have some of Swing or AWT too.
+fn program(rt: &Runtime) -> Made {
+    rt.agent.borrow().as_ref().filter(|a| a.java.is_some()).and_then(|a| a.made).unwrap_or(Made::JavaFX)
+}
+
+/// What a control is made with: they are not called in the same way, nor have the same classes.
+pub(super) fn made(rt: &Runtime, n: u32) -> Made {
+    if rt.agent.borrow().as_ref().is_some_and(|a| a.awt.contains(&n)) { Made::Swing } else { program(rt) }
+}
+
+pub(super) fn javafx(rt: &Runtime, n: u32) -> bool {
+    made(rt, n) == Made::JavaFX
+}
+
+/// Whether it is of Swing or AWT.
+pub(super) fn swing(rt: &Runtime, n: u32) -> bool {
+    made(rt, n) == Made::Swing
+}
+
+/// Whether it is of SWT, whose controls are all windows of Windows.
+pub(super) fn swt(rt: &Runtime, n: u32) -> bool {
+    made(rt, n) == Made::Swt
+}
+
+/// Its classes, from its own one up, with those of the kinds that one of SWT may be: `org.eclipse.swt.widgets.Button#CHECK`.
+fn kinds(rt: &Runtime, n: u32) -> Vec<String> {
+    tell(rt, vec![s("kinds"), Val::Obj(n)]).map(|v| v.list().iter().map(|c| c.str().to_string()).collect()).unwrap_or_default()
+}
+
+/// The window of one of SWT, for what is asked to Windows.
+pub(super) fn own_window(rt: &Runtime, n: u32) -> Res<Option<HWND>> {
+    if swt(rt, n) { describe(rt, n).map(|s| Some(s.window)) } else { Ok(None) }
 }
 
 /// A control of AWT that Windows draws, as a button or a list: it is used as any other one of Windows.
 pub(super) fn native(rt: &Runtime, n: u32) -> Option<Place> {
     const DRAWN: [&str; 8] = ["Button", "Checkbox", "Choice", "List", "TextField", "TextArea", "Label", "Scrollbar"];
     let of = |c: &Val| c.str().strip_prefix("java.awt.").is_some_and(|c| DRAWN.contains(&c));
-    if !swing(rt) || !tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(of)) {
+    if !swing(rt, n) || !tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(of)) {
         return None;
     }
     describe(rt, n).ok().map(|s| s.window).filter(|h| !h.is_invalid()).map(|h| plain(rt, h))
@@ -36,9 +67,17 @@ pub(super) fn key(rt: &Runtime, n: u32, code: usize, text: &str, held: i64) -> R
     tell(rt, vec![s("key"), Val::Obj(n), Val::Int(code as i64), s(text), Val::Int(held)]).map(|_| ())
 }
 
-/// How one is looked for, `JavaFXObject`, and its properties: its name, its text and its position.
-fn words(swing: bool) -> [&'static str; 3] {
-    if swing { ["AWTComponentName", "AWTComponentAccessibleName", "AWTComponentIndex"] } else { ["JavaFXObjectName", "JavaFXObjectText", "JavaFXObjectIndex"] }
+/// The properties of one: its name, that those of SWT do not have, its text and its position.
+fn words(made: Made) -> [&'static str; 3] {
+    match made {
+        Made::JavaFX => ["JavaFXObjectName", "JavaFXObjectText", "JavaFXObjectIndex"],
+        Made::Swing => ["AWTComponentName", "AWTComponentAccessibleName", "AWTComponentIndex"],
+        Made::Swt => ["", "WndCaption", "Index"],
+    }
+}
+
+fn method(made: Made, class: &str) -> &'static str {
+    if made == Made::Swt { "SWTObject" } else { java_method(made == Made::Swing, class) }
 }
 
 /// One of the tree of the program.
@@ -51,14 +90,22 @@ pub(super) struct Node {
     pub text: String,
     pub index: i64,
     visible: bool,
+    /// Of one of SWT, its window, the one that has it when it is inside of another that is only for it, and the class of the first.
+    window: isize,
+    outer: isize,
+    pub window_class: String,
+    /// A window that Windows puts inside of a control of SWT, as the header of a table: it has the class of Java of that control, and no number.
+    /// Without a class either, any other window of the program, as its message boxes.
+    pub part: bool,
 }
 
 impl Node {
     /// As the agent gives it.
     pub fn read(n: &[Val]) -> Node {
+        let window = |i: usize| match n.get(i) { Some(Val::Int(h)) => *h as isize, _ => 0 };
         Node {
             number: n[0].int() as u32, parent: usize::try_from(n[1].int()).ok(), class: n[2].str().into(), id: n[3].str().into(), text: n[4].str().into(),
-            index: n[5].int(), visible: n[6] == Val::Bool(true),
+            index: n[5].int(), visible: n[6] == Val::Bool(true), window: window(8), outer: window(9), window_class: String::new(), part: false,
         }
     }
 
@@ -66,14 +113,29 @@ impl Node {
         short(&self.class)
     }
 
+    /// How it is used.
+    fn place(&self) -> Place {
+        if self.part { Place::Window(self.window) } else { Place::Java(self.number) }
+    }
+
+    /// Whether another one by its side has to be told from it by its position. In SWT it is that of its window among those of the same class, whatever the one of Java is.
+    pub fn twin(&self, other: &Node) -> bool {
+        self.parent == other.parent && self.text == other.text && if self.window != 0 { self.window_class == other.window_class } else { self.class == other.class }
+    }
+
     /// What tells it apart, when it is one of the properties of TestComplete for this.
     fn say(&self, property: &str) -> Option<String> {
         Some(match property.to_ascii_lowercase().as_str() {
+            low if self.part && self.class.is_empty() && low.starts_with("java") => return None,
             "javafullclassname" => self.class.clone(),
             "javaclassname" => self.short().into(),
+            low if self.window != 0 && low.starts_with("awt") => return None,
             "javafxobjectname" | "awtcomponentname" => self.id.clone(),
             "javafxobjecttext" | "awtcomponentaccessiblename" => self.text.clone(),
             "javafxobjectindex" | "awtcomponentindex" => self.index.to_string(),
+            "wndcaption" if self.window != 0 => self.text.clone(),
+            "wndclass" if self.window != 0 => self.window_class.clone(),
+            "index" if self.window != 0 => self.index.to_string(),
             "visible" => if self.visible { "True" } else { "False" }.into(),
             _ => return None,
         })
@@ -84,28 +146,143 @@ pub(super) fn short(class: &str) -> &str {
     class.rsplit('.').next().unwrap_or(class)
 }
 
+/// All the windows of the program, asked with `all` or with `look`, and those of Swing and AWT that one of SWT has besides.
+pub(super) fn trees(rt: &Runtime, question: Vec<Val>) -> Res<[Val; 2]> {
+    let first = tell(rt, question.clone())?;
+    if !rt.agent.borrow().as_ref().is_some_and(|a| a.mixed) {
+        return Ok([first, Val::List(vec![])]);
+    }
+    let second = tell(rt, vec![s("awt"), Val::List(question)])?;
+    if let Some(a) = rt.agent.borrow_mut().as_mut() {
+        a.awt.extend(second.list().iter().map(|n| n.list()[0].int() as u32));
+    }
+    Ok([first, second])
+}
+
 /// The controls inside one, that goes the first, or all the windows of the program with what they have.
 fn all(rt: &Runtime, from: Option<u32>) -> Res<Vec<Node>> {
-    let list = tell(rt, vec![s("all"), from.map_or(Val::Nil, Val::Obj)])?;
-    Ok(list.list().iter().map(|n| Node::read(n.list())).collect())
+    // Where one of SWT is among the others is only known with all of them.
+    if let Some(n) = from.filter(|n| !swt(rt, *n)) {
+        return Ok(tell(rt, vec![s("all"), Val::Obj(n)])?.list().iter().map(|n| Node::read(n.list())).collect());
+    }
+    let whole = in_windows(rt, &trees(rt, vec![s("all"), Val::Nil])?);
+    match from {
+        None => Ok(whole),
+        Some(n) => below_one(whole, n).ok_or_else(|| Flow::Error("the control is no longer there".into())),
+    }
 }
 
-/// The windows of the program, by their number.
-pub(super) fn windows(rt: &Runtime) -> Res<Vec<u32>> {
+/// What `trees` gives, as TestComplete has it. The controls of SWT are windows, in the order of Windows, with the text and the position that Windows gives them, and with
+/// the ones that Windows puts inside of some; next to them are the other windows of the program. The position is from 1, among those of the same class of window.
+pub(super) fn in_windows(rt: &Runtime, [first, second]: &[Val; 2]) -> Vec<Node> {
+    let read = |v: &Val| v.list().iter().map(|n| Node::read(n.list())).collect::<Vec<_>>();
+    // The answer may be the one that says what the program is made with.
+    if program(rt) != Made::Swt {
+        return read(first);
+    }
+    let nodes = read(first);
+    let real: HashMap<isize, isize> = nodes.iter().map(|n| (n.outer, n.window)).collect();
+    let (mut known, mut out): (HashMap<isize, Node>, Vec<Node>) = (nodes.into_iter().map(|n| (n.window, n)).collect(), Vec::new());
+    let mut count: HashMap<(Option<usize>, String), i64> = HashMap::new();
+    let mixed = second.list().first().is_some();
+    let mut put = |h: HWND, parent: Option<usize>, out: &mut Vec<Node>| {
+        let own = window_class(h);
+        // Those of AWT are said by Java.
+        if mixed && own.starts_with("SunAwt") {
+            return false;
+        }
+        let window = real.get(&(h.0 as isize)).copied().unwrap_or(h.0 as isize);
+        let window_class = window_class(hwnd(window));
+        let mut counted = |class: &str| { let n = count.entry((parent, class.to_string())).or_default(); *n += 1; *n };
+        let mut index = counted(&own);
+        // One that is inside of another only for it takes its place, and is told from those that are not by a position among all of them.
+        if window != h.0 as isize {
+            index = counted(&window_class);
+        }
+        let node = known.remove(&window).unwrap_or_else(|| Node {
+            number: 0, parent, class: parent.map_or(String::new(), |p| out[p].class.clone()), id: String::new(), text: String::new(), index: 0, visible: false, window, outer: window,
+            window_class: String::new(), part: true,
+        });
+        // Seen by whoever looks: what is inside of something hidden is not.
+        out.push(Node { parent, index, text: window_text(hwnd(window)), visible: unsafe { IsWindowVisible(h) }.as_bool(), window_class, ..node });
+        true
+    };
+    let mut tops = list_windows(None);
+    tops.retain(|h| process_of(*h) == pid(rt));
+    for h in tops {
+        let before = out.len();
+        if !put(h, None, &mut out) {
+            continue;
+        }
+        // Those that contain others go before them. One that is inside of another only for it is there already.
+        let mut inside: HashMap<isize, usize> = HashMap::from([(h.0 as isize, before)]);
+        for k in list_windows(Some(h)) {
+            if let Some(i) = inside.get(&(k.0 as isize)).copied().or_else(|| out[before..].iter().position(|n| n.window == k.0 as isize).map(|i| before + i)) {
+                inside.insert(k.0 as isize, i);
+                continue;
+            }
+            let Some(p) = inside.get(&(unsafe { GetAncestor(k, GA_PARENT) }.0 as isize)).copied() else { continue };
+            let i = out.len();
+            if put(k, Some(p), &mut out) {
+                inside.insert(k.0 as isize, i);
+            }
+        }
+    }
+    let before = out.len();
+    out.extend(read(second).into_iter().map(|n| Node { parent: n.parent.map(|p| before + p), ..n }));
+    out
+}
+
+/// One of a tree with what it has inside, that goes the first.
+fn below_one(all: Vec<Node>, n: u32) -> Option<Vec<Node>> {
+    let mut at = HashMap::new();
+    let mut out: Vec<Node> = Vec::new();
+    for (i, mut node) in all.into_iter().enumerate() {
+        node.parent = match node.parent.and_then(|p| at.get(&p).copied()) {
+            None if node.number != n || node.part => continue,
+            p => p,
+        };
+        at.insert(i, out.len());
+        out.push(node);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The windows of the program.
+pub(super) fn windows(rt: &Runtime) -> Res<Vec<Place>> {
     let all = all(rt, None)?;
-    Ok(children(&all, None).map(|i| all[i].number).collect())
+    Ok(children(&all, None).map(|i| all[i].place()).collect())
 }
 
-/// Those directly inside another one, or the windows, as TestComplete goes through them: the last one first.
+/// Those directly inside another one, or the windows, as TestComplete goes through them: the last one first, but for those of SWT.
 fn children(all: &[Node], parent: Option<usize>) -> impl Iterator<Item = usize> {
-    (0..all.len()).rev().filter(move |i| all[*i].parent == parent && Some(*i) != parent)
+    let of = move |i: &usize| all[*i].parent == parent && Some(*i) != parent;
+    (0..all.len()).filter(of).filter(|i| all[*i].window != 0).chain((0..all.len()).rev().filter(of).filter(|i| all[*i].window == 0))
 }
 
 fn suits(rt: &Runtime, n: &Node, wanted: &[(String, String)]) -> bool {
     wanted.iter().all(|(property, value)| match n.say(property) {
         Some(has) => matches_pattern(value, &has),
+        // Those of the others are not asked for: it would be a question to the program for each one.
+        None if n.window != 0 && of_java(property) => false,
+        None if n.part => window_says(rt, n, property).is_some_and(|has| matches_pattern(value, &has)),
         None => value_of(rt, n.number, property).is_some_and(|has| matches_pattern(value, &has)),
     })
+}
+
+/// Whether it is one of the properties by which TestComplete knows the controls of Java.
+fn of_java(property: &str) -> bool {
+    let low = property.to_ascii_lowercase();
+    ["awtcomponent", "javafx", "javaclassname", "javafullclassname"].iter().any(|k| low.starts_with(k))
+}
+
+/// What a window that is not of Java says of itself. An action is never asked for.
+fn window_says(rt: &Runtime, n: &Node, property: &str) -> Option<String> {
+    let low = property.to_ascii_lowercase();
+    if ACTIONS.contains(&low.as_str()) || ["close", "setfocus", "activate"].contains(&low.as_str()) {
+        return None;
+    }
+    Window(n.window).invoke(rt, property, &[]).ok().map(|v| v.text())
 }
 
 /// Any other property, as a text.
@@ -131,23 +308,25 @@ pub(super) fn find(rt: &Runtime, chain: &[&MapNode]) -> Res<Option<Place>> {
         children(all, from).filter(|i| suits(rt, &all[*i], &first.criteria)).find_map(|i| if rest.is_empty() { Some(i) } else { follow(rt, all, Some(i), rest) })
     }
     let all = all(rt, None)?;
-    Ok(follow(rt, &all, None, chain).map(|i| Place::Java(all[i].number)))
+    Ok(follow(rt, &all, None, chain).map(|i| all[i].place()))
 }
 
 /// `JavaFXObject('id')` or `JavaFXObject('Button', 'Save', 2)`: class, text and position.
-pub(super) fn child(rt: &Runtime, from: Option<u32>, a: &[Value]) -> Res<Option<Place>> {
+pub(super) fn child(rt: &Runtime, from: Option<u32>, how: &str, a: &[Value]) -> Res<Option<Place>> {
     let all = all(rt, from)?;
+    // In a program with SWT, `SwingObject` is for what it has of Swing.
+    let made = match program(rt) { Made::Swt if how != "swtobject" => Made::Swing, made => made };
     let text = |i: usize| a.get(i).map(Value::text);
     let wanted: Vec<(String, String)> = match a.len() {
         0 => return fail("the name of the object is missing"),
-        1 => vec![(words(swing(rt))[0].into(), text(0).unwrap())],
+        1 => vec![(words(made)[0].into(), text(0).unwrap())],
         _ => {
             let class = text(0).unwrap();
             let property = if class.contains('.') { "JavaFullClassName" } else { "JavaClassName" };
-            [(property, Some(class)), (words(swing(rt))[1], text(1)), (words(swing(rt))[2], text(2))].into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect()
+            [(property, Some(class)), (words(made)[1], text(1)), (words(made)[2], text(2))].into_iter().filter_map(|(k, v)| Some((k.to_string(), v?))).collect()
         }
     };
-    Ok(children(&all, from.map(|_| 0)).find(|i| suits(rt, &all[*i], &wanted)).map(|i| Place::Java(all[i].number)))
+    Ok(children(&all, from.map(|_| 0)).find(|i| suits(rt, &all[*i], &wanted)).map(|i| all[i].place()))
 }
 
 /// First control with those values, for `FindChild`: those that are nearer go first.
@@ -156,11 +335,19 @@ pub(super) fn with_properties(rt: &Runtime, from: Option<u32>, wanted: &[(String
     let mut level: Vec<usize> = children(&all, from.map(|_| 0)).collect();
     for _ in 0..depth.max(1) {
         if let Some(i) = level.iter().find(|i| suits(rt, &all[**i], wanted)) {
-            return Ok(Some(Place::Java(all[*i].number)));
+            return Ok(Some(all[*i].place()));
         }
         level = level.iter().flat_map(|i| children(&all, Some(*i))).collect();
         if level.is_empty() {
             break;
+        }
+    }
+    // What is in the dialogs of Windows and is not a window is only known by the accessibility.
+    if program(rt) == Made::Swt && from.is_none() && depth > 1 && !wanted.iter().any(|w| of_java(&w.0)) {
+        for i in children(&all, None).filter(|i| all[*i].part && all[*i].visible) {
+            if let Some(p) = seen::with_properties(rt, Some(Place::Window(all[i].window)), wanted)? {
+                return Ok(Some(p));
+            }
         }
     }
     Ok(None)
@@ -187,7 +374,12 @@ pub(super) fn spot(d: &[Val]) -> (Spot, Within) {
     let _ = unsafe { GetClientRect(window, &mut area) };
     let _ = unsafe { ClientToScreen(window, &mut at) };
     let scale = |size: i32, scene: f64| if scene > 0.0 && size > 0 { f64::from(size) / scene } else { 1.0 };
-    let mut within = Within { x: real(1), y: real(2), across: scale(area.right, real(5)), down: scale(area.bottom, real(6)) };
+    let mut sizes = [(area.right, real(5)), (area.bottom, real(6))];
+    // One of SWT only says how big it is, with its border.
+    if yes(10) && real(5) == 0.0 && unsafe { GetWindowRect(window, &mut area) }.is_ok() {
+        sizes = [(area.right - area.left, real(3)), (area.bottom - area.top, real(4))];
+    }
+    let mut within = Within { x: real(1), y: real(2), across: scale(sizes[0].0, sizes[0].1), down: scale(sizes[1].0, sizes[1].1) };
     let round = |v: f64| v.round() as i32;
     let mut spot = Spot {
         window, x: at.x + round(within.x * within.across), y: at.y + round(within.y * within.down), width: round(real(3) * within.across), height: round(real(4) * within.down),
@@ -214,7 +406,7 @@ pub(super) fn waits(rt: &Runtime, n: u32) -> bool {
         }
         describe(rt, all[at].number).ok()
     };
-    swing(rt) && window().is_some_and(|w| !w.enabled)
+    swing(rt, n) && window().is_some_and(|w| !w.enabled)
 }
 
 pub(super) fn exists(rt: &Runtime, n: u32) -> bool {
@@ -222,7 +414,20 @@ pub(super) fn exists(rt: &Runtime, n: u32) -> bool {
 }
 
 pub(super) fn is(rt: &Runtime, n: u32, kind: Kind) -> bool {
-    if swing(rt) {
+    if swt(rt, n) {
+        let wanted: &[&str] = match kind {
+            Kind::Control | Kind::Window => &["Control"],
+            Kind::Form => &["Shell"],
+            Kind::Button => &["Button"],
+            Kind::Edit => &["Text", "StyledText"],
+            Kind::Combo | Kind::ComboBox => &["Combo", "CCombo"],
+            Kind::List | Kind::ListBox => &["List"],
+            Kind::Grid => &["Table"],
+            Kind::Menu | Kind::MenuItem => return false,
+        };
+        return kinds(rt, n).iter().any(|c| c.starts_with("org.eclipse.swt.") && wanted.contains(&short(c)));
+    }
+    if swing(rt, n) {
         // Those of AWT after those of Swing.
         let wanted: &[&str] = match kind {
             Kind::Control | Kind::Window => &["Component"],
@@ -252,7 +457,7 @@ pub(super) fn is(rt: &Runtime, n: u32, kind: Kind) -> bool {
 }
 
 pub(super) fn hides(rt: &Runtime, n: u32) -> bool {
-    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| c.str().ends_with("PasswordField")))
+    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| c.str().ends_with("PasswordField") || c.str().ends_with("Text#PASSWORD")))
 }
 
 pub(super) fn focus(rt: &Runtime, n: u32) -> Res<()> {
@@ -275,8 +480,8 @@ pub(super) fn mouse(rt: &Runtime, n: u32, at: Option<(i32, i32)>, right: bool, t
 }
 
 pub(super) fn click(rt: &Runtime, n: u32, at: Option<(i32, i32)>, button: [u32; 3], double: bool, shift: i64) -> Res<()> {
-    // One that Windows draws is clicked in its own window, but for the buttons: they look at where the real mouse is.
-    if native(rt, n).is_some() && (hand::real(rt) || !is(rt, n, Kind::Button)) {
+    // One that Windows draws is clicked in its own window, but for the buttons of AWT: they look at where the real mouse is.
+    if swt(rt, n) || native(rt, n).is_some() && (hand::real(rt) || !is(rt, n, Kind::Button)) {
         let spot = ready(rt, Place::Java(n))?;
         overlapped(rt, &spot, at)?;
         press(rt, &spot, at, button, double, shift)?;
@@ -306,7 +511,7 @@ pub(super) fn checked(rt: &Runtime, n: u32) -> Res<i64> {
 }
 
 fn is_tree(rt: &Runtime, n: u32) -> bool {
-    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| ["javafx.scene.control.TreeView", "javax.swing.JTree"].contains(&c.str())))
+    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| ["javafx.scene.control.TreeView", "javax.swing.JTree", "org.eclipse.swt.widgets.Tree"].contains(&c.str())))
 }
 
 /// The class of a button of Swing that is of the program, and not one of Java: TestComplete knows a control by what its class is called, and not by what it extends.
@@ -316,16 +521,19 @@ pub(super) fn own_button(rt: &Runtime, n: u32) -> Option<String> {
     (!own.starts_with("java") && kinds.list().iter().any(|c| c.str() == "javax.swing.AbstractButton")).then(|| own.to_string())
 }
 
-/// What a control of Swing is called in the log of TestComplete, when it is not only a button.
+/// What a control of Swing or SWT is called in the log of TestComplete, when it is not only a button.
 pub(super) fn sort_for_log(rt: &Runtime, n: u32) -> &'static str {
-    const SORTS: [(&str, &str); 3] = [("javax.swing.JCheckBox", "check"), ("javax.swing.JRadioButton", "radio"), ("javax.swing.JTree", "tree")];
-    let Ok(kinds) = tell(rt, vec![s("kinds"), Val::Obj(n)]) else { return "" };
-    SORTS.iter().find(|k| kinds.list().iter().any(|c| c.str() == k.0)).map_or("", |k| k.1)
+    const SORTS: [(&str, &str); 6] = [
+        ("javax.swing.JCheckBox", "check"), ("javax.swing.JRadioButton", "radio"), ("javax.swing.JTree", "tree"),
+        ("org.eclipse.swt.widgets.Button#CHECK", "check"), ("org.eclipse.swt.widgets.Button#RADIO", "radio"), ("org.eclipse.swt.widgets.Tree", "tree"),
+    ];
+    let kinds = kinds(rt, n);
+    SORTS.iter().find(|k| kinds.iter().any(|c| c == k.0)).map_or("", |k| k.1)
 }
 
-/// The name of a tab of Swing that is asked for when it is the one that is seen.
+/// The name of a tab of Swing or SWT that is asked for when it is the one that is seen.
 pub(super) fn tab_is_there(rt: &Runtime, n: u32, wanted: &Value) -> Option<String> {
-    let all = items(rt, n).ok().filter(|_| swing(rt))?;
+    let all = items(rt, n).ok().filter(|_| made(rt, n) != Made::JavaFX)?;
     let i = item_index(&all, wanted).ok()? as i64;
     (tell(rt, vec![s("selected"), Val::Obj(n)]).ok()?.int() == i).then(|| all[i as usize].clone())
 }
@@ -342,17 +550,19 @@ fn cell(rt: &Runtime, n: u32, row: i64, column: i64) -> Res<u32> {
     }
 }
 
-/// Clicks an item, or a cell of a table, once it is seen. Those of Swing are only drawn: what is known is where they are in their control.
+/// Clicks an item, or a cell of a table, once it is seen. Those of Swing and SWT are only drawn: what is known is where they are in their control.
 fn click_cell(rt: &Runtime, n: u32, row: i64, column: i64, button: [u32; 3], double: bool, shift: i64) -> Res<()> {
-    if !swing(rt) {
+    if made(rt, n) == Made::JavaFX {
         return click(rt, cell(rt, n, row, column)?, None, button, double, shift);
     }
     let area = tell(rt, vec![s("cell"), Val::Obj(n), Val::Int(row), Val::Int(column)])?;
     let [Val::Float(x), Val::Float(y), Val::Float(w), Val::Float(h)] = area.list() else { return fail("the item is not drawn: the list may be too small") };
     let within = located(rt, n)?.1;
     let pixels = |v: f64, scale: f64| (v * scale) as i32;
+    // The border of the window, that is not of the place where they are drawn.
+    let (left, top) = if swt(rt, n) { (-within.x, -within.y) } else { (0.0, 0.0) };
     // Not in the middle of a very wide one: its text begins at the left.
-    click(rt, n, Some((pixels(x + (w / 2.0).min(30.0), within.across), pixels(y + h / 2.0, within.down))), button, double, shift)
+    click(rt, n, Some((pixels(left + x + (w / 2.0).min(30.0), within.across), pixels(top + y + h / 2.0, within.down))), button, double, shift)
 }
 
 /// Chooses an item by its text or its position. In a list, with a click in its cell, that is what the program may be waiting for; a list
@@ -368,7 +578,9 @@ pub(super) fn choose(rt: &Runtime, n: u32, wanted: &Value, button: [u32; 3], dou
         Value::Str(t) if is_tree(rt, n) => row_of(rt, n, t, None)?,
         w => awaited_item(rt, Place::Java(n), w)? as i64,
     };
-    if is(rt, n, Kind::Combo) || !is(rt, n, Kind::List) && !is_tree(rt, n) {
+    // In SWT a table is a list with columns, and the buttons of a bar are its items.
+    let clicked = is(rt, n, Kind::List) || is_tree(rt, n) || swt(rt, n) && kinds(rt, n).iter().any(|c| ["Table", "ToolBar"].contains(&short(c)));
+    if is(rt, n, Kind::Combo) || !clicked {
         tell(rt, vec![s("select"), Val::Obj(n), Val::Int(i)])?;
         settle(rt);
         return Ok(());
@@ -441,7 +653,7 @@ fn placed(rt: &Runtime, n: u32) -> Res<(Vec<Node>, usize)> {
 /// Members of TestComplete. `None`: the usual way of doing it is enough.
 /// What is directly inside of one.
 pub(super) fn below(rt: &Runtime, n: u32) -> Res<Vec<Place>> {
-    all(rt, Some(n)).map(|l| children(&l, Some(0)).map(|i| Place::Java(l[i].number)).collect())
+    all(rt, Some(n)).map(|l| children(&l, Some(0)).map(|i| l[i].place()).collect())
 }
 
 pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>> {
@@ -450,6 +662,12 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
     let done = |r: Res<()>| r.map(|_| Value::Empty);
     let number = |what: &str| tell(rt, vec![s(what), Val::Obj(n)]).map(to_value);
     Some(match low {
+        "index" | "javafullclassname" | "javaclassname" if swt(rt, n) => placed(rt, n).map(|(all, i)| if low == "index" { Value::Int(all[i].index) } else { Value::str(all[i].say(low).unwrap_or_default()) }),
+        // Those of AWT are not of SWT.
+        "javafxobjectname" | "javafxobjecttext" | "javafxobjectindex" | "awtcomponentname" | "awtcomponentaccessiblename" | "awtcomponentindex" if swt(rt, n) => return None,
+        // The buttons of a bar.
+        "wbuttoncount" if swt(rt, n) => items(rt, n).map(|l| Value::Int(l.len() as i64)),
+        "wbuttontext" if swt(rt, n) => items(rt, n).and_then(|l| l.get(int(0) as usize).map(Value::str).ok_or_else(|| Flow::Error("the bar does not have that button".into()))),
         "javafullclassname" | "javaclassname" | "javafxobjectname" | "javafxobjecttext" | "javafxobjectindex" | "awtcomponentname" | "awtcomponentaccessiblename" | "awtcomponentindex" => placed(rt, n).map(|(all, i)| match low {
             "javafxobjectindex" | "awtcomponentindex" => Value::Int(all[i].index),
             _ => Value::str(all[i].say(low).unwrap_or_default()),
@@ -459,6 +677,12 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
         "enabled" => describe(rt, n).map(|s| Value::Bool(s.enabled)),
         "wtext" | "contenttext" => number("text"),
         "gettext" if a.is_empty() => number("text"),
+        // In a table of Windows, the item and the column go before the keys.
+        "clickitem" | "clickitemr" | "dblclickitem" if swt(rt, n) && is(rt, n, Kind::Grid) => done((|| {
+            let row = awaited_item(rt, Place::Java(n), &arg(0))? as i64;
+            let c = if a.len() > 1 { column(&whole_table(rt, n)?.0, &arg(1))? } else { 0 };
+            click_cell(rt, n, row, c, if low == "clickitemr" { RIGHT } else { LEFT }, low == "dblclickitem", int(2))
+        })()),
         "clickitem" | "selectitem" => done(choose(rt, n, &arg(0), LEFT, false, int(1))),
         "dblclickitem" => done(choose(rt, n, &arg(0), LEFT, true, int(1))),
         "clickitemr" => done(choose(rt, n, &arg(0), RIGHT, false, int(1))),
@@ -470,6 +694,8 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
         "wrowcount" => whole_table(rt, n).map(|t| Value::Int(t.1.len() as i64)),
         "wcolumncount" => whole_table(rt, n).map(|t| Value::Int(t.0.len() as i64)),
         "wcolumn" => whole_table(rt, n).and_then(|t| t.0.get(int(0) as usize).map(Value::str).ok_or_else(|| Flow::Error("the table does not have that column".into()))),
+        "wvalue" | "wposition" if swt(rt, n) && a.is_empty() => number("value"),
+        "wmin" | "wmax" if swt(rt, n) => property(rt, me, n, if low == "wmin" { "minimum" } else { "maximum" }, a),
         "wvalue" if a.is_empty() => property(rt, me, n, "value", a),
         "wvalue" if a.len() > 1 => whole_table(rt, n).and_then(|t| in_table(&t, &arg(0), &arg(1))).map(Value::str),
         "clickcell" | "dblclickcell" | "clickcellr" => done((|| {
@@ -483,32 +709,38 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
             _ => s.height,
         }.into())),
         "childcount" => all(rt, Some(n)).map(|l| Value::Int(children(&l, Some(0)).count() as i64)),
-        "child" => all(rt, Some(n)).map(|l| children(&l, Some(0)).nth(int(0).max(0) as usize).map_or_else(|| missing(format!("{}.Child({})", me.describe(), int(0))), |i| Value::obj(Control(l[i].number)))),
+        "child" => all(rt, Some(n)).map(|l| children(&l, Some(0)).nth(int(0).max(0) as usize).map_or_else(|| missing(format!("{}.Child({})", me.describe(), int(0))), |i| super::made(l[i].place()))),
         // That of a control is the control that contains it, not the container that JavaFX says.
-        "parent" if a.is_empty() => placed(rt, n).map(|(all, i)| all[i].parent.map_or(Value::Empty, |p| Value::obj(Control(all[p].number)))),
-        "javafxobject" | "swingobject" | "awtobject" => child(rt, Some(n), a).map(|p| match p {
-            Some(Place::Java(m)) => Value::obj(Control(m)),
+        "parent" if a.is_empty() => placed(rt, n).map(|(all, i)| all[i].parent.map_or(Value::Empty, |p| super::made(all[p].place()))),
+        "javafxobject" | "swingobject" | "awtobject" | "swtobject" => child(rt, Some(n), low, a).map(|p| match p {
+            Some(p) => super::made(p),
             _ => not_yet(Asked::Place(Place::Java(n)), low, a),
         }),
         "find" | "findchild" => conditions(&arg(0), &arg(1)).and_then(|w| Ok(match with_properties(rt, Some(n), &w, depth(a))? {
-            Some(Place::Java(m)) => Value::obj(Control(m)),
+            Some(p) => super::made(p),
             _ => missing(told(&w)),
         })),
-        "hovermouse" | "drag" if !hand::real(rt) => done((|| {
+        "hovermouse" | "drag" if !hand::real(rt) && !swt(rt, n) => done((|| {
             ready(rt, Place::Java(n))?;
             let at = (a.len() > 1 && int(0) >= 0 && int(1) >= 0).then(|| (int(0) as i32, int(1) as i32));
             if low == "drag" { mouse(rt, n, at, false, 1, int(4), (int(2) as i32, int(3) as i32))? } else { mouse(rt, n, at, false, 0, 0, (0, 0))? }
             settle(rt);
             Ok(())
         })()),
-        "nativejavafxobject" => Ok(Value::obj(Control(n))),
+        "nativejavafxobject" | "nativejavaobject" => Ok(Value::obj(Control(n))),
         "id" => Ok(Value::Int(n.into())),
-        "vclobject" | "uiaobject" | "winformsobject" | "wpfobject" => fail(if swing(rt) { "it is a program with Swing: its controls are found with SwingObject or AWTObject" } else { "it is a program with JavaFX: its controls are found with JavaFXObject" }),
+        "vclobject" | "uiaobject" | "winformsobject" | "wpfobject" => fail(match made(rt, n) {
+            Made::Swing => "it is of Swing: what it contains is found with SwingObject or AWTObject",
+            Made::Swt => "it is of SWT: what it contains is found with SWTObject",
+            Made::JavaFX => "it is of JavaFX: what it contains is found with JavaFXObject",
+        }),
         // Only what Windows knows has it.
-        "handle" if swing(rt) && tell(rt, vec![s("describe"), Val::Obj(n)]).is_ok_and(|d| d.list().get(10) == Some(&Val::Bool(true))) => describe(rt, n).map(|s| Value::Int(s.window.0 as i64)),
+        "handle" if made(rt, n) != Made::JavaFX && tell(rt, vec![s("describe"), Val::Obj(n)]).is_ok_and(|d| d.list().get(10) == Some(&Val::Bool(true))) => describe(rt, n).map(|s| Value::Int(s.window.0 as i64)),
         // What a slider has.
-        "wposition" if swing(rt) => property(rt, me, n, "value", a),
-        "wmin" | "wmax" if swing(rt) => property(rt, me, n, if low == "wmin" { "minimum" } else { "maximum" }, a),
+        "wposition" if swing(rt, n) => property(rt, me, n, "value", a),
+        "wmin" | "wmax" if swing(rt, n) => property(rt, me, n, if low == "wmin" { "minimum" } else { "maximum" }, a),
+        // The menus of SWT are those of Windows, that TestComplete calls as in any other program.
+        "mainmenu" if swt(rt, n) => menu(rt, n, true).map(|m| m.map_or_else(|| missing(format!("{}.MainMenu", me.describe())), Value::obj)),
         "javafxmenu" | "swingmenu" => menu(rt, n, true).map(|m| m.map_or(Value::Null, Value::obj)),
         "javafxpopupmenu" | "swingpopupmenu" | "popupmenu" => menu(rt, n, false).map(|m| m.map_or(Value::Null, Value::obj)),
         _ => return None,
@@ -530,9 +762,9 @@ pub(super) fn menu(rt: &Runtime, n: u32, bar: bool) -> Res<Option<Menu>> {
     }
 }
 
-/// Whether the menu of a control is that of a bar.
+/// Whether the menu of a control is that of a bar. A window of SWT has its own.
 pub(super) fn is_bar(rt: &Runtime, n: u32) -> bool {
-    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| ["javafx.scene.control.MenuBar", "javax.swing.JMenuBar"].contains(&c.str())))
+    tell(rt, vec![s("kinds"), Val::Obj(n)]).is_ok_and(|v| v.list().iter().any(|c| ["javafx.scene.control.MenuBar", "javax.swing.JMenuBar", "org.eclipse.swt.widgets.Shell#BAR"].contains(&c.str())))
 }
 
 /// A menu of JavaFX or one of its entries, with what TestComplete has in them: `Click`, `Check`, `Count`, `Items`, `Caption`, `SubMenu`…
@@ -657,7 +889,7 @@ pub(super) fn assign(rt: &Runtime, me: &dyn Object, n: u32, name: &str, new: &Va
             }
             return Ok(());
         }
-        "wstate" if swing(rt) || !is(rt, n, Kind::Edit) => {
+        "wstate" if made(rt, n) != Made::JavaFX || !is(rt, n, Kind::Edit) => {
             if checked(rt, n)? != new.to_int()? {
                 click(rt, n, None, LEFT, false, 0)?;
             }
@@ -665,9 +897,15 @@ pub(super) fn assign(rt: &Runtime, me: &dyn Object, n: u32, name: &str, new: &Va
         }
         _ => {}
     }
+    if swt(rt, n) && ["wposition", "wvalue"].contains(&name.to_ascii_lowercase().as_str()) {
+        ready(rt, Place::Java(n))?;
+        tell(rt, vec![s("setvalue"), Val::Obj(n), Val::Float(new.to_float()?)])?;
+        settle(rt);
+        return Ok(());
+    }
     let apart = crate::apart::wanted(rt, name);
     // As a slider or a counter has them.
-    let name = if swing(rt) && ["wposition", "wvalue"].contains(&name.to_ascii_lowercase().as_str()) { "value" } else { name };
+    let name = if swing(rt, n) && ["wposition", "wvalue"].contains(&name.to_ascii_lowercase().as_str()) { "value" } else { name };
     let request = vec![s("set"), Val::Obj(n), s(name), given(new)];
     if apart {
         return begin(rt, request);
@@ -687,11 +925,11 @@ pub(super) fn path(rt: &Runtime, n: u32) -> Option<Vec<String>> {
     let mut out = Vec::new();
     while let Some(i) = at {
         let x = &all[i];
-        let method = java_method(swing(rt), &x.class);
+        let method = method(made(rt, x.number), &x.class);
         out.insert(0, if !x.id.is_empty() { format!("{method}('{}')", x.id) } else {
-            let twins = all.iter().filter(|y| y.parent == x.parent && y.class == x.class && y.text == x.text).count();
+            let twins = all.iter().filter(|y| x.twin(y)).count();
             // The end of a line, as TestComplete writes it.
-            format!("{method}('{}', '{}'{})", x.short(), x.text.replace('\n', "\\n"), if twins > 1 || swing(rt) { format!(", {}", x.index) } else { String::new() })
+            format!("{method}('{}', '{}'{})", x.short(), x.text.replace('\n', "\\n"), if twins > 1 || swing(rt, x.number) { format!(", {}", x.index) } else { String::new() })
         });
         at = x.parent;
     }
@@ -699,10 +937,12 @@ pub(super) fn path(rt: &Runtime, n: u32) -> Option<Vec<String>> {
 }
 
 /// The same, by what the map says of it.
-pub(super) fn named_in_map(n: &MapNode) -> String {
+pub(super) fn named_in_map(rt: &Runtime, n: &MapNode) -> String {
     let swing = n.criteria.iter().any(|c| c.0.starts_with("AWTComponent")) || n.get("JavaFullClassName").is_some_and(|c| c.starts_with("java.awt.") || c.starts_with("javax.swing."));
-    let [name, text, index] = words(swing);
-    let method = java_method(swing, n.get("JavaFullClassName").unwrap_or(""));
+    let class = n.get("JavaFullClassName").unwrap_or("");
+    let made = if class.starts_with("org.eclipse.swt.") || n.get("WndCaption").is_some() || !swing && program(rt) == Made::Swt { Made::Swt } else if swing { Made::Swing } else { Made::JavaFX };
+    let [name, text, index] = words(made);
+    let method = method(made, class);
     match n.get(name).filter(|t| !t.is_empty()) {
         Some(id) => format!("{method}('{id}')"),
         None => {
@@ -719,7 +959,8 @@ pub(super) fn quiet(rt: &Runtime) {
     let enough = (3.0 * rt.config.settings.patience.max(1.0)).ceil() as u32;
     for _ in 0..enough {
         std::thread::sleep(Duration::from_millis(25));
-        if Instant::now() > limit || tell(rt, vec![s("idle")]).is_err() {
+        let mixed = rt.agent.borrow().as_ref().is_some_and(|a| a.mixed);
+        if Instant::now() > limit || tell(rt, vec![s("idle")]).is_err() || mixed && tell(rt, vec![s("awt"), Val::List(vec![s("idle")])]).is_err() {
             return;
         }
     }

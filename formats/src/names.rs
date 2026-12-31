@@ -50,9 +50,9 @@ impl MapNode {
     pub fn told_by(&self, criteria: Vec<(String, String)>) -> MapNode {
         MapNode { name: self.name.clone(), parent: self.parent, children: self.children.clone(), criteria, target: self.target, picture: self.picture.clone() }
     }
-    /// An object of a program of Java, with JavaFX, Swing or AWT: a window or something in it.
+    /// An object of a program of Java, with JavaFX, Swing, AWT or SWT: a window or something in it.
     pub fn is_java(&self) -> bool {
-        self.criteria.iter().any(|(k, v)| ["JavaFX", "AWTComponent"].iter().any(|own| k.starts_with(own)) || k == "JavaFullClassName" && !v.starts_with("org.eclipse.swt."))
+        self.criteria.iter().any(|(k, _)| ["JavaFX", "AWTComponent"].iter().any(|own| k.starts_with(own)) || ["JavaFullClassName", "JavaClassName"].contains(&k.as_str()))
     }
     /// A control that its window draws, given by its class. Those with `FrameworkId` are of the
     /// accessibility of Windows, as in its file dialogs.

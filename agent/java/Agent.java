@@ -13,9 +13,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * What the runner loads inside of a program with JavaFX, to see its controls and use them. It connects to the pipe that it is given, answers what
- * comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves. Those of Swing and AWT are in `Swing`.
+ * comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves. Those of Swing and AWT are in `Swing`, and those of SWT in `Swt`.
  *
- * It is compiled for Java 8 and only names the classes of JavaFX by reflection: from Java 11 they are not in Java itself.
+ * It is compiled for Java 8 and only names the classes of JavaFX and SWT by reflection: they are not in Java itself, but for JavaFX until Java 10.
  */
 public class Agent {
     /** How long the thread of JavaFX may take to attend a question. After it, the runner is told that the program is busy, and it asks again. */
@@ -66,27 +66,36 @@ public class Agent {
     // ---- In the thread of JavaFX ----
 
     private static List<?> attend(List<?> request) throws Exception {
-        boolean swing = window == null && !opened();
-        if (swing && !loaded("java.awt.Window")) return Arrays.asList("busy", "the application is loading");
+        // Only when it is asked: looking for it goes through all that the program has loaded, and may have to wait for it.
+        boolean wanted = "made".equals(request.get(0));
+        if (wanted || made == null) made = made();
+        // Never busy: that is what the agents that do not know the question say.
+        if (wanted) return Arrays.asList("ok", made == null ? "" : made);
+        if (made == null) return Arrays.asList("busy", "the application is loading");
         if ("ended".equals(request.get(0))) return ended((Long) request.get(1));
         // begin, another question: it is done without waiting for its end, that `ended` tells.
         boolean apart = "begin".equals(request.get(0));
-        List<?> asked = apart ? (List<?>) request.get(1) : request;
+        List<?> told = apart ? (List<?>) request.get(1) : request;
+        // awt, another question: in a program with SWT, for its windows of Swing and AWT. What is asked of one of their controls goes to them without saying it.
+        boolean aside = "awt".equals(told.get(0));
+        List<?> asked = aside ? (List<?>) told.get(1) : told;
+        boolean swing = aside || made.equals("Swing") || made.equals(BOTH) && asked.size() > 1 && asked.get(1) instanceof Handle && isA(held((Handle) asked.get(1)), "java.awt.Component");
+        boolean swt = !swing && made.startsWith("SWT");
         // 0: waiting for its turn; 1: being done; 2: given up.
         AtomicInteger state = new AtomicInteger();
         CompletableFuture<Object> done = new CompletableFuture<>();
         Runnable work = () -> {
             if (!state.compareAndSet(0, 1)) return;
             try {
-                done.complete(swing ? Swing.answer(asked) : answer(asked));
+                done.complete(swt ? Swt.answer(asked) : swing ? Swing.answer(asked) : answer(asked));
             } catch (Throwable e) {
                 done.completeExceptionally(e);
             }
         };
         try {
-            if (swing) Swing.later(work); else platform.getMethod("runLater", Runnable.class).invoke(null, work);
+            if (swt) Swt.later(work); else if (swing) Swing.later(work); else platform.getMethod("runLater", Runnable.class).invoke(null, work);
         } catch (InvocationTargetException e) {
-            return Arrays.asList("busy", "JavaFX has not started");
+            return Arrays.asList("busy", swt ? "the windows of SWT are closed" : "JavaFX has not started");
         }
         if (apart) {
             // Until it has begun, the program still looks as if it had nothing to do.
@@ -122,17 +131,36 @@ public class Agent {
         }
     }
 
-    private static boolean loaded(String name) {
-        for (Class<?> c : instrumentation.getAllLoadedClasses()) if (c.getName().equals(name)) return true;
-        return false;
+    /** What it said the last time. */
+    private static String made;
+    private static final String BOTH = "SWT+Swing";
+
+    /**
+     * What its windows are made with, or null when it has none yet. It is looked for among what the program has loaded: asking for a class by its name would
+     * start what it does not use. A program may have several: JavaFX goes first and, of the other two, SWT when it has a window of its own that is seen, because
+     * one of Swing may only use it to show a web page inside. With SWT, those of Swing and AWT are seen too.
+     */
+    private static String made() throws Exception {
+        if (window != null) return "JavaFX";
+        boolean found = Swt.found();
+        if (found && BOTH.equals(made)) return made;
+        Class<?> display = null;
+        boolean swing = false;
+        for (Class<?> c : instrumentation.getAllLoadedClasses()) {
+            switch (c.getName()) {
+                case "javafx.application.Platform": platform = c; break;
+                case "javafx.stage.Window": window = c; break;
+                case "org.eclipse.swt.widgets.Display": display = c; break;
+                case "java.awt.Window": swing = true; break;
+                default:
+            }
+        }
+        if (opened()) return "JavaFX";
+        if (found || display != null && Swt.look(display, BUSY) || display != null && !swing && Swt.started()) return swing ? BOTH : "SWT";
+        return swing ? "Swing" : null;
     }
 
-    /** Looks for JavaFX among what the program has loaded: asking for it by its name would start what it does not use. */
     private static boolean opened() throws Exception {
-        for (Class<?> c : instrumentation.getAllLoadedClasses()) {
-            if (c.getName().equals("javafx.application.Platform")) platform = c;
-            if (c.getName().equals("javafx.stage.Window")) window = c;
-        }
         if (platform == null || window == null) {
             window = null;
             return false;
@@ -220,8 +248,9 @@ public class Agent {
     /** From here on: those below are of the controls that the runner sees from outside, as the dialogs of Windows. */
     private static int last = 0x10000;
 
-    static Handle number(Object o) {
-        boolean lasting = isA(o, "java.awt.Component") || isA(o, "javafx.scene.Node") || isA(o, "javafx.scene.Scene") || isA(o, "javafx.stage.Window");
+    // Those of a program with SWT and AWT come from the threads of both.
+    static synchronized Handle number(Object o) {
+        boolean lasting = isA(o, "java.awt.Component") || isA(o, "javafx.scene.Node") || isA(o, "javafx.scene.Scene") || isA(o, "javafx.stage.Window") || isA(o, "org.eclipse.swt.widgets.Widget");
         Handle h = lasting ? numbers.get(o) : null;
         if (h == null) {
             h = new Handle(++last);
@@ -236,10 +265,13 @@ public class Agent {
         return h;
     }
 
+    private static synchronized Object held(Handle given) {
+        WeakReference<Object> r = live.get(given.number);
+        return r != null ? r.get() : held.get(given.number);
+    }
+
     static Object object(Object given) {
-        int n = ((Handle) given).number;
-        WeakReference<Object> r = live.get(n);
-        Object o = r != null ? r.get() : held.get(n);
+        Object o = held((Handle) given);
         if (o == null) throw new Refused("the control is no longer there");
         return o;
     }
@@ -249,7 +281,7 @@ public class Agent {
         Handle(int number) { this.number = number; }
     }
 
-    private static boolean isA(Object o, String type) {
+    static boolean isA(Object o, String type) {
         if (o == null) return false;
         for (Class<?> c = o.getClass(); c != null; c = c.getSuperclass()) if (c.getName().equals(type)) return true;
         return false;
@@ -806,12 +838,12 @@ public class Agent {
 
     // ---- Any member of an object ----
 
-    private static String string(Object o) { return o == null ? "" : o.toString(); }
-    private static boolean truth(Object o) { return Boolean.TRUE.equals(o); }
+    static String string(Object o) { return o == null ? "" : o.toString(); }
+    static boolean truth(Object o) { return Boolean.TRUE.equals(o); }
     private static double real(Object o) { return ((Number) o).doubleValue(); }
 
     /** A public method that is known to be there. */
-    private static Object call(Object o, String name, Object... a) {
+    static Object call(Object o, String name, Object... a) {
         try {
             return invoke(o, name, Arrays.asList(a), false);
         } catch (InvocationTargetException e) {
@@ -843,7 +875,7 @@ public class Agent {
         });
     }
 
-    private static Object invoke(Object o, String name, List<?> a, boolean anyCase) throws NoSuchMethodException, InvocationTargetException {
+    static Object invoke(Object o, String name, List<?> a, boolean anyCase) throws NoSuchMethodException, InvocationTargetException {
         for (Method m : named(o.getClass(), name, anyCase)) {
             Class<?>[] types = m.getParameterTypes();
             if (types.length != a.size()) continue;
@@ -908,7 +940,7 @@ public class Agent {
     }
 
     /** All that can be asked to an object: name, kind, class that declares it, type, whether it can be changed, its value (only of the properties), and its parameters. */
-    private static List<Object> members(Object o) {
+    static List<Object> members(Object o) {
         Map<String, List<Object>> properties = new TreeMap<>(), methods = new TreeMap<>();
         Set<String> changed = new HashSet<>();
         for (Class<?> c = o.getClass(); c != null && c != Object.class; c = c.getSuperclass()) {
@@ -918,8 +950,9 @@ public class Agent {
                 if (!Modifier.isPublic(m.getModifiers()) || Modifier.isStatic(m.getModifiers()) || m.isBridge() || m.isSynthetic() || n.startsWith("impl_")) continue;
                 if (n.startsWith("set") && m.getParameterCount() == 1) changed.add(n.substring(3));
                 boolean is = n.startsWith("is") && m.getReturnType() == boolean.class;
-                // Only what is of JavaFX is asked for its value: what the program itself does when it is asked is not known.
-                if (m.getParameterCount() == 0 && (c.getName().startsWith("javafx.") || c.getName().startsWith("java")) && (is || n.startsWith("get")) && n.length() > (is ? 2 : 3)) {
+                // Only what is of JavaFX, of Java or of SWT is asked for its value: what the program itself does when it is asked is not known. In SWT, asking for the
+                // accessibility of a control makes it.
+                if (m.getParameterCount() == 0 && (c.getName().startsWith("java") || c.getName().startsWith("org.eclipse.swt.") && !n.equals("getAccessible")) && (is || n.startsWith("get")) && n.length() > (is ? 2 : 3)) {
                     String name = n.substring(is ? 2 : 3);
                     if (properties.containsKey(name)) continue;
                     Object v;

@@ -425,10 +425,18 @@ fn every_kind_of_step_is_told_and_can_be_added() {
             "call" => json!({"kind": id, "object": "aqDateTime", "name": "AddDays"}),
             "find-object" => json!({"kind": id, "object": "Aliases.App.Form", "name": "button"}),
             "image" => json!({"kind": id, "object": "Shop.Pay", "name": "Drag"}),
+            "ocr" => json!({"kind": id, "object": "Aliases.App.Form", "name": "SendKeys", "values": {"Selected Text": "Name", "Selected Preferences": "spLeftMost", "Direction": "toRight", "Keys": "Ana"}}),
             _ => json!({"kind": id, "object": "Aliases.App.Form.x", "name": "x"}),
         };
         a.says("add_steps", json!({"test": "First", "steps": [step]}));
     }
+    // What is done with a text that is read is changed for another thing, with the text that it had.
+    a.says("add_steps", json!({"test": "First", "at": "0", "steps": [{"kind": "ocr", "object": "Aliases.App.Form", "values": {"Selected Text": "Total*"}}]}));
+    has(&a.says("step_kinds", json!({"kind": "ocr", "name": "ClickNextTo"})), &["Direction", "one of toLeft, toTop, toRight, toBottom", "spLargest"]);
+    has(&a.says("change_step", json!({"test": "First", "step": "0", "name": "ClickNextTo", "values": {"Offset": 12}})), &["On the text 'Total*' that is read in Form, ClickNextTo", "Offset"]);
+    has(&a.fails("add_steps", json!({"test": "First", "steps": [{"kind": "ocr"}]})), &["object is missing"]);
+    // TestComplete does not have it.
+    a.fails("add_steps", json!({"test": "First", "steps": [{"kind": "ocr", "object": "Aliases.App.Form", "name": "Exists"}]}));
 }
 
 #[test]

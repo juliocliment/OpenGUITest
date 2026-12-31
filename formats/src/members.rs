@@ -66,11 +66,11 @@ pub const GIVES: &[(&str, &str)] = &[
 pub const MADE: &[(&str, &str)] = &[
     ("Any", "<Process <Control"),
     ("Process", "AWTObject>Control Child>Control ChildCount Close CommandLine CPUUsage Exists FileVersionInfo Find>Control FindAll FindAllChildren FindChild>Control FindChildEx>Control FindEx>Control FindId>Control FullName HandleCount Id Index IsOpen JavaFXObject>Control \
-        MappedName MemUsage Name Parent Path Priority ProcessName ProcessType Refresh SaveDumpToFile SaveDumpToLog SessionId SwingObject>Control System Terminate ThreadCount UIAObject>Control UserName Validate VCLObject>Control VMSize WaitAWTObject>Control WaitChild>Control \
-        WaitJavaFXObject>Control WaitProperty WaitSwingObject>Control WaitUIAObject>Control WaitVCLObject>Control WaitWindow>Control WaitWinFormsObject>Control WaitWPFObject>Control Window>Control WinFormsObject>Control WPFObject>Control"),
+        MappedName MemUsage Name Parent Path Priority ProcessName ProcessType Refresh SaveDumpToFile SaveDumpToLog SessionId SwingObject>Control SWTObject>Control System Terminate ThreadCount UIAObject>Control UserName Validate VCLObject>Control VMSize WaitAWTObject>Control WaitChild>Control \
+        WaitJavaFXObject>Control WaitProperty WaitSwingObject>Control WaitSWTObject>Control WaitUIAObject>Control WaitVCLObject>Control WaitWindow>Control WaitWinFormsObject>Control WaitWPFObject>Control Window>Control WinFormsObject>Control WPFObject>Control"),
     // What any of them has besides `CONTROLS` and `OF_CONTROLS`.
     ("Control", "AWTObject>Control Child>Control ChildCount Find>Control FindAll FindAllChildren FindChild>Control FindChildEx>Control FindEx>Control FullName Handle JavaFXObject>Control MappedName Parent>Control Picture>Picture Refresh \
-        SwingObject>Control UIAObject>Control VCLObject>Control WaitChild>Control WaitWindow>Control Window>Control WinFormsObject>Control WPFObject>Control"),
+        SwingObject>Control SWTObject>Control UIAObject>Control VCLObject>Control WaitChild>Control WaitWindow>Control Window>Control WinFormsObject>Control WPFObject>Control"),
     ("Desktop", "ActiveWindow>Control FocusedWindow>Control Height KeyDown Keys KeyUp MouseDown MouseUp MouseX MouseY ObjectFromPoint>Control Picture>Picture PictureUnderMouse>Picture Width WindowFromHandle>Control"),
     ("OSInfo", "Edition FullName MediaCenter Name NetCoreCount NetCoreVersion RemoteSession ServicePackVersion SystemDirectory TabletPC TempDirectory Version VirtualPC VMWare Windows64bit WindowsDirectory"),
     ("Picture", "Compare CreatePictureConfiguration>PictureConfiguration Difference>Picture Find>Rect GetRect>Picture LoadFromFile Pixels SaveToClipboard SaveToFile Size>Size Stretch"),
@@ -109,7 +109,7 @@ pub const MADE: &[(&str, &str)] = &[
     ("StopWatch", "Reset Split Start Stop ToString"),
     ("CallStackSettings", "EnableStackOnCheckpoint EnableStackOnError EnableStackOnEvent EnableStackOnFile EnableStackOnImage EnableStackOnLink EnableStackOnMessage EnableStackOnWarning"),
     ("LogAttributes", "BackColor Bold ExtendedMessageAsPlainText FontColor Italic StrikeOut Underline"),
-    ("OCRText", "Block>OCRBlock BlockByText>OCRBlock BlockCount CheckText FullText"), ("OCRBlock", "Bounds>Bounds Click ClickM ClickNextTo ClickR DblClick DblClickR Exists HoverMouse SendKeys Text"), ("Bounds", "Bottom Height Left Right Top Width"),
+    ("OCRText", "Block>OCRBlock BlockByText>OCRBlock BlockCount CheckText FullText"), ("OCRBlock", "Bounds>Bounds Click ClickM ClickNextTo ClickR DblClick DblClickR Drag Exists HoverMouse SendKeys Text"), ("Bounds", "Bottom Height Left Right Top Width"),
     ("RunOptions", "CaseSensitive ClickOnButton Delay ErrorDialog IgnoreOverWindow ObjectSearchStrategy PressEnter PressEsc SendWMClose StopOnUnexpWindow Timeout"),
     ("TestItems", "Current>TestItem ItemCount TestItem>TestItem"), ("TestItem", "Count Description ElementToBeRun>TestElement Enabled ItemCount Iteration Name Parent>TestItem StopOnError StopOnException TestItem>TestItem Timeout"),
     ("TestElement", "Caption ParamCount ParamName ParamType ParamValue"), ("SuiteItems", "Current>SuiteItem ItemCount TestItem>SuiteItem"), ("SuiteItem", "Description Enabled ProjectLocation ProjectName StopOnError Timeout"), ("Logs", "LogItem LogItemsCount"),

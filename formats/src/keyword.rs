@@ -579,6 +579,9 @@ pub enum Kind {
     Process { name: String, action: String, index: usize },
     /// Something done with a control that is looked for by its picture.
     Image { set: String, item: String, action: String },
+    /// Something done with a text that is read in what is seen of an object, and whether what is read there is as it should.
+    Ocr { action: String },
+    CheckOcr,
     Stop,
     Return,
     Try,
@@ -746,7 +749,9 @@ pub struct KeywordTest {
 /// Says the language of all their fields.
 fn speak(steps: &mut [Step], language: Option<Language>) {
     for s in steps {
-        s.fields.iter_mut().for_each(|f| f.language = language);
+        // The object of one that reads a text is always in JScript, whatever the language of the project is.
+        let own = matches!(s.kind, Kind::Ocr { .. });
+        s.fields.iter_mut().for_each(|f| f.language = if own && f.name == "Object" { Some(Language::JScript) } else { language });
         speak(&mut s.children, language);
     }
 }
@@ -972,6 +977,8 @@ fn step(n: Node, offset: usize) -> Step {
         "68CC7043" => Kind::PdfText,
         "B7781ED9" => Kind::ComparePictures,
         "19D49D7D" => Kind::Image { set: attr("ImageSet"), item: attr("Image"), action: attr("Action") },
+        "5156EB31" => Kind::Ocr { action: attr("Action") },
+        "0C2E7372" => Kind::CheckOcr,
         "05071558" => Kind::CheckPdf(attr("Checkpoint")),
         "FDA9DF5F" => Kind::CheckXml(attr("Checkpoint")),
         "AE794690" => Kind::CheckDb(attr("Checkpoint")),
@@ -1029,6 +1036,13 @@ fn step(n: Node, offset: usize) -> Step {
             fields.retain(|f| f.name != "Object" || !f.value.is_empty());
             fields.extend(own("ImageSet", "ImageSet", Format::Text));
             fields.extend(own("Image", "Image", Format::Text));
+        }
+        Kind::Ocr { .. } => {
+            // It ends in the `;` of its language, that is not of the object: it stays where it is.
+            if let Some(f) = fields.iter_mut().find(|f| f.name == "Object" && f.value.ends_with(';')) {
+                f.value.pop();
+                f.span = f.span.take().map(|s| s.start..s.end - 1);
+            }
         }
         Kind::Catch => {
             let there = data.attribute_node("CatchLastResultType");

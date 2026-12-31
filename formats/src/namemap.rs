@@ -118,7 +118,7 @@ impl Map {
                         classes.push(class.unwrap_or_default());
                     }
                     let mut path = path.to_vec();
-                    if criteria.iter().any(|(k, _)| ["JavaFX", "AWTComponent", "WinFormsControl", "WPFControl"].iter().any(|own| k.starts_with(own)) || ["JavaFullClassName", "WndClass", "FrameworkId"].contains(&k.as_str())) {
+                    if criteria.iter().any(|(k, _)| ["JavaFX", "AWTComponent", "WinFormsControl", "WPFControl"].iter().any(|own| k.starts_with(own)) || ["JavaFullClassName", "JavaClassName", "WndClass", "FrameworkId"].contains(&k.as_str())) {
                         path.push(criteria.clone());
                     }
                     reals(c, &components, &classes, &path, out);

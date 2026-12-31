@@ -44,6 +44,12 @@ pub(super) fn windows_of(rt: &Runtime, parent: Option<HWND>) -> Vec<HWND> {
     }
 }
 
+pub(super) fn process_of(window: HWND) -> u32 {
+    let mut owner = 0;
+    unsafe { GetWindowThreadProcessId(window, Some(&mut owner)) };
+    owner
+}
+
 /// The top-level windows of a process that are shown.
 pub(super) fn windows_of_process(pid: u32) -> Vec<HWND> {
     let mut out = list_windows(None);
@@ -53,6 +59,15 @@ pub(super) fn windows_of_process(pid: u32) -> Vec<HWND> {
         owner == pid && IsWindowVisible(*h).as_bool()
     });
     out
+}
+
+/// The middle of the first menu that a program has unfolded, if there is one.
+#[cfg(test)]
+pub fn menu_on_screen(pid: u32) -> Option<(i32, i32)> {
+    let menu = windows_of_process(pid).into_iter().find(|h| window_class(*h) == "#32768")?;
+    let mut r = Default::default();
+    unsafe { GetWindowRect(menu, &mut r) }.ok()?;
+    Some(((r.left + r.right) / 2, (r.top + r.bottom) / 2))
 }
 
 /// Those that no other one of its program that is shown owns.
@@ -90,7 +105,8 @@ mod tests {
     }
 }
 
-fn list_windows(parent: Option<HWND>) -> Vec<HWND> {
+/// All the top-level windows, or all that there is inside of one, those that are above first.
+pub(super) fn list_windows(parent: Option<HWND>) -> Vec<HWND> {
     unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
         unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
         true.into()

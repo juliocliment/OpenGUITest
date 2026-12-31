@@ -554,13 +554,16 @@ impl Session {
 
     /// Returns where the new steps are.
     pub fn insert_steps(&mut self, file: &Path, parent: &[usize], index: usize, text: &str) -> Result<Steps, String> {
-        // The steps come in DelphiScript: what they say of their code has to be of the language of their project.
-        let language = self.suite.iter().flat_map(|s| &s.projects).find(|p| p.keywords.iter().any(|k| suite::file_id(&k.path) == suite::file_id(file))).and_then(|p| p.language);
-        let own = language.map(|_| text.replace(Language::id(None), Language::id(language)));
-        let text = own.as_deref().unwrap_or(text);
+        let text = &self.in_language(file, text);
         let edits = edit::insert(self.doc(file)?, parent, index, text)?;
         self.apply(vec![(file.into(), edits)])?;
         Ok(Steps { parent: parent.into(), range: index..index + edit::count(text)? })
+    }
+
+    /// A new step comes in DelphiScript: what it says of its code has to be of the language of its project.
+    fn in_language(&self, file: &Path, text: &str) -> String {
+        let language = self.suite.iter().flat_map(|s| &s.projects).find(|p| p.keywords.iter().any(|k| suite::file_id(&k.path) == suite::file_id(file))).and_then(|p| p.language);
+        text.replace(Language::id(None), Language::id(language))
     }
 
     pub fn remove_steps(&mut self, file: &Path, steps: &Steps) -> Result<(), String> {
@@ -592,13 +595,13 @@ impl Session {
 
     /// Another kind of step in the place of one.
     pub fn replace_step(&mut self, file: &Path, path: &[usize], fresh: &str) -> Result<(), String> {
-        let edits = edit::replace(self.doc(file)?, path, fresh)?;
+        let edits = edit::replace(self.doc(file)?, path, &self.in_language(file, fresh))?;
         self.apply(vec![(file.into(), edits)])
     }
 
     /// What a new step does, in the place of one of the same kind: another routine or another test, with what both have in common.
     pub fn change_step(&mut self, file: &Path, path: &[usize], fresh: &str) -> Result<(), String> {
-        let edits = edit::set_method(self.doc(file)?, path, fresh)?;
+        let edits = edit::set_method(self.doc(file)?, path, &self.in_language(file, fresh))?;
         self.apply(vec![(file.into(), edits)])
     }
 
@@ -687,6 +690,12 @@ impl Session {
         let of = |name: &str| step.and_then(|s| s.field(name)).map(|f| f.value.clone()).unwrap_or_default();
         let fresh = crate::steps::of_image(&of("ImageSet"), &of("Image"), action)?;
         self.change_step(file, path, &fresh)
+    }
+
+    /// The same for a step on a text that is read.
+    pub fn set_ocr_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String> {
+        let object = self.test(file).and_then(|t| t.step(path)).and_then(|s| s.field("Object")).map(|f| f.value.clone()).unwrap_or_default();
+        self.change_step(file, path, &crate::steps::of_ocr(&object, action)?)
     }
 
     /// Another method for a `Call Object Method`, of its object or of another one. Without `member`, the same when that object has it.

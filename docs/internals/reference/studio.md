@@ -554,6 +554,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn set_data(&mut self, file: &Path, index: usize, data: &Data) -> Result<(), String>`: Another place for the rows of one of the variables.
 - `fn set_process_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: Something else for a step on a process: another method, or a property.
 - `fn set_image_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: The same for a step on a control that is found by its picture.
+- `fn set_ocr_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: The same for a step on a text that is read.
 - `fn set_call(&mut self, file: &Path, path: &[usize], object: Option<&str>, member: Option<&str>) -> Result<(), String>`: Another method for a `Call Object Method`, of its object or of another one. Without `member`, the same when that object has it.
 - `fn set_found_action(&mut self, file: &Path, path: &[usize], id: Option<&str>) -> Result<(), String>`: Something else for what a step looks for: what the step `id` does, or only whether it is there.
 - `fn remove_variable(&mut self, file: &Path, index: usize) -> Result<(), String>`: Only the variables that nobody uses can go.

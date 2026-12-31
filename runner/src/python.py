@@ -149,7 +149,8 @@ class _Object:
         return 1
 
     def __bool__(self):
-        return _ask("there", object=self._number)
+        # Of any object, whether it is there or not: what has to be asked is `Exists`.
+        raise RuntimeError("Unable to convert the specified object to the bool object.")
 
     def __str__(self):
         return _ask("text", object=self._number)

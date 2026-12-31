@@ -62,9 +62,12 @@ of the repository, that of its place in the project.
 | `5B065688`, `D993D251` | Comment, Group | `29FFF95E`, `5006C6DA`, `BC54211C` | Table, Region and File Checkpoint |
 | `1C967ED8` | Find Object | `FB11A755` | Post Screenshot |
 | `68CC7043`, `05071558` | PDF to Text, PDF Checkpoint | `B7781ED9` | Compare Pictures |
+| `5156EB31` | OCR Action | `0C2E7372` | OCR Checkpoint |
 | `B4307B61`, `ACACF149` | Push and Pop Indicator Text | `2ED75FE4`, `FDA9DF5F`, `75CEBD0F` | Compare Files, XML and Excel Checkpoint |
 
 **If Object** says its condition in `CheckMode`, and nothing when it is only whether the object exists: `73E6B7BF` does not exist, `C0FB15D7` visible, `0C953BA0` not visible, `D20EFEF6` enabled and `6AAAB843` disabled. `7E8BDC68` is that of existing, that is understood too.
+
+**OCR Action** says what it does in `Action` and always has a 1 in `TBlockIntType`; an older version wrote a 0 in `Click` and `ClickR`, without a description nor more than the first two values. Its first two parameters are `Selected Text` and `Selected Preferences`, and then come those of the action. Its `ObjectSyntax` says that it is JScript, and ends in `;`, whatever the language of the project is: here the object is read without it, and it stays in the file when the object changes. **OCR Checkpoint** has only its two parameters, `SearchArea`, an object, and `Text`.
 
 "Log Attributes" has no `Type`: it is of a plug-in, and says it in its `Moniker`. Its values are elements of another `Data`, inside of the first one, with the colours as Windows numbers them. "Find Object" has what it looks for in a `PropertyList`, with an `Item` for each property, after its `ObjectSyntax`, and
 `CatchLastResultType`, in a Catch, is 0 for the code, 1 for the description and 2 for both. An `InvokeKind="1"` says that a property is read, and not a method called.

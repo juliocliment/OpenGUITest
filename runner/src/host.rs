@@ -150,9 +150,10 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         "ansisametext" => Ok(Value::Bool(text(a, 0).to_lowercase() == text(a, 1).to_lowercase())),
         "trimleft" => Ok(Value::str(text(a, 0).trim_start())),
         "trimright" => Ok(Value::str(text(a, 0).trim_end())),
-        "succ" | "pred" => arg(a, 0).to_int().map(|n| Value::Int(if key == "succ" { n + 1 } else { n - 1 })),
+        "succ" | "pred" => arg(a, 0).to_int().map(|n| crate::runtime::whole(n, n, if key == "succ" { n.wrapping_add(1) } else { n.wrapping_sub(1) })),
+        // What has no room in 32 bits is a decimal, and does not go round.
         "sqr" => match arg(a, 0) {
-            Value::Int(n) => Ok(Value::Int(n.saturating_mul(n))),
+            Value::Int(n) => Ok(n.checked_mul(n).filter(|r| i32::try_from(*r).is_ok()).map_or(Value::Float(n as f64 * n as f64), Value::Int)),
             v => v.to_float().map(|n| Value::Float(n * n)),
         },
         "exp" | "ln" | "sin" | "cos" | "arctan" => arg(a, 0).to_float().and_then(|n| match key {
@@ -212,7 +213,8 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         "ansiuppercase" => Ok(Value::str(text(a, 0).to_uppercase())),
         "directoryexists" => Ok(Value::Bool(Path::new(&text(a, 0)).is_dir())),
         "abs" => match arg(a, 0) {
-            Value::Int(n) => Ok(Value::Int(n.abs())),
+            Value::Int(n) if n == i64::from(i32::MIN) => Ok(Value::Float(-(n as f64))),
+            Value::Int(n) => Ok(Value::Int(n.wrapping_abs())),
             v => v.to_float().map(|n| Value::Float(n.abs())),
         },
         "trunc" => arg(a, 0).to_float().map(|n| Value::Int(n.trunc() as i64)),
@@ -1092,7 +1094,7 @@ impl Variables {
     fn asked(&self, rt: &Runtime, which: &Value) -> Res<String> {
         let names = self.names(rt);
         let found = match which {
-            Value::Int(i) => usize::try_from(*i).ok().and_then(|i| names.get(i)),
+            Value::Int(_) | Value::Float(_) => usize::try_from(which.to_int()?).ok().and_then(|i| names.get(i)),
             _ => names.iter().find(|n| n.eq_ignore_ascii_case(&which.text())),
         };
         found.cloned().ok_or_else(|| self.missing(&which.text()))

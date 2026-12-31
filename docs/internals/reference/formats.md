@@ -586,7 +586,7 @@ control by its class and its Delphi name, inside those that contain it, and an a
 
 - `fn plain_class(&self) -> &str`: What it is without what is only of .NET.
 - `fn in_net(&self) -> Option<String>`: How a control with a name in .NET is reached from the one that contains it: `WinFormsObject('save')`.
-- `fn in_java(&self) -> Option<String>`: How a control of Java is reached from the one that contains it: `JavaFXObject('save')`, `SwingObject('save')`.
+- `fn in_java(&self) -> Option<String>`: How a control of Java is reached from the one that contains it: `JavaFXObject('save')`, `SwingObject('save')`, `SWTObject('Button', 'Save')`.
 
 **In the file**
 
@@ -675,7 +675,7 @@ mapped name from the alias of its parent.
 - `fn component(&self) -> Option<&str>`: Component name given in Delphi, whatever the property used to map it.
 - `fn accessible(&self) -> Option<(&str, &str)>`: How a control is told from the others when it is seen through the accessibility of Windows: the property and its value. Those of WinForms and WPF have their own in TestComplete, with the name that the program gives them.
 - `fn told_by(&self, criteria: Vec<(String, String)>) -> MapNode`: The same object, recognised by something else.
-- `fn is_java(&self) -> bool`: An object of a program of Java, with JavaFX, Swing or AWT: a window or something in it.
+- `fn is_java(&self) -> bool`: An object of a program of Java, with JavaFX, Swing, AWT or SWT: a window or something in it.
 - `fn is_drawn_control(&self) -> bool`: A control that its window draws, given by its class. Those with `FrameworkId` are of the accessibility of Windows, as in its file dialogs.
 
 **`NameMap`**
@@ -862,7 +862,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 
 - `type Offer = (&'static str, &'static str, &'static str)`: Steps that can be created without anything else, by groups: identifier and name. Identifier, name in TestComplete and what it does.
 - `const MENU: [(&str, &[Offer]); 6]`
-- `const KINDS: [Offer; 57]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
+- `const KINDS: [Offer; 59]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
 - `const GROUPS: [(&str, &[&str]); 8]`: The groups of `KINDS`, with the names and the order of TestComplete.
 - `fn groups() -> impl Iterator<Item = (&'static str, Vec<&'static Offer>)>`: Each group with its kinds of step.
 - `const FREQUENT: usize`: How many of the kinds of step that are offered first there are always.
@@ -877,6 +877,8 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 - `fn of_process(name: &str, action: &str) -> Result<String, String>`: A new step on a process, that does something else than closing it.
 - `const OF_IMAGE: [Offer; 12]`: What a step can do with a control that is found by its picture.
 - `fn of_image(set: &str, item: &str, action: &str) -> Result<String, String>`: A new step on a control that is found by its picture.
+- `const OF_OCR: [Offer; 11]`: What a step can do with a text that is read, as TestComplete offers it, but for what is not done here: `DblClickM`, `DragM` and `DragR`.
+- `fn of_ocr(object: &str, action: &str) -> Result<String, String>`: A new step on a text that is read in what is seen of an object. The template has the values of all the actions, and each one takes its own.
 - `fn found(id: Option<&str>, object: &str) -> Result<String, String>`: A new step that looks for an object and does with it what the step `id`, of those of `methods`, does; without `id`, it asks whether it exists.
 - `enum Given`: Value for a parameter of a new step.
 - `fn code(code: &str) -> Result<String, String>`: A new step of code.

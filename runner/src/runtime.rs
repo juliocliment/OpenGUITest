@@ -7,7 +7,7 @@ use crate::host;
 use crate::project::Project;
 use crate::report::Log;
 use crate::settings::Settings;
-use crate::syntax::{Expr, Routine, Stmt, Unit};
+use crate::syntax::{Expr, Literal, Routine, Stmt, Unit};
 use crate::value::{Flow, Object, Res, Value, fail};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -364,13 +364,14 @@ impl Runtime {
                 }
             }
             Stmt::For { var, from, to, down, body } => {
-                let (first, end) = (self.expr(from, f)?.to_int()?, self.expr(to, f)?.to_int()?);
+                // The limit is not rounded: `1 to 7 / 2` goes to 3.
+                let (first, end) = (self.expr(from, f)?.to_int()?, self.expr(to, f)?.to_float()?);
                 // As in TestComplete, and not as in Delphi: the counter is one more variable, that the loop can change, and it ends one step after the limit.
                 let counter = Expr::Name(var.clone());
                 self.assign(&counter, Value::Int(first), f)?;
                 loop {
                     let i = self.expr(&counter, f)?.to_int()?;
-                    if if *down { i < end } else { i > end } || self.iteration(body, f)? {
+                    if if *down { (i as f64) < end } else { i as f64 > end } || self.iteration(body, f)? {
                         break;
                     }
                     let i = self.expr(&counter, f)?.to_int()?;
@@ -565,9 +566,12 @@ impl Runtime {
         }
         // Inc and Dec write on their argument.
         if let (Some([target, step @ ..]), "inc" | "dec") = (args, key.as_str()) {
-            let step = step.first().map(|s| self.expr(s, f)?.to_int()).transpose()?.unwrap_or(1);
-            let now = self.expr(target, f)?.to_int()?;
-            self.assign(target, Value::Int(if key == "inc" { now + step } else { now - step }), f)?;
+            let step = step.first().map(|s| self.expr(s, f)).transpose()?.unwrap_or(Value::Int(1));
+            let now = match self.expr(target, f)? {
+                n @ (Value::Int(_) | Value::Float(_)) => n,
+                other => Value::Int(other.to_int()?),
+            };
+            self.assign(target, binary(if key == "inc" { "+" } else { "-" }, &now, &step)?, f)?;
             return Ok(Value::Empty);
         }
         // These two too: from 1, and out of the text they do what they can.
@@ -653,6 +657,8 @@ impl Runtime {
 
     fn expr(&self, e: &Expr, f: &mut Frame) -> Res<Value> {
         match e {
+            // A number that is written goes round in 32 bits, as in TestComplete: 3000000000 is -1294967296.
+            Expr::Lit(Literal::Int(n)) => Ok(Value::Int(i64::from(*n as i32))),
             Expr::Lit(v) => Ok(v.into()),
             Expr::Foreign { language, text, whole } => crate::engine::eval(self, *language, text, *whole),
             Expr::Name(n) => self.name(n, None, f),
@@ -669,21 +675,24 @@ impl Runtime {
             Expr::Unary(op, e) => {
                 let v = self.expr(e, f)?;
                 match (*op, &v) {
-                    ("not", Value::Int(i)) => Ok(Value::Int(!i)),
+                    ("not", Value::Int(_) | Value::Float(_)) => Ok(Value::Int(!bits(&v)?.unwrap_or_default())),
                     ("not", _) => Ok(Value::Bool(!v.truthy()?)),
-                    (_, Value::Int(i)) => Ok(Value::Int(-i)),
-                    _ => Ok(Value::Float(-v.to_float()?)),
+                    (_, Value::Int(i)) => Ok(whole(*i, *i, -i)),
+                    _ => Ok(Value::Float(0.0 - v.to_float()?)),
                 }
             }
-            Expr::Binary(op, a, b) => {
-                let a = self.expr(a, f)?;
+            Expr::Binary(op, left, right) => {
+                let a = self.expr(left, f)?;
                 if let (Value::Bool(known), "and" | "or") = (&a, *op) {
                     if *known == (*op == "or") {
                         return Ok(a);
                     }
                 }
-                let b = self.expr(b, f)?;
-                binary(op, &a, &b)
+                let b = self.expr(right, f)?;
+                match (constant(left) && constant(right)).then(|| folded(op, &a, &b)).flatten() {
+                    Some(v) => Ok(v),
+                    None => binary(op, &a, &b),
+                }
             }
         }
     }
@@ -722,11 +731,12 @@ pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
         },
         // With a number on one side it is done bit by bit, and `true` is -1: `time < 5000 and not found`
         // is `time < (5000 and (not found))`, a way to stop waiting that the scripts use.
-        "and" | "or" | "xor" => match (ints.or(match (a, b) {
-            (Value::Int(x), Value::Bool(y)) => Some((*x, -i64::from(*y))),
-            (Value::Bool(x), Value::Int(y)) => Some((-i64::from(*x), *y)),
+        "and" | "or" | "xor" => match (match (bits(a)?, bits(b)?, a, b) {
+            (Some(x), Some(y), ..) => Some((x, y)),
+            (Some(x), _, _, Value::Bool(y)) => Some((x, -i64::from(*y))),
+            (_, Some(y), Value::Bool(x), _) => Some((-i64::from(*x), y)),
             _ => None,
-        }), op) {
+        }, op) {
             (Some((x, y)), "and") => Value::Int(x & y),
             (Some((x, y)), "or") => Value::Int(x | y),
             (Some((x, y)), _) => Value::Int(x ^ y),
@@ -742,37 +752,77 @@ pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
                 _ => Value::str(a.text() + &b.text()),
             },
             (Value::Date(d), n) | (n, Value::Date(d)) => Value::Date(d + n.to_float()?),
-            _ => ints.map_or_else(|| Ok(Value::Float(a.to_float()? + b.to_float()?)), |(x, y)| Ok(whole(x, y, x + y)))?,
+            _ => ints.map_or_else(|| Ok(Value::Float(a.to_float()? + b.to_float()?)), |(x, y)| Ok(whole(x, y, x.wrapping_add(y))))?,
         },
         "-" => match (a, b, ints) {
-            (_, _, Some((x, y))) => Value::Int(x - y),
+            (_, _, Some((x, y))) => whole(x, y, x.wrapping_sub(y)),
             (Value::Date(x), Value::Date(y), _) => Value::Float(x - y),
             (Value::Date(x), n, _) => Value::Date(x - n.to_float()?),
-            _ => number(a.to_float()? - b.to_float()?),
+            _ => decimal(a, b, a.to_float()? - b.to_float()?),
         },
-        "*" => ints.map_or_else(|| Ok(number(a.to_float()? * b.to_float()?)), |(x, y)| Ok(Value::Int(x.saturating_mul(y))))?,
+        "*" => ints.map_or_else(|| Ok(decimal(a, b, a.to_float()? * b.to_float()?)), |(x, y)| Ok(whole(x, y, x.wrapping_mul(y))))?,
         "/" => match b.to_float()? {
             0.0 => return fail("Division by zero"),
-            // What is exact is a whole number.
-            y => match a.to_float()? / y {
-                n if n.fract() == 0.0 && n.abs() < 1e15 => Value::Int(n as i64),
-                n => Value::Float(n),
-            },
+            // It is a decimal also when it is exact.
+            y => Value::Float(a.to_float()? / y + 0.0),
         },
         "div" | "mod" => match (a.to_int()?, b.to_int()?) {
             (_, 0) => return fail("Division by zero"),
-            (x, y) => Value::Int(if op == "div" { x / y } else { x % y }),
+            (x, y) => Value::Int(if op == "div" { x.wrapping_div(y) } else { x.wrapping_rem(y) }),
         },
-        "shl" => Value::Int(a.to_int()? << (b.to_int()? & 63)),
-        "shr" => Value::Int(a.to_int()? >> (b.to_int()? & 63)),
+        // In 32 bits, and by the remainder of 32: `1 shl 32` is 1. Without sign to the right.
+        "shl" | "shr" => match (a.to_int()?, b.to_int()?) {
+            (x, by) if i32::try_from(x).is_ok() => Value::Int(i64::from(if op == "shl" { (x as i32).wrapping_shl(by as u32) } else { (x as u32).wrapping_shr(by as u32) as i32 })),
+            (x, by) => Value::Int(if op == "shl" { x.wrapping_shl(by as u32) } else { (x as u64).wrapping_shr(by as u32) as i64 }),
+        },
         _ => return fail(format!("operador '{op}' desconocido")),
     })
 }
 
-/// The sum of whole numbers goes round in 32 bits, as in TestComplete, unless one of them already had more. What the other operations do there has not been measured: they are as they
-/// would be with more room.
-fn whole(x: i64, y: i64, n: i64) -> Value {
+/// Whether it is made only of numbers that are written, and not of anything that has to be asked.
+fn constant(e: &Expr) -> bool {
+    match e {
+        Expr::Lit(Literal::Int(_) | Literal::Float(_)) => true,
+        Expr::Unary("-", e) => constant(e),
+        Expr::Binary("+" | "-" | "*" | "/", a, b) => constant(a) && constant(b),
+        _ => false,
+    }
+}
+
+/// TestComplete does by itself what is between numbers that are written, with decimals: what is exact and has room in 32 bits is a whole number, and the rest is a decimal.
+/// That is why `65536 * 65536` is 4294967296, and the same with variables is 0.
+fn folded(op: &str, a: &Value, b: &Value) -> Option<Value> {
+    let (x, y) = (a.to_float().ok()?, b.to_float().ok()?);
+    let n = match op {
+        "+" => x + y,
+        "-" => x - y,
+        "*" => x * y,
+        "/" if y != 0.0 => x / y,
+        _ => return None,
+    };
+    Some(if n.fract() == 0.0 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&n) { Value::Int(n as i64) } else { Value::Float(n) })
+}
+
+/// What is done with whole numbers goes round in 32 bits, as in TestComplete, unless one of them already had more: those come from an object.
+pub fn whole(x: i64, y: i64, n: i64) -> Value {
     Value::Int(if i32::try_from(x).is_ok() && i32::try_from(y).is_ok() { i64::from(n as i32) } else { n })
+}
+
+/// With a decimal the result is another one, also when it is exact.
+fn decimal(a: &Value, b: &Value, n: f64) -> Value {
+    if matches!(a, Value::Float(_)) || matches!(b, Value::Float(_)) { Value::Float(n + 0.0) } else { number(n) }
+}
+
+/// A number to do something with it bit by bit: a decimal is rounded, a half to the even one, and has to have room in 32 bits.
+fn bits(v: &Value) -> Res<Option<i64>> {
+    match v {
+        Value::Int(n) => Ok(Some(*n)),
+        Value::Float(f) => match f.round_ties_even() {
+            n if (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&n) => Ok(Some(n as i64)),
+            _ => fail("Overflow while converting variant of type (Double) into type (Integer)"),
+        },
+        _ => Ok(None),
+    }
 }
 
 fn number(f: f64) -> Value {

@@ -74,7 +74,8 @@ fn own_window(rt: &Runtime, p: Place) -> Res<Option<HWND>> {
     Ok(match p {
         Place::Window(h) => Some(hwnd(h)),
         Place::Seen(n) => seen::own_window(rt, n)?,
-        Place::Delphi(_) | Place::Java(_) => None,
+        Place::Java(n) => fx::own_window(rt, n)?,
+        Place::Delphi(_) => None,
     })
 }
 
@@ -133,6 +134,10 @@ fn put(room: &Room, h: HWND, wanted: Parts) -> Res<()> {
 
 /// The box where the number of a counter is written.
 fn inside(rt: &Runtime, p: Place) -> Res<Option<HWND>> {
+    // That of SWT is known by its program, with its decimals.
+    if matches!(p, Place::Java(_)) {
+        return Ok(None);
+    }
     let Some(h) = own_window(rt, p)? else { return Ok(None) };
     Ok(windows_of(rt, Some(h)).into_iter().find(|w| *w != h && window_class(*w).to_lowercase().contains("edit")))
 }

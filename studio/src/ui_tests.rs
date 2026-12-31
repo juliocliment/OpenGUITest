@@ -5599,6 +5599,48 @@ fn a_step_on_a_process_asks_another_thing() {
     assert!(written(&mut s).contains(r#"Name="WaitTimeout""#));
 }
 
+/// In a project of another language, a step that reads a text is written as TestComplete does, and so is what it is changed for.
+#[test]
+fn a_step_that_reads_a_text_is_created_and_changed() {
+    use openguitest_studio::languages::Language;
+    let mut s = Screen::new("ocr");
+    s.app.session.create_project_in(None, "Java", None, Some(Language::JavaScript)).unwrap();
+    let home = s.app.session.suite.as_ref().unwrap().projects[1].path.parent().unwrap().join("KeywordTests");
+    let test = s.app.session.create_test(1, "Reads", &home, None, None).unwrap();
+    s.app.go_to("Reads", None);
+    s.frame(vec![]);
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("ocr"));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("OCR Action") && s.sees("Cuál, si hay varios"), "{:?} {:?}", s.app.message, s.texts);
+    let set = |s: &mut Screen, path: usize, name: &str, value: &str| {
+        let i = s.app.session.test(&test).unwrap().steps[path].fields.iter().position(|f| f.name == name).unwrap();
+        s.app.session.set(&Place::Step(test.clone(), vec![path], i), value).unwrap();
+    };
+    // Chosen in the list of what it does.
+    s.click_first("Click");
+    s.frame(vec![]);
+    s.click("ClickNextTo   ·   Pulsar al lado del texto");
+    s.frame(vec![]);
+    for (name, value) in [("Object", "Aliases.Shop.MainForm"), ("Selected Text", "CoffeeEspresso")] {
+        set(&mut s, 0, name, value);
+    }
+    s.frame(vec![]);
+    assert!(s.sees("A qué lado del texto") && s.sees("toBottom"), "{:?}", s.texts);
+    s.app.run(&s.ctx.clone(), steps_ui::Action::Add("check-ocr"));
+    for (name, value) in [("SearchArea", "Aliases.Shop.MainForm"), ("Text", "*Coffee*")] {
+        set(&mut s, 1, name, value);
+    }
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let text = std::fs::read_to_string(&test).unwrap();
+    let saved: String = include_str!("../../formats/tests/fixture/Ocr.xml").split_inclusive("</Operation>\r\n").take(2).flat_map(str::lines).map(|l| format!("\t\t\t{l}\r\n")).collect();
+    assert!(text.contains(&saved), "{text}");
+    s.app.session.set_ocr_action(&test, &[0], "Click").unwrap();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    let text = std::fs::read_to_string(&test).unwrap();
+    assert!(text.contains("Action=\"Click\" TBlockIntType=\"1\">") && text.contains("Name=\"Shift\"") && text.contains("Aliases.Shop.MainForm;") && !text.contains("Direction") && !text.contains(Language::id(None)), "{text}");
+}
+
 /// A value comes from a variable of the project or of the suite, chosen among those that there are, and so does what a step stores.
 #[test]
 fn variables_of_the_project_and_the_suite_are_chosen() {

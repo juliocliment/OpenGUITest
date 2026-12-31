@@ -467,7 +467,7 @@ fn step_icon(kind: &Kind) -> &'static str {
         Kind::Message(_) | Kind::LogAttributes | Kind::PushIndicator | Kind::PopIndicator => icon::INFO,
         Kind::Screenshot => icon::PICTURE,
         Kind::FindObject { .. } => icon::SEARCH,
-        Kind::Image { .. } => icon::PICTURE,
+        Kind::Image { .. } | Kind::Ocr { .. } | Kind::CheckOcr => icon::PICTURE,
         Kind::Delay => icon::TIMER,
         Kind::RunApp(_) => icon::PLAY,
         Kind::Process { .. } | Kind::Stop | Kind::Return => icon::STOP,

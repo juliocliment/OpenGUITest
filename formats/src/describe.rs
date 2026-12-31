@@ -26,8 +26,8 @@ pub enum Category {
 
 pub fn category(kind: &Kind) -> Category {
     match kind {
-        Kind::Action { .. } | Kind::Menu(_) | Kind::RunApp(_) | Kind::Process { .. } | Kind::Image { .. } | Kind::FindObject { .. } => Category::Action,
-        Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckDb(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) | Kind::CompareFiles | Kind::ComparePictures | Kind::CounterCheck => Category::Check,
+        Kind::Action { .. } | Kind::Menu(_) | Kind::RunApp(_) | Kind::Process { .. } | Kind::Image { .. } | Kind::Ocr { .. } | Kind::FindObject { .. } => Category::Action,
+        Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckDb(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) | Kind::CompareFiles | Kind::ComparePictures | Kind::CheckOcr | Kind::CounterCheck => Category::Check,
         Kind::Script { .. } | Kind::Keyword(_) | Kind::Tagged(_) | Kind::Code => Category::Call,
         Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::DataLoop(_) | Kind::Label(_) | Kind::GoTo(_) | Kind::GroupTime | Kind::Stop | Kind::Return | Kind::Try | Kind::Catch | Kind::Finally => Category::Flow,
         Kind::Comment | Kind::Group | Kind::Message(_) | Kind::PushFolder | Kind::PopFolder | Kind::Screenshot | Kind::LogAttributes | Kind::PushIndicator | Kind::PopIndicator | Kind::Unknown(_) => Category::Note,
@@ -121,9 +121,12 @@ fn object(s: &Step) -> Part {
 
 /// Arguments of an operation, without the object it acts on.
 fn arguments(s: &Step) -> Vec<&Field> {
-    let from = usize::from(matches!(s.kind, Kind::Action { .. } | Kind::Menu(_) | Kind::IfObject(_) | Kind::FindObject { .. }) && s.field("Object").is_some());
+    let from = usize::from(matches!(s.kind, Kind::Action { .. } | Kind::Menu(_) | Kind::IfObject(_) | Kind::FindObject { .. } | Kind::Ocr { .. }) && s.field("Object").is_some());
     s.fields.get(from..).unwrap_or_default().iter().filter(|f| !f.name.starts_with(WHERE)).collect()
 }
+
+/// The values of an `OCR Action` that say which text it is, and not what is done with it.
+const READ: [&str; 2] = ["Selected Text", "Selected Preferences"];
 
 /// What is looked for: `Name = "x", Index = "1"`.
 fn wanted(s: &Step) -> Vec<Part> {
@@ -472,6 +475,17 @@ pub fn step(s: &Step) -> Vec<Part> {
             _ => vec![text(t!("Of the program ")), Part::Code(name.clone()), text(", "), Part::Code(action.clone())],
         },
         Kind::Image { set, item, action } => vec![text(t!("On the image ")), Part::Code(format!("{set}.{item}")), text(", "), Part::Code(action.clone())],
+        Kind::Ocr { action } => {
+            let mut out = vec![text(t!("On the text ")), named(s, "Selected Text"), text(t!(" that is read in ")), object(s), text(", "), Part::Code(action.clone())];
+            // The text is said before, and which one of several is in the columns; the rest is of what is done, but for what nobody has changed.
+            let more: Vec<&Field> = arguments(s).into_iter().filter(|f| !READ.contains(&f.name.as_str()) && f.default.as_ref() != Some(&f.value)).collect();
+            if !more.is_empty() {
+                out.push(text(": "));
+                out.extend(listing(&more, true));
+            }
+            out
+        }
+        Kind::CheckOcr => vec![text(t!("Check that the text that is read in ")), named(s, "SearchArea"), text(t!(" is as ")), named(s, "Text")],
         Kind::Stop => vec![
             text(if s.field("CurrentTestOnly").is_some_and(|f| f.value == "True") { t!("Stop the test: ") } else { t!("Stop everything: ") }),
             named(s, "ErrorMessage"),
@@ -651,6 +665,8 @@ pub fn columns(s: &Step) -> Columns {
         }
         Kind::Process { name: n, action, .. } => of(name(n), if action.eq_ignore_ascii_case("Close") { "Close Process" } else { action }, vec![]),
         Kind::Image { set, item, action } => of(name(&format!("{item} [{set}]")), action, coded_list(&given(s).into_iter().filter(|f| !["Object", "ImageSet", "Image"].contains(&f.name.as_str())).collect::<Vec<_>>())),
+        Kind::Ocr { action } => of(vec![object(s)], action, values()),
+        Kind::CheckOcr => of(coded_field(s, "SearchArea"), "OCR Checkpoint", coded_field(s, "Text")),
         Kind::Stop => of(word("Stop Execution"), if s.field("CurrentTestOnly").is_some_and(|f| f.value == "True") { "Current test" } else { "All" }, coded_field(s, "ErrorMessage")),
         Kind::Return => of(word("Return"), "", first()),
         Kind::PushIndicator => of(word("Push Indicator Text"), "", first()),
@@ -665,6 +681,8 @@ pub fn label(s: &Step, f: &Field) -> String {
         "Comment" => t!("Comment"),
         "GroupName" => t!("Name of the group"),
         "CodeExpression" => t!("Code"),
+        "ClientX" | "x" if matches!(s.kind, Kind::Ocr { .. }) => t!("X in the text"),
+        "ClientY" | "y" if matches!(s.kind, Kind::Ocr { .. }) => t!("Y in the text"),
         "ClientX" => t!("X in the control"),
         "ClientY" => t!("Y in the control"),
         "Shift" => t!("Keys held down"),
@@ -734,6 +752,11 @@ pub fn label(s: &Step, f: &Field) -> String {
         "Process" => t!("Program"),
         "ImageSet" => t!("Set of images"),
         "Image" => t!("Image"),
+        "Selected Text" => t!("Text"),
+        "Selected Preferences" => t!("Which one, if there are several"),
+        "Direction" => t!("At which side of the text"),
+        "Offset" => t!("Pixels from the text"),
+        "SearchArea" if s.kind == Kind::CheckOcr => t!("Where it is read"),
         "SearchArea" => t!("Only inside of"),
         "FileName" => t!("Compared with the file"),
         "AllowedDifference" => t!("Bytes that may be different"),

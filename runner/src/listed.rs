@@ -60,7 +60,7 @@ struct Iterator {
 fn is_read(name: &str) -> bool {
     let mut letters = name.chars();
     letters.next() == Some('w') && letters.next().is_some_and(char::is_uppercase)
-        || ["Exists", "VisibleOnScreen", "WndClass", "WndCaption", "ChildCount", "SwingMenu", "SwingPopupMenu", "JavaFXMenu", "JavaFXPopupMenu"].contains(&name) || ["Java", "AWTComponent"].iter().any(|p| name.starts_with(p))
+        || ["Exists", "VisibleOnScreen", "WndClass", "WndCaption", "ChildCount", "SwingMenu", "SwingPopupMenu", "JavaFXMenu", "JavaFXPopupMenu", "MainMenu", "PopupMenu"].contains(&name) || ["Java", "AWTComponent"].iter().any(|p| name.starts_with(p))
 }
 
 pub fn list(rt: &Runtime, of: &Rc<dyn Object>, kind: Kind) -> Res<Value> {

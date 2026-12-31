@@ -124,12 +124,16 @@ Read-only HTTP API, only for this computer, to follow a run from outside:
 
 ## app/fx.rs
 
-Controls of the programs with JavaFX, and with Swing or AWT, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
+Controls of the programs with JavaFX, and with Swing, AWT or SWT, seen from the inside: the agent of `agent/java` says which ones there are and what they have. How
 they are looked for and how they are named is decided here, as TestComplete does (measured with its version 15.86).
 
 - `fn tell(rt: &Runtime, request: Vec<Val>) -> Res<Val>`: One request to the agent. While the program is busy, it is repeated.
 - `fn inside(rt: &Runtime) -> bool`: Whether the program that is being used is one of these, and is already seen from the inside.
-- `fn swing(rt: &Runtime) -> bool`: Whether it is of Swing or AWT: they are not called as those of JavaFX, nor have the same classes.
+- `fn made(rt: &Runtime, n: u32) -> Made`: What a control is made with: they are not called in the same way, nor have the same classes.
+- `fn javafx(rt: &Runtime, n: u32) -> bool`
+- `fn swing(rt: &Runtime, n: u32) -> bool`: Whether it is of Swing or AWT.
+- `fn swt(rt: &Runtime, n: u32) -> bool`: Whether it is of SWT, whose controls are all windows of Windows.
+- `fn own_window(rt: &Runtime, n: u32) -> Res<Option<HWND>>`: The window of one of SWT, for what is asked to Windows.
 - `fn native(rt: &Runtime, n: u32) -> Option<Place>`: A control of AWT that Windows draws, as a button or a list: it is used as any other one of Windows.
 - `fn key(rt: &Runtime, n: u32, code: usize, text: &str, held: i64) -> Res<()>`: A key of Windows, or a character with its key when it has one, with Shift, Ctrl and Alt (1, 2, 4).
 - `struct Node`: One of the tree of the program.
@@ -138,14 +142,17 @@ they are looked for and how they are named is decided here, as TestComplete does
 
 - `fn read(n: &[Val]) -> Node`: As the agent gives it.
 - `fn short(&self) -> &str`
+- `fn twin(&self, other: &Node) -> bool`: Whether another one by its side has to be told from it by its position. In SWT it is that of its window among those of the same class, whatever the one of Java is.
 
 **In the file**
 
 - `fn short(class: &str) -> &str`
-- `fn windows(rt: &Runtime) -> Res<Vec<u32>>`: The windows of the program, by their number.
+- `fn trees(rt: &Runtime, question: Vec<Val>) -> Res<[Val; 2]>`: All the windows of the program, asked with `all` or with `look`, and those of Swing and AWT that one of SWT has besides.
+- `fn in_windows(rt: &Runtime, [first, second]: &[Val; 2]) -> Vec<Node>`: What `trees` gives, as TestComplete has it. The controls of SWT are windows, in the order of Windows, with the text and the position that Windows gives them, and with the ones that Windows puts inside of some; next to them are the other windows of the program. The position is from 1, among those of the same class of window.
+- `fn windows(rt: &Runtime) -> Res<Vec<Place>>`: The windows of the program.
 - `fn says(rt: &Runtime, n: u32, name: &str) -> Option<String>`: What tells a control apart, or any other of its properties.
 - `fn find(rt: &Runtime, chain: &[&MapNode]) -> Res<Option<Place>>`: Follows a chain of the map from the windows, each one directly inside the one before.
-- `fn child(rt: &Runtime, from: Option<u32>, a: &[Value]) -> Res<Option<Place>>`: `JavaFXObject('id')` or `JavaFXObject('Button', 'Save', 2)`: class, text and position.
+- `fn child(rt: &Runtime, from: Option<u32>, how: &str, a: &[Value]) -> Res<Option<Place>>`: `JavaFXObject('id')` or `JavaFXObject('Button', 'Save', 2)`: class, text and position.
 - `fn with_properties(rt: &Runtime, from: Option<u32>, wanted: &[(String, String)], depth: i64) -> Res<Option<Place>>`: First control with those values, for `FindChild`: those that are nearer go first.
 - `struct Within`: Where something is in its scene, in the units of JavaFX, and how many pixels of the screen each one is.
 - `fn spot(d: &[Val]) -> (Spot, Within)`: The same, of what the agent says.
@@ -161,15 +168,15 @@ they are looked for and how they are named is decided here, as TestComplete does
 - `fn items(rt: &Runtime, n: u32) -> Res<Vec<String>>`
 - `fn checked(rt: &Runtime, n: u32) -> Res<i64>`
 - `fn own_button(rt: &Runtime, n: u32) -> Option<String>`: The class of a button of Swing that is of the program, and not one of Java: TestComplete knows a control by what its class is called, and not by what it extends.
-- `fn sort_for_log(rt: &Runtime, n: u32) -> &'static str`: What a control of Swing is called in the log of TestComplete, when it is not only a button.
-- `fn tab_is_there(rt: &Runtime, n: u32, wanted: &Value) -> Option<String>`: The name of a tab of Swing that is asked for when it is the one that is seen.
+- `fn sort_for_log(rt: &Runtime, n: u32) -> &'static str`: What a control of Swing or SWT is called in the log of TestComplete, when it is not only a button.
+- `fn tab_is_there(rt: &Runtime, n: u32, wanted: &Value) -> Option<String>`: The name of a tab of Swing or SWT that is asked for when it is the one that is seen.
 - `fn choose(rt: &Runtime, n: u32, wanted: &Value, button: [u32; 3], double: bool, shift: i64) -> Res<()>`: Chooses an item by its text or its position. In a list, with a click in its cell, that is what the program may be waiting for; a list that has to be unfolded does not need it.
 - `fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)>`: The header of a table and its rows; a list has only one column.
 - `fn cell_of_list(rt: &Runtime, n: u32, row: &Value, wanted: &Value) -> Res<Option<String>>`: What a table has in a column of a row. `None`: it has no columns.
 - `fn below(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: Members of TestComplete. `None`: the usual way of doing it is enough. What is directly inside of one.
 - `fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn menu(rt: &Runtime, n: u32, bar: bool) -> Res<Option<Menu>>`: The menu of a bar, or the one that a control unfolds with the other button of the mouse. When one is open, it is that one.
-- `fn is_bar(rt: &Runtime, n: u32) -> bool`: Whether the menu of a control is that of a bar.
+- `fn is_bar(rt: &Runtime, n: u32) -> bool`: Whether the menu of a control is that of a bar. A window of SWT has its own.
 - `struct Menu`: A menu of JavaFX or one of its entries, with what TestComplete has in them: `Click`, `Check`, `Count`, `Items`, `Caption`, `SubMenu`…
 
 **`Menu`**
@@ -182,13 +189,13 @@ they are looked for and how they are named is decided here, as TestComplete does
 - `fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[Value]) -> Res<Value>`: Any other member of the object of Java: a method, or a property by its name.
 - `fn assign(rt: &Runtime, me: &dyn Object, n: u32, name: &str, new: &Value) -> Res<()>`
 - `fn path(rt: &Runtime, n: u32) -> Option<Vec<String>>`: How it is reached from its program, with the names of TestComplete: by its id or, when it has none, by its class and its text; and by its position too, when that is not enough.
-- `fn named_in_map(n: &MapNode) -> String`: The same, by what the map says of it.
+- `fn named_in_map(rt: &Runtime, n: &MapNode) -> String`: The same, by what the map says of it.
 - `fn quiet(rt: &Runtime)`: The program has attended all that it had pending: some times in a row, because what it does may leave more for later.
 - `struct Control(pub u32)`: An object of the program, outside the map: a control, or anything that one of them gives.
 
 ## app/fx_look.rs
 
-What the inspector and the recording need of a program with JavaFX, or with Swing or AWT: its tree with places, its members, and the control that a test would name for
+What the inspector and the recording need of a program with JavaFX, or with Swing, AWT or SWT: its tree with places, its members, and the control that a test would name for
 what has been touched. The questions and the answers are those of `inspect.rs`.
 
 - `struct Look<'a>`
@@ -338,7 +345,9 @@ Windows, messages and menus: the same for any program.
 - `fn written(h: HWND) -> String`: What a box has written. The text of a window of another program does not tell it.
 - `fn window_class(h: HWND) -> String`
 - `fn windows_of(rt: &Runtime, parent: Option<HWND>) -> Vec<HWND>`: Windows of the program under test: all its top-level ones, or those inside another.
+- `fn process_of(window: HWND) -> u32`
 - `fn windows_of_process(pid: u32) -> Vec<HWND>`: The top-level windows of a process that are shown.
+- `fn menu_on_screen(pid: u32) -> Option<(i32, i32)>`: The middle of the first menu that a program has unfolded, if there is one.
 - `fn loose_windows(pid: u32) -> Vec<HWND>`: Those that no other one of its program that is shown owns.
 - `fn main_window(pid: u32) -> Option<HWND>`: The window that closes a program when it is closed: the first one that is seen and that no other one owns. In Delphi it is usually that of `TApplication`, that has no size and passes it to the main form; when it is hidden, it is the owner of the others.
 
@@ -358,6 +367,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn calm(rt: &Runtime, most: Duration)`: Waits until the program is idle, but not for long.
 - `fn sort_of(rt: &Runtime, o: u32) -> &'static str`: How a control is used.
 - `fn finish(rt: &Runtime)`: Waits for the step before, if nobody did.
+- `fn pause()`: Pause between two looks at the program.
 - `fn own_folders(rt: &Runtime) -> Vec<PathBuf>`: Folders of the programs that the project tests.
 - `fn numbered(o: u32) -> Rc<dyn Object>`: Object of the program by its number, to use it as from a script.
 - `fn native(v: Value) -> Option<u32>`
@@ -379,6 +389,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn is_found_by(rt: &Runtime, chain: &[(String, String)], object: u32) -> bool`: Whether looking for a control by these classes and names, as the map would, gives that same one. What has no name is not in the map.
 - `struct Native(u32)`: Object of the program reached through another one, outside the map.
 - `fn missing(what: impl Into<String>) -> Value`
+- `fn picture_of_one_to_come(rt: &Runtime, program: &str, name: &str) -> String`: Why there is no picture of a control that was not in its program when it was looked for.
 - `fn of_program(o: &dyn Object) -> bool`: Whether an object is a program or something of one.
 - `fn is_process(o: &dyn Object) -> bool`
 - `fn inside(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>>`: The same, of any object: the programs that are open, for `Sys`.
@@ -396,7 +407,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn is_nowhere(o: &dyn Object) -> bool`: Whether it is an object of a program that was looked for and is not there.
 - `fn process_missing(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool>`: Whether an object is a process that does not come, after waiting for it as for any other object.
 - `struct Process`: A process of this session: the first one with that name or, when it was looked for, that very one.
-- `const OF_PROCESS: [&str; 55]`: What a process can do here.
+- `const OF_PROCESS: [&str; 57]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
 - `fn what_is_at(rt: &Runtime, o: &Rc<dyn Object>, x: i32, y: i32) -> Res<Option<(Rc<dyn Object>, i32, i32)>>`: The control with a window of its own that is in a point of another one, and that point in it. The real mouse finds it by itself; a message only gets to the one it is sent to.
 - `fn windows_in_use(rt: &Runtime) -> Vec<Rc<dyn Object>>`: The windows of the program that can be used, the one in front first.
@@ -925,20 +936,20 @@ line on standard input and one per line as the answer, until the input is closed
 
 ## java.rs
 
-Which Java a program runs with, from outside, and what its windows are made with. What is done with the ones of JavaFX is in `jvm.rs` and `app/fx.rs`.
+Which Java a program runs with, from outside, and what its windows are made with. What is done with them is in `jvm.rs` and `app/fx.rs`.
 
 - `struct Java`
 - `fn of(pid: u32) -> Option<Java>`: Nothing when it does not use Java.
 - `enum Made`: What the controls that can be seen from the inside are made with.
 
-**`Java`**
+**`Made`**
 
-- `fn made(&self) -> Option<Made>`
+- `fn named(name: &str) -> Option<Made>`: As `made` of the agent says it.
+- `fn loaded(windows: &[&str]) -> Result<Made, String>`: The same, by the libraries that it has loaded. For a program that is open with the agent of an earlier version, that does not say it and does not know SWT.
 
 **In the file**
 
-- `fn made(pid: u32) -> Option<Made>`
-- `fn seen_inside(pid: u32) -> bool`
+- `fn seen_inside(pid: u32) -> bool`: Whether its windows can be seen from the inside. With which of them they are made, when it has several, only the agent knows.
 - `fn tell(process: &str) -> Result<bool, String>`: `runner java <process>`.
 
 ## jvm.rs
@@ -1124,6 +1135,11 @@ computer, so the words may not be the same. Its members are those of the documen
 
 - `const CONSTANTS: &[(&str, i64)]`
 - `fn call(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `OCR.Recognize`: a control, or a picture.
+- `fn put(object: &str, texts: Option<&[(&str, [f64; 4])]>, size: (usize, usize))`: From now on, these texts, each one with its left, its top, its width and its height, in the object that is called so, of this size. Without them, Windows cannot read.
+- `fn read(what: &Value) -> Option<Read>`
+- `const ACTIONS: [&str; 12]`: What can be done with a text that is read, in lower case.
+- `fn step(rt: &Runtime, object: Rc<dyn Object>, [wanted, how]: [Value; 2], action: &str, more: &[Value]) -> Res<Value>`: The step `OCR Action`: a text, by its pattern and which one of several it is, and what is done with it. Whether it was there, or what was asked of it.
+- `fn check(rt: &Runtime, area: &Value, wanted: &str) -> Res<()>`: The step `OCR Checkpoint`: all that is read, as `CheckText` does.
 
 ## overlay.rs
 
@@ -1481,6 +1497,7 @@ Interpreter state and execution of DelphiScript.
 **In the file**
 
 - `fn binary(op: &str, a: &Value, b: &Value) -> Res<Value>`
+- `fn whole(x: i64, y: i64, n: i64) -> Value`: What is done with whole numbers goes round in 32 bits, as in TestComplete, unless one of them already had more: those come from an object.
 
 ## said.rs
 

@@ -1,12 +1,12 @@
 # Reference: agent-java
 
-`agent.jar`: what is loaded in the programs of Java. `Agent` has all of JavaFX and what is common, and `Swing`, the rest: here is what each one has inside, by its parts.
+`agent.jar`: what is loaded in the programs of Java. `Agent` has all of JavaFX and what is common, `Swing` has what is of Swing and AWT, and `Swt`, what is of SWT: here is what each one has inside, by its parts.
 
 Made from the comments of the code by `formats/tests/reference.rs`: it is not changed by hand.
 
 ## Agent.java
 
-What the runner loads inside of a program with JavaFX, to see its controls and use them. It connects to the pipe that it is given, answers what comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves. Those of Swing and AWT are in `Swing`. It is compiled for Java 8 and only names the classes of JavaFX by reflection: from Java 11 they are not in Java itself.
+What the runner loads inside of a program with JavaFX, to see its controls and use them. It connects to the pipe that it is given, answers what comes through it with the encoding of `runner/src/agent.rs`, and ends when the runner leaves. Those of Swing and AWT are in `Swing`, and those of SWT in `Swt`. It is compiled for Java 8 and only names the classes of JavaFX and SWT by reflection: they are not in Java itself, but for JavaFX until Java 10.
 
 - `void agentmain(String pipe, Instrumentation i)`
 - `void serve(String pipe)`
@@ -17,15 +17,16 @@ What the runner loads inside of a program with JavaFX, to see its controls and u
 
 - `List<?> attend(List<?> request) throws Exception`
 - `List<?> ended(long which) throws InterruptedException`: Whether it has ended and, then only once, its value and what went wrong.
-- `boolean loaded(String name)`
-- `boolean opened() throws Exception`: Looks for JavaFX among what the program has loaded: asking for it by its name would start what it does not use.
+- `String made() throws Exception`: What its windows are made with, or null when it has none yet. It is looked for among what the program has loaded: asking for a class by its name would start what it does not use. A program may have several: JavaFX goes first and, of the other two, SWT when it has a window of its own that is seen, because one of Swing may only use it to show a web page inside. With SWT, those of Swing and AWT are seen too.
+- `boolean opened() throws Exception`
 - `void open(Class<?> of, String... names) throws Exception`: From Java 9, what says the window of Windows of each control is closed to others: these packages of the module of a class are opened to this one.
 - `Object answer(List<?> q) throws Exception`
 - `Object common(String what, Object o, List<?> q) throws Exception`: What is asked in the same way to any object.
 
 **The objects, by their number**
 
-- `Handle number(Object o)`
+- `synchronized Handle number(Object o)`
+- `synchronized Object held(Handle given)`
 - `Object object(Object given)`
 - `class Handle`
 - `boolean isA(Object o, String type)`
@@ -195,3 +196,67 @@ What `JavaClasses` of the scripts reaches: the classes that the project has chos
 - `String caption(Component c)`
 - `List<Object> menuItems(Component menu)`
 - `Object menuClick(Component menu, List<?> path, Object state) throws Exception`
+
+## Swt.java
+
+- `boolean found()`
+- `boolean started()`
+- `boolean gone(Object o)`
+- `boolean look(Class<?> type, long time) throws Exception`: Looks for the display that has a window of its own that is seen. Asking SWT for the usual one would make it.
+- `void later(Runnable r) throws InvocationTargetException`
+- `void order(Runnable r)`: Something that the program does with what it is told: it may not end until a window is closed, and what goes wrong in it is of the program.
+- `Object answer(List<?> q) throws Exception`
+- `int number(Object o)`
+- `boolean is(Object o, String... names)`
+- `boolean has(Object o, int style)`
+- `Object[] list(Object o, String name)`
+- `String string(Object o, String name)`
+- `Object field(Object o, String name)`: Something that is not public, or that SWT gives without a method.
+- `int side(Object of, String name)`
+
+**The tree**
+
+- `List<Object> shells(Object d)`: The windows of a display, without those that SWT puts inside of one of AWT, that are not windows by themselves.
+- `boolean inside(Object shell)`
+- `List<Object> all(Object from)`: As that of JavaFX: here all that there is in a window is a control. The items of a list, of a table or of a menu are not: they have no window. The windows that are hidden are there too. Neither the text nor the position are said, that are those of Windows: instead, the last things are which window it is and the one that has it.
+- `void put(Object c, int parent, List<Object> out)`
+- `long outer(Object c)`: A tree with columns is inside of another window that SWT makes for it, with its header. The one that contains it, or itself.
+- `long window(Object c)`
+- `List<Object> look()`
+- `Object focused()`
+- `List<?> kinds(Object c, List<?> q) throws Exception`: Its classes and, because one of SWT is several controls, which one it is: `org.eclipse.swt.widgets.Button#CHECK`.
+- `List<?> describe(Object c)`: SWT gives its measures without the scale of the screen: only the size goes, that is compared with that of its window.
+
+**What each kind of control has**
+
+- `String text(Object c)`
+- `Object write(Object c, String text)`
+- `int decimals(Object c)`
+- `Object value(Object c)`: That of a counter, a slider or a bar. A counter keeps its decimals as a whole number.
+- `Object setValue(Object c, double value)`
+- `Long state(Object c)`
+- `List<Object> rows(Object tree)`: Those of a tree that are unfolded, from the first one.
+- `void rows(Object item, List<Object> out)`
+- `List<Object> parts(Object c)`: What has an item with a text of its own.
+- `List<Object> items(Object c)`
+- `Long chosen(Object c)`
+- `Object item(Object c)`
+- `void tell(Object widget, int what, Object item)`: Tells the program that something has happened in a control, as SWT does. What is changed by a method is only known by who changes it.
+- `Object select(Object c, int i)`
+- `Object cell(Object c, int row, int column)`: Where an item or a cell is in its control, once it is brought into view: left, top, width and height, without the border.
+- `Object row(Object tree, List<?> path, Boolean open)`
+- `void unfold(Object tree, Object item, boolean open)`: The program is told before, as when somebody does it: many fill an item then.
+- `List<?> table(Object c)`
+
+**The menus**
+
+- `Object menu(Object c, boolean bar)`
+- `Object root(Object menu)`
+- `String plain(String text)`: `Open` of `&Open\tCtrl+O`, as Windows shows it.
+- `Object unfolds(Object o)`: What an entry unfolds, or a menu itself.
+- `List<Object> entries(Object o)`
+- `List<Object> menuItems(Object menu)`
+- `Object menuClick(Object menu, List<?> path, Object state)`
+- `Agent.Refused refused(List<Object> open, String why)`
+- `void fold(List<Object> open)`
+- `void press(Object item)`: What SWT does when Windows says that an entry has been chosen.

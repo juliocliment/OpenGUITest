@@ -11,10 +11,10 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 
 | Section | ✅ | 🟡 | ❌ | Total | Full | Full or partly | |
 |---|--:|--:|--:|--:|--:|--:|---|
-| Technologies | 4 | 6 | 6 | 16 | **25 %** | 63 % | ███▒▒▒░░░░ |
+| Technologies | 5 | 5 | 6 | 16 | **31 %** | 63 % | ███▒▒▒░░░░ |
 | Project items | 5 | 4 | 9 | 18 | **28 %** | 50 % | ███▒▒░░░░░ |
-| Steps: running them | 57 | 0 | 25 | 82 | **70 %** | 70 % | ███████░░░ |
-| Steps: creating them in the editor | 57 | 0 | 25 | 82 | **70 %** | 70 % | ███████░░░ |
+| Steps: running them | 59 | 0 | 23 | 82 | **72 %** | 72 % | ███████░░░ |
+| Steps: creating them in the editor | 59 | 0 | 23 | 82 | **72 %** | 72 % | ███████░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
 | Script objects | 29 | 8 | 8 | 45 | **64 %** | 82 % | ██████▒▒░░ |
 | Everyday work ◦ | 17 | 3 | 2 | 22 | **77 %** | 91 % | ████████▒░ |
@@ -25,10 +25,10 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 
 In the bars, █ is full support, ▒ is partial and ░ is missing.
 
-The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 89 % of the operations, and the editor creates 89 %.**
+The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 92 % of the operations, and the editor creates 92 %.**
 
 OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests, Gherkin scenarios and scripts.
-It sees Java (JavaFX, Swing and AWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. Those of .NET are tested through UI Automation and, for what only the program knows, from the inside too. The others, such as those of Win32, only through UI Automation: their controls, texts and values.
+It sees Java (JavaFX, Swing, AWT and SWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. Those of .NET are tested through UI Automation and, for what only the program knows, from the inside too. The others, such as those of Win32, only through UI Automation: their controls, texts and values.
 It does not support web or mobile testing.
 
 To find out whether a suite uses unsupported features, `OpenGUITestRunner check <suite>` reports them without running anything. In a keyword test with an unknown kind of step the others run, and that one is an error in the log. Studio shows that step and keeps it unchanged when saving.
@@ -39,7 +39,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 | Technology | | Notes |
 |---|---|---|
 | JavaFX | ✅ | From the inside, with an agent of its own: running tests, inspecting and recording, with the properties of TestComplete, its menus and the methods of Java. Tested with the JavaFX of Java 8, 11, 17 and 25, of 32 and 64 bits |
-| Java: AWT, SWT and Swing | 🟡 | Swing and AWT, from the inside: running tests, inspecting and recording, with the names, the properties and the menus of TestComplete and the methods of Java. Tested with Java 8, 11, 17 and 25, of 32 and 64 bits. SWT, only through UI Automation |
+| Java: AWT, SWT and Swing | ✅ | From the inside: running tests, inspecting and recording, with the names, the properties and the menus of TestComplete and the methods of Java. Tested with Java 8, 11, 17 and 25, of 32 and 64 bits; SWT, with 3.115 and 3.136, of 64. |
 | .NET: WinForms and WPF | ✅ | Through UI Automation and, what only the program knows, from inside: any property or method of a control, with .NET Framework 4 and the modern .NET, of 32 and 64 bits |
 | Win32 and Visual C++ | 🟡 | Through UI Automation: controls, texts and values. Tested with programs of Windows |
 | Dialogs of Windows | ✅ | Open, save, messages and classic menus |
@@ -155,8 +155,8 @@ but it can be done with code.
 | Get Value | ✅ | ✅ | |
 | Group Check | ✅ | ✅ | |
 | **AI** | | | |
-| OCR Action | ❌ | ❌ | |
-| OCR Checkpoint | ❌ | ❌ | |
+| OCR Action | ✅ | ✅ | Windows reads the text, in this computer: the words may not be the same. Without `DblClickM`, `DragM` and `DragR`, nor those of phones: `Touch`, `LongTouch`, `TouchNextTo` |
+| OCR Checkpoint | ✅ | ✅ | The same. Capitals do not count, as in TestComplete with its settings by default |
 | PDF Checkpoint | ✅ | ✅ | Without any add-on or server. As there, texts inside pictures are not read, and nor is an encrypted PDF |
 | PDF to Text | ✅ | ✅ | The same. From a script, with `PDF.ConvertToText` or `PDF.GetTextContent` |
 | Web Audits Checkpoint | ❌ | ❌ | |
@@ -244,7 +244,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | JavaClasses | 🟡 | The classes and the .jar files of Java Bridge, with Java 8 or later installed. Without Java, only the text of a PDF with PDFBox. The numbers of the methods that have the same name have not been compared with TestComplete |
 | WshShell | ✅ | The one of Windows |
 | XML | ✅ | The same |
-| OCR | 🟡 | `Recognize`, with its blocks and its tables: reading, checking, clicking and typing. Windows reads the text, in this computer, instead of a service of SmartBear: the words may not be the same. Without the old `CreateObject` |
+| OCR | 🟡 | `Recognize`, with its blocks and its tables: reading, checking, clicking, dragging and typing. Windows reads the text, in this computer, instead of a service of SmartBear: the words may not be the same. Without the old `CreateObject` |
 | Objects | ❌ | |
 | Indicator | ✅ | Its text is seen in the status window |
 | UserForms | ❌ | |
