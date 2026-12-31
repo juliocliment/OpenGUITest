@@ -47,6 +47,8 @@ pub struct Runtime {
     /// What a script has given to `Options.Run`.
     pub options: RefCell<HashMap<String, Value>>,
     pub exception: RefCell<String>,
+    /// Those of the map that are recognised in another way.
+    pub healed: RefCell<crate::app::heal::Healed>,
     /// The last object that did not exist, as its error says it.
     pub lost: RefCell<Option<crate::absent::Lost>>,
     /// What runs is something that a step asks for, and not the code of a script.
@@ -204,7 +206,7 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), given_back: Default::default(), keyword_frames: Default::default(),
-            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), asking: Cell::new(false), trying: Cell::new(0), told: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), opening: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
+            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), healed: Default::default(), asking: Cell::new(false), trying: Cell::new(0), told: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), opening: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
         }
     }
 

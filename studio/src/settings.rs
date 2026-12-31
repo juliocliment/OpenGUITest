@@ -7,7 +7,7 @@ use openguitest_formats::{ini, lang};
 use std::path::{Component, Path, PathBuf};
 
 /// Those of the runner that can be said also when the editor is opened, only for that time.
-const RUN: &[&str] = &["settings", "on_error", "close_windows", "retry", "fill_map", "any_scale", "max_test", "pictures"];
+const RUN: &[&str] = &["settings", "on_error", "close_windows", "retry", "fill_map", "any_scale", "heal", "max_test", "pictures"];
 
 const KEYS: [(&str, &[&str]); 4] = [
     ("Editor", &["open", "runner", "program", "language", "theme", "steps", "description", "operations", "projects", "values", "invisibles", "zoom", "graphics", "updates", "update_window"]),

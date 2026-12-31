@@ -13,19 +13,19 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 |---|--:|--:|--:|--:|--:|--:|---|
 | Technologies | 4 | 6 | 6 | 16 | **25 %** | 63 % | ███▒▒▒░░░░ |
 | Project items | 5 | 4 | 9 | 18 | **28 %** | 50 % | ███▒▒░░░░░ |
-| Steps: running them | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
-| Steps: creating them in the editor | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
+| Steps: running them | 55 | 2 | 25 | 82 | **67 %** | 70 % | ███████░░░ |
+| Steps: creating them in the editor | 57 | 0 | 25 | 82 | **70 %** | 70 % | ███████░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
 | Script objects | 29 | 8 | 8 | 45 | **64 %** | 82 % | ██████▒▒░░ |
-| Everyday work ◦ | 14 | 3 | 5 | 22 | **64 %** | 77 % | ██████▒▒░░ |
+| Everyday work ◦ | 14 | 4 | 4 | 22 | **64 %** | 82 % | ██████▒▒░░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
-| Command line | 22 | 3 | 13 | 38 | **58 %** | 66 % | ██████▒░░░ |
+| Command line | 23 | 3 | 12 | 38 | **61 %** | 68 % | ██████▒░░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
-| Intelligent Quality | 1 | 1 | 5 | 7 | **14 %** | 29 % | █▒▒░░░░░░░ |
+| Intelligent Quality | 1 | 2 | 4 | 7 | **14 %** | 43 % | █▒▒▒░░░░░░ |
 
 In the bars, █ is full support, ▒ is partial and ░ is missing.
 
-The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 83 % of the operations, and the editor creates 83 %.**
+The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 86 % of the operations, and the editor creates 89 %.**
 
 OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests, Gherkin scenarios and scripts.
 It sees Java (JavaFX, Swing and AWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. The others, such as those of .NET and Win32, are tested through UI Automation: their controls, texts and values.
@@ -289,7 +289,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Tags | ✅ | Of keyword tests and of routines, to choose what runs, also as an entry of the plan |
 | Running tests in parallel | ❌ | One run at a time in each computer |
 | Distributing tests among computers | ❌ | |
-| Self-healing | ❌ | A control that is not in the map is looked for by its Delphi name, and nothing else |
+| Self-healing | 🟡 | With `--heal`, a control that has changed is found by its class and by texts like those it had, with a warning. Not by its picture, and the change is not taken to the map from the log. A control that is not in the map is looked for by its Delphi name |
 | Log with details and pictures | ✅ | Kept in the `Log` folder in the format of TestComplete, and those of TestComplete are read |
 | Accepting the new value from a failure | ✅ | Properties, tables, pictures, files, XML, PDF and workbooks |
 
@@ -318,7 +318,7 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | /unit | ✅ | |
 | /routine | ✅ | |
 | /tags | ✅ | |
-| /SelfHealing | ❌ | |
+| /SelfHealing | ✅ | `On` and `Off`, also as `/SH` and as `--heal` |
 | /PSVar | ✅ | |
 | /PrjVar | ✅ | |
 | /ExportLog | ✅ | `.tclogx`, `.htmlx` and `.mht` |
@@ -357,9 +357,9 @@ An argument with a ❌ is not ignored: the run does not begin, and says which on
 | With | | Notes |
 |---|---|---|
 | Jenkins | 🟡 | Through `junit.xml`, or with the files of the TestExecute plugin. The plugin does not find this program by itself. Not tested in a real Jenkins |
-| Other continuous integration systems | 🟡 | Those that read JUnit and exit codes. Not tested |
-| Bamboo | 🟡 | The same. Not tested |
-| Azure DevOps and Team Foundation Server | 🟡 | Without an adapter of its own: the same. Not tested |
+| Other continuous integration systems | 🟡 | GitHub Actions, with [an action of its own](runner.md#continuous-integration). The others, with JUnit and exit codes; the guide has an example of GitLab, that has not been tried |
+| Bamboo | 🟡 | With JUnit and exit codes: the guide says how. Not tested |
+| Azure DevOps and Team Foundation Server | 🟡 | Without an adapter of its own: the guide has an example. Not tested |
 | Source control | 🟡 | Nothing inside the editor, but only what is edited changes, so the diffs are small |
 | Visual Studio | ❌ | |
 | Issue tracking | ❌ | |
@@ -381,7 +381,7 @@ An argument with a ❌ is not ignored: the run does not begin, and says which on
 | PDF to Text | ✅ | Its two steps and its two methods, without the add-on |
 | Optical Character Recognition | 🟡 | From the scripts, and read by Windows. Without its steps |
 | Visual Object Detection | ❌ | |
-| Self-Healing Tests | ❌ | |
+| Self-Healing Tests | 🟡 | By the class and the texts of the control, and not by its picture |
 | Data Generator AI | ❌ | |
 | Headless Web Browser support | ❌ | |
 | Web Audits checkpoint | ❌ | |

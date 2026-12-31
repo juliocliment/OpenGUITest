@@ -151,6 +151,8 @@ How:
   --any-scale           A picture of the image repository that is not on the screen is looked for as it would be with another
                         scale of Windows, 100 to 200 % (default)
   --same-scale          Only as it was taken, as TestComplete
+  --heal                A control that is not as the map of names says is looked for by what is most like it, with a warning
+  --no-heal             It is not (default)
   --max-test <minutes>  Longest time for a test; after it, it fails and the next one runs (0, without limit, default)
   --max-run <seconds>   Longest time for the whole run; after it, the test in progress fails and nothing else runs (0, without
                         limit, default)
@@ -195,7 +197,7 @@ What the command line says goes first; then, conf\\runner.ini, next to the progr
 ";
 
 /// Options without a value.
-pub const FLAGS: [&str; 14] = ["--debug", "--close-windows", "--keep-windows", "--quiet", "--no-wait", "--retry", "--no-retry", "--hold-documents", "--only-local", "--fill-map", "--keep-map", "--no-summary", "--any-scale", "--same-scale"];
+pub const FLAGS: [&str; 16] = ["--debug", "--close-windows", "--keep-windows", "--quiet", "--no-wait", "--retry", "--no-retry", "--hold-documents", "--only-local", "--fill-map", "--keep-map", "--no-summary", "--any-scale", "--same-scale", "--heal", "--no-heal"];
 
 #[derive(Default)]
 struct Options {
@@ -242,6 +244,8 @@ struct Options {
     keep_map: bool,
     any_scale: bool,
     same_scale: bool,
+    heal: bool,
+    no_heal: bool,
     printers: Option<Vec<String>>,
     hold_documents: bool,
     work: Option<PathBuf>,
@@ -276,7 +280,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             return Err(format!("unknown option {a}"));
         }
         if let Some(i) = FLAGS.iter().position(|f| f == a) {
-            *[&mut o.debug, &mut o.close_windows, &mut o.keep_windows, &mut o.quiet, &mut o.no_wait, &mut o.retry, &mut o.no_retry, &mut o.hold_documents, &mut o.only_local, &mut o.fill_map, &mut o.keep_map, &mut o.no_summary, &mut o.any_scale, &mut o.same_scale][i] = true;
+            *[&mut o.debug, &mut o.close_windows, &mut o.keep_windows, &mut o.quiet, &mut o.no_wait, &mut o.retry, &mut o.no_retry, &mut o.hold_documents, &mut o.only_local, &mut o.fill_map, &mut o.keep_map, &mut o.no_summary, &mut o.any_scale, &mut o.same_scale, &mut o.heal, &mut o.no_heal][i] = true;
             continue;
         }
         let v = it.next().ok_or(format!("the value of {a} is missing"))?;
@@ -362,6 +366,7 @@ fn settings_of(o: &Options) -> Result<settings::Settings, String> {
     s.close_windows = o.close_windows || s.close_windows && !o.keep_windows;
     s.fill_map = o.fill_map || s.fill_map && !o.keep_map;
     s.any_scale = o.any_scale || s.any_scale && !o.same_scale;
+    s.heal = o.heal || s.heal && !o.no_heal;
     s.on_error = o.on_error.or(s.on_error);
     s.retry = o.retry || s.retry && !o.no_retry;
     s.physical = o.physical.unwrap_or(s.physical);

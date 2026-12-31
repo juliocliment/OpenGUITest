@@ -100,6 +100,7 @@ they are looked for and how they are named is decided here, as TestComplete does
 
 - `fn short(class: &str) -> &str`
 - `fn windows(rt: &Runtime) -> Res<Vec<u32>>`: The windows of the program, by their number.
+- `fn says(rt: &Runtime, n: u32, name: &str) -> Option<String>`: What tells a control apart, or any other of its properties.
 - `fn find(rt: &Runtime, chain: &[&MapNode]) -> Res<Option<Place>>`: Follows a chain of the map from the windows, each one directly inside the one before.
 - `fn child(rt: &Runtime, from: Option<u32>, a: &[Value]) -> Res<Option<Place>>`: `JavaFXObject('id')` or `JavaFXObject('Button', 'Save', 2)`: class, text and position.
 - `fn with_properties(rt: &Runtime, from: Option<u32>, wanted: &[(String, String)], depth: i64) -> Res<Option<Place>>`: First control with those values, for `FindChild`: those that are nearer go first.
@@ -183,6 +184,16 @@ meanwhile. Every action checks before that what it is going to touch belongs to 
 - `fn choose(rt: &Runtime, spot: &Spot, i: usize, combo: bool, shift: i64) -> Res<()>`: Chooses an item of a list with the mouse. That of a combo box has to be unfolded before.
 - `fn menu(rt: &Runtime, way: &[usize], more: bool) -> Res<()>`: Goes through the menu that is open: the position of an option in each level. The last one may open another.
 
+## app/heal.rs
+
+Self-healing: a control of the map that is not found because the program has changed. The one that looks most like it is used for the rest of the run, and
+the log says it. As TestComplete does, it is looked for only next to where it was, and among those of its class and its kind. TestComplete chooses with the
+picture that the map keeps; here, with the texts by which it was recognised. In doubt, nothing is chosen: the step fails, as without it.
+
+- `type Healed = HashMap<usize, Rc<MapNode>>`: The nodes of the map that are recognised in another way, only during this run.
+- `fn chain<'a>(rt: &'a Runtime, healed: &'a Healed, at: &[usize]) -> Option<Vec<&'a MapNode>>`: The chain of the map with those that have changed, when there is any.
+- `fn instead(rt: &Runtime, alias: &Alias) -> Res<Option<Place>>`: Called when the wait for a control of the map is over. The one that takes its place, if there is one that is clearly it.
+
 ## app/looking.rs
 
 `FindAll`, `FindAllChildren`, `FindEx`, `FindChildEx` and `WaitChild`, of any object; and what `Sys.Desktop` says of the windows that there are.
@@ -204,6 +215,7 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn children(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`. What is directly inside of one.
 - `fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option<Place>>`
 - `fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>>`: First control with that value in a property, for `FindChild`.
+- `fn says(rt: &Runtime, n: u32, name: &str) -> Option<String>`: The same, of one that has been found.
 - `fn describe(rt: &Runtime, n: u32) -> Res<Spot>`
 - `fn exists(rt: &Runtime, n: u32) -> bool`
 - `fn is(rt: &Runtime, n: u32, kind: Kind) -> bool`

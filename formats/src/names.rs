@@ -16,6 +16,7 @@ pub struct NameMap {
     real: Vec<usize>,
 }
 
+#[derive(Default)]
 pub struct MapNode {
     pub name: String,
     pub parent: Option<usize>,
@@ -39,6 +40,10 @@ impl MapNode {
         const OWN: [&str; 3] = ["WinFormsControlName", "WPFControlName", "WPFControlText"];
         let own = OWN.iter().find_map(|p| Some((*p, self.get(p)?)));
         own.or_else(|| self.get("FrameworkId").and(self.get("ObjectIdentifier")).map(|v| ("ObjectIdentifier", v)))
+    }
+    /// The same object, recognised by something else.
+    pub fn told_by(&self, criteria: Vec<(String, String)>) -> MapNode {
+        MapNode { name: self.name.clone(), parent: self.parent, children: self.children.clone(), criteria, target: self.target }
     }
     /// An object of a program of Java, with JavaFX, Swing or AWT: a window or something in it.
     pub fn is_java(&self) -> bool {
@@ -95,15 +100,20 @@ impl NameMap {
 
     /// Real objects from the process down to the node.
     pub fn chain(&self, node: usize) -> Vec<&MapNode> {
+        self.path(node).into_iter().map(|i| &self.nodes[i]).collect()
+    }
+
+    /// The same, by their position in `nodes`.
+    pub fn path(&self, node: usize) -> Vec<usize> {
         let mut at = Some(self.nodes[node].target.unwrap_or(node));
         let mut out = Vec::new();
         while let Some(i) = at {
-            out.push(&self.nodes[i]);
+            out.push(i);
             at = self.nodes[i].parent;
         }
         out.reverse();
         // "Sys" is above the processes.
-        let process = out.iter().position(|n| n.get("ProcessName").is_some()).unwrap_or(0);
+        let process = out.iter().position(|i| self.nodes[*i].get("ProcessName").is_some()).unwrap_or(0);
         out.split_off(process)
     }
 

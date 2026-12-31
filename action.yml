@@ -1,0 +1,52 @@
+# Runs a suite in GitHub Actions: `uses: juliocliment/OpenGUITest@main`. What each thing does is in docs/runner.md. The work is done by tools/ci.ps1.
+name: Run tests with OpenGUITest
+description: Runs TestComplete suites of Windows desktop applications, without TestComplete, and shows their results.
+author: Julio Climent
+branding:
+  icon: check-square
+  color: green
+
+inputs:
+  suite:
+    description: The .pjs or the .mds to run, from the folder of the repository.
+    required: true
+  arguments:
+    description: More options for OpenGUITestRunner.exe, as they are written in the command line. For example, --project Till --retry
+    default: ''
+  version:
+    description: Which version of OpenGUITest, as 0.4.1. Without it, the last one.
+    default: ''
+  folder:
+    description: A folder that already has OpenGUITest, instead of downloading it.
+    default: ''
+  results:
+    description: Folder for report.html, junit.xml and the pictures.
+    default: openguitest-results
+  fail:
+    description: With 'no', a test that fails does not make the job fail. A suite that cannot run always does.
+    default: 'yes'
+
+outputs:
+  results:
+    description: The folder with the results, whole.
+    value: ${{ steps.run.outputs.results }}
+  code:
+    description: What the runner ended with. 0 when everything is right, 1 when a test fails.
+    value: ${{ steps.run.outputs.code }}
+
+runs:
+  using: composite
+  steps:
+    # In variables, and not inside of the order: what they say is never run.
+    - id: run
+      shell: pwsh
+      env:
+        SUITE: ${{ inputs.suite }}
+        ARGUMENTS: ${{ inputs.arguments }}
+        VERSION: ${{ inputs.version }}
+        FOLDER: ${{ inputs.folder }}
+        RESULTS: ${{ inputs.results }}
+        FAIL: ${{ inputs.fail }}
+        GH_TOKEN: ${{ github.token }}
+        TOOL: ${{ github.action_path }}/tools/ci.ps1
+      run: '& $env:TOOL -Suite $env:SUITE -Arguments $env:ARGUMENTS -Version $env:VERSION -Folder $env:FOLDER -Results $env:RESULTS -Fail $env:FAIL'

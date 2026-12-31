@@ -62,6 +62,11 @@ pub fn translate(args: &[String]) -> Result<Order, String> {
                 let seconds: u64 = value.trim().parse().map_err(|_| format!("{a}: it needs the seconds"))?;
                 add("--max-run", seconds.clamp(30, 4_294_967).to_string());
             }
+            "/selfhealing" | "/sh" => order.args.push(match value.trim().to_lowercase().as_str() {
+                "on" => "--heal",
+                "off" => "--no-heal",
+                _ => return Err(format!("{a}: it has to be On or Off")),
+            }.into()),
             // About its window, its licence or its format: nothing to do here.
             "/run" | "/r" | "/exit" | "/e" | "/silentmode" | "/forceconversion" | "/ns" | "/nologo" | "/donotshowlog" | "/accesskey"
             | "/onpremiseurl" | "/jenkinstcpluginversion" => {}
@@ -112,6 +117,8 @@ mod tests {
         assert_eq!(translate(&args("s.pjs /run --results r /exit")).unwrap().args.join(" "), "s.pjs --quiet --results r");
         assert_eq!(translate(&args("s.pjs /run /Timeout:5")).unwrap().args.join(" "), "s.pjs --quiet --max-run 30");
         assert!(translate(&args("s.pjs /run /Timeout:x")).is_err());
+        assert_eq!((said("s.pjs /run /SelfHealing:On"), said("s.pjs /run /SH:off")), ("--heal".into(), "--no-heal".into()));
+        assert!(translate(&args("s.pjs /run /SelfHealing")).is_err());
         assert_eq!(translate(&args("s.pjs /run /ExportSummary:C:\\a\\s.xml /NoSummary")).unwrap().args[2..].join(" "), "--export-summary C:\\a\\s.xml --no-summary");
         assert_eq!(translate(&args("s.pjs /run /ExportLogToXMLAlso /SkipVisualizerData /ExportDetailedSummary:a.xml /UsageStatistics:Off /DisableExternalReporting")).unwrap().args.len(), 2);
         assert!(!is_order(&args("run s.pjs --project P")));

@@ -17,6 +17,8 @@ What is new for who uses OpenGUITest.
   - The lists and the menus that unfold are waited for, in WPF and in Swing: the click could arrive before they were there.
   - An entry of a menu or of a list that is unfolded took three seconds more.
 - **The log of TestComplete says which time it is of what is repeated**, `Group < Iteration 2 >`, and a test that has others inside is there once, with its messages in `Script Test Log […]`, as in TestComplete.
+- **An action for GitHub**, `uses: juliocliment/OpenGUITest@main`: it downloads OpenGUITest, runs a suite and writes the tests that failed in the summary of the job. The guide also says how to do it in GitLab, Azure Pipelines and Bamboo.
+- **Self-healing, `--heal` or `/SelfHealing:On`**: a control that is not as the name mapping says, because the application has changed, is replaced for the rest of the run with the one next to it that is most like it, and a warning says which one. In doubt, none is used. It is off by default, also in the settings of Studio.
 - The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
 
 ## 0.4.1 - 2026-12-31

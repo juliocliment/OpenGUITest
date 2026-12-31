@@ -1018,6 +1018,39 @@ fn a_program_with_javafx() {
     done.unwrap();
 }
 
+/// The same in Java: next to where it was, and never one that the map knows by another name.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/swing.ps1"]
+fn a_control_of_java_that_has_changed_is_healed() {
+    const MAP: &str = r#"<Root><Nodes Name="NameMapping"><Children><Child Name="Sys" Key="{0}"><Children><Child Name="j" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="javaw"/></Property></Properties><Children>
+        <Child Name="frame" Key="{2}"><Properties><Property Name="AWTComponentName"><Value Value="MainFrame"/></Property></Properties><Children>
+        <Child Name="root" Key="{3}"><Properties><Property Name="JavaFullClassName"><Value Value="javax.swing.JRootPane"/></Property></Properties><Children>
+        <Child Name="layers" Key="{4}"><Properties><Property Name="AWTComponentName"><Value Value="null.layeredPane"/></Property></Properties><Children>
+        <Child Name="all" Key="{5}"><Properties><Property Name="AWTComponentName"><Value Value="all"/></Property></Properties><Children>
+        <Child Name="save" Key="{6}"><Properties><Property Name="JavaFullClassName"><Value Value="javax.swing.JButton"/></Property><Property Name="AWTComponentName"><Value Value="btnSave"/></Property></Properties></Child>
+        <Child Name="ask" Key="{7}"><Properties><Property Name="AWTComponentName"><Value Value="ask"/></Property></Properties></Child>
+        <Child Name="asking" Key="{8}"><Properties><Property Name="JavaFullClassName"><Value Value="javax.swing.JButton"/></Property><Property Name="AWTComponentName"><Value Value="btnAsk"/></Property></Properties></Child>
+        </Children></Child></Children></Child></Children></Child></Children></Child></Children></Child></Children></Child></Children></Nodes>
+        <LogicalNodes Name="Aliases"><Child Name="J" Owner="{1}"><Child Name="All" Owner="{5}"/></Child></LogicalNodes></Root>"#;
+    let find = |name: &str| std::env::current_exe().unwrap().ancestors().map(|f| f.join(name)).find(|f| f.is_file()).expect("swing.ps1");
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let java = std::fs::read_to_string(find("openguitest-swing.java")).unwrap();
+    let mut program = std::process::Command::new(java).args(std::fs::read_to_string(find("openguitest-swing.args")).unwrap().lines()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let mut rt = runtime(&[("U", "function f; var a; begin a := Aliases.J.All; a.WaitProperty('Exists', true, 20000); a.Save.ClickButton; result := a.Save.AWTComponentName; a.Asking.ClickButton; end;")]);
+    rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
+    rt.config.auto_wait = Duration::from_secs(2).into();
+    rt.config.settings.heal = true;
+    rt.log.start("p", "t");
+    let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+    let _ = program.kill();
+    let _ = program.wait();
+    let log = rt.log.results.borrow();
+    let of = |level: Level| log[0].entries.iter().filter(|e| e.level == level).map(|e| e.text.clone()).collect::<Vec<_>>();
+    assert_eq!(done.map(|v| v.text()).map_err(|_| ()), Ok("save".into()));
+    assert_eq!(of(Level::Warning), ["Object 'save' was replaced with a similar object"]);
+    assert!(of(Level::Error).iter().any(|e| e.contains("does not exist")), "{:?}", of(Level::Error));
+}
+
 /// A program with Swing and AWT, with the names that TestComplete gives to its controls.
 #[test]
 #[ignore = "opens windows for a moment; first, runner/sample/swing.ps1"]
@@ -1149,6 +1182,43 @@ fn programs_that_are_not_of_delphi() {
         let _ = open.kill();
         let _ = open.wait();
         assert!(r.is_ok(), "{kind}: {:?}", r.err());
+    }
+}
+
+/// A button that has another name now is found by what is most like it, and the log says it. One that has gone is still an error.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_control_that_has_changed_is_healed() {
+    const MAP: &str = r#"<Root><Nodes Name="NameMapping"><Children><Child Name="Sys" Key="{0}"><Children><Child Name="sample" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="openguitest-sample"/></Property></Properties>
+        <Children><Child Name="Main" Key="{2}"><Properties><Property Name="WndCaption"><Value Value="Sample (*"/></Property><Property Name="WndClass"><Value Value="*"/></Property></Properties><Children>
+        <Child Name="Save" Key="{3}"><Properties><Property Name="OWN"><Value Value="saveButton"/></Property></Properties></Child>
+        <Child Name="Ask" Key="{4}"><Properties><Property Name="OWN"><Value Value="ask"/></Property></Properties></Child>
+        <Child Name="Remove" Key="{5}"><Properties><Property Name="OWN"><Value Value="removeButton"/></Property></Properties></Child>
+        <Child Name="Status" Key="{6}"><Properties><Property Name="OWN"><Value Value="status"/></Property></Properties></Child>
+        </Children></Child></Children></Child></Children></Child></Children></Nodes>
+        <LogicalNodes Name="Aliases"><Child Name="Sample" Owner="{1}"><Child Name="Main" Owner="{2}"/></Child></LogicalNodes></Root>"#;
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    for (kind, own) in [("forms", "WinFormsControlName"), ("wpf", "WPFControlName")] {
+        let mut open = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
+        let run = |heal: bool, code: &str| {
+            let mut rt = runtime(&[("U", &format!("function f; var w; begin w := Aliases.Sample.Main; w.WaitProperty('Exists', true, 20000); {code} end;"))]);
+            rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&MAP.replace("OWN", own)).unwrap().root_element()).unwrap();
+            rt.config.auto_wait = Duration::from_secs(2).into();
+            rt.config.settings.heal = heal;
+            rt.log.start("p", "t");
+            let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text()).unwrap_or_default();
+            let log = rt.log.results.borrow();
+            let of = |level: Level| log[0].entries.iter().filter(|e| e.level == level).map(|e| e.text.clone()).collect::<Vec<_>>();
+            (said, of(Level::Warning), of(Level::Error))
+        };
+        let save = "w.Save.Click; w.Status.WaitProperty('wText', 'Saved*', 5000); result := Copy(w.Status.wText, 1, 5) + ' ' + VarToStr(w.Save.Exists);";
+        let (off, on, gone) = (run(false, save), run(true, save), run(true, "w.Remove.Click;"));
+        let _ = open.kill();
+        let _ = open.wait();
+        // Without it, and the one that is nowhere: an error, and nothing in its place.
+        assert!(off.1.is_empty() && off.2.iter().any(|e| e.contains("does not exist")) && off.0.starts_with("Ready"), "{kind}: {off:?}");
+        assert!(gone.1.is_empty() && gone.2.iter().any(|e| e.contains("does not exist")), "{kind}: {gone:?}");
+        assert!(on.0.eq_ignore_ascii_case("Saved True") && on.1 == ["Object 'Save' was replaced with a similar object"] && on.2.is_empty(), "{kind}: {on:?}");
     }
 }
 

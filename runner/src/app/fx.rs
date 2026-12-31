@@ -119,6 +119,11 @@ fn value_of(rt: &Runtime, n: u32, name: &str) -> Option<String> {
     member(rt, &me, n, &low, &[]).unwrap_or_else(|| property(rt, &me, n, name, &[])).ok().map(|v| v.text())
 }
 
+/// What tells a control apart, or any other of its properties.
+pub(super) fn says(rt: &Runtime, n: u32, name: &str) -> Option<String> {
+    all(rt, None).ok()?.iter().find(|x| x.number == n)?.say(name).or_else(|| value_of(rt, n, name))
+}
+
 /// Follows a chain of the map from the windows, each one directly inside the one before.
 pub(super) fn find(rt: &Runtime, chain: &[&MapNode]) -> Res<Option<Place>> {
     fn follow(rt: &Runtime, all: &[Node], from: Option<usize>, chain: &[&MapNode]) -> Option<usize> {

@@ -31,6 +31,8 @@ pub struct Settings {
     pub fill_map: bool,
     /// Whether the pictures of controls are looked for also as they would be with another scale of the screen.
     pub any_scale: bool,
+    /// A control of the map that has changed is looked for by what is most like it.
+    pub heal: bool,
     pub formats: Formats,
     pub pictures: Pictures,
     pub follow: Follow,
@@ -59,7 +61,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
-            away: Away::default(), on_error: None, retry: false, close_windows: false, fill_map: true, any_scale: true, formats: Formats::default(), pictures: Pictures::default(), follow: Follow::default(), wait: Duration::from_secs(10),
+            away: Away::default(), on_error: None, retry: false, close_windows: false, fill_map: true, any_scale: true, heal: false, formats: Formats::default(), pictures: Pictures::default(), follow: Follow::default(), wait: Duration::from_secs(10),
             longest: 0, whole: 0, patience: 1.0, pace: Duration::from_millis(400), physical: false, processor: None, place: Place::default(), python: None, suites: None,
         }
     }
@@ -299,6 +301,7 @@ impl Settings {
                 ("run", "pace") => s.pace = parse_pace(value)?,
                 ("run", "close_windows") => s.close_windows = parse_yes(value)?,
                 ("run", "any_scale") => s.any_scale = parse_yes(value)?,
+                ("run", "heal") => s.heal = parse_yes(value)?,
                 ("run", "fill_map") => s.fill_map = parse_yes(value)?,
                 ("run", "input") => s.physical = parse_input(value)?,
                 ("run", "suites") => s.suites = Some(value.into()).filter(|v: &String| !v.is_empty()),

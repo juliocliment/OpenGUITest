@@ -45,6 +45,14 @@ If the run goes on after a failure, the windows that the test left open stay as 
 **Controls that are not in the name mapping.** Inside a program or a control that is in it, they are looked for by their Delphi name, and the log says so once per project. When each project ends they are added to its map
 (`.tcNM`), with the name that the tests use, if looking for them by their class and name leads to the same control. With `--keep-map` (`fill_map=no`), or if the file is read-only, the map does not change.
 
+**Controls that have changed (self-healing).** With `--heal` (`heal=yes`), or `/SelfHealing:On`, when the wait for a control of the name mapping ends and it is not there, the one that is most like it is used until the run ends:
+
+- It is looked for only next to where it was, inside of what contained it, among those that can be seen, have its class and its kind, and are not in the map with another name.
+- The texts by which it was recognised have to be alike: `btnSave` is now `saveButton`, or `Save` is `Save order`. When it is recognised only by its class or its position, when none is alike enough or when two are, nothing is chosen, and the step fails as always.
+- The log has a warning, *Object 'Save' was replaced with a similar object*, that says by what it was looked for and what it has now. The name mapping does not change: it has to be corrected there.
+
+It is off by default: a test that fails because a control has changed may be right. TestComplete chooses with the picture of the control that its map keeps; here the pictures are not looked at.
+
 **What a run leaves**, with `--formats`, one, several or `all`: `tclog` (the log, in the format of TestComplete), `html` (`report.html`), `junit` (`junit.xml`), `log` (`log.txt`, the same as the console), `tclogx` and `htmlx`
 (those of the TestExecute plugin; both together, `testexecute`). By default, `tclog,html,junit`.
 
@@ -168,6 +176,76 @@ To imitate a slow node on a fast computer, `--cpu 25` leaves the application 25 
 
 **Limitations with Jenkins.** It has not been tested in a real installation. The plugin looks for TestExecute in the Windows registry (`HKLM\SOFTWARE\SmartBear\TestExecute\<version>\Setup`), so by itself it does not find this
 program. The `.mht` log is not implemented. The Jenkins agent needs an open Windows session.
+
+### Continuous integration
+
+Any system that runs an order of Windows and reads JUnit can be used: the exit code is 1 when a test fails, and `junit.xml` says which ones.
+
+**The computer that runs it.** It has to be Windows. Suites that open no windows, such as those that only calculate, compare files or ask a service, also run in a service without a desktop. The tests of an application need a session of Windows that is open: the agent of the system has to be started in it, and not as a service. With `--input physical`, that session cannot be locked either.
+
+**GitHub Actions.** The repository has its own action. It downloads OpenGUITest, runs the suite and writes the tests that failed in the summary of the job:
+
+```yaml
+jobs:
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: juliocliment/OpenGUITest@main
+        with:
+          suite: Tests\Shop.pjs
+          arguments: --project Till --retry
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: openguitest-results
+```
+
+| Input | What it is |
+|---|---|
+| `suite` | The `.pjs` or the `.mds`, from the folder of the repository |
+| `arguments` | More options, as in the command line |
+| `version` | Which version of OpenGUITest, as `0.4.1`. Without it, the last one. Better a fixed one, so that a new version does not change what the tests say |
+| `folder` | One that is already in the computer, instead of downloading it |
+| `results` | Where the results go: `openguitest-results` by default |
+| `fail` | With `no`, a test that fails does not make the job fail. A suite that cannot run always does |
+
+Its outputs are `results`, the whole path of that folder, and `code`, what the runner ended with.
+
+**The others** can call the script that the action uses, [tools/ci.ps1](../tools/ci.ps1), copied to their repository: `-Suite`, `-Arguments`, `-Version`, `-Folder`, `-Results` and `-Fail` are the same. It works with Windows PowerShell 5.1 and with PowerShell 7.
+
+GitLab, with a runner of Windows, in `.gitlab-ci.yml`:
+
+```yaml
+tests:
+  tags: [windows]
+  script:
+    - powershell -ExecutionPolicy Bypass -File ci.ps1 -Suite Tests\Shop.pjs -Version 0.4.1
+  artifacts:
+    when: always
+    paths: [openguitest-results]
+    reports:
+      junit: openguitest-results/junit.xml
+```
+
+Azure Pipelines, in `azure-pipelines.yml`:
+
+```yaml
+pool:
+  vmImage: windows-latest
+steps:
+  - powershell: .\ci.ps1 -Suite Tests\Shop.pjs -Version 0.4.1
+  - task: PublishTestResults@2
+    condition: always()
+    inputs:
+      testResultsFormat: JUnit
+      testResultsFiles: openguitest-results/junit.xml
+```
+
+Bamboo: a "Script" task with that same order, and a "JUnit Parser" task among the final ones, with `openguitest-results/junit.xml`.
+
+The script and the action are tested in each version with the suite of the example. The examples of GitLab, Azure Pipelines and Bamboo have not been tried in those systems.
 
 ### Following a run
 

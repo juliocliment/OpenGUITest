@@ -80,6 +80,41 @@ jobs:
           path: page
           if-no-files-found: error
 
+  # The action of this repository, with what has just been built and the suite of the example: one project without windows and one with them. Nothing waits for it.
+  example:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: made
+      - name: Unpack
+        id: unpack
+        run: |
+          Expand-Archive (Get-Item made\*\*.zip) unpacked
+          "folder=$((Get-Item unpacked\*).FullName)" >> $env:GITHUB_OUTPUT
+      - name: Without windows
+        uses: ./
+        with:
+          suite: ${{ steps.unpack.outputs.folder }}\examples\CoffeeShop\CoffeeShop.pjs
+          folder: ${{ steps.unpack.outputs.folder }}
+          arguments: --project Reports
+          results: results\reports
+      - name: With windows
+        uses: ./
+        with:
+          suite: ${{ steps.unpack.outputs.folder }}\examples\CoffeeShop\CoffeeShop.pjs
+          folder: ${{ steps.unpack.outputs.folder }}
+          arguments: --project Till
+          results: results\till
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: example
+          path: results
+
   release:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: build

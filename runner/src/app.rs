@@ -26,6 +26,7 @@ use windows::core::BOOL;
 pub mod fx;
 pub mod fx_look;
 pub mod hand;
+pub mod heal;
 mod looking;
 pub mod seen;
 mod given;
@@ -1165,7 +1166,18 @@ impl Alias {
     }
 
     fn find(&self, rt: &Runtime) -> Res<Option<Place>> {
-        let chain = rt.project.map.chain(self.0);
+        let at = rt.project.map.path(self.0);
+        let found = Alias::follow(rt, &at.iter().map(|i| &rt.project.map.nodes[*i]).collect::<Vec<_>>())?;
+        if found.is_some() || rt.healed.borrow().is_empty() {
+            return Ok(found);
+        }
+        // As the map says goes first: the program may have been changed for another one.
+        let healed = rt.healed.borrow().clone();
+        heal::chain(rt, &healed, &at).map_or(Ok(None), |chain| Alias::follow(rt, &chain))
+    }
+
+    /// The object at the end of a chain of the map.
+    fn follow(rt: &Runtime, chain: &[&MapNode]) -> Res<Option<Place>> {
         let java = chain.get(1).is_some_and(|n| n.is_java());
         if !match chain.first().and_then(|n| n.get("ProcessName")) {
             Some(p) if java => reach_java(rt, p, None)?,
@@ -1479,6 +1491,9 @@ fn locate_ref(rt: &Runtime, o: &dyn Object) -> Res<Place> {
         }
         // One that has ended does not come back by itself.
         if Instant::now() > limit || gone(rt) {
+            if let Some(p) = o.as_any().downcast_ref::<Alias>().map(|a| heal::instead(rt, a)).transpose()?.flatten() {
+                return Ok(p);
+            }
             let open = rt.agent.borrow().as_ref().is_some_and(Agent::alive);
             return lost(rt, &o.describe(), format!("{} does not exist{}", o.describe(), if open { "" } else { ": the application is not running" }));
         }

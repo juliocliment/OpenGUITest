@@ -601,6 +601,7 @@ mapped name from the alias of its parent.
 - `fn get(&self, property: &str) -> Option<&str>`
 - `fn component(&self) -> Option<&str>`: Component name given in Delphi, whatever the property used to map it.
 - `fn accessible(&self) -> Option<(&str, &str)>`: How a control is told from the others when it is seen through the accessibility of Windows: the property and its value. Those of WinForms and WPF have their own in TestComplete, with the name that the program gives them.
+- `fn told_by(&self, criteria: Vec<(String, String)>) -> MapNode`: The same object, recognised by something else.
 - `fn is_java(&self) -> bool`: An object of a program of Java, with JavaFX, Swing or AWT: a window or something in it.
 - `fn is_drawn_control(&self) -> bool`: A control that its window draws, given by its class. Those with `FrameworkId` are of the accessibility of Windows, as in its file dialogs.
 
@@ -610,6 +611,7 @@ mapped name from the alias of its parent.
 - `fn real(&self, name: &str) -> Option<usize>`: `Sys`, what is above all the real names: `NameMapping.Sys`.
 - `fn child(&self, parent: Option<usize>, name: &str) -> Option<usize>`
 - `fn chain(&self, node: usize) -> Vec<&MapNode>`: Real objects from the process down to the node.
+- `fn path(&self, node: usize) -> Vec<usize>`: The same, by their position in `nodes`.
 - `fn process(&self, name: &str) -> Option<usize>`: The process of that name, if the map has it.
 - `fn processes(&self) -> impl Iterator<Item = &str>`: Names of the processes it has.
 - `fn is_process(&self, node: usize) -> bool`

@@ -238,6 +238,11 @@ fn value_of(e: &Element, name: &str) -> Option<String> {
     }
 }
 
+/// The same, of one that has been found.
+pub(super) fn says(rt: &Runtime, n: u32, name: &str) -> Option<String> {
+    value_of(&element(rt, n).ok()?, if name == "ObjectIdentifier" { "Name" } else { name })
+}
+
 /// Names of TestComplete for what the accessibility calls otherwise.
 fn usual_name(name: &str) -> &str {
     match name.to_ascii_lowercase().as_str() {

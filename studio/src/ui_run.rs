@@ -163,9 +163,9 @@ fn run_orders(choices: &Choices, whole: bool) -> Vec<String> {
             out.extend([option.to_string(), v]);
         }
     }
-    for (key, on, off) in [("close_windows", "--close-windows", "--keep-windows"), ("retry", "--retry", "--no-retry"), ("fill_map", "--fill-map", "--keep-map"), ("any_scale", "--any-scale", "--same-scale")] {
+    for (key, on, off) in [("close_windows", "--close-windows", "--keep-windows"), ("retry", "--retry", "--no-retry"), ("fill_map", "--fill-map", "--keep-map"), ("any_scale", "--any-scale", "--same-scale"), ("heal", "--heal", "--no-heal")] {
         let yes = choices.is(key, "yes");
-        if !whole && !["fill_map", "any_scale"].contains(&key) {
+        if !whole && !["fill_map", "any_scale", "heal"].contains(&key) {
             out.extend(yes.then(|| off.to_string()));
         } else if choices.given(key) {
             out.push(if yes { on } else { off }.to_string());

@@ -121,6 +121,12 @@ other one, and ends when the pipe is closed. It is loaded again by the next run.
 
 **Swing and AWT** use the same agent and the same requests, that `Swing.java` answers in their own thread. `agent.rs` keeps which of the two a program has (`swing`), and `fx.rs` asks it where they are not the same: the names, the classes, and what is only drawn. A cell of a table or a row of a tree is not a control there, so `cell` gives where it is and the click goes to that place. The mouse goes in by the queue of events, over the window, that finds the control as with the real one. The keys go in by the inside too: with another program in front, Swing gives those of Windows to nobody. A button or a list of AWT is a window of Windows (`native`), but Java draws the items of its lists: their position is asked to Java and chosen in Windows.
 
+### Self-healing
+
+`app/heal.rs`, when `locate_ref` is going to say that a control does not exist, and only for an `Alias`: who asks whether something exists, or waits for it, gets the truth. `instead` goes through what is directly inside of the parent in the map (`below`), leaves out what
+is of another class (`KINDS`) or is another node of the map, and gives points to the rest by their texts, `alike`: by their words, without those that only say what a control is, or by pairs of letters. The first one needs enough points, and to be ahead of the second.
+The node, with what the control says now, goes to `Runtime::healed`, and `Alias::find` uses it after the map itself: that is how what is inside of a container that has changed is found too.
+
 ## The log
 
 `report.rs` has the results in memory and writes them as text, HTML and JUnit. `tclog.rs` writes the log of TestComplete, in the `Log` folder of the suite, and the files that its Jenkins plugin reads.
