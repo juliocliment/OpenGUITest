@@ -229,7 +229,8 @@ pub struct Session {
 
 impl Default for Session {
     fn default() -> Session {
-        Session { ask: Cell::new(crate::machine::locked), asked: Cell::default(), locked: Cell::default(), said: Cell::default() }
+        // The tests do not depend on how the session of who runs them is.
+        Session { ask: Cell::new(if cfg!(test) { || false } else { crate::machine::locked }), asked: Cell::default(), locked: Cell::default(), said: Cell::default() }
     }
 }
 
@@ -303,7 +304,7 @@ impl Runtime {
         // The sentence and the look that are ready are for what comes next.
         let (said, dress) = (self.log.hold(), self.log.dress.take());
         if is && !s.said.replace(true) {
-            self.log.add(Level::Warning, "The session of Windows is locked: somebody has to sign in", "What needs the screen, the real mouse or the keyboard does not work until then: pictures, controls that are only seen through the accessibility… The other clicks and keys go on.");
+            self.log.add(Level::Warning, "The session of Windows is locked: somebody has to sign in", "What needs the screen, the real mouse or the keyboard does not work until then: pictures, controls that are only seen through the accessibility… The other clicks and keys go on, and in the programs of .NET each menu and each text takes some seconds.");
         } else if before && !is {
             s.said.set(false);
             self.log.add(Level::Message, "The session of Windows is no longer locked", "");

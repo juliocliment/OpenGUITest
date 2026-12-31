@@ -10,8 +10,30 @@ use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTAT
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_MEDIACENTER, SM_REMOTESESSION, SM_TABLETPC};
 
-/// Whether somebody has to sign in before this session of Windows can be used: it is locked. When Windows does not say it, it is not.
+/// Whether somebody has to sign in before this session of Windows can be used, or its lock screen is over everything. When Windows does not say it, it is not.
 pub fn locked() -> bool {
+    closed() || covered()
+}
+
+/// The lock screen is seen before the session is locked, and also when it never asks for the password: for Windows it is not locked, but it does not give the
+/// focus nor open the menus of what is behind.
+pub fn covered() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId};
+    let (mut class, mut pid) = ([0u16; 64], 0);
+    let n = unsafe {
+        let front = GetForegroundWindow();
+        GetWindowThreadProcessId(front, Some(&mut pid));
+        GetClassNameW(front, &mut class)
+    };
+    // Its title is in the language of Windows.
+    String::from_utf16_lossy(&class[..n.max(0) as usize]) == "Windows.UI.Core.CoreWindow" && matches!(crate::process::said(pid, "path"), Ok(crate::process::Said::Text(p)) if is_lock_screen(&p))
+}
+
+fn is_lock_screen(program: &str) -> bool {
+    crate::process::name_of(program).eq_ignore_ascii_case("LockApp")
+}
+
+fn closed() -> bool {
     use windows::Win32::System::RemoteDesktop::{WTS_CURRENT_SESSION, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx};
     let (mut said, mut size) = (windows::core::PWSTR::null(), 0);
     if unsafe { WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut said, &mut size) }.is_err() || said.is_null() {
@@ -156,6 +178,13 @@ pub fn desktop(name: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Its title is in the language of Windows, and Windows may say that the session is not locked while it is seen.
+    #[test]
+    fn the_lock_screen_is_known_by_its_program() {
+        assert!(is_lock_screen(r"C:\Windows\SystemApps\Microsoft.LockApp_cw5n1h2txyewy\LockApp.exe"));
+        assert!(!is_lock_screen(r"C:\Windows\SystemApps\Other\SearchHost.exe") && !is_lock_screen(""));
+    }
 
     #[test]
     fn what_windows_it_is() {

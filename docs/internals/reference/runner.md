@@ -909,7 +909,8 @@ It is the only thing that can be asked of them from another thread.
 
 What `Sys` says of the computer: its name, who uses it, its Windows and how busy it is.
 
-- `fn locked() -> bool`: Whether somebody has to sign in before this session of Windows can be used: it is locked. When Windows does not say it, it is not.
+- `fn locked() -> bool`: Whether somebody has to sign in before this session of Windows can be used, or its lock screen is over everything. When Windows does not say it, it is not.
+- `fn covered() -> bool`: The lock screen is seen before the session is locked, and also when it never asks for the password: for Windows it is not locked, but it does not give the focus nor open the menus of what is behind.
 - `fn class_value(key: &str) -> Option<String>`: The value without a name of a key of the classes of Windows.
 - `fn sys(name: &str) -> Option<Value>`
 - `fn desktop(name: &str) -> Option<Value>`

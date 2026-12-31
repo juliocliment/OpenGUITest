@@ -18,6 +18,7 @@ What is new for who uses OpenGUITest.
   - A working folder that does not exist does not prevent a program from being opened.
   - `Name` and `FullName` have the double quotes of TestComplete, and the log has its sentences for the bars of buttons, the lists with columns, the open dialog and the test cases.
 - In Studio, a routine in the first line of a script of Python, VBScript or JavaScript is seen.
+- **The log warns also when the lock screen is over everything**, although Windows does not say yet that the session is locked. Until now that warning was missing, and the tests of .NET went slowly without saying why.
 - **In a list with columns**, `ClickItem` and `DblClickItem` take the column as their second value, and a double click opens the row. In those of WinForms the mouse is taken over the row for an instant, as they look at where it is.
 - **`ClrClassName` and `ClrFullClassName`** of the controls of WinForms, also to look for them, `FindAllChildren("ClrClassName", "RadioButton")`, and in the inspector. Those of WPF only have the first one.
 - In JavaScript and JScript, something can be looked for by several properties at once, `FindChild(["ClrClassName", "Enabled"], ["Button", true])`: until now nothing was found.

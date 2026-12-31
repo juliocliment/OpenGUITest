@@ -17,8 +17,7 @@ pub(super) fn real(rt: &Runtime) -> bool {
 pub fn available() -> Result<(), String> {
     let mut at = POINT::default();
     unsafe {
-        let front = GetForegroundWindow();
-        if GetCursorPos(&mut at).is_err() || !front.is_invalid() && window_class(front) == "Windows.UI.Core.CoreWindow" && window_text(front).contains("LockApp") {
+        if GetCursorPos(&mut at).is_err() || crate::machine::locked() {
             return Err("the mouse cannot be used: the session is locked or has no desktop".into());
         }
     }
