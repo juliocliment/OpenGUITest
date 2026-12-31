@@ -253,7 +253,7 @@ fn score(s: &Step, error: &str) -> usize {
         // A routine called by the one of the step.
         return usize::from(matches!(s.kind, Kind::Script { .. })) * 10;
     }
-    if s.kind == Kind::Menu && ["the menu ", "no menu is open"].iter().any(|t| first.contains(t)) {
+    if matches!(s.kind, Kind::Menu(_)) && ["the menu ", "no menu is open"].iter().any(|t| first.contains(t)) {
         return 200;
     }
     // «Aliases.X.Form.Button.Click: …» or «Aliases.X.Form does not exist».

@@ -336,6 +336,14 @@ fn clicks(rt: &Runtime) -> (i64, i64) {
 
 /// Waits for the step before, if nobody did.
 pub fn finish(rt: &Runtime) {
+    // What is asked of a program that is still opening would be that there is nothing in it.
+    if rt.opening.take() && foreign(rt) {
+        let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());
+        while windows_of(rt, None).is_empty() && foreign(rt) && Instant::now() < limit {
+            pause();
+        }
+        rt.unsettled.set(true);
+    }
     if rt.unsettled.get() {
         settle(rt);
         // It is only said: pressing it again would hide that the program lost a click.
@@ -532,8 +540,17 @@ fn ready(rt: &Runtime, p: Place) -> Res<Spot> {
     fail("unexpected windows keep appearing")
 }
 
+/// For what is asked to a window and not to a control: another one that waits for an answer does not let it, as with any action.
+fn not_blocked(rt: &Runtime, p: Place) -> Res<()> {
+    if blocked(describe(rt, p)?.window) {
+        ready(rt, p)?;
+    }
+    Ok(())
+}
+
 fn blocked(control: HWND) -> bool {
-    unsafe { !windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(GetAncestor(control, GA_ROOT)).as_bool() }
+    let top = unsafe { GetAncestor(control, GA_ROOT) };
+    !top.is_invalid() && unsafe { !windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(top).as_bool() }
 }
 
 /// The window of the program that can be used, when others wait for it.
@@ -632,7 +649,8 @@ fn usual_ready(rt: &Runtime, p: Place) -> Res<Spot> {
     loop {
         let spot = describe(rt, p)?;
         let seen = spot.on_screen();
-        if seen && spot.enabled {
+        // Some of them say that they are enabled while their window waits for another one, as the bars of buttons of .NET.
+        if seen && spot.enabled && !blocked(spot.window) {
             return Ok(spot);
         }
         if let (Place::Java(_), Some(used)) = (p, rt.used.borrow().clone()) {
@@ -937,6 +955,10 @@ fn select_item(rt: &Runtime, p: Place, wanted: &Value, shift: i64) -> Res<()> {
     unsafe {
         let several = !combo && GetWindowLongW(spot.window, GWL_STYLE) & (LBS_EXTENDEDSEL | LBS_MULTIPLESEL) != 0;
         if several { select_several(spot.window, i, shift) } else { send(spot.window, select, i, 0); }
+        // One that a click has left open closes when somebody chooses in it, and would cover what is below.
+        if combo && send(spot.window, CB_GETDROPPEDSTATE, 0, 0) != 0 {
+            send(spot.window, CB_SHOWDROPDOWN, 0, 0);
+        }
         let parent = GetParent(spot.window).unwrap_or_default();
         let id = GetDlgCtrlID(spot.window) as u16 as usize;
         for e in events {
@@ -1435,6 +1457,11 @@ fn current(rt: &Runtime, o: &dyn Object) -> Res<Option<Place>> {
     }
 }
 
+/// The name of an object as TestComplete gives it to a script, whatever its language: `Window("Edit", "", 1)`.
+fn in_its_quotes(name: &str) -> String {
+    name.replace("('", "(\"").replace("')", "\")").replace("', '", "\", \"").replace("',", "\",").replace(", '", ", \"")
+}
+
 /// Waits for the object to exist.
 fn locate(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Place> {
     locate_ref(rt, &**o)
@@ -1634,8 +1661,8 @@ fn show_action(me: &dyn Object, name: &str) {
 }
 
 /// Members that do something in the program, as somebody using it would.
-const ACTIONS: [&str; 20] = [
-    "click", "clickr", "clickm", "dblclick", "dblclickr", "clickitem", "clickitemr", "selectitem", "clickitemxy", "clicktab", "clickcell", "clickcellr", "dblclickcell",
+const ACTIONS: [&str; 22] = [
+    "openfile", "dblclickitem", "click", "clickr", "clickm", "dblclick", "dblclickr", "clickitem", "clickitemr", "selectitem", "clickitemxy", "clicktab", "clickcell", "clickcellr", "dblclickcell",
     "clickbutton", "setchecked", "settext", "keys", "drag", "hovermouse", "mousewheel",
 ];
 
@@ -1693,7 +1720,15 @@ fn sort_for_log(rt: &Runtime, p: Place) -> &'static str {
     let Place::Delphi(o) = p else {
         let list = || matches!(p, Place::Seen(n) if seen::element(rt, n).is_ok_and(|e| seen::sort(&e) == "List"));
         let own = if let Place::Java(n) = p && fx::swing(rt) { fx::sort_for_log(rt, n) } else { "" };
-        return if !own.is_empty() { own } else if is(rt, p, &[Kind::Combo]) { "combo" } else if list() { "list" } else { "" };
+        let of_windows = describe(rt, p).map(|s| window_class(s.window)).unwrap_or_default();
+        return match () {
+            _ if !own.is_empty() => own,
+            _ if is(rt, p, &[Kind::Combo]) => "combo",
+            _ if of_windows.contains("SysListView32") => "list view",
+            _ if list() => "list",
+            _ if of_windows.contains("ToolbarWindow32") => "tool bar",
+            _ => "",
+        };
     };
     // It costs some questions to the program: only when that log is written.
     if rt.log.keeper.borrow().is_none() {
@@ -2010,6 +2045,10 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         // Each kind of control has its usual separator (`wListSeparator`).
         "witemlist" => return Ok(Value::str(items(rt, p)?.join(if is(rt, p, &[Kind::ListBox]) || fx::swing(rt) { "|" } else { "\r\n" }))),
         "witem" => {
+            // In a list with columns, the text of one of them.
+            if let (Place::Seen(n), Some(column)) = (p, a.get(1)) && let Some(text) = seen::cell_of_list(rt, n, &arg(0), column)? {
+                return Ok(Value::str(text));
+            }
             let list = items(rt, p)?;
             return list.get(int(0)? as usize).map(Value::str).ok_or_else(|| Flow::Error("the item is not in the list".into()));
         }
@@ -2030,6 +2069,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
             return get(rt, o, "Cells", &[Value::Int(int(1)? + column), Value::Int(int(0)? + row)]);
         }
         "close" if a.len() <= 1 => {
+            not_blocked(rt, p)?;
             let spot = describe(rt, p)?;
             post(spot.window, WM_CLOSE, 0, 0);
             settle(rt);
@@ -2317,7 +2357,7 @@ impl Object for Alias {
             "mappedname" => return Ok(Value::str(self.describe())),
             // In a script these are an error like any other use of it; for a step, an answer.
             "name" | "fullname" | "visible" | "visibleonscreen" if goes_on(rt) && self.find(rt)?.is_none() => drop(locate_ref(rt, self)?),
-            "name" | "fullname" => return Ok(Value::str(name_of(rt, self, name.len() > 4).unwrap_or_else(|| self.describe()))),
+            "name" | "fullname" => return Ok(Value::str(name_of(rt, self, name.len() > 4).map(|n| in_its_quotes(&n)).unwrap_or_else(|| self.describe()))),
             // Asking about something that is not there is a normal question in these suites.
             "visible" | "visibleonscreen" if self.find(rt)?.is_none() => return Ok(Value::Bool(false)),
             _ => {}
@@ -2378,7 +2418,7 @@ impl Object for Unmapped {
             "exists" => return Ok(Value::Bool(current(rt, self)?.is_some())),
             "waitproperty" => return wait_property(rt, self, a),
             "mappedname" => return Ok(Value::str(&self.label)),
-            "name" | "fullname" => return Ok(Value::str(name_of(rt, self, name.len() > 4).unwrap_or_else(|| self.label.clone()))),
+            "name" | "fullname" => return Ok(Value::str(name_of(rt, self, name.len() > 4).map(|n| in_its_quotes(&n)).unwrap_or_else(|| self.label.clone()))),
             "visible" | "visibleonscreen" if current(rt, self)?.is_none() => return Ok(Value::Bool(false)),
             _ => {}
         }
@@ -2815,15 +2855,75 @@ pub fn windows_of_number(pid: u32) -> Vec<HWND> {
     windows_of_process(pid)
 }
 
-/// Closes a program of the project, by its file, or ends it.
-pub fn end_tested_app(rt: &Runtime, file: &str, how: &str, a: &[Value]) -> Res<Value> {
-    let process = Process::named(process::name_of(file));
-    if process.open().is_none() { Ok(Value::Empty) } else { process.invoke(rt, how, a) }
+fn tested_app(rt: &Runtime, name: &str) -> Res<crate::project::TestedApp> {
+    rt.project.apps.borrow().iter().find(|a| a.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| Flow::Error(format!("the application '{name}' does not exist")))
 }
 
-/// Opens a program of the project, whatever it is, and gives its process.
-pub fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value> {
-    let app = rt.project.apps.borrow().iter().find(|a| a.name.eq_ignore_ascii_case(name)).cloned().ok_or_else(|| Flow::Error(format!("the application '{name}' does not exist")))?;
+/// The copies of a program that are open, in the order in which they were: those of that same file, as TestComplete counts them.
+fn copies(exe: &Path) -> Vec<u32> {
+    let whole = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.into()).to_string_lossy().to_lowercase();
+    let own = whole(exe);
+    process::alike(process::name_of(&exe.to_string_lossy())).into_iter().filter(|pid| match process::said(*pid, "path") {
+        Ok(process::Said::Text(p)) => whole(Path::new(&p)) == own,
+        _ => false,
+    }).collect()
+}
+
+/// Whether some copy of a program of the project is open.
+pub fn is_open(rt: &Runtime, name: &str) -> bool {
+    tested_app(rt, name).is_ok_and(|a| !copies(&expanded(&a.folder).join(expanded(&a.file))).is_empty())
+}
+
+/// Closes all the copies of a program of the project, or ends them.
+pub fn end_tested_app(rt: &Runtime, name: &str, how: &str, a: &[Value]) -> Res<Value> {
+    let app = tested_app(rt, name)?;
+    let exe = expanded(&app.folder).join(expanded(&app.file));
+    let ends = how.eq_ignore_ascii_case("terminate");
+    let open = copies(&exe);
+    if open.is_empty() {
+        rt.log.as_testcomplete(|| Some(crate::said::not_open(&exe.display().to_string())));
+        rt.note(Level::Warning, format!("{} is not open: there is nothing to close", app.name), "");
+        return Ok(Value::Bool(ends));
+    }
+    let process = process::name_of(&exe.to_string_lossy()).to_string();
+    let mut all = true;
+    for pid in open {
+        Process { name: process.clone(), pid: Some(pid), index: 1 }.invoke(rt, how, a)?;
+        if process::ends(pid, if ends { Duration::from_secs(5) } else { Duration::ZERO }) {
+            rt.log.as_testcomplete(|| Some(crate::said::ended(&exe.display().to_string(), ends)));
+            rt.note(Level::Message, format!("{process} is not open any more (process {pid})"), "");
+        } else {
+            all = false;
+        }
+    }
+    Ok(Value::Bool(all))
+}
+
+/// How many copies of a program have to be opened, when there are some already: as TestComplete, those that are missing, or all of them if it is told so.
+pub fn missing_copies(open: usize, wanted: i64, more: bool) -> i64 {
+    if more { wanted } else { (wanted - open as i64).max(0) }
+}
+
+/// Opens a program of the project, whatever it is, and gives the process of the last one. Without a number, as many as its list says; those that are
+/// already open count, unless `more`.
+pub fn run_tested_app(rt: &Runtime, name: &str, count: Option<i64>, more: bool) -> Res<Value> {
+    let app = tested_app(rt, name)?;
+    let wanted = count.filter(|n| *n > 0).unwrap_or(app.count).max(1);
+    let exe = expanded(&app.folder).join(expanded(&app.file));
+    let open = if more { vec![] } else { copies(&exe) };
+    let missing = missing_copies(open.len(), wanted, more);
+    if missing < wanted {
+        rt.log.as_testcomplete(|| Some(crate::said::already_open(&exe.display().to_string(), open.len(), missing)));
+        rt.note(Level::Warning, format!("{} was open already ({}): {}", app.name, open.len(), if missing == 0 { "it is not opened again".into() } else { format!("only {missing} more opened") }), "");
+    }
+    let mut last = open.first().map(|pid| Value::obj(Process { name: process::name_of(&exe.to_string_lossy()).into(), pid: Some(*pid), index: 1 }));
+    for _ in 0..missing {
+        last = Some(open_tested_app(rt, &app)?);
+    }
+    Ok(last.unwrap_or(Value::Empty))
+}
+
+fn open_tested_app(rt: &Runtime, app: &crate::project::TestedApp) -> Res<Value> {
     let folder = expanded(&app.folder);
     let exe = folder.join(expanded(&app.file));
     let parameters = expanded(&app.parameters).to_string_lossy().into_owned();
@@ -2837,7 +2937,9 @@ pub fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value> {
     if let Some(e) = crate::settings::undefined(&parameters, &format!("{} is opened with the parameters {parameters}", app.name)) {
         rt.note(Level::Warning, e, "");
     }
-    let work = if own.as_os_str().is_empty() { folder } else { own };
+    // One that is not there does not matter to TestComplete.
+    let lost = !own.as_os_str().is_empty() && !own.is_dir();
+    let work = if own.as_os_str().is_empty() || lost { folder } else { own.clone() };
     finish(rt);
     let process = process::name_of(&exe.to_string_lossy()).to_string();
     if exe.extension().is_some_and(|e| ["bat", "cmd"].iter().any(|k| e.eq_ignore_ascii_case(k))) {
@@ -2845,7 +2947,7 @@ pub fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value> {
         return Ok(Value::obj(Process::named("cmd")));
     }
     let tested = rt.project.map.process(&process).is_some();
-    // As TestComplete, it is opened again even when it is open already; the tests go on with the first one, if it stays.
+    // The tests go on with the first one, if it stays.
     let before = tested && process::find(&process).is_some();
     let agent = Agent::start(&exe, &parameters, &work).map_err(Flow::Error)?;
     let pid = agent.pid;
@@ -2856,10 +2958,11 @@ pub fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value> {
     let how = if parameters.is_empty() { String::new() } else { format!(" with {parameters}") };
     rt.log.as_testcomplete(|| Some(crate::said::started(&exe.display().to_string(), &parameters)));
     // For TestComplete it is a message.
-    rt.note(Level::Message, format!("{process} running{how} (process {pid}){}", if before { ". Another one was open already" } else { "" }), "");
+    rt.note(Level::Message, format!("{process} running{how} (process {pid}){}", if before { ". Another one was open already" } else { "" }), if lost { format!("Its working folder does not exist, and it is opened in its own: {}", own.display()) } else { String::new() });
     // Another program does not take the place of the one that is being tested; and, if it is one that opens it, it may still come.
     if tested && !before {
         use_program(rt, agent);
+        rt.opening.set(true);
     } else if gone(rt) {
         rt.agent.borrow_mut().take();
     }

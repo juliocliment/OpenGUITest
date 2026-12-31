@@ -73,6 +73,20 @@ fn table_of_csv(text: &str) -> Rows {
     Rows { columns, rows: all.map(|r| (0..n).map(|i| r.get(i).map_or(Value::Empty, |t| guessed(t))).collect()).collect() }
 }
 
+/// The values of the rows of a text file, as TestComplete reads them in a variable.
+fn typed(all: &[Vec<String>], n: usize) -> Vec<Vec<Value>> {
+    // Each column is of whole numbers or of decimals, by all that it has; what is not a number is a text, and so is a whole one that does not fit in 32 bits.
+    let numbers: Vec<Vec<Option<f64>>> = all.iter().map(|r| (0..n).map(|i| r.get(i).and_then(|t| number(t))).collect()).collect();
+    let whole: Vec<bool> = (0..n).map(|i| numbers.iter().filter_map(|r| r[i]).all(|v| v.fract() == 0.0) && !all.iter().filter_map(|r| r.get(i)).any(|t| number(t).is_some() && t.contains([',', 'e', 'E']))).collect();
+    let value = |r: usize, i: usize| match numbers[r][i] {
+        Some(v) if whole[i] && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v) => Value::Int(v as i64),
+        Some(_) if whole[i] => Value::str(all[r][i].trim()),
+        Some(v) => Value::Float(v),
+        None => Value::str(all[r].get(i).map_or("", String::as_str)),
+    };
+    (0..all.len()).map(|r| (0..n).map(|i| value(r, i)).collect()).collect()
+}
+
 /// A variable of the type `DB Table`: the rows of a file, that is read when they are needed.
 pub struct DataVariable {
     from: openguitest_formats::keyword::Data,
@@ -143,15 +157,7 @@ impl DataVariable {
         let mut all = fields(&text, &separators, how.united, how.quote);
         let columns: Vec<String> = if how.header && !all.is_empty() { all.remove(0).into_iter().map(|c| c.trim().to_string()).collect() } else { (1..=all.iter().map(Vec::len).max().unwrap_or(0)).map(|n| format!("F{n}")).collect() };
         let n = columns.len();
-        // Each column is of whole numbers or of decimals, by all that it has; what is not a number is a text.
-        let numbers: Vec<Vec<Option<f64>>> = all.iter().map(|r| (0..n).map(|i| r.get(i).and_then(|t| number(t))).collect()).collect();
-        let whole: Vec<bool> = (0..n).map(|i| numbers.iter().filter_map(|r| r[i]).all(|v| v.fract() == 0.0 && v.abs() <= f64::from(i32::MAX)) && !all.iter().filter_map(|r| r.get(i)).any(|t| number(t).is_some() && t.contains([',', 'e', 'E']))).collect();
-        let value = |r: usize, i: usize| match numbers[r][i] {
-            Some(v) if whole[i] => Value::Int(v as i64),
-            Some(v) => Value::Float(v),
-            None => Value::str(all[r].get(i).map_or("", String::as_str)),
-        };
-        Ok(Rows { columns, rows: (0..all.len()).map(|r| (0..n).map(|i| value(r, i)).collect()).collect() })
+        Ok(Rows { rows: typed(&all, n), columns })
     }
 }
 
@@ -373,6 +379,15 @@ impl Object for TableVariable {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Asked to TestComplete 15.86, with Windows in Spanish.
+    #[test]
+    fn whole_numbers_that_do_not_fit_in_32_bits_are_texts() {
+        let row = |t: &str| t.split(';').map(String::from).collect::<Vec<_>>();
+        let rows = typed(&[row("3000000000;1234567812345678;7;-3000000000;5;1234567812345678,5"), row("3000000001;8765432187654321;1234567812345678;-1;2147483647;1,5")], 6);
+        let said: Vec<String> = rows.iter().map(|r| r.iter().map(|v| format!("{}{}", match v { Value::Str(_) => "t", Value::Int(_) => "i", _ => "d" }, v.text())).collect::<Vec<_>>().join(" ")).collect();
+        assert_eq!(said, ["t3000000000 t1234567812345678 i7 t-3000000000 i5 d1,23456781234568E+15", "t3000000001 t8765432187654321 t1234567812345678 i-1 i2147483647 d1,5"]);
+    }
 
     #[test]
     fn a_csv_keeps_what_is_between_quotes() {

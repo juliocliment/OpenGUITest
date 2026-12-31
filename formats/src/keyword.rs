@@ -508,6 +508,11 @@ pub enum ObjectCheck {
     Unknown,
 }
 
+/// Whether a menu, by the name that a step gives it, is one that a control opens over it, and not that of its window.
+pub fn is_popup(menu: &str) -> bool {
+    menu.is_empty() || menu.to_ascii_lowercase().contains("popup")
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     Comment,
@@ -516,7 +521,8 @@ pub enum Kind {
     Action { method: String, property: bool,
         /// `Call Object Method`: on any object, and not only on what is seen.
         call: bool },
-    Menu,
+    /// What is chosen in a menu of an object: `MainMenu`, `StripMainMenu`, `PopupMenu`...
+    Menu(String),
     Script { unit: String, routine: String },
     Keyword(String),
     If,
@@ -912,7 +918,7 @@ fn step(n: Node, offset: usize) -> Step {
         "5B065688" => Kind::Comment,
         "D993D251" => Kind::Group,
         of @ ("575D0372" | "CAAA7522") => Kind::Action { method: attr("Action"), property: matches!(data.attribute("InvokeKind"), Some("2")), call: of == "CAAA7522" },
-        "CE294ABA" => Kind::Menu,
+        "CE294ABA" => Kind::Menu(attr("PreferredMenu")),
         "206B0810" => Kind::Script { unit: attr("Unit"), routine: attr("TestName") },
         "16DC8186" => {
             let path = attr("Path");

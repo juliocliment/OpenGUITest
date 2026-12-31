@@ -54,7 +54,7 @@ pub fn find(name: &str) -> Option<u32> {
 }
 
 /// Those with a name, the first one that was opened before.
-fn alike(name: &str) -> Vec<u32> {
+pub fn alike(name: &str) -> Vec<u32> {
     let name = name_of(name);
     let mut out: Vec<(u64, u32)> = all().into_iter().filter(|(_, n)| n.eq_ignore_ascii_case(name)).map(|(pid, _)| (begun(pid), pid)).collect();
     // One that Windows does not let be looked at stays in its place.

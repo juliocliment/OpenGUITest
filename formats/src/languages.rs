@@ -146,6 +146,10 @@ pub fn snippet(language: Option<Language>, text: &str) -> Result<Vec<Stmt>, Stri
 
 /// A script, in the language that its file says. In the other ones only the engine knows whether the code is right.
 pub fn unit(path: &Path, name: &str, text: &str) -> Result<Unit, String> {
+    // Two old ones of TestComplete, that nobody would take for DelphiScript.
+    if let Some(old) = [("scs", "C#Script"), ("scpp", "C++Script")].iter().find(|o| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(o.0))) {
+        return Err(tf!("the scripts of {} are not run here", old.1));
+    }
     match Language::of(path) {
         Some(l) => Ok(foreign(l, name, text)),
         None => syntax::parse_unit(name, text),
@@ -163,6 +167,9 @@ pub fn places(path: &Path, text: &str) -> Vec<Place> {
 }
 
 fn foreign(language: Language, name: &str, text: &str) -> Unit {
+    // The mark of the file, that would hide what is in its first line.
+    let whole = text;
+    let text = text.trim_start_matches('\u{feff}');
     let bare = bare(language, text);
     let found = match language {
         Language::JavaScript | Language::JScript => functions(&bare),
@@ -182,7 +189,7 @@ fn foreign(language: Language, name: &str, text: &str) -> Unit {
         name: routine, unit: name.into(), locals: vec![], body: vec![],
         params: params.into_iter().map(|(name, by_ref)| Param { name, by_ref, default: None }).collect(),
     })).collect();
-    Unit { uses, routines, foreign: Some(Foreign { language, text: text.into(), lines, names: crate::stops::own_names(language, text) }), ..Unit::default() }
+    Unit { uses, routines, foreign: Some(Foreign { language, text: whole.into(), lines, names: crate::stops::own_names(language, text) }), ..Unit::default() }
 }
 
 /// The code with spaces where there are texts and comments, and the same lines.
@@ -483,6 +490,16 @@ mod tests {
         let u = unit(Path::new(file), "U", text).unwrap();
         let lines = u.foreign.unwrap().lines;
         (u.uses, u.routines.iter().zip(lines).map(|(r, l)| format!("{l} {}({})", r.name, r.params.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(","))).collect())
+    }
+
+    #[test]
+    fn the_first_line_counts_after_the_mark_of_the_file() {
+        assert_eq!(read("U.py", "\u{feff}def one(a):\n    pass\ndef two():\n    pass\n").1, ["1 one(a)", "3 two()"]);
+        assert_eq!(read("U.js", "\u{feff}//USEUNIT Other\nfunction f() {}\n"), (vec!["Other".to_string()], vec!["2 f()".to_string()]));
+        assert_eq!(read("U.svb", "\u{feff}Sub one\nEnd Sub\n").1, ["1 one()"]);
+        let text = "\u{feff}def one():\n    pass\n";
+        assert_eq!(&text[places(Path::new("U.py"), text)[0].at.clone()], "one");
+        assert!(unit(Path::new("U.scs"), "U", "function f() {}").is_err_and(|e| e.contains("C#Script")));
     }
 
     #[test]

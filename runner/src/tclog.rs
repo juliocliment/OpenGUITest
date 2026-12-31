@@ -254,7 +254,7 @@ impl Keeper {
         let level = if e.level == Level::Folder {
             // A folder looks as the worst that it has.
             let inside = r.entries[i + 1..].iter().take_while(|x| x.depth > e.depth);
-            inside.map(|x| match x.level { Level::Error => 3, Level::Warning => 2, _ => 0 }).max().unwrap_or(0)
+            inside.map(|x| match x.level { Level::Error => 3, Level::Warning => 2, _ => 0 }).max().filter(|n| *n > 0).unwrap_or(if e.look.case { 8 } else { 0 })
         } else {
             match e.level { _ if e.link.is_some() => 5, Level::Message if e.drawn => 4, Level::Event => 1, Level::Warning => 2, Level::Error => 3, Level::Checkpoint => 7, _ => 0 }
         };

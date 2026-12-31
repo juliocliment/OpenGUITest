@@ -13,7 +13,7 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 
 | File | What it is | Read by |
 |---|---|---|
-| `.pjs` | The suite: its projects (`children`), their order and whether they run (`testItems`), and its variables | `suite.rs` |
+| `.pjs` | The suite: its projects (`children`, some of them inside of a `folder`), their order and whether they run (`testItems`), and its variables | `suite.rs` |
 | `.mds` | A project: its parts (`children`), its plan (`testItems`), its variables and its settings | `suite.rs`, `properties.rs` |
 | `.tcKDT`, `.tcScript` | Lists of keyword tests and of scripts | `suite.rs`, `lists.rs` |
 | `.tcKDTest` | A keyword test | `keyword.rs` |

@@ -118,12 +118,16 @@ fn scenario(rt: &Runtime, all: &[Definition], (f, at): (usize, usize), of: &Scen
     let open = rt.open_cases();
     if together {
         rt.begin_case(&of.name);
+        rt.log.as_case();
         rt.log.push_folder(&of.name);
     }
     let mut done = Ok(());
     for run in &runs {
         if !together {
             rt.begin_case(&run.name);
+        }
+        if !together {
+            rt.log.as_case();
         }
         rt.log.push_folder(&run.name);
         rt.by_error.set(false);

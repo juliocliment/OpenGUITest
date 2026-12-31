@@ -27,6 +27,10 @@ pub fn action(sort: &str, method: &str, a: &[Value], shown: &str) -> Option<Stri
         ("keys", _) => "Keyboard input.".into(),
         ("clickitem", "combo") => format!("The combo box item {} was selected.", item(a.first())),
         ("clickitem" | "clickitemr" | "clickitemxy", "list") => format!("The list box item {} was clicked with the {button} mouse button.", item(a.first())),
+        ("clickitem" | "clickitemr", "list view") => format!("The list view item ({}, {}) was clicked with the {button} mouse button.", item(a.first()), a.get(1).map_or("0".into(), |c| item(Some(c)))),
+        ("dblclickitem", "list view") => format!("The list view item ({}, {}) was double-clicked by the left mouse button.", item(a.first()), a.get(1).map_or("0".into(), |c| item(Some(c)))),
+        ("clickitem", "tool bar") => format!("Toolbar button {} was clicked.", item(a.first())),
+        ("openfile", _) => format!("The file '{}' was selected in the Open dialog.", at(0).rsplit(['\\', '/']).next().unwrap_or_default()),
         ("clickitem", "tree") => format!("The tree item {} was clicked with the left mouse button.", item(a.first())),
         ("clicktab", _) => format!("The tab control page {} was selected with the left mouse button.", item(a.first())),
         ("clickcell" | "clickcellr", _) => format!("The grid cell ({}, {}) was clicked with the {button} mouse button.", at(0), item(a.get(1))),
@@ -75,6 +79,19 @@ pub fn tab_is_there(name: &str) -> String {
 
 pub fn started(program: &str, parameters: &str) -> String {
     format!("The application \"{}\" started.", format!("{program} {parameters}").trim_end())
+}
+
+pub fn already_open(program: &str, open: usize, missing: i64) -> String {
+    let then = if missing == 0 { "New instances will not be launched.".into() } else { format!("Only {missing} new instance(s) will be launched.") };
+    format!("There is (are) {open} running instance(s) of \"{program}\". {then}")
+}
+
+pub fn ended(program: &str, terminated: bool) -> String {
+    format!("The application \"{program}\" was {}.", if terminated { "terminated" } else { "closed" })
+}
+
+pub fn not_open(program: &str) -> String {
+    format!("Unable to close \"{program}\". The process not found.")
 }
 
 pub fn disabled(caption: &str) -> String {
@@ -174,6 +191,11 @@ mod tests {
             (said("combo", "clickitem", &[text("One")]), "The combo box item 'One' was selected."),
             (said("combo", "clickitem", &[Value::Int(0)]), "The combo box item 0 was selected."),
             (said("list", "clickitemxy", &[Value::Int(4), Value::Int(9)]), "The list box item 4 was clicked with the left mouse button."),
+            (said("list view", "clickitem", &[text("Samuel Clemens"), Value::Int(0)]), "The list view item ('Samuel Clemens', 0) was clicked with the left mouse button."),
+            (said("list view", "clickitem", &[Value::Int(0)]), "The list view item (0, 0) was clicked with the left mouse button."),
+            (said("list view", "dblclickitem", &[text("Samuel Clemens")]), "The list view item ('Samuel Clemens', 0) was double-clicked by the left mouse button."),
+            (said("tool bar", "clickitem", &[Value::Int(5), Value::Bool(false)]), "Toolbar button 5 was clicked."),
+            (action("", "openfile", &[text(r"C:\Any\..\MyTable.tbl"), text("Table (*.tbl)")], "").unwrap(), "The file 'MyTable.tbl' was selected in the Open dialog."),
             (said("tabs", "clicktab", &[text("One")]), "The tab control page 'One' was selected with the left mouse button."),
             (said("grid", "clickcell", &[Value::Int(0), Value::Int(2)]), "The grid cell (0, 2) was clicked with the left mouse button."),
             (said("grid", "clickcell", &[Value::Int(0), Value::str("Price")]), "The grid cell (0, 'Price') was clicked with the left mouse button."),

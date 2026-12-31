@@ -26,7 +26,7 @@ pub enum Category {
 
 pub fn category(kind: &Kind) -> Category {
     match kind {
-        Kind::Action { .. } | Kind::Menu | Kind::RunApp(_) | Kind::Process { .. } | Kind::FindObject { .. } => Category::Action,
+        Kind::Action { .. } | Kind::Menu(_) | Kind::RunApp(_) | Kind::Process { .. } | Kind::FindObject { .. } => Category::Action,
         Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckDb(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) | Kind::CompareFiles | Kind::ComparePictures | Kind::CounterCheck => Category::Check,
         Kind::Script { .. } | Kind::Keyword(_) | Kind::Tagged(_) | Kind::Code => Category::Call,
         Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::DataLoop(_) | Kind::Label(_) | Kind::GoTo(_) | Kind::GroupTime | Kind::Stop | Kind::Return | Kind::Try | Kind::Catch | Kind::Finally => Category::Flow,
@@ -121,7 +121,7 @@ fn object(s: &Step) -> Part {
 
 /// Arguments of an operation, without the object it acts on.
 fn arguments(s: &Step) -> Vec<&Field> {
-    let from = usize::from(matches!(s.kind, Kind::Action { .. } | Kind::Menu | Kind::IfObject(_) | Kind::FindObject { .. }) && s.field("Object").is_some());
+    let from = usize::from(matches!(s.kind, Kind::Action { .. } | Kind::Menu(_) | Kind::IfObject(_) | Kind::FindObject { .. }) && s.field("Object").is_some());
     s.fields.get(from..).unwrap_or_default().iter().filter(|f| !f.name.starts_with(WHERE)).collect()
 }
 
@@ -403,7 +403,10 @@ pub fn step(s: &Step) -> Vec<Part> {
             n => n,
         })],
         Kind::Action { method, property, .. } => action(s, method, *property),
-        Kind::Menu => vec![text(t!("Choose ")), arguments(s).first().map_or_else(|| text("…"), |f| value(f)), text(t!(" in the popup menu of ")), object(s)],
+        Kind::Menu(which) => {
+            let of = if crate::keyword::is_popup(which) { t!(" in the popup menu of ") } else { t!(" in the menu of ") };
+            vec![text(t!("Choose ")), arguments(s).first().map_or_else(|| text("…"), |f| value(f)), text(of), object(s)]
+        }
         Kind::Script { unit, routine } => call(vec![text(t!("Run ")), Part::Code(format!("{unit}.{routine}"))]),
         Kind::Keyword(test) => call(vec![text(t!("Do the test ")), Part::Code(test.clone())]),
         Kind::Tagged(tag) => {
@@ -574,7 +577,7 @@ pub fn columns(s: &Step) -> Columns {
     match &s.kind {
         Kind::Comment | Kind::Group | Kind::Else | Kind::Try | Kind::Catch | Kind::Finally | Kind::Unknown(_) => Columns { item: step(s), whole: true, ..Default::default() },
         Kind::Action { method, .. } => of(vec![object(s)], method, values()),
-        Kind::Menu => of(vec![object(s)], "PopupMenu", values()),
+        Kind::Menu(which) => of(vec![object(s)], if which.is_empty() { "PopupMenu" } else { which }, values()),
         Kind::Script { unit, routine } => of(name(&format!("{unit}.{routine}")), "Run Script Routine", values()),
         Kind::Keyword(test) => of(name(test), "Run Keyword Test", values()),
         Kind::Tagged(tag) => of(name(if tag.is_empty() { "[Tag Expression]" } else { tag }), "Run Test", values()),
@@ -786,6 +789,22 @@ mod tests {
         assert_eq!(said(4), ("is less than", "is greater than or equal to"));
         assert_eq!(said(5), ("is less than or equal to", "is less than or equal to"));
         assert_eq!((sign(&SIGNS, "3"), sign(&CHECK_SIGNS, "3"), sign(&SIGNS, "7")), (" >= ".into(), " < ".into(), " (comparison 7) ".into()));
+    }
+
+    #[test]
+    fn a_menu_says_which_one_it_is() {
+        let told = |which: &str| {
+            let xml = format!(r#"<Root><TestData><Children><Operation Type="{{CE294ABA-E13B-4B94-AFC8-FA8F4249123D}}"><Data Action="Click"{which}><Parameters><Parameter Name="KeyPath" VarType="8" ValueType="6" ValueValue="File|New" /></Parameters><ObjectSyntax Code="Aliases.APP.FormA" /></Data></Operation></Children></TestData></Root>"#);
+            let mut doc = crate::xml::Doc::create(std::path::Path::new("a.tcKDTest"));
+            doc.apply(vec![crate::xml::Edit { range: 0..0, text: xml }]).unwrap();
+            let test = crate::keyword::KeywordTest::read(&doc).unwrap();
+            let s = test.step(&[0]).unwrap();
+            (plain(&step(s)), plain(&columns(s).operation))
+        };
+        let (bar, popup) = ("Choose 'File|New' in the menu of FormA".to_string(), "Choose 'File|New' in the popup menu of FormA".to_string());
+        assert_eq!(told(r#" MenuType="0" PreferredMenu="MainMenu""#), (bar.clone(), "MainMenu".into()));
+        assert_eq!(told(r#" MenuType="1" PreferredMenu="StripMainMenu""#), (bar, "StripMainMenu".into()));
+        assert_eq!((told(r#" MenuType="2" PreferredMenu="PopupMenu""#), told("")), ((popup.clone(), "PopupMenu".into()), (popup, "PopupMenu".into())));
     }
 
     #[test]

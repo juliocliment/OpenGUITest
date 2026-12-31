@@ -211,6 +211,7 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn chosen_text(e: &Element) -> Option<String>`
 - `fn usual_members(sort: &str) -> Vec<&'static str>`: What a test can use of each kind of control, with the names of TestComplete, for the inspector.
 - `fn usual_value(s: &Seen, e: &Element, name: &str) -> Option<String>`: The value of one of them, for the inspector: without unfolding anything.
+- `fn cell_of_list(rt: &Runtime, n: u32, row: &Value, column: &Value) -> Res<Option<String>>`: What a list with columns has in one of them. `None`: it has no columns.
 - `fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)>`: A grid or a list, to compare it with a stored table.
 - `fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`: Members of TestComplete and of the accessibility itself. `None`: the usual way of doing it is enough.
 - `fn identifier_of(name: &str, id: &str, sort: &str) -> String`
@@ -324,8 +325,10 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn release_held()`: What a test has left pressed of the real keyboard and mouse.
 - `fn windows_of_number(pid: u32) -> Vec<HWND>`
-- `fn end_tested_app(rt: &Runtime, file: &str, how: &str, a: &[Value]) -> Res<Value>`: Closes a program of the project, by its file, or ends it.
-- `fn run_tested_app(rt: &Runtime, name: &str) -> Res<Value>`: Opens a program of the project, whatever it is, and gives its process.
+- `fn is_open(rt: &Runtime, name: &str) -> bool`: Whether some copy of a program of the project is open.
+- `fn end_tested_app(rt: &Runtime, name: &str, how: &str, a: &[Value]) -> Res<Value>`: Closes all the copies of a program of the project, or ends them.
+- `fn missing_copies(open: usize, wanted: i64, more: bool) -> i64`: How many copies of a program have to be opened, when there are some already: as TestComplete, those that are missing, or all of them if it is told so.
+- `fn run_tested_app(rt: &Runtime, name: &str, count: Option<i64>, more: bool) -> Res<Value>`: Opens a program of the project, whatever it is, and gives the process of the last one. Without a number, as many as its list says; those that are already open count, unless `more`.
 - `fn tree(agent: &mut Agent, hidden: bool) -> Result<(), String>`: Forms and controls of a program already open, as the agent sees them.
 
 ## aq.rs
@@ -1018,7 +1021,7 @@ TestComplete 15.86 (28/12/2026).
 
 What a script can ask of the plan that is running: `Project.TestItems` and `ProjectSuite.TestItems`.
 
-- `struct Now`: Where the test in progress is: its place in the plan, and which of its times it is, from 1.
+- `struct Now`: Where the test in progress is: its place in the plan, and which of its times it is, from 1, for each level of that place.
 - `fn place(items: &[TestItem], of: &TestItem) -> Option<Vec<usize>>`: The place of a test in the plan.
 - `struct Items`
 - `struct Logs`: `Project.Logs`: in a run that nobody watches it has none, also in TestComplete.
@@ -1031,6 +1034,7 @@ The programs that are open in this session of Windows.
 - `fn name_of(file: &str) -> &str`: Name of a program, as the tests call it: without its extension.
 - `fn all() -> Vec<(u32, String)>`: Number and name of each one.
 - `fn find(name: &str) -> Option<u32>`
+- `fn alike(name: &str) -> Vec<u32>`: Those with a name, the first one that was opened before.
 - `fn nth(name: &str, index: usize) -> Option<u32>`: One of those with a name, from 1.
 - `fn position(pid: u32) -> usize`: Which one it is among those with its name, from 1.
 - `fn with_java(name: &str) -> Option<u32>`: The first one of that name that has windows of Java that can be seen from the inside.
@@ -1114,13 +1118,14 @@ used, and only what is not turned off.
 - `fn empty() -> Project`: Without anything, for what does not need a project.
 - `fn load(path: &Path) -> P<Project>`
 - `fn runnable(&self) -> Vec<(String, &TestItem)>`: Runnable items in order, with the names of their groups.
-- `fn group_limits(&self) -> Vec<Vec<(usize, u64)>>`: The groups with a longest time that contain each of those of `runnable`, in the same order: which one, and its minutes.
+- `fn turns(&self) -> Vec<Turn<'_>>`: What runs, in order: as TestComplete, an entry that is repeated repeats also what it has inside, be it a group or a test.
 - `fn source_of(&self, item: &TestItem) -> crate::report::Source`: What a test is, as TestComplete says it in its logs.
 - `fn source(&self, moniker: &str) -> crate::report::Source`
 - `fn target(&self, moniker: &str) -> Option<Target>`
 
 **In the file**
 
+- `struct Turn<'a>`: One of the times that a test of the plan runs.
 - `enum Target`
 
 ## python.rs
@@ -1237,6 +1242,7 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `fn enter(&self)`: Into a list of steps, one level deeper.
 - `fn step(&self, i: usize)`
 - `fn leave(&self, by_error: bool)`
+- `fn as_case(&self)`: The next folder is that of a test case.
 - `fn push_folder(&self, name: &str)`
 - `fn new_folder(&self, name: &str, detail: &str) -> Option<usize>`: Its number. What is written does not go in it yet.
 - `fn enter_folder(&self, id: Option<usize>)`: One that is not there does not take anything, but it has to be left too.
@@ -1305,6 +1311,9 @@ for the rest, the log keeps the ones of this program.
 - `fn menu(path: &str) -> String`
 - `fn tab_is_there(name: &str) -> String`
 - `fn started(program: &str, parameters: &str) -> String`
+- `fn already_open(program: &str, open: usize, missing: i64) -> String`
+- `fn ended(program: &str, terminated: bool) -> String`
+- `fn not_open(program: &str) -> String`
 - `fn disabled(caption: &str) -> String`
 - `const INCOMPLETE_KEYS: &str`
 - `fn stored(what: &str, name: &str, ok: bool) -> String`: A stored table, picture or file: `what` is `table`, `region` or `file`.

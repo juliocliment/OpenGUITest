@@ -247,6 +247,7 @@ impl Object for Bar {
             "count" => Ok(Value::Int(unsafe { GetMenuItemCount(Some(GetMenu(hwnd(self.0)))) }.max(0).into())),
             "click" => {
                 let path = a.first().map(Value::text).unwrap_or_default();
+                not_blocked(rt, Place::Window(self.0))?;
                 rt.action(|| crate::report::Action { text: format!("MainMenu.Click({path})"), said: Some(crate::said::menu(&path)), ..Default::default() });
                 let order = self.find(&path)?;
                 post(hwnd(self.0), WM_COMMAND, order as usize, 0);

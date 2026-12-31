@@ -194,11 +194,11 @@ fn programs_of_the_project_are_opened() {
     let app = |name: &str, folder: String, file: &str| crate::project::TestedApp { name: name.into(), file: file.into(), folder, parameters: "\"x y\"".into(), work: String::new(), launch: true, count: 1 };
     *rt.project.apps.get_mut() = vec![app("make", format!("{}\\a b\\", folder.display()), "make.bat"), app("none", "%NoSuchVariable%\\".into(), "x.exe"), app("gone", folder.display().to_string(), "x.bat")];
     crate::process::pretended::write_down();
-    crate::app::run_tested_app(&rt, "Make").unwrap();
+    crate::app::run_tested_app(&rt, "Make", None, false).unwrap();
     let bat = folder.join("a b\\make.bat");
     let made = crate::process::pretended::written();
     assert!(made.len() == 1 && made[0].0 == format!("cmd.exe /c \"\"{}\" \"x y\"\"", bat.display()) && made[0].1.trim_end_matches('\\').ends_with("a b"), "{made:?}");
-    let failed = |name: &str| match crate::app::run_tested_app(&rt, name) {
+    let failed = |name: &str| match crate::app::run_tested_app(&rt, name, None, false) {
         Err(Flow::Error(m)) => m,
         _ => String::new(),
     };
@@ -207,13 +207,13 @@ fn programs_of_the_project_are_opened() {
     // Also that of the working folder; one in the parameters is only a warning.
     let with = |parameters: &str, work: &str| crate::project::TestedApp { parameters: parameters.into(), work: work.into(), ..app("other", format!("{}\\a b\\", folder.display()), "make.bat") };
     rt.project.apps.get_mut().extend([with("", "%NoSuchFolder%\\w"), crate::project::TestedApp { name: "warned".into(), ..with("%NoSuchParameter%", "") }]);
-    let failed = |name: &str| match crate::app::run_tested_app(&rt, name) {
+    let failed = |name: &str| match crate::app::run_tested_app(&rt, name, None, false) {
         Err(Flow::Error(m)) => m,
         _ => String::new(),
     };
     assert!(failed("other").contains("%NoSuchFolder% is not defined"), "{}", failed("other"));
     rt.log.start("P", "T");
-    crate::app::run_tested_app(&rt, "warned").unwrap();
+    crate::app::run_tested_app(&rt, "warned", None, false).unwrap();
     let warned = rt.log.results.borrow().iter().flat_map(|t| &t.entries).filter(|e| e.level == Level::Warning && e.text.contains("%NoSuchParameter% is not defined")).count();
     assert_eq!(warned, 1);
     assert!(failed("gone").contains("does not exist"));
@@ -1542,7 +1542,7 @@ fn messages_have_looks_folders_and_counts() {
     let all = rt.log.results.borrow();
     let seen: Vec<String> = all[0].entries.iter().map(|e| format!("{}{}", ".".repeat(e.depth), e.text)).collect();
     assert_eq!(seen, ["all", "plain", "one", ".in one", ".careful", ".three", "..in three", ".in one again", "two", ".in two", "after", "out", "nowhere", "between", "2", "3", "lets them out", "free"]);
-    let look = Look { priority: 500, back: Some(0xffff), font: Some(0xff), style: 9 };
+    let look = Look { priority: 500, back: Some(0xffff), font: Some(0xff), style: 9, case: false };
     assert_eq!((all[0].entries[0].look, all[0].entries[1].look, all[0].entries[2].look), (look, Look::default(), Look { priority: 400, ..look }));
     let page = crate::page::html(&all, &[], "s", "");
     assert!(page.contains("<span style=\"background:#ffff00;color:#ff0000;font-weight:bold;text-decoration:line-through\">all</span><span class=\"p\" title=\"Priority: Highest\">▲▲</span>"), "{page}");
@@ -1583,7 +1583,7 @@ fn the_plan_is_asked_for() {
     rt.project.items = vec![item("Group", vec![item("A", vec![])]), item("B", vec![])];
     let path = crate::plan::place(&rt.project.items, &rt.project.items[0].children[0]).unwrap();
     assert_eq!(path, [0, 0]);
-    rt.now = Some(crate::plan::Now { path, time: 2 }).into();
+    rt.now = Some(crate::plan::Now { times: vec![1, 2], path }).into();
     rt.log.start("p", "t");
     let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]);
     assert_eq!(call("f").unwrap().text(), "2 A 2 Group 10 3 P=7");
@@ -1614,7 +1614,7 @@ fn the_plan_is_asked_for_in(python: bool) {
     for (file, code) in codes.into_iter().filter(|c| (c.0 == "U.py") == python) {
         let mut rt = runtime_of(&[(file, code)]);
         rt.project.items = vec![crate::project::TestItem { name: "A".into(), enabled: true, group: false, count: 1, case: true, timeout: 0, on_error: None, on_exception: 2, description: String::new(), moniker: "x".into(), params: vec![], children: vec![] }];
-        rt.now = Some(crate::plan::Now { path: vec![0], time: 1 }).into();
+        rt.now = Some(crate::plan::Now { path: vec![0], times: vec![1] }).into();
         rt.log.start("p", "t");
         let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]);
         assert_eq!(call("f").map(|v| v.text()).map_err(|e| format!("{e:?}")), Ok("A 1 true".into()), "{file}");
@@ -2717,6 +2717,21 @@ fn pictures_are_compared_and_read() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// As in TestComplete 15.86: what is repeated, a group or a test, repeats also what it has inside, and each one knows which of its times it is.
+#[test]
+fn what_is_inside_is_repeated_too() {
+    let item = |name: &str, group: bool, count: u32, children: Vec<crate::project::TestItem>| crate::project::TestItem {
+        name: name.into(), enabled: name != "off", group, count, case: true, timeout: u64::from(name == "G"), on_error: None, on_exception: 2, description: String::new(), moniker: if group { String::new() } else { "{K}f".into() }, params: vec![], children,
+    };
+    let mut rt = runtime(&[]);
+    rt.project.items = vec![item("a", false, 2, vec![item("b", false, 1, vec![]), item("c", false, 2, vec![])]), item("off", false, 3, vec![]), item("G", true, 2, vec![item("d", false, 1, vec![])]), item("e", false, 1, vec![])];
+    let turns = rt.project.turns();
+    let said: Vec<_> = turns.iter().map(|t| format!("{} {:?} {}", t.name, t.times, t.at)).collect();
+    assert_eq!(said, ["a [1] 0", "a / b [1, 1] 1", "a / c [1, 1] 2", "a / c [1, 2] 2", "a [2] 0", "a / b [2, 1] 1", "a / c [2, 1] 2", "a / c [2, 2] 2", "G / d [1, 1] 3", "G / d [2, 1] 3", "e [1] 4"]);
+    // Each time that a group runs has its own longest time.
+    assert!(turns[8].within.len() == 1 && turns[9].within.len() == 1 && turns[8].within[0].0 != turns[9].within[0].0 && turns[10].within.is_empty());
+}
+
 /// The time of a group is that of all it has inside, and is said once, in the test that is running then.
 #[test]
 fn a_group_has_its_longest_time() {
@@ -2725,7 +2740,7 @@ fn a_group_has_its_longest_time() {
     };
     let mut rt = runtime(&[]);
     rt.project.items = vec![item("G", true, 5, vec![item("a", false, 0, vec![]), item("H", true, 2, vec![item("b", false, 0, vec![])]), item("c", false, 0, vec![])]), item("d", false, 0, vec![])];
-    let minutes: Vec<Vec<u64>> = rt.project.group_limits().iter().map(|l| l.iter().map(|g| g.1).collect()).collect();
+    let minutes: Vec<Vec<u64>> = rt.project.turns().iter().map(|t| t.within.iter().map(|g| g.1).collect()).collect();
     assert_eq!((minutes, rt.project.runnable().len()), (vec![vec![5], vec![5, 2], vec![5], vec![]], 4));
     rt.log.start("P", "a");
     let now = std::time::Instant::now();
@@ -2763,6 +2778,27 @@ fn values_are_kept_in_the_registry() {
     let said = said.unwrap();
     assert!(said.starts_with("año -3 1") && said.contains(" 9 3 One y Failed to set data for 'z'") && said.ends_with(" 1 0 2 0"), "{said}");
     assert!(matches!(call("g"), Err(Flow::Error(m)) if m.contains("Unable to open the  registry key")));
+}
+
+/// As in TestComplete 15.86: the copies of that same file that are open count, and only those that are missing are opened; and all of them are ended.
+#[test]
+fn a_program_that_is_open_is_not_opened_again() {
+    use crate::process::pretended::{One, open};
+    let mut rt = runtime(&[("U", "function f; begin result := VarToStr(TestedApps.App.Run.Id) + ' ' + VarToStr(TestedApps.App.Run(1, False).Id) + ' ' + VarToStr(TestedApps.App.Run(2).Id); end;
+        function g; begin result := VarToStr(TestedApps.App.Terminate) + ' ' + VarToStr(Sys.WaitProcess('App', 0).Exists) + ' ' + VarToStr(TestedApps.App.Terminate) + ' ' + VarToStr(TestedApps.App.Close); end;")]);
+    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { name: "App".into(), file: "App.exe".into(), folder: "C:\\Any\\In\\..".into(), parameters: String::new(), work: String::new(), launch: true, count: 1 }];
+    let one = |pid, path| One { pid, name: "App", path };
+    // The one of another folder is another program.
+    open(&[one(7, "C:\\Other\\App.exe"), one(8, "C:\\Any\\In\\..\\App.exe"), one(9, "c:\\any\\in\\..\\app.exe")]);
+    rt.log.start("P", "T");
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).unwrap().text();
+    assert_eq!(call("f"), "8 8 8");
+    assert_eq!(call("g"), "true true true false");
+    let log = rt.log.results.borrow();
+    let warnings: Vec<_> = log[0].entries.iter().filter(|e| e.level == Level::Warning).map(|e| e.text.as_str()).collect();
+    assert_eq!(warnings, ["App was open already (2): it is not opened again"; 3].iter().chain(&["App is not open: there is nothing to close"; 2]).copied().collect::<Vec<_>>());
+    drop(log);
+    assert_eq!([(0, 1, false), (1, 1, false), (2, 3, false), (3, 2, false), (2, 3, true)].map(|(open, wanted, more)| crate::app::missing_copies(open, wanted, more)), [1, 0, 1, 0, 3]);
 }
 
 /// `TestedApps` from a script: it is looked at, added to and changed, and what is changed is what is opened.

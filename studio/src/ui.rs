@@ -441,7 +441,7 @@ fn step_icon(kind: &Kind) -> &'static str {
                 icon::ACT
             }
         }
-        Kind::Menu => icon::LIST,
+        Kind::Menu(_) => icon::LIST,
         Kind::Script { .. } | Kind::Code => icon::CODE,
         Kind::Keyword(_) | Kind::Tagged(_) => icon::TEST,
         Kind::If | Kind::IfObject(_) | Kind::Else => icon::QUESTION,

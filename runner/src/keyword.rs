@@ -405,7 +405,12 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             let args = values(rt, args)?;
             let done = (|| -> Res<Value> {
                 let Value::Obj(o) = rt.eval(object)? else { return fail("the operation does not point to an object") };
-                if *menu { app::click_menu(rt, &o, &args) } else { app::act(rt, &o, method, &args) }
+                let Some(menu) = menu else { return app::act(rt, &o, method, &args) };
+                // The one of its window, when it has it.
+                if !openguitest_formats::keyword::is_popup(menu) && let Value::Obj(bar) = o.invoke(rt, menu, &[])? && bar.invoke(rt, "Exists", &[])?.truthy()? {
+                    return bar.invoke(rt, method, &args);
+                }
+                app::click_menu(rt, &o, &args)
             })();
             match done {
                 Ok(v) => frame(rt, |f| f.last = v),
@@ -600,8 +605,10 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             })?;
             frame(rt, |f| f.last = v);
         }
-        Kind::RunApp(name) => {
-            app::run_tested_app(rt, name)?;
+        Kind::RunApp(name, args) => {
+            let count = Some(named(rt, args, "Count")?).filter(|v| !v.is_empty()).map(|v| v.to_int()).transpose()?;
+            let more = named(rt, args, "IgnoreRunning")?;
+            app::run_tested_app(rt, name, count, !more.is_empty() && more.truthy()?)?;
         }
         Kind::Process { name, method, index, args } => match app::act_process(rt, name, *index, method, &values(rt, args)?) {
             Ok(v) => frame(rt, |f| f.last = v),

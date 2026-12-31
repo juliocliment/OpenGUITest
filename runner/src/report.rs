@@ -69,11 +69,13 @@ pub struct Look {
     pub font: Option<i64>,
     /// The sum of what it has: bold 1, italic 2, underlined 4, struck out 8.
     pub style: i64,
+    /// The folder of a test case or of a scenario: in the log of TestComplete, with its own kind.
+    pub case: bool,
 }
 
 impl Default for Look {
     fn default() -> Look {
-        Look { priority: 300, back: None, font: None, style: 0 }
+        Look { priority: 300, back: None, font: None, style: 0, case: false }
     }
 }
 
@@ -576,6 +578,11 @@ impl Log {
         if let Some((_, at)) = self.steps.borrow_mut().last_mut() {
             at.pop();
         }
+    }
+
+    /// The next folder is that of a test case.
+    pub fn as_case(&self) {
+        self.dress.set(Some((Look { case: true, ..Look::default() }, None)));
     }
 
     pub fn push_folder(&self, name: &str) {

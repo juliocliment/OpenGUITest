@@ -6,11 +6,11 @@ use crate::runtime::Runtime;
 use crate::settings::OnError;
 use crate::value::{Object, Res, Value, fail};
 
-/// Where the test in progress is: its place in the plan, and which of its times it is, from 1.
+/// Where the test in progress is: its place in the plan, and which of its times it is, from 1, for each level of that place.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Now {
     pub path: Vec<usize>,
-    pub time: i64,
+    pub times: Vec<i64>,
 }
 
 /// The place of a test in the plan.
@@ -91,8 +91,8 @@ impl Object for Item {
                 [] => Value::Null,
                 above => Value::obj(Item(above.into())),
             },
-            // A group that contains the one in progress is running too, for its first time.
-            "iteration" => Value::Int(rt.now.borrow().as_ref().map_or(0, |n| if n.path == self.0 { n.time } else { n.path.starts_with(&self.0).into() })),
+            // A group that contains the one in progress is running too.
+            "iteration" => Value::Int(rt.now.borrow().as_ref().filter(|n| n.path.starts_with(&self.0)).and_then(|n| n.times.get(self.0.len() - 1).copied()).unwrap_or(0)),
             "stoponerror" => Value::Int(match item.on_error {
                 Some(OnError::Continue) => 0,
                 Some(OnError::Project | OnError::Suite) => 1,

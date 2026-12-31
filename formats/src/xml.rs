@@ -227,7 +227,8 @@ fn splice(text: &str, mut edits: Vec<Edit>) -> (String, Vec<Edit>) {
 pub fn read_text(path: &Path) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(match String::from_utf8(bytes) {
-        Ok(s) if s.starts_with("\u{feff}\u{feff}") => return Err(tf!("{}: it has two byte order marks (BOM), and TestComplete does not read it", path.display())),
+        // Of its languages, only JavaScript reads them (15.86).
+        Ok(s) if s.starts_with("\u{feff}\u{feff}") && !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("js")) => return Err(tf!("{}: it has two byte order marks (BOM), and TestComplete does not read it", path.display())),
         Ok(s) => s.trim_start_matches(BOM).to_string(),
         Err(e) => e.into_bytes().iter().map(|&b| cp1252(b)).collect(),
     })
@@ -315,6 +316,19 @@ pub fn encode_hex(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_marks_are_only_read_in_javascript() {
+        let read = |extension: &str| {
+            let file = std::env::temp_dir().join(format!("openguitest-marks-{}.{extension}", std::process::id()));
+            std::fs::write(&file, "\u{feff}\u{feff}x").unwrap();
+            let read = read_text(&file);
+            std::fs::remove_file(file).unwrap();
+            read
+        };
+        assert_eq!(read("js").as_deref(), Ok("x"));
+        assert!(["sd", "py", "svb"].iter().all(|e| read(e).is_err_and(|e| e.contains("BOM"))));
+    }
 
     #[test]
     fn values_in_base_64_are_read() {

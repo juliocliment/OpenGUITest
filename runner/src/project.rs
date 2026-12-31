@@ -76,7 +76,7 @@ pub enum Kind {
     Comment,
     Group(String),
     /// Method of an on-screen object, optionally on its popup menu.
-    Action { object: Rc<Expr>, method: String, args: Vec<Named>, menu: bool },
+    Action { object: Rc<Expr>, method: String, args: Vec<Named>, menu: Option<String> },
     Script { unit: String, routine: String, args: Vec<Named> },
     Keyword { test: String, args: Vec<Named> },
     If(Cond),
@@ -106,7 +106,8 @@ pub enum Kind {
     PopFolder,
     Delay(Vec<Named>),
     Code(Vec<Stmt>),
-    RunApp(String),
+    /// A program of `TestedApps`: how many, and whether those that are open do not count.
+    RunApp(String, Vec<Named>),
     Process { name: String, method: String, index: usize, args: Vec<Named> },
     Stop(Vec<Named>),
     Return(Vec<Named>),
@@ -384,8 +385,8 @@ fn operation(s: &Step) -> P<Op> {
     let kind = match &s.kind {
         keyword::Kind::Comment => Kind::Comment,
         keyword::Kind::Group => Kind::Group(text("GroupName")),
-        keyword::Kind::Action { method, .. } => Kind::Action { object: object()?, method: method.clone(), args: args()?, menu: false },
-        keyword::Kind::Menu => Kind::Action { object: object()?, method: "Click".into(), args: args()?, menu: true },
+        keyword::Kind::Action { method, .. } => Kind::Action { object: object()?, method: method.clone(), args: args()?, menu: None },
+        keyword::Kind::Menu(which) => Kind::Action { object: object()?, method: "Click".into(), args: args()?, menu: Some(which.clone()) },
         keyword::Kind::Script { unit, routine } => Kind::Script { unit: unit.clone(), routine: routine.clone(), args: args()? },
         keyword::Kind::Tagged(tag) => Kind::Tagged(tag.clone(), args()?),
         keyword::Kind::Keyword(test) => Kind::Keyword { test: test.clone(), args: args()? },
@@ -436,7 +437,7 @@ fn operation(s: &Step) -> P<Op> {
             let code = text("CodeExpression");
             Kind::Code(languages::snippet(s.field("CodeExpression").and_then(|f| f.language), &code).map_err(|e| format!("code '{code}': {e}"))?)
         }
-        keyword::Kind::RunApp(name) => Kind::RunApp(name.clone()),
+        keyword::Kind::RunApp(name) => Kind::RunApp(name.clone(), args()?),
         keyword::Kind::Process { name, action, index } => Kind::Process { name: name.clone(), method: action.clone(), index: *index, args: args()? },
         keyword::Kind::Stop => Kind::Stop(args()?),
         keyword::Kind::Return => Kind::Return(args()?),
@@ -705,21 +706,30 @@ impl Project {
         out
     }
 
-    /// The groups with a longest time that contain each of those of `runnable`, in the same order: which one, and its minutes.
-    pub fn group_limits(&self) -> Vec<Vec<(usize, u64)>> {
-        fn walk(items: &[TestItem], above: &[(usize, u64)], groups: &mut usize, out: &mut Vec<Vec<(usize, u64)>>) {
+    /// What runs, in order: as TestComplete, an entry that is repeated repeats also what it has inside, be it a group or a test.
+    pub fn turns(&self) -> Vec<Turn<'_>> {
+        struct Walk<'a> {
+            places: Vec<*const TestItem>,
+            groups: usize,
+            out: Vec<Turn<'a>>,
+        }
+        fn walk<'a>(w: &mut Walk<'a>, items: &'a [TestItem], prefix: &str, above: &[(usize, u64)], times: &[i64]) {
             for i in items.iter().filter(|i| i.enabled) {
-                *groups += 1;
-                let own = (i.group && i.timeout > 0).then_some((*groups, i.timeout));
-                if !i.group && !i.moniker.is_empty() {
-                    out.push(above.to_vec());
+                let name = if prefix.is_empty() { i.name.clone() } else { format!("{prefix} / {}", i.name) };
+                for time in 1..=i64::from(i.count.max(1)) {
+                    w.groups += 1;
+                    let within: Vec<_> = above.iter().copied().chain((i.group && i.timeout > 0).then_some((w.groups, i.timeout))).collect();
+                    let times = [times, &[time]].concat();
+                    if let Some(at) = w.places.iter().position(|p| std::ptr::eq(*p, i)) {
+                        w.out.push(Turn { at, name: name.clone(), item: i, within: above.to_vec(), times: times.clone() });
+                    }
+                    walk(w, &i.children, &name, &within, &times);
                 }
-                walk(&i.children, &above.iter().copied().chain(own).collect::<Vec<_>>(), groups, out);
             }
         }
-        let mut out = Vec::new();
-        walk(&self.items, &[], &mut 0, &mut out);
-        out
+        let mut w = Walk { places: self.runnable().into_iter().map(|(_, i)| std::ptr::from_ref(i)).collect(), groups: 0, out: vec![] };
+        walk(&mut w, &self.items, "", &[], &[]);
+        w.out
     }
 
     /// What a test is, as TestComplete says it in its logs.
@@ -758,6 +768,18 @@ impl Project {
         }
         self.unit_keys.get(&key).map(|u| Target::Routine(u.clone(), moniker[end + 1..].into()))
     }
+}
+
+/// One of the times that a test of the plan runs.
+pub struct Turn<'a> {
+    /// Its position in `runnable`: the same in all its times.
+    pub at: usize,
+    pub name: String,
+    pub item: &'a TestItem,
+    /// The groups with a longest time that contain it: which one, and its minutes. Each time that a group runs has its own.
+    pub within: Vec<(usize, u64)>,
+    /// Which of its times it is, from 1, for each of those that contain it and for itself.
+    pub times: Vec<i64>,
 }
 
 pub enum Target {

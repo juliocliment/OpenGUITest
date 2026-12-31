@@ -40,7 +40,9 @@ fn scan(top: &Path, deep: usize) -> Option<Found> {
                 }
             } else if left > 0 && kind.is_dir() {
                 let name = e.file_name().to_string_lossy().to_lowercase();
-                if !name.starts_with('.') && !SKIPPED.contains(&name.as_str()) {
+                // What a project keeps to compare with is not of the suite, even when it is a project.
+                let stored = name == "files" && path.parent().and_then(Path::file_name).is_some_and(|p| p.eq_ignore_ascii_case("stores"));
+                if !stored && !name.starts_with('.') && !SKIPPED.contains(&name.as_str()) {
                     next.push(path);
                 }
             }
@@ -169,6 +171,8 @@ mod tests {
         let top = place("usual", &[("Test/GUI/S1/S1.pjs", r"..\P\P.mds"), ("Test/GUI/P/P.mds", "a"), ("Test/GUI/S2/S2.pjs", "a"), ("Other/x.txt", "a")]);
         assert_eq!(of(&top, "Test/GUI/S1/S1.pjs"), "Test/GUI");
         assert_eq!(around(&top.join("Test/GUI/S1/S1.pjs")).suites.len(), 2);
+        let top = place("stored", &[("g/S/S.pjs", r"..\P\P.mds"), ("g/P/P.mds", "a"), ("g/P/Stores/Files/Copy.mds", "a"), ("g/files/F/F.mds", "a")]);
+        assert_eq!(scan(&top.join("g"), 4).unwrap().projects.len(), 2);
         // Alone, it stays in its folder, although there are other things around.
         let top = place("alone", &[("a/b/S/S.pjs", "S.mds"), ("a/b/S/S.mds", "a"), ("a/b/notes.txt", "a")]);
         assert_eq!(of(&top, "a/b/S/S.pjs"), "a/b/S");

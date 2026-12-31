@@ -5,6 +5,19 @@ What is new for who uses OpenGUITest.
 ## 0.4.0
 
 - **The runner is now `OpenGUITestRunner.exe`**, instead of `runner.exe`: whoever calls it from a script or from Jenkins has to change its name. Its settings go on in `conf\runner.ini`. The old one is taken away when Studio of the new version is opened.
+- **The projects that are in folders of their suite are seen**: until now, neither the runner nor Studio found them, and a suite with all of them in folders had nothing to run.
+- **Several differences with TestComplete, found by running the same suites of other people in both:**
+  - A program that is open already is not opened again, unless the test says so, and `Close` and `Terminate` end all its copies.
+  - A group or a test that is repeated repeats what it has inside too. Until now, a group ran only once.
+  - With a modal window open, a bar of buttons of .NET, a menu or `Close` of the window below are an error, instead of being taken for done.
+  - The step for a menu works with `MainMenu` and `StripMainMenu`, and not only with a popup menu.
+  - A program of .NET that has just been opened is waited for, before saying that something of it does not exist.
+  - A list that a click has unfolded is folded when something is chosen in it.
+  - `wItem(row, column)` gives that column. It gave always the first one.
+  - In the data of a CSV, a whole number of more than 32 bits, as that of a card, is a text: it was written with an exponent.
+  - A working folder that does not exist does not prevent a program from being opened.
+  - `Name` and `FullName` have the double quotes of TestComplete, and the log has its sentences for the bars of buttons, the lists with columns, the open dialog and the test cases.
+- In Studio, a routine in the first line of a script of Python, VBScript or JavaScript is seen.
 - **An installer**, besides the zip: for your user, without asking for an administrator, with its entry in the Start menu and in the installed apps of Windows. Uninstalling leaves the settings. `HKCU\Software\OpenGUITest` says where it is, its version, and when it was installed first and last. It asks before going back to an older version. Studio updates what was installed with the installer of the new version.
 - **A run can be paused and aborted from its window**, with two buttons. It waits between two steps, and that time does not count for the limits of the test. Studio knows it: a run of its own stops as with its **Pause**, with the step and the values, and goes on from any of both; of another one, it says that it is paused. The log says that it was aborted by the user, and the tests that were left, that they did not run for it.
 - **An agent of AI can use Studio**, with `OpenGUITestMcp.exe`, a bridge of the Model Context Protocol: it reads the suite that is open, runs its tests, finds out in which step they failed and why, goes through them step by step, looks at the controls of the application, and writes and changes tests, scripts, tables, plans and the rest. What it does is seen in Studio, that is opened if it was closed. It only reads unless it is allowed to run, to change or to save, in **Settings** → **Agents**. [How to set it up](docs/mcp.md).

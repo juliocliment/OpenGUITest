@@ -83,7 +83,7 @@ use project::{Project, SuiteItem, Target, load_suite};
 use report::{Level, Log};
 use runtime::{Config, Runtime};
 use std::cell::Cell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -447,7 +447,7 @@ fn open_one(args: &[String]) -> Result<bool, String> {
     let _turn = turn::Turn::take(false, Duration::ZERO)?;
     let config = Config { auto_wait: Cell::new(Duration::from_secs(5)), playback: None, settings };
     let rt = Runtime::new(project, config, Log::new(false));
-    match app::run_tested_app(&rt, name) {
+    match app::run_tested_app(&rt, name, Some(1), true) {
         Ok(_) => {}
         Err(Flow::Error(e)) => return Err(e),
         Err(_) => return Err(format!("{file} could not be opened")),
@@ -738,6 +738,11 @@ fn passes(o: &Options, settings: &settings::Settings) -> Result<bool, String> {
     Ok(right)
 }
 
+/// The position in the whole run of each test of a project that was chosen, by its place in the plan. `from` is that of the first one.
+fn places(o: &Options, p: &Project, from: usize) -> HashMap<usize, usize> {
+    p.runnable().iter().enumerate().filter(|(_, (n, _))| wanted(o, &p.name, n)).map(|(i, _)| i).zip(from..).collect()
+}
+
 /// Runs the tests, or only those in some positions, and says whether all went right and which did not.
 fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize>>, results: &Path, limit: Option<std::time::Instant>) -> Result<(bool, Vec<Failed>), String> {
     let mut log = Log::new(false);
@@ -752,12 +757,9 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
     let (mut total, mut at) = (0, 0);
     for p in &paths {
         let p = load(o, &p.project)?;
-        for (_, i) in p.runnable().iter().filter(|(n, _)| wanted(o, &p.name, n)) {
-            if only.is_none_or(|o| o.contains(&at)) {
-                total += i.count.max(1) as usize;
-            }
-            at += 1;
-        }
+        let places = places(o, &p, at);
+        total += p.turns().iter().filter(|t| places.get(&t.at).is_some_and(|at| only.is_none_or(|o| o.contains(at)))).count();
+        at += places.len();
     }
     if total != 1 && !(o.from.is_empty() && o.to.is_empty()) {
         return Err(format!("--from and --to are for a single test, and {total} are chosen"));
@@ -829,12 +831,12 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
         // The time of a group counts from its first test.
         let mut begun = BTreeSet::new();
         rt.log.groups.borrow_mut().clear();
-        for ((test, item), within) in rt.project.runnable().into_iter().zip(rt.project.group_limits()) {
-            if !wanted(o, &name, &test) {
-                continue;
-            }
-            let at = next;
-            next += 1;
+        let places = places(o, &rt.project, next);
+        next += places.len();
+        // Those that have run or have been said not to, that may have more turns; and those that do not run again.
+        let (mut passed, mut halted) = (BTreeSet::new(), BTreeSet::new());
+        for project::Turn { at, name: test, item, within, times } in rt.project.turns() {
+            let Some(&at) = places.get(&at).filter(|at| !halted.contains(*at)) else { continue };
             if only.is_some_and(|o| !o.contains(&at)) {
                 continue;
             }
@@ -845,9 +847,12 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
                 (over, stop) = (true, true);
             }
             if stop {
-                rt.log.skipped.borrow_mut().push((name.clone(), test.clone()));
+                if passed.insert(at) {
+                    rt.log.skipped.borrow_mut().push((name.clone(), test.clone()));
+                }
                 continue;
             }
+            passed.insert(at);
             rt.log.groups.borrow_mut().retain(|g| within.iter().any(|w| w.0 == g.0));
             for (group, n) in within.iter().filter(|_| follow) {
                 if begun.insert(*group) {
@@ -860,51 +865,50 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             // In TestComplete, what stops the project stops the test too.
             rt.log.stops.set(matches!(on_error, settings::OnError::Test | settings::OnError::Suite) || on_error == settings::OnError::Project && settings.on_error.is_none() && follow);
             rt.only_test.set(on_error == settings::OnError::Test);
-            for time in 1..=item.count.max(1) {
-                *rt.now.borrow_mut() = plan::place(&rt.project.items, item).map(|path| plan::Now { path, time: time.into() });
-                println!("\n── ({}/{total}) {name} · {test}", rt.log.results.borrow().len() + 1);
-                // Saved test by test: a run that is cut keeps what it did.
-                let _ = rt.log.save(results, &suite);
-                rt.log.start_from(&name, &test, rt.project.source_of(item));
-                rt.log.until.set(minutes(longest));
-                rt.log.item.set(minutes(item.timeout).filter(|_| follow));
-                status::test(&format!("{suite} · {name}"), &item.name);
-                match rt.begin_test(&item.name, item.case && !matches!(rt.project.target(&item.moniker), Some(Target::Scenarios(..) | Target::Tags(_)))).and_then(|_| execute(&rt, item, keyword::Part { from: &o.from, to: &o.to })) {
-                    Ok(_) | Err(Flow::Exit | Flow::Break | Flow::Continue | Flow::Jump(_)) => {}
-                    Err(Flow::Error(m)) => rt.log.add(Level::Error, m, ""),
-                    Err(Flow::Stop { all }) => over |= all,
-                }
-                app::finish(&rt);
-                over |= rt.end_test();
-                rt.keyword_frames.borrow_mut().clear();
-                app::note_held(&rt);
-                // When nothing else runs they are not in the way of anybody, and they say what has happened.
-                if settings.close_windows && on_error != settings::OnError::Suite && rt.log.results.borrow().last().is_some_and(|r| r.count(Level::Error) > 0) {
-                    app::close_leftovers(&rt);
-                }
-                // A test that changed the longest wait must not leave it for the next one.
-                rt.config.auto_wait.set(wait);
-                let cut = rt.log.expired();
-                if cut {
-                    CUT.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                let errors = rt.log.finish();
-                status::result(errors);
-                println!("── {}", if errors == 0 { "right".into() } else { format!("{errors} errors") });
-                failed |= errors > 0;
-                over |= errors > 0 && on_error == settings::OnError::Suite;
-                stop |= over || errors > 0 && on_error == settings::OnError::Project;
-                if errors > 0 && failures.last().is_none_or(|f| f.at != at) {
-                    let again = opening.iter().copied().chain([at]).collect();
-                    failures.push(Failed { at, name: format!("{name} · {test}"), again });
-                }
-                stop |= rt.events.closed.get();
-                if cut {
-                    (over, stop) = (true, true);
-                }
-                if cut || rt.events.cut.get() {
-                    break;
-                }
+            *rt.now.borrow_mut() = plan::place(&rt.project.items, item).map(|path| plan::Now { path, times });
+            println!("\n── ({}/{total}) {name} · {test}", rt.log.results.borrow().len() + 1);
+            // Saved test by test: a run that is cut keeps what it did.
+            let _ = rt.log.save(results, &suite);
+            rt.log.start_from(&name, &test, rt.project.source_of(item));
+            rt.log.until.set(minutes(longest));
+            rt.log.item.set(minutes(item.timeout).filter(|_| follow));
+            status::test(&format!("{suite} · {name}"), &item.name);
+            match rt.begin_test(&item.name, item.case && !matches!(rt.project.target(&item.moniker), Some(Target::Scenarios(..) | Target::Tags(_)))).and_then(|_| execute(&rt, item, keyword::Part { from: &o.from, to: &o.to })) {
+                Ok(_) | Err(Flow::Exit | Flow::Break | Flow::Continue | Flow::Jump(_)) => {}
+                Err(Flow::Error(m)) => rt.log.add(Level::Error, m, ""),
+                Err(Flow::Stop { all }) => over |= all,
+            }
+            app::finish(&rt);
+            over |= rt.end_test();
+            rt.keyword_frames.borrow_mut().clear();
+            app::note_held(&rt);
+            // When nothing else runs they are not in the way of anybody, and they say what has happened.
+            if settings.close_windows && on_error != settings::OnError::Suite && rt.log.results.borrow().last().is_some_and(|r| r.count(Level::Error) > 0) {
+                app::close_leftovers(&rt);
+            }
+            // A test that changed the longest wait must not leave it for the next one.
+            rt.config.auto_wait.set(wait);
+            let cut = rt.log.expired();
+            if cut {
+                CUT.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            let errors = rt.log.finish();
+            status::result(errors);
+            println!("── {}", if errors == 0 { "right".into() } else { format!("{errors} errors") });
+            failed |= errors > 0;
+            over |= errors > 0 && on_error == settings::OnError::Suite;
+            stop |= over || errors > 0 && on_error == settings::OnError::Project;
+            if errors > 0 && failures.iter().all(|f| f.at != at) {
+                let again = opening.iter().copied().chain([at]).collect();
+                failures.push(Failed { at, name: format!("{name} · {test}"), again });
+            }
+            stop |= rt.events.closed.get();
+            if cut {
+                (over, stop) = (true, true);
+            }
+            // It does not run any more times.
+            if rt.events.cut.get() {
+                halted.insert(at);
             }
             opens |= at == first && open(&rt).is_some_and(|now| before != Some(now));
         }

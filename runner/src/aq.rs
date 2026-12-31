@@ -749,6 +749,8 @@ pub fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<
             // In the log, a folder with that name.
             ("aqtestcase", "begin") => {
                 rt.begin_own_case(&text(a, 0))?;
+                rt.log.as_testcomplete(|| Some(format!("Test case: {}", text(a, 0))));
+                rt.log.as_case();
                 rt.open_folder(&text(a, 0), "");
                 Value::Empty
             }

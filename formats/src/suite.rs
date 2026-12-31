@@ -355,8 +355,9 @@ fn minutes(n: Node) -> u64 {
 /// Projects of a suite in the order they run.
 pub fn order(doc: &Doc) -> Vec<Placed> {
     doc.read(|root, offset| {
-        let files: HashMap<&str, PathBuf> = child(root, "children").into_iter().flat_map(|c| c.children())
-            .filter_map(|c| Some((c.attribute("key")?, resolve(&doc.path, c.attribute("path")?)))).collect();
+        let files: HashMap<&str, PathBuf> = child(root, "children").into_iter().flat_map(|c| c.descendants())
+            // They may be inside folders of the suite.
+            .filter(|c| c.has_tag_name("child")).filter_map(|c| Some((c.attribute("key")?, resolve(&doc.path, c.attribute("path")?)))).collect();
         root.descendants().filter(|n| n.has_tag_name("testItem")).filter_map(|n| {
             let field = |name: &str| Field::attribute(n, offset, name, name, Format::Bool);
             Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError"), timeout: minutes(n), limit: Field::attribute(n, offset, "timeout", "timeout", Format::Int), description: n.attribute("description").unwrap_or("").into() })
@@ -680,5 +681,36 @@ impl Project {
     pub fn item(&self, path: &[usize]) -> Option<&TestItem> {
         let (first, rest) = path.split_first()?;
         rest.iter().try_fold(self.items.get(*first)?, |s, i| s.children.get(*i))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn projects_in_folders_of_the_suite_count() {
+        let mut doc = Doc::create(Path::new(r"C:\w\S.pjs"));
+        let text = r#"<Root>
+	<children>
+		<folder name="Out">
+			<folder name="In">
+				<child name="A" key="{A}" path="A\A.mds" />
+			</folder>
+		</folder>
+		<folder name="Empty" />
+		<child name="B" key="{B}" path="B\B.mds" />
+	</children>
+	<testItems>
+		<children>
+			<testItem key="{B}" enabled="True" />
+			<testItem key="{A}" enabled="False" />
+		</children>
+	</testItems>
+</Root>"#;
+        let edits = doc.retype(text);
+        doc.apply(edits).unwrap();
+        let found: Vec<_> = order(&doc).into_iter().map(|p| (p.path, p.enabled.unwrap().value)).collect();
+        assert_eq!(found, [(PathBuf::from(r"C:\w\B\B.mds"), "True".to_string()), (PathBuf::from(r"C:\w\A\A.mds"), "False".to_string())]);
     }
 }

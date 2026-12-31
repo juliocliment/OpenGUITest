@@ -810,6 +810,15 @@ pub fn usual_value(s: &Seen, e: &Element, name: &str) -> Option<String> {
     })
 }
 
+/// What a list with columns has in one of them. `None`: it has no columns.
+pub(super) fn cell_of_list(rt: &Runtime, n: u32, row: &Value, column: &Value) -> Res<Option<String>> {
+    let grid = grid(rt, &element(rt, n)?)?;
+    if grid.size().1 == 0 {
+        return Ok(None);
+    }
+    grid.cell(row, column).map(|c| Some(written_in(&c)))
+}
+
 /// A grid or a list, to compare it with a stored table.
 pub(super) fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)> {
     let e = element(rt, n)?;

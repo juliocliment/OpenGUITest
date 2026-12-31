@@ -30,17 +30,15 @@ pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     // Whether all of those that were open could be closed.
     let all = |what: &str| -> Res<Value> {
         let names: Vec<String> = rt.project.apps.borrow().iter().map(|a| a.name.clone()).collect();
-        for n in names {
+        for n in names.into_iter().filter(|n| app::is_open(rt, n)) {
             Tested(n).invoke(rt, what, &[])?;
         }
         Ok(Value::Bool(true))
     };
     let run = || -> Res<Value> {
-        let names: Vec<(String, i64)> = rt.project.apps.borrow().iter().filter(|a| a.launch).map(|a| (a.name.clone(), a.count)).collect();
-        for (n, times) in names {
-            for _ in 0..times.max(1) {
-                app::run_tested_app(rt, &n)?;
-            }
+        let names: Vec<String> = rt.project.apps.borrow().iter().filter(|a| a.launch).map(|a| a.name.clone()).collect();
+        for n in names {
+            app::run_tested_app(rt, &n, None, false)?;
         }
         Ok(Value::Empty)
     };
@@ -96,13 +94,10 @@ impl Object for Tested {
         };
         match name.to_ascii_lowercase().as_str() {
             "run" => {
-                let mut last = app::run_tested_app(rt, &self.0);
-                for _ in 1..a.first().filter(|v| !v.is_empty()).map_or(Ok(1), Value::to_int)? {
-                    last = last.and_then(|_| app::run_tested_app(rt, &self.0));
-                }
-                last
+                let given = |i: usize| a.get(i).filter(|v| !v.is_empty());
+                app::run_tested_app(rt, &self.0, given(0).map(Value::to_int).transpose()?, given(1).map_or(Ok(false), Value::truthy)?)
             }
-            "close" | "terminate" => app::end_tested_app(rt, &own(|a| Value::str(&a.file))?.text(), name, a),
+            "close" | "terminate" => app::end_tested_app(rt, &self.0, name, a),
             "params" | "activeparams" | "simpleparams" | "simple" => Ok(Value::obj(Tested(self.0.clone()))),
             // Of the ways to open it that TestComplete has, this is the only one.
             "name" => Ok(Value::str("Simple")),

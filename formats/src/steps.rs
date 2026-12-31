@@ -170,7 +170,7 @@ pub fn kind_of(kind: &Kind) -> Option<&'static str> {
     Some(match kind {
         Kind::Action { call: true, .. } => "call",
         Kind::Action { .. } => "click",
-        Kind::Menu => "menu",
+        Kind::Menu(_) => "menu",
         Kind::RunApp(_) => "run-app",
         Kind::CheckProperty => "check-property",
         Kind::CompareProperty => "compare",

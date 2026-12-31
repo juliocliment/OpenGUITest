@@ -347,6 +347,7 @@ Keyword tests (`.tcKDTest`): their steps, and where each value that can be chang
 - `fn value_attributes(source: Source, value: &str) -> Result<String, String>`: The attributes of a value, as TestComplete writes them.
 - `const COLOURS: [(u32, &str); 16]`: The colours that TestComplete offers for the log, in its order: blue, green and red of Windows, and the name.
 - `enum ObjectCheck`
+- `fn is_popup(menu: &str) -> bool`: Whether a menu, by the name that a step gives it, is one that a control opens over it, and not that of its window.
 - `enum Kind`
 - `enum Cond`: Condition of an "if" or a "while". The sides are positions in the fields of the step.
 - `struct Step`
