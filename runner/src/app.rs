@@ -3023,6 +3023,12 @@ pub fn run_tested_app(rt: &Runtime, name: &str, count: Option<i64>, more: bool) 
 }
 
 fn open_tested_app(rt: &Runtime, app: &crate::project::TestedApp) -> Res<Value> {
+    match app.mode.as_str() {
+        openguitest_formats::apps::SIMPLE => {}
+        // With this one it would not be the same program: it has other files and other permissions.
+        "RunAs" => return fail(format!("{} is not opened: the project says that it has to be as another user (RunAs), and that is not implemented", app.name)),
+        other => rt.note(Level::Warning, format!("{} is opened as any program: its way in the project, {other}, is not implemented", app.name), ""),
+    }
     let folder = expanded(&app.folder);
     let exe = folder.join(expanded(&app.file));
     let parameters = expanded(&app.parameters).to_string_lossy().into_owned();

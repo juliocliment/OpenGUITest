@@ -193,7 +193,7 @@ fn programs_of_the_project_are_opened() {
     std::fs::write(folder.join("a b\\make.bat"), "@echo %1 > \"%~dp0made.txt\"\r\n@cd >> \"%~dp0made.txt\"").unwrap();
     let mut rt = runtime(&[]);
     rt.config.auto_wait = Duration::from_secs(20).into();
-    let app = |name: &str, folder: String, file: &str| crate::project::TestedApp { name: name.into(), file: file.into(), folder, parameters: "\"x y\"".into(), work: String::new(), launch: true, count: 1 };
+    let app = |name: &str, folder: String, file: &str| crate::project::TestedApp { name: name.into(), file: file.into(), folder, parameters: "\"x y\"".into(), work: String::new(), launch: true, count: 1, mode: "Simple".into() };
     *rt.project.apps.get_mut() = vec![app("make", format!("{}\\a b\\", folder.display()), "make.bat"), app("none", "%NoSuchVariable%\\".into(), "x.exe"), app("gone", folder.display().to_string(), "x.bat")];
     crate::process::pretended::write_down();
     crate::app::run_tested_app(&rt, "Make", None, false).unwrap();
@@ -219,6 +219,15 @@ fn programs_of_the_project_are_opened() {
     let warned = rt.log.results.borrow().iter().flat_map(|t| &t.entries).filter(|e| e.level == Level::Warning && e.text.contains("%NoSuchParameter% is not defined")).count();
     assert_eq!(warned, 1);
     assert!(failed("gone").contains("does not exist"));
+    // With another way to open it, never as if it were the usual one.
+    rt.project.apps.borrow_mut().extend([("RunAs", "as"), ("Debug", "looked")].map(|(mode, name)| crate::project::TestedApp { name: name.into(), mode: mode.into(), ..with("", "") }));
+    let failed = |name: &str| match crate::app::run_tested_app(&rt, name, None, false) {
+        Err(Flow::Error(m)) => m,
+        _ => String::new(),
+    };
+    assert!(failed("as").contains("as another user"), "{}", failed("as"));
+    assert_eq!(failed("looked"), "");
+    assert!(rt.log.results.borrow().iter().flat_map(|t| &t.entries).any(|e| e.level == Level::Warning && e.text.contains("looked") && e.text.contains("Debug")));
     std::fs::remove_dir_all(folder).unwrap();
 }
 
@@ -267,7 +276,7 @@ fn what_is_written_can_go_to_another_folder() {
     let mut rt = runtime(&[]);
     let map = roxmltree::Document::parse(r#"<Root><Nodes><Child Name="Sys" Key="{0}"><Children><Child Name="Program" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="Program"/></Property></Properties></Child></Children></Child></Nodes><LogicalNodes Name="Aliases"/></Root>"#).unwrap();
     rt.project.map = openguitest_formats::names::NameMap::load(map.root_element()).unwrap();
-    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { launch: true, count: 1, name: "Program".into(), file: "Program.exe".into(), folder: "C:\\repo\\Program\\".into(), parameters: String::new(), work: String::new() }];
+    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { mode: "Simple".into(), launch: true, count: 1, name: "Program".into(), file: "Program.exe".into(), folder: "C:\\repo\\Program\\".into(), parameters: String::new(), work: String::new() }];
     // Without asking for it, everything stays where it is.
     assert_eq!(crate::host::writable(&rt, "C:\\x\\a.pdf").unwrap(), std::path::Path::new("C:\\x\\a.pdf"));
     rt.config.settings.away.files = Some(work.clone());
@@ -1220,6 +1229,45 @@ fn a_control_that_has_changed_is_healed() {
         assert!(gone.1.is_empty() && gone.2.iter().any(|e| e.contains("does not exist")), "{kind}: {gone:?}");
         assert!(on.0.eq_ignore_ascii_case("Saved True") && on.1 == ["Object 'Save' was replaced with a similar object"] && on.2.is_empty(), "{kind}: {on:?}");
     }
+}
+
+/// One whose texts say nothing now is found by the picture that the map has of it.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_control_that_has_changed_is_healed_by_its_picture() {
+    const MAP: &str = r#"<Root><Nodes Name="NameMapping"><Children><Child Name="Sys" Key="{0}"><Children><Child Name="sample" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="openguitest-sample"/></Property></Properties>
+        <Children><Child Name="Main" Key="{2}"><Properties><Property Name="WndCaption"><Value Value="Sample (*"/></Property><Property Name="WndClass"><Value Value="*"/></Property></Properties><Children>
+        <Child Name="Save" Key="{3}"><Image FileName="77" Left="0" Top="0" Right="WIDE" Bottom="HIGH"/><Properties><Property Name="WinFormsControlName"><Value Value="NAME"/></Property></Properties></Child>
+        <Child Name="Status" Key="{4}"><Properties><Property Name="WinFormsControlName"><Value Value="status"/></Property></Properties></Child>
+        </Children></Child></Children></Child></Children></Child></Children></Nodes>
+        <LogicalNodes Name="Aliases"><Child Name="Sample" Owner="{1}"><Child Name="Main" Owner="{2}"/></Child></LogicalNodes></Root>"#;
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let folder = std::env::temp_dir().join(format!("openguitest-healed-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("Images")).unwrap();
+    std::fs::write(folder.join("Images/Images.NMimg"), "<Root><Images><Image File=\"1.png\" Checksum=\"77\" /></Images></Root>").unwrap();
+    let mut open = std::process::Command::new(&exe).arg("forms").spawn().unwrap();
+    let run = |map: String, code: &str| {
+        let mut rt = runtime(&[("U", &format!("function f; var w, b; begin w := Aliases.Sample.Main; w.WaitProperty('Exists', true, 20000); b := w.Save; {code} end;"))]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap().with_pictures(&folder.join("Map.tcNM"));
+        rt.config.auto_wait = Duration::from_secs(2).into();
+        rt.config.settings.heal = true;
+        rt.log.start("p", "t");
+        let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text()).unwrap_or_default();
+        let warned = rt.log.results.borrow()[0].entries.iter().filter(|e| e.level == Level::Warning).map(|e| e.text.clone()).collect::<Vec<_>>();
+        (said, warned)
+    };
+    let of = |name: &str, wide: usize, high: usize| MAP.replace("NAME", name).replace("WIDE", &wide.to_string()).replace("HIGH", &high.to_string());
+    let place = run(of("save", 1, 1), "b.WaitProperty('VisibleOnScreen', true, 5000); result := IntToStr(b.ScreenLeft) + ' ' + IntToStr(b.ScreenTop) + ' ' + IntToStr(b.Width) + ' ' + IntToStr(b.Height);").0;
+    let n: Vec<i32> = place.split(' ').filter_map(|n| n.parse().ok()).collect();
+    let before = crate::screen::capture(open.id()).and_then(|s| s.part([n[0], n[1], n[2], n[3]])).unwrap();
+    std::fs::write(folder.join("Images/1.png"), before.png().unwrap()).unwrap();
+    let code = "b.Click; w.Status.WaitProperty('wText', 'Saved*', 5000); result := Copy(w.Status.wText, 1, 5);";
+    let (found, none) = (run(of("proceed", before.width, before.height), code), run(of("proceed", 9999, 9999), code));
+    let _ = open.kill();
+    let _ = open.wait();
+    std::fs::remove_dir_all(folder).unwrap();
+    assert_eq!(found, ("Saved".into(), vec!["Object 'Save' was replaced with a similar object".to_string()]));
+    assert!(none.1.is_empty(), "{none:?}");
 }
 
 /// A control of what the inspector says, by its name in the map.
@@ -2550,6 +2598,106 @@ fn keyword_test(folder: &std::path::Path, variables: &str, ops: &str) -> (Vec<(L
 
 const SAY_LAST: &str = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" /></Parameters></Data></Operation>"#;
 
+/// The others run, and the test is never right.
+#[test]
+fn a_step_that_is_not_known_does_not_take_the_others_away() {
+    let folder = std::env::temp_dir().join(format!("openguitest-unknown-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let say = |t: &str| format!(r#"<Operation Type="{{BFB3C418-0}}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ValueType="6" ValueValue="{t}" /></Parameters></Data></Operation>"#);
+    let code = |c: &str| format!(r#"<Operation Type="{{DCEB53DA-0}}"><Data CodeExpression="{c}" /></Operation>"#);
+    let odd = |inside: &str| format!(r#"<Operation Type="{{12345678-0}}"><Data /><Children>{inside}</Children></Operation>"#);
+    let other = format!(r#"<Operation Type="{{92F2155F-0}}"><Data /><Children>{}</Children></Operation>"#, say("else"));
+    let texts = |r: &(Vec<(Level, String)>, Option<String>)| r.0.iter().map(|e| format!("{:?} {}", e.0, e.1)).collect::<Vec<_>>();
+    let r = keyword_test(&folder, "", &(say("before") + &odd("") + &say("after")));
+    assert_eq!((texts(&r), &r.1), (["Message before", "Error unknown kind of step {12345678-0}: it has not been run", "Message after"].map(String::from).to_vec(), &None));
+    // What it has inside is not run, even if it cannot be read, nor the Else that depended on it.
+    let r = keyword_test(&folder, "", &(odd(&(say("in") + &code("a := := 1") + &odd(&say("deeper")))) + &other + &say("after")));
+    assert_eq!((texts(&r), &r.1), (["Error unknown kind of step {12345678-0}: it has not been run, nor the 4 steps inside it, nor its Else", "Message after"].map(String::from).to_vec(), &None));
+    let check = r#"<Operation Type="{A41774FA-0}"><Data CheckMode="{99999999-0}"><ObjectSyntax Code="Aliases.App" /></Data><Children /></Operation>"#;
+    let r = keyword_test(&folder, "", &(check.to_string() + &other));
+    assert_eq!((texts(&r), &r.1), (vec!["Error unknown check of an object: it has not been run, nor its Else".to_string()], &None));
+    // One of a plug-in is said by its name.
+    let r = keyword_test(&folder, "", r#"<Operation Moniker="Company|Odd step"><Data /></Operation>"#);
+    assert!(r.0[0].1.contains("Company|Odd step"), "{r:?}");
+    // The last result of an earlier step does not pass for that of this one, until another step leaves its own.
+    let r = keyword_test(&folder, "", &(code("IntToStr(2)") + &odd("") + SAY_LAST + &say("after")));
+    assert!(r.0.len() == 1 && r.1.as_ref().is_some_and(|m| m.contains("the last result is not known")), "{r:?}");
+    let r = keyword_test(&folder, "", &(odd("") + &code("IntToStr(2)") + SAY_LAST));
+    assert_eq!((texts(&r)[1..].to_vec(), &r.1), (vec!["Message 2".to_string()], &None));
+    // Nor is it hidden by a Try or by a log that is turned off.
+    let r = keyword_test(&folder, "", &format!(r#"{}<Operation Type="{{457A3880-0}}"><Data /><Children>{}</Children></Operation>{}"#, code("Log.Enabled := False"), odd(""), say("off")));
+    assert_eq!((r.0.iter().map(|e| e.0).collect::<Vec<_>>(), &r.1), (vec![Level::Error], &None));
+    // A label inside of it is not reached, and a disabled one does nothing.
+    let label = r#"<Operation Type="{F503A89E-0}"><Data Name="here" /></Operation>"#;
+    let r = keyword_test(&folder, "", &(r#"<Operation Type="{6F092AB6-0}"><Data LabelName="here" /></Operation>"#.to_string() + &odd(label)));
+    assert!(r.1.as_ref().is_some_and(|m| m.contains("there is no label")), "{r:?}");
+    let r = keyword_test(&folder, "", &(odd(&say("in")).replace("<Data />", r#"<Data><CommonData Disabled="True" /></Data>"#) + &say("after")));
+    assert_eq!((texts(&r), &r.1), (vec!["Message after".to_string()], &None));
+    // «On error» counts as with any other error, and a test cannot begin inside of it.
+    let mut rt = runtime(&[]);
+    std::fs::write(folder.join("T.tcKDTest"), format!("<Root><TestData><Children>{}{}</Children></TestData><Variables><Items /></Variables><Parameters /></Root>", odd(&say("in")), say("after"))).unwrap();
+    rt.project.keywords.insert("t".into(), Rc::new(crate::project::load_keyword("T", &folder.join("T.tcKDTest")).unwrap()));
+    rt.log.start("p", "t");
+    rt.log.stops.set(true);
+    assert!(matches!(crate::keyword::run(&rt, "t", vec![]), Err(Flow::Stop { all: false })));
+    assert_eq!(rt.log.results.borrow()[0].entries.len(), 1);
+    assert!(matches!(crate::keyword::run_part(&rt, "t", vec![], crate::keyword::Part { from: &[0, 0], to: &[] }), Err(Flow::Error(m)) if m.contains("not run")));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// It is said before running anything too.
+#[test]
+fn check_says_which_steps_are_not_known() {
+    let dir = small_suite("looked-over", "", "");
+    let suite = [dir.join("S/S.pjs")];
+    let before = crate::check::findings(&suite).unwrap().0;
+    let test = dir.join("P/K/First.tcKDTest");
+    let text = std::fs::read_to_string(&test).unwrap();
+    std::fs::write(&test, text.replacen("<Children>", r#"<Children><Operation Type="{12345678-0}"><Data /></Operation>"#, 1)).unwrap();
+    let after = crate::check::findings(&suite).unwrap().0;
+    let new: Vec<_> = after.iter().filter(|p| !before.contains(p)).collect();
+    assert!(new.len() == 1 && new[0].contains("unknown kind of step {12345678-0}") && new[0].contains("used by First"), "{after:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The same that Studio says of them.
+#[test]
+fn check_says_which_steps_of_the_scenarios_have_no_function() {
+    let dir = std::env::temp_dir().join(format!("openguitest-answers-{}", std::process::id()));
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/CoffeeShop");
+    fn copy(from: &std::path::Path, to: &std::path::Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap().map(|e| e.unwrap()) {
+            let to = to.join(e.file_name());
+            if e.path().is_dir() { copy(&e.path(), &to) } else { std::fs::copy(e.path(), to).map(|_| ()).unwrap() }
+        }
+    }
+    copy(&from.join("Till"), &dir.join("Till"));
+    let project = [dir.join("Till/Till.mds")];
+    let orders = dir.join("Till/Scenarios/Orders.feature");
+    assert_eq!(crate::check::findings(&project).unwrap().0, Vec::<String>::new());
+    let text = std::fs::read_to_string(&orders).unwrap();
+    std::fs::write(&orders, text.trim_end().to_string() + "\n\n  Scenario: Nobody\n    Given something that nobody does\n").unwrap();
+    let line = std::fs::read_to_string(&orders).unwrap().lines().count();
+    let (problems, warnings) = crate::check::findings(&project).unwrap();
+    let said = format!("Till: Orders, line {line}: no function answers 'Given something that nobody does'");
+    assert!(problems == [said.clone()], "{problems:?} {warnings:?}");
+    // Two functions for it, in the script that already has some.
+    let script = std::fs::read_dir(dir.join("Till/Script")).unwrap().map(|e| e.unwrap().path()).find(|p| std::fs::read_to_string(p).is_ok_and(|t| t.lines().any(openguitest_formats::gherkin::begins))).unwrap();
+    let code = std::fs::read_to_string(&script).unwrap();
+    let with = |more: &str| {
+        std::fs::write(&script, format!("{code}\n{more}\n")).unwrap();
+        crate::check::findings(&project).unwrap()
+    };
+    let twice = with("Given(\"something that nobody does\", function () {});\nGiven(\"something that .* does\", function () {});").0;
+    assert!(twice.len() == 1 && twice[0].contains("2 functions answer"), "{twice:?}");
+    assert!(with("Given(\"something that nobody does\", function () {});").0.is_empty());
+    // One whose text is made while it runs may be the one that is missing.
+    let (problems, warnings) = with("Given(text, function () {});");
+    assert!(problems.is_empty() && warnings.iter().any(|w| w.contains("whose text can be read")), "{problems:?} {warnings:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// As TestComplete 15.86 takes them from the same files: numbers of Excel are decimals, dates are dates and what is empty is Null.
 #[test]
 fn rows_come_from_excel_and_from_a_database() {
@@ -2915,7 +3063,7 @@ fn a_program_that_is_open_is_not_opened_again() {
     use crate::process::pretended::{One, open};
     let mut rt = runtime(&[("U", "function f; begin result := VarToStr(TestedApps.App.Run.Id) + ' ' + VarToStr(TestedApps.App.Run(1, False).Id) + ' ' + VarToStr(TestedApps.App.Run(2).Id); end;
         function g; begin result := VarToStr(TestedApps.App.Terminate) + ' ' + VarToStr(Sys.WaitProcess('App', 0).Exists) + ' ' + VarToStr(TestedApps.App.Terminate) + ' ' + VarToStr(TestedApps.App.Close); end;")]);
-    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { name: "App".into(), file: "App.exe".into(), folder: "C:\\Any\\In\\..".into(), parameters: String::new(), work: String::new(), launch: true, count: 1 }];
+    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { mode: "Simple".into(), name: "App".into(), file: "App.exe".into(), folder: "C:\\Any\\In\\..".into(), parameters: String::new(), work: String::new(), launch: true, count: 1 }];
     let one = |pid, path| One { pid, name: "App", path };
     // The one of another folder is another program.
     open(&[one(7, "C:\\Other\\App.exe"), one(8, "C:\\Any\\In\\..\\App.exe"), one(9, "c:\\any\\in\\..\\app.exe")]);
@@ -2939,7 +3087,7 @@ fn the_programs_of_the_project_change_from_a_script() {
         result := result + ' ' + VarToStr(TestedApps.Delete(9)) + VarToStr(TestedApps.Delete(0)) + VarToStr(TestedApps.Count); TestedApps.Clear; result := result + VarToStr(TestedApps.Count); end;
         function g; begin TestedApps.Items(7); end;")]);
     rt.config.auto_wait = Duration::from_secs(20).into();
-    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { name: "One".into(), file: "One.exe".into(), folder: "C:\\Any".into(), parameters: String::new(), work: String::new(), launch: true, count: 1 }];
+    *rt.project.apps.get_mut() = vec![crate::project::TestedApp { mode: "Simple".into(), name: "One".into(), file: "One.exe".into(), folder: "C:\\Any".into(), parameters: String::new(), work: String::new(), launch: true, count: 1 }];
     let folder = std::env::temp_dir().join(format!("openguitest-tested-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("make.bat"), "@echo %~1 >> \"%~dp0made.txt\"").unwrap();
@@ -3382,4 +3530,35 @@ fn a_program_of_net_is_seen_from_inside() {
             assert!(shown.is_some_and(|s| s.2 && s.1 == if kind == "forms" { "Control" } else { "1" }));
         }
     }
+}
+
+/// A project that opens its program, has a test that only fails the first time, another one that always does, and closes it.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
+fn a_project_that_closes_its_program_is_repeated_with_it() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let dir = std::env::temp_dir().join(format!("openguitest-again-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Script")).unwrap();
+    let items: String = ["Before", "Opens", "Unstable", "Wrong", "Closes"].iter().map(|n| format!(r#"<testItem name="{n}" key="{{{n}}}" group="False" enabled="True" testMoniker="{{U}}{n}" count="1"><testParameters /><children /></testItem>"#)).collect();
+    std::fs::write(dir.join("P.mds"), format!(r#"<?xml version="1.0" encoding="UTF-8"?><Root key="{{P}}"><children><child name="Script" key="{{S}}" path="Script\Script.tcScript" /></children><testItems><children>{items}</children></testItems><variables key="{{V}}" /></Root>"#)).unwrap();
+    std::fs::write(dir.join("Script/Script.tcScript"), r#"<?xml version="1.0" encoding="UTF-8"?><Root><children><child name="U" key="{U}" path="U.sd" /></children></Root>"#).unwrap();
+    std::fs::write(dir.join("ran.txt"), "").unwrap();
+    let note = |n: &str| format!("aqFile.WriteToTextFile('{}', '{n} ', 22, false);", dir.join("ran.txt").display());
+    std::fs::write(dir.join("Script/U.sd"), format!(r"
+        procedure There; begin if not Sys.WaitProcess('openguitest-sample', 0).Exists then raise 'it is not open'; Sys.Process('openguitest-sample').WaitWindow('*', '*', 1, 10000); end;
+        procedure Before; begin {} end;
+        procedure Opens; begin {} WshShell.Run('{}'); Sys.WaitProcess('openguitest-sample', 10000).WaitWindow('*', '*', 1, 10000); end;
+        procedure Unstable; begin {} There; if not aqFile.Exists('{mark}') then begin aqFile.WriteToTextFile('{mark}', 'x', 22, true); raise 'the first time'; end; end;
+        procedure Wrong; begin {} There; raise 'always'; end;
+        procedure Closes; begin {} Sys.Process('openguitest-sample').Terminate; end;", note("Before"), note("Opens"), exe.display(), note("Unstable"), note("Wrong"), note("Closes"), mark = dir.join("mark.txt").display())).unwrap();
+    let o = crate::options(&[dir.join("P.mds").to_string_lossy().into_owned(), "--results".into(), dir.join("results").to_string_lossy().into_owned()]).unwrap();
+    let settings = crate::settings::Settings { pace: Duration::ZERO, retry: true, ..Default::default() };
+    assert_eq!(crate::passes(&o, &settings), Ok(false));
+    let ran = std::fs::read_to_string(dir.join("ran.txt")).unwrap();
+    assert_eq!(ran.trim_start_matches('\u{feff}').trim(), "Before Opens Unstable Wrong Closes Opens Unstable Closes Opens Wrong Closes");
+    // The unstable one has gone right, and the other one has not.
+    let again = |n: &str| std::fs::read_to_string(dir.join(format!("results/repeated/{n}/report.html"))).unwrap();
+    assert!(!again("3-P___Unstable").contains("the first time") && again("4-P___Wrong").contains("always"));
+    let _ = std::env::set_current_dir(std::env::temp_dir());
+    std::fs::remove_dir_all(dir).unwrap();
 }

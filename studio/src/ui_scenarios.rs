@@ -1,9 +1,8 @@
 //! The scenarios of a project: its files, what is written in one of them, and the steps that no function answers.
 
 use super::*;
-use openguitest_studio::gherkin::{self, Feature};
+use openguitest_studio::gherkin::{self, Feature, Unanswered};
 use openguitest_studio::runner::Scope;
-use openguitest_studio::session::scenarios::Unanswered;
 use openguitest_studio::suite::ExtraKind;
 
 /// Room for what is said of the file, at its right.
@@ -116,7 +115,7 @@ impl Studio {
             let all = extra.entries.iter().map(|x| {
                 let file = x.file.clone().unwrap_or_default();
                 let feature = self.session.feature(&file);
-                let left = feature.as_ref().map(|f| self.session.unanswered(&functions, f)).unwrap_or_default();
+                let left = feature.as_ref().map(|f| gherkin::unanswered(&functions, f)).unwrap_or_default();
                 Read { name: x.name.clone(), file, feature, left }
             }).collect();
             self.scenarios.read = Some((list.clone(), version, all));

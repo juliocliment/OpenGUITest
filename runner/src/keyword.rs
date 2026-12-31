@@ -38,6 +38,9 @@ impl<'a> Part<'a> {
                 if depth + 1 < at.len() && matches!(op.kind, Kind::While(_) | Kind::For { .. } | Kind::DataLoop { .. }) {
                     return Err(format!("the step {} is inside a loop: {what} at the loop", shown()));
                 }
+                if depth + 1 < at.len() && let Kind::Unknown(of) = &op.kind {
+                    return Err(format!("the step {} is inside of one that is not run: {of}", shown()));
+                }
                 list = &op.children;
             }
         }
@@ -120,12 +123,30 @@ fn frame<T>(rt: &Runtime, f: impl FnOnce(&mut KeywordFrame) -> T) -> T {
     f(rt.keyword_frames.borrow_mut().last_mut().expect("keyword test in progress"))
 }
 
+/// The last result after a step that is not known: nobody knows what it would have been, and the one of an earlier step must not pass for it.
+struct Lost(String);
+
+impl Object for Lost {
+    fn describe(&self) -> String {
+        "that of a step that has not been run".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, _rt: &Runtime, _name: &str, _a: &[Value]) -> Res<Value> {
+        fail(self.0.clone())
+    }
+}
+
 fn value(rt: &Runtime, a: &Arg) -> Res<Value> {
     match a {
         Arg::Value(v) => Ok(v.clone()),
         Arg::Missing => Ok(Value::Empty),
         Arg::Expr(e) => rt.eval(e),
-        Arg::LastResult => Ok(frame(rt, |f| f.last.clone())),
+        Arg::LastResult => match &frame(rt, |f| f.last.clone()) {
+            Value::Obj(o) if let Some(Lost(why)) = o.as_any().downcast_ref() => fail(why.clone()),
+            v => Ok(v.clone()),
+        },
         Arg::Column(of, name) => match value(rt, of)? {
             Value::Obj(rows) => rows.invoke(rt, "Value", &[Value::str(name)]),
             _ => fail(format!("the variable with the column '{name}' has no data")),
@@ -225,7 +246,7 @@ fn block(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
 fn label(ops: &[Op], name: &str) -> Option<Vec<usize>> {
     let own = |l: &str| l.trim().eq_ignore_ascii_case(name.trim());
     ops.iter().position(|o| matches!(&o.kind, Kind::Label(l) if own(l))).map(|i| vec![i])
-        .or_else(|| ops.iter().enumerate().find_map(|(i, o)| Some([vec![i], label(&o.children, name)?].concat())))
+        .or_else(|| ops.iter().enumerate().filter(|(_, o)| !matches!(o.kind, Kind::Unknown(_))).find_map(|(i, o)| Some([vec![i], label(&o.children, name)?].concat())))
 }
 
 /// The steps in their order, and again from a label when there is a jump to one of them.
@@ -323,6 +344,12 @@ fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
                     done => done.err(),
                 };
             }
+            Kind::Unknown(what) => {
+                // Whatever it decided is not known: its "Else" is not run either.
+                let other = ops[i + 1..].iter().find(|o| !matches!(o.kind, Kind::Comment)).is_some_and(|o| matches!(o.kind, Kind::Else));
+                unknown(rt, what, count(&op.children), other);
+                taken = true;
+            }
             Kind::While(_) | Kind::For { .. } | Kind::DataLoop { .. } if begins => block(rt, &op.children, part)?,
             Kind::Group(name) => {
                 rt.log.push_own(name);
@@ -345,6 +372,27 @@ fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
         }
     }
     pending.map_or(Ok(()), Err)
+}
+
+fn count(ops: &[Op]) -> usize {
+    ops.iter().map(|o| usize::from(!matches!(o.kind, Kind::Comment)) + count(&o.children)).sum()
+}
+
+/// A step that is not known is an error, and what comes next runs or not as after any other.
+fn unknown(rt: &Runtime, what: &str, inside: usize, other: bool) {
+    let mut left = match inside {
+        0 => String::new(),
+        1 => ", nor the step inside it".into(),
+        n => format!(", nor the {n} steps inside it"),
+    };
+    if other {
+        left += ", nor its Else";
+    }
+    // Also with the log turned off: nobody else would say that the test is not whole.
+    let was = rt.log.enabled.replace(true);
+    rt.log.add(Level::Error, format!("{what}: it has not been run{left}"), "In TestComplete it may work. The rest of the test runs without what it does.");
+    rt.log.enabled.set(was);
+    frame(rt, |f| f.last = Value::obj(Lost(format!("the last result is not known, because its step has not been run: {what}"))));
 }
 
 /// Does something with the longest wait of the step, when it has its own.
@@ -633,7 +681,7 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             frame(rt, |f| f.last = v);
             return Err(Flow::Exit);
         }
-        Kind::If(_) | Kind::IfObject(..) | Kind::Else | Kind::Try | Kind::Catch(_) | Kind::Finally | Kind::Group(_) | Kind::GroupTime(_) => unreachable!("handled by block"),
+        Kind::If(_) | Kind::IfObject(..) | Kind::Else | Kind::Try | Kind::Catch(_) | Kind::Finally | Kind::Group(_) | Kind::GroupTime(_) | Kind::Unknown(_) => unreachable!("handled by block"),
     }
     Ok(())
 }

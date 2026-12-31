@@ -7,6 +7,7 @@
 use crate::namemap::{component, criteria};
 use roxmltree::Node;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub struct NameMap {
@@ -14,6 +15,8 @@ pub struct NameMap {
     roots: Vec<usize>,
     /// First level of the real names.
     real: Vec<usize>,
+    /// The files with the pictures of the objects, by what the objects say of them.
+    pictures: HashMap<String, PathBuf>,
 }
 
 #[derive(Default)]
@@ -24,6 +27,8 @@ pub struct MapNode {
     pub criteria: Vec<(String, String)>,
     /// For an alias, the real object.
     target: Option<usize>,
+    /// Its picture, and what part of it is the object: left, top, right and bottom.
+    picture: Option<(String, [i32; 4])>,
 }
 
 impl MapNode {
@@ -43,7 +48,7 @@ impl MapNode {
     }
     /// The same object, recognised by something else.
     pub fn told_by(&self, criteria: Vec<(String, String)>) -> MapNode {
-        MapNode { name: self.name.clone(), parent: self.parent, children: self.children.clone(), criteria, target: self.target }
+        MapNode { name: self.name.clone(), parent: self.parent, children: self.children.clone(), criteria, target: self.target, picture: self.picture.clone() }
     }
     /// An object of a program of Java, with JavaFX, Swing or AWT: a window or something in it.
     pub fn is_java(&self) -> bool {
@@ -79,12 +84,32 @@ impl NameMap {
             if !alias {
                 keys.insert(key, id);
             }
-            self.nodes.push(MapNode { name: c.attribute("Name").unwrap_or("").into(), parent, children: vec![], criteria, target });
+            let picture = c.children().find(|i| i.has_tag_name("Image")).and_then(|i| {
+                let side = |a: &str| i.attribute(a)?.parse().ok();
+                Some((i.attribute("FileName")?.to_string(), [side("Left")?, side("Top")?, side("Right")?, side("Bottom")?]))
+            });
+            self.nodes.push(MapNode { picture, name: c.attribute("Name").unwrap_or("").into(), parent, children: vec![], criteria, target });
             let children = self.add(c, Some(id), keys, alias);
             self.nodes[id].children = children;
             out.push(id);
         }
         out
+    }
+
+    /// Finds the pictures that are kept next to the map. `Images.NMimg` says which file is each one; many maps no longer have them.
+    pub fn with_pictures(mut self, map: &Path) -> NameMap {
+        let folder = map.with_file_name("Images");
+        let list = std::fs::read_to_string(folder.join("Images.NMimg")).unwrap_or_default();
+        if let Ok(doc) = roxmltree::Document::parse(list.trim_start_matches('\u{feff}')) {
+            self.pictures = doc.descendants().filter(|n| n.has_tag_name("Image")).filter_map(|n| Some((n.attribute("Checksum")?.to_string(), folder.join(n.attribute("File")?)))).collect();
+        }
+        self
+    }
+
+    /// The file with the picture of an object, and the part of it that is the object.
+    pub fn picture(&self, node: usize) -> Option<(&Path, [i32; 4])> {
+        let (key, part) = self.nodes[node].picture.as_ref()?;
+        Some((self.pictures.get(key)?, *part))
     }
 
     /// `Sys`, what is above all the real names: `NameMapping.Sys`.
@@ -135,6 +160,20 @@ impl NameMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_object_has_its_picture() {
+        let folder = std::env::temp_dir().join(format!("openguitest-names-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("Images")).unwrap();
+        std::fs::write(folder.join("Images/Images.NMimg"), "\u{feff}<Root>\r\n\t<Images>\r\n\t\t<Image File=\"12.png\" Checksum=\"-7\" />\r\n\t</Images>\r\n</Root>").unwrap();
+        let text = r#"<Root><Nodes><Children><Child Name="A" Key="{1}"><Image FileName="-7" Left="1" Top="2" Right="30" Bottom="40" /><Properties /></Child>
+            <Child Name="B" Key="{2}"><Image FileName="8" Left="1" Top="2" Right="30" Bottom="40" /><Properties /></Child></Children></Nodes><LogicalNodes /></Root>"#;
+        let map = NameMap::load(roxmltree::Document::parse(text).unwrap().root_element()).unwrap().with_pictures(&folder.join("Map.tcNM"));
+        assert_eq!(map.picture(0), Some((&*folder.join("Images").join("12.png"), [1, 2, 30, 40])));
+        // The file is no longer in the list.
+        assert_eq!(map.picture(1), None);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     const MAP: &str = r#"<Root><Nodes Name="NameMapping"><Children><Child Name="Sys" Key="{0}"><Properties><Property Name="Name"><Value Value="Sys"/></Property></Properties>
         <Children><Child Name="Program" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="Program"/></Property></Properties>

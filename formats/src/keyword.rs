@@ -989,7 +989,7 @@ fn step(n: Node, offset: usize) -> Step {
         "FB11A755" => Kind::Screenshot,
         // Those of a plug-in are said by its name.
         "" if n.attribute("Moniker").is_some_and(|m| m.ends_with("Log Attributes")) => Kind::LogAttributes,
-        _ => Kind::Unknown(id.into()),
+        _ => Kind::Unknown(if id.is_empty() { n.attribute("Moniker").unwrap_or("").into() } else { id.into() }),
     };
     match kind {
         Kind::Comment => fields.extend(own("Comment", "Comment", Format::Text)),

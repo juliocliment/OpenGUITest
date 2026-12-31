@@ -600,7 +600,7 @@ impl Session {
                 let (level, text) = match self.feature(r.file.as_ref()?) {
                     Err(e) => (Level::Error, format!("{}: {e}", r.name)),
                     Ok(f) => {
-                        let left = self.unanswered(&functions, &f);
+                        let left = crate::gherkin::unanswered(&functions, &f);
                         let first = left.first()?;
                         let (line, step) = (first.step.line, first.step.written());
                         let text = if first.functions == 0 { tf!("{}: line {line}: no function answers «{step}»", r.name; line = line, step = step) } else { tf!("{}: line {line}: {n} functions answer «{step}»", r.name; line = line, n = first.functions, step = step) };

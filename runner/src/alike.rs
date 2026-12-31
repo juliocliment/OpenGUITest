@@ -73,6 +73,13 @@ impl Grey {
         self.turned(&softness(self.width)).turned(&softness(self.height))
     }
 
+    /// With a frame of the colour of its edge.
+    fn framed(&self, by: usize) -> Grey {
+        let from = |n: usize, size: usize| n.saturating_sub(by).min(size - 1);
+        let (width, height) = (self.width + 2 * by, self.height + 2 * by);
+        Grey { width, height, dots: (0..height).flat_map(|y| (0..width).map(move |x| self.dots[from(y, self.height) * self.width + from(x, self.width)])).collect() }
+    }
+
     fn part(&self, x: Range<usize>, y: Range<usize>) -> Grey {
         Grey { width: x.len(), height: y.len(), dots: y.flat_map(|y| self.row(y, x.clone()).iter().copied()).collect() }
     }
@@ -286,6 +293,41 @@ pub fn find(all: &Picture, what: &Picture, dpi: u32) -> Option<Place> {
     }).map(|b| b.1)
 }
 
+/// How alike two pictures of a control are, each one whole, from 0 to 1. They may have been taken at another scale, but not have another shape. Nothing when one of them is flat, as an empty
+/// box: it says nothing.
+pub fn likeness(a: &Picture, b: &Picture) -> Option<f64> {
+    let (one, other) = (Grey::of(a), Grey::of(b));
+    if a.width.min(a.height).min(b.width).min(b.height) < LEAST || one.spread().1 < FLAT || other.spread().1 < FLAT {
+        return None;
+    }
+    let by = |n: usize, m: usize| m as f64 / n as f64;
+    let (wide, high) = (by(a.width, b.width), by(a.height, b.height));
+    let (shade, there) = (colour(a, 0..a.width, 0..a.height), colour(b, 0..b.width, 0..b.height));
+    if !(0.9..=1.1).contains(&(wide / high)) || !(0.45..=2.2).contains(&wide) || (0..3).any(|i| (shade[i] - there[i]).abs() > COLOUR) {
+        return Some(0.0);
+    }
+    // To the size of the smallest one: what a picture does not have cannot be made up.
+    let (own, all) = if wide < 1.0 { (&one, &other) } else { (&other, &one) };
+    let same = (a.width.abs_diff(b.width), a.height.abs_diff(b.height)) <= (1, 1);
+    // Each scale leaves another border around.
+    let edge = if same { 2 } else { 8 };
+    let all = all.framed(edge).soft();
+    let sums = Sums::of(&all);
+    let mut best = 0.0f64;
+    let stretch: &[f64] = if same { &[1.0] } else { &STRETCH };
+    for (x, y) in stretch.iter().flat_map(|x| stretch.iter().map(move |y| (x, y))) {
+        let size = |n: usize, by: f64| (((n - 2 * edge) as f64 * by).round() as usize).min(n);
+        let sample = own.sized(size(all.width, *x), size(all.height, *y)).soft();
+        let mut at = (0.0f32, 0, 0);
+        compare(&all, &sums, &sample, 0..all.height - sample.height + 1, 0..all.width - sample.width + 1, |s, x, y| if s > at.0 { at = (s, x, y) });
+        let (worst, mean) = if at.0 < 0.6 { (0.0, 0.0) } else { pieces(&all, &sample, at.1, at.2) };
+        if worst >= WORST && mean >= MEAN {
+            best = best.max(f64::from(mean));
+        }
+    }
+    Some(best)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +365,30 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// Each control is like itself, and never like another one. At another scale some of them are not recognised: then nothing is chosen.
+    #[test]
+    fn a_control_is_like_itself() {
+        let [small, big] = windows();
+        let (mut wrong, mut known) = (Vec::new(), 0);
+        // Where each one is in the other window: not exactly where the scale says.
+        let there = THINGS.map(|(name, area)| (name, find(&small, &part(&big, area), 96).map(|f| part(&small, [f.left, f.top, f.width, f.height])).unwrap()));
+        for (name, area) in THINGS {
+            for (other, its) in &there {
+                let alike = likeness(&part(&big, area), its);
+                match alike.is_some_and(|a| a > 0.0) {
+                    true if name == *other => known += 1,
+                    true => wrong.push((name, *other, alike)),
+                    false => {}
+                }
+            }
+            assert!(likeness(&part(&big, area), &part(&big, area)).is_some_and(|a| a > 0.99), "{name}");
+        }
+        assert!(wrong.is_empty() && known >= 10, "{known} {wrong:#?}");
+        // An empty box says nothing.
+        let flat = |shade: u8| Picture { left: 0, top: 0, width: 40, height: 20, rgb: vec![shade; 2400] };
+        assert_eq!(likeness(&flat(250), &flat(250)), None);
     }
 
     #[test]

@@ -50,7 +50,7 @@ pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
         let stem = Path::new(&file).file_stem().map_or(String::new(), |s| s.to_string_lossy().into_owned());
         let name = (0..).map(|n| if n == 0 { stem.clone() } else { format!("{stem}{n}") }).find(|n| place(rt, n).is_none()).unwrap_or_default();
         let given = |i: usize| a.get(i).filter(|v| !v.is_empty());
-        let one = TestedApp { name, file, folder, parameters: text(a, 1), work: text(a, 4), count: given(2).map_or(Ok(1), Value::to_int)?, launch: given(3).map_or(Ok(true), Value::truthy)? };
+        let one = TestedApp { name, file, folder, parameters: text(a, 1), work: text(a, 4), count: given(2).map_or(Ok(1), Value::to_int)?, launch: given(3).map_or(Ok(true), Value::truthy)?, mode: openguitest_formats::apps::SIMPLE.into() };
         rt.project.apps.borrow_mut().push(one);
         Ok(Value::Int(rt.project.apps.borrow().len() as i64 - 1))
     };
@@ -99,8 +99,7 @@ impl Object for Tested {
             }
             "close" | "terminate" => app::end_tested_app(rt, &self.0, name, a),
             "params" | "activeparams" | "simpleparams" | "simple" => Ok(Value::obj(Tested(self.0.clone()))),
-            // Of the ways to open it that TestComplete has, this is the only one.
-            "name" => Ok(Value::str("Simple")),
+            "name" => own(|a| Value::str(&a.mode)),
             "isactive" => Ok(Value::Bool(true)),
             "activate" => Ok(Value::Empty),
             "runas" => fail("RunAs is not implemented: a program is always opened as the user of the tests"),

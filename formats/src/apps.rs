@@ -18,9 +18,17 @@ pub const PARAMETERS: usize = 3;
 pub const WORK_FOLDER: usize = 4;
 pub const COUNT: usize = 5;
 
+/// The way to open a program that does nothing else.
+pub const SIMPLE: &str = "Simple";
+
 /// Whether `TestedApps.RunAll` opens it.
 pub(crate) fn launched(app: Node) -> bool {
     child(app, "config").and_then(|c| c.attribute("enabled")) != Some("False")
+}
+
+/// The way to open it that is chosen: `Simple`, `RunAs`, `Debug` or `Profile`.
+pub(crate) fn mode(app: Node) -> String {
+    child(app, "config").and_then(|c| child(c, "runModeParams")).and_then(|m| m.attribute("activeRunMode")).filter(|m| !m.is_empty()).unwrap_or(SIMPLE).into()
 }
 
 /// Values of a program that can be changed: name, file, folder, parameters, working folder and times.
@@ -240,6 +248,17 @@ pub fn written_near(list: &Path, home: &Path, program: &Path, root: Root) -> (St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_way_to_open_a_program_is_read() {
+        let of = |chosen: &str| {
+            let text = format!("<child><config nodeName=\"App\">{chosen}<param name=\"Simple\" fileName=\"a.exe\" /></runModeParams></config></child>");
+            let doc = roxmltree::Document::parse(&text).unwrap();
+            (mode(doc.root_element()), fields(doc.root_element(), 0).is_some())
+        };
+        assert_eq!(of("<runModeParams activeRunMode=\"RunAs\">"), ("RunAs".into(), true));
+        assert_eq!(of("<runModeParams>"), ("Simple".into(), true));
+    }
 
     #[test]
     fn paths_go_and_come_back() {

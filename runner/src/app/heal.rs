@@ -1,6 +1,6 @@
 //! Self-healing: a control of the map that is not found because the program has changed. The one that looks most like it is used for the rest of the run, and
 //! the log says it. As TestComplete does, it is looked for only next to where it was, and among those of its class and its kind. TestComplete chooses with the
-//! picture that the map keeps; here, with the texts by which it was recognised. In doubt, nothing is chosen: the step fails, as without it.
+//! picture that the map keeps. Here the texts by which it was recognised go first, and the picture decides when they do not. In doubt, nothing is chosen: the step fails, as without it.
 
 use super::*;
 use openguitest_formats::namemap::identifier;
@@ -55,12 +55,10 @@ pub(super) fn instead(rt: &Runtime, alias: &Alias) -> Res<Option<Place>> {
             best.push((points, p, missing.criteria.iter().map(|(k, v)| (k.clone(), has(k).unwrap_or_else(|| v.clone()))).collect()));
         }
     }
-    best.sort_by(|a, b| b.0.total_cmp(&a.0));
     let known = missing.criteria.iter().any(|(k, _)| KINDS.contains(&k.as_str()));
-    let Some((points, place, criteria)) = best.first() else { return Ok(None) };
-    if *points < if known { ALIKE.0 } else { ALIKE.1 } || best.get(1).is_some_and(|next| points - next.0 < AHEAD) {
-        return Ok(None);
-    }
+    let by_text = clearly(&best.iter().map(|b| b.0).collect::<Vec<_>>(), if known { ALIKE.0 } else { ALIKE.1 });
+    let Some(i) = by_text.or_else(|| by_picture(rt, own, &best.iter().map(|b| b.1).collect::<Vec<_>>())) else { return Ok(None) };
+    let (_, place, criteria) = &best[i];
     rt.healed.borrow_mut().insert(own, Rc::new(missing.told_by(criteria.clone())));
     // By what it says now it has to be found again, and be the same one.
     let found = alias.find(rt)?;
@@ -73,6 +71,22 @@ pub(super) fn instead(rt: &Runtime, alias: &Alias) -> Res<Option<Place>> {
     rt.note(Level::Warning, format!("Object '{}' was replaced with a similar object", missing.name),
         format!("{} does not exist as the name mapping says, and the control that is most like it is used until the run ends. The name mapping has not changed.\nIt was looked for with:\n{}\nIt has:\n{}", alias.describe(), list(&missing.criteria), list(criteria)));
     Ok(found)
+}
+
+/// The one that has enough points and goes ahead of all the others.
+fn clearly(points: &[f64], least: f64) -> Option<usize> {
+    let (i, most) = points.iter().copied().enumerate().max_by(|a, b| a.1.total_cmp(&b.1)).filter(|m| m.1 >= least)?;
+    points.iter().enumerate().all(|(j, p)| j == i || most - p >= AHEAD).then_some(i)
+}
+
+/// The only one that looks like the picture that the map has.
+fn by_picture(rt: &Runtime, own: usize, all: &[Place]) -> Option<usize> {
+    let (file, [left, top, right, bottom]) = rt.project.map.picture(own)?;
+    let before = crate::screen::load(file).ok()?.part(left, top, usize::try_from(right - left).ok()?, usize::try_from(bottom - top).ok()?)?;
+    let pid = rt.agent.borrow().as_ref().map_or(0, |a| a.pid);
+    let now = crate::screen::capture(pid)?;
+    let points: Vec<f64> = all.iter().map(|p| describe(rt, *p).ok().and_then(|s| now.part([s.x, s.y, s.width, s.height])).and_then(|p| crate::alike::likeness(&before, &p)).unwrap_or(0.0)).collect();
+    clearly(&points, f64::MIN_POSITIVE)
 }
 
 /// What a control has in a property of the map.
@@ -112,8 +126,8 @@ fn likeness(n: &MapNode, has: &dyn Fn(&str) -> Option<String>) -> Option<f64> {
             sum += is.map_or(0.0, |is| if matches_pattern(wanted, &is) || matches_pattern(wanted, &identifier(&is)) { 1.0 } else { alike(wanted, &is) });
         }
     }
-    // With nothing but its class, any other one would do.
-    (texts > 0).then(|| sum / f64::from(texts))
+    // With nothing but its class, any other one would do: only its picture can tell.
+    Some(if texts > 0 { sum / f64::from(texts) } else { 0.0 })
 }
 
 /// The words of a name, without those that only say what it is: `btnSaveAll`, `save_all` and `Save all...` are the same.
@@ -169,7 +183,8 @@ mod tests {
         let save = node(&[("ClassName", "TButton"), ("ObjectIdentifier", "btnSave"), ("Index", "1")]);
         assert_eq!(likeness(&save, &of(&[("ClassName", "TButton"), ("ObjectIdentifier", "btnSave")])), Some(1.0));
         assert_eq!(likeness(&save, &of(&[("ClassName", "TEdit"), ("ObjectIdentifier", "btnSave")])), None);
-        assert_eq!(likeness(&node(&[("ClassName", "TButton"), ("Index", "2")]), &of(&[("ClassName", "TButton")])), None);
+        assert_eq!(likeness(&node(&[("ClassName", "TButton"), ("Index", "2")]), &of(&[("ClassName", "TButton")])), Some(0.0));
+        assert_eq!((clearly(&[0.4, 0.9, 0.7], 0.5), clearly(&[0.8, 0.9], 0.5), clearly(&[0.4], 0.5), clearly(&[], 0.5)), (Some(1), None, None, None));
         assert!(is_it(&save, &of(&[("ClassName", "TButton"), ("ObjectIdentifier", "btnSave")])) && !is_it(&save, &of(&[("ClassName", "TButton"), ("ObjectIdentifier", "x")])));
     }
 }

@@ -24,7 +24,8 @@ from the defaults. The file is not needed.
 - **Scripts of Python** (`.py`) run with the Python that is installed, 3.8 or later: the one that `--python` says or, without it, the last version that is installed. The last 3.x is the best one; TestComplete brings 3.13, in case a script needs the same. `OpenGUITestRunner python` says which one is used. The units are modules: `import Tools`. What an installed package has can be used too. The one inside of TestComplete is not used.
 - **In all of them:** the expressions and the code inside a keyword test are of the language of its project; a pause can be made inside, with `--debug`; and a loop without end is cut when the time of the test is over. an object that does not exist is an error in the log and the script goes on, as in TestComplete: a `try` does not see it; an `async` routine that fails is a warning, where TestComplete says nothing. A unit with a syntax error is a warning, and the rest runs: in TestComplete nothing would run. They are not run with `only_local` nor with `files`, because what they do cannot be watched.
 - **Scripts do everything they say:** close other programs, copy and delete files, connect to databases and services. With Excel installed, Excel is used; without it, workbooks can still be read, but not saved.
-- `--retry`, or `retry=yes` in `runner.ini`, runs the tests with errors again at the end, preceded by the one of the project that opened the application. It says which ones always fail and which ones are unstable; the exit
+- `--retry`, or `retry=yes` in `runner.ini`, runs the tests with errors again at the end, each one preceded by what opened the application: the earlier project that began by doing it, whole, or, when its own project does it, only the test that opened it, and the one that closes it goes after. What the
+  others of its project prepare, such as signing in, is not done again: it has to be in the test that opens the application, or in a project of its own. It says which ones always fail, which ones are unstable and which ones could not be repeated, because what goes before them stopped the run; the exit
   code is still 1. What they changed in the database the first time stays changed.
 - `--no-wait` ends with code 3, without touching anything, if there is another run in progress.
 
@@ -42,16 +43,19 @@ from the defaults. The file is not needed.
 
 If the run goes on after a failure, the windows that the test left open stay as they are. `--close-windows` closes them before the next test, which may change the result of those that follow.
 
+**A keyword test with a kind of step that is not known here** runs the other ones. The unknown one is an error in the log when the test gets to it, and counts as any other for what to do after an error. The steps that it contains are not run, nor the `Else` that follows it, and a step that uses its last result ends the test, because nobody knows what it would have been. `check` says these steps before running anything. A step that is turned off does nothing, whatever it is.
+
 **Controls that are not in the name mapping.** Inside a program or a control that is in it, they are looked for by their Delphi name, and the log says so once per project. When each project ends they are added to its map
 (`.tcNM`), with the name that the tests use, if looking for them by their class and name leads to the same control. With `--keep-map` (`fill_map=no`), or if the file is read-only, the map does not change.
 
 **Controls that have changed (self-healing).** With `--heal` (`heal=yes`), or `/SelfHealing:On`, when the wait for a control of the name mapping ends and it is not there, the one that is most like it is used until the run ends:
 
 - It is looked for only next to where it was, inside of what contained it, among those that can be seen, have its class and its kind, and are not in the map with another name.
-- The texts by which it was recognised have to be alike: `btnSave` is now `saveButton`, or `Save` is `Save order`. When it is recognised only by its class or its position, when none is alike enough or when two are, nothing is chosen, and the step fails as always.
+- The texts by which it was recognised have to be alike: `btnSave` is now `saveButton`, or `Save` is `Save order`. When they do not decide, the picture of the control that the name mapping keeps does, if it is still there: another text or another colour is another control.
+- When neither of them points to only one, nothing is chosen, and the step fails as always.
 - The log has a warning, *Object 'Save' was replaced with a similar object*, that says by what it was looked for and what it has now. The name mapping does not change: it has to be corrected there.
 
-It is off by default: a test that fails because a control has changed may be right. TestComplete chooses with the picture of the control that its map keeps; here the pictures are not looked at.
+It is off by default: a test that fails because a control has changed may be right. TestComplete chooses only with the picture.
 
 **What a run leaves**, with `--formats`, one, several or `all`: `tclog` (the log, in the format of TestComplete), `html` (`report.html`), `junit` (`junit.xml`), `log` (`log.txt`, the same as the console), `tclogx` and `htmlx`
 (those of the TestExecute plugin; both together, `testexecute`). By default, `tclog,html,junit`.
@@ -143,6 +147,8 @@ The runner also accepts the command line of TestExecute, with its exit codes (0 
 OpenGUITestRunner.exe Suite.pjs /run /exit /project:P /test:"Group|Test" /ExportLog:r.tclogx --results r
 OpenGUITestRunner.exe Suite.pjs /run /exit /project:P /unit:Tools /routine:Clean /PrjVar:user=john
 ```
+
+Some arguments are accepted and do nothing here, and a warning says why: `/EnableModule`, `/agpatcheroff`, `/ForkLimitUnlimited`, `/ForkLimitBrowser` and `/RestServerPort`, whose service is only of TestComplete (the runner has [its own](#following-a-run)). `/install` and `/uninstall` are an error: their plug-ins only work inside of TestComplete.
 
 **In a freestyle job that has the step "TestComplete Test"**, an "Execute Windows batch command" takes its place. The steps before and after it stay as they are:
 
@@ -336,7 +342,7 @@ The scenarios written in Gherkin run as in TestComplete: the entries of the plan
 
 - **Each step is done by a function** of the scripts of the project, in JavaScript, JScript, VBScript or Python; TestComplete does not have them in DelphiScript. `Given("I buy {arg} of {arg}", function (n, what) { ... })` and, with the same text, `@given("...")` in Python and `'[Given ...]` above a routine of VBScript. There is `Step` too, for any word.
 - **All the text has to fit**, with its capital letters. `{arg}` is something between quotes, that arrives without them, or a number, that arrives as a number: `12`, `-3.5`, `1e5`, `0x10`. A word without quotes is not one. Without `{arg}`, the text is a regular expression, and its groups are the values. A table or a long text is the last value: `RowCount`, `ColumnCount` and `Value(row, column)`, from 0 and with the names in the row 0.
-- **`And` and `But` are what the step before them is**, and `*` is any of them. A step without a function, or with several, is an error, and the next one runs, unless the project stops with an error. An example that stops does not stop the other ones, if the project does not ask for it.
+- **`And` and `But` are what the step before them is**, and `*` is any of them. A step without a function, or with several, is an error, and the next one runs, unless the project stops with an error. An example that stops does not stop the other ones, if the project does not ask for it. `OpenGUITestRunner check` says these steps before, with their lines, as the problems of Studio do: it only sees the functions whose text is written where they are.
 - `Background`, `Scenario Outline` with its `Examples`, comments, and the words of English, Spanish, Catalan, Galician, French, German, Italian, Portuguese, Dutch, Swedish, Danish and Polish, with `# language: es`. As in TestComplete, `Rule` is only a line of the description, and what follows a step in its line belongs to it, also a `#`.
 - **`BeforeFeature`, `AfterFeature`, `BeforeScenario` and `AfterScenario`** run around them, the last ones also when an error stops the test. Those of the feature are not called when only one scenario of the plan runs, but they are when it is chosen by its tags.
 - **In the summary of TestComplete** (`--export-summary`, `/ExportSummary` and the log in its format), each scenario is a test, and not the entry of the plan. With `Treat each example in Scenario Outline as a separate test case` in the project, each example is. With tags, each test that they choose, and what `aqTestCase` begins and ends, is one too: whoever has it inside says *The child test X failed*. The `junit.xml` and the page of this program still go by the entries of the plan.

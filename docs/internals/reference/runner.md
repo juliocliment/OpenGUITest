@@ -20,6 +20,29 @@ Only in the code of the scripts. What a step of a keyword test looks at is an an
 - `fn asked(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value]) -> Res<Value>`: What a script gets when it asks an object for something.
 - `fn assigned(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value], value: Value) -> Res<()>`: When a script gives a value to something of an object.
 
+## again.rs
+
+What has to run with a test to repeat it, for `--retry`: what opened the program, in an earlier project or in its own, and what closes it.
+
+- `struct Failed`: A test of the run, by its position in it.
+- `enum Verdict`: How a test that failed has gone when it was repeated.
+
+**`Failed`**
+
+- `fn verdict(&self, failed: &[Failed], ran: &BTreeSet<usize>) -> Verdict`: By what failed in the repetition, and what ran in it.
+
+**In the file**
+
+- `type Open = Option<(u32, SystemTime)>`: The program that is used: its process, and when it was opened.
+- `struct Again`
+
+**`Again`**
+
+- `fn project(&mut self, first: usize)`
+- `fn begin(&mut self, at: usize, now: SystemTime, open: Open)`: A test begins, with the program that is open.
+- `fn end(&mut self, at: usize, before: Open, open: Open, wrong: Option<String>)`: A test ends. Its name is only for one with errors.
+- `fn finish(&mut self, next: usize, open: Open)`: The project ends, and `next` is where the following one begins.
+
 ## agent.rs
 
 Starts the program, loads the agent in it and talks to it through a named pipe.
@@ -37,6 +60,7 @@ Starts the program, loads the agent in it and talks to it through a named pipe.
 - `fn exchange(pipe: &mut File, request: &Val) -> std::io::Result<Val>`: Sends a request and gives its answer, both with their length before.
 - `struct Agent`
 - `enum Trouble`: How a request ended without a value.
+- `fn now() -> std::time::SystemTime`: Now, by a clock that is never ahead of the one that says when a program was opened: the most exact one is, by some milliseconds.
 
 **`Agent`**
 
@@ -46,6 +70,7 @@ Starts the program, loads the agent in it and talks to it through a named pipe.
 - `fn keep_away(&mut self, away: &Away)`: Before anything else is done in it.
 - `fn exe(&self) -> Option<PathBuf>`: Path of the program of a process that is open.
 - `fn worked(&self) -> Duration`: Processor time it has used so far.
+- `fn born(&self) -> std::time::SystemTime`: When it was opened.
 - `fn alive(&self) -> bool`
 - `fn wait(&self, time: Duration) -> bool`: Waits for the program to end; true when it did.
 - `fn terminate(&self)`
@@ -63,6 +88,7 @@ What is asked for was measured with a window of WinForms at 100 and at 150 % (31
 
 - `struct Place`: Where it is, how big it is there and by how much its size has been multiplied.
 - `fn find(all: &Picture, what: &Picture, dpi: u32) -> Option<Place>`: Where a picture is, in another one that was taken with a screen of `dpi`, when that of the picture had another scale. The most alike.
+- `fn likeness(a: &Picture, b: &Picture) -> Option<f64>`: How alike two pictures of a control are, each one whole, from 0 to 1. They may have been taken at another scale, but not have another shape. Nothing when one of them is flat, as an empty box: it says nothing.
 
 ## api.rs
 
@@ -188,7 +214,7 @@ meanwhile. Every action checks before that what it is going to touch belongs to 
 
 Self-healing: a control of the map that is not found because the program has changed. The one that looks most like it is used for the rest of the run, and
 the log says it. As TestComplete does, it is looked for only next to where it was, and among those of its class and its kind. TestComplete chooses with the
-picture that the map keeps; here, with the texts by which it was recognised. In doubt, nothing is chosen: the step fails, as without it.
+picture that the map keeps. Here the texts by which it was recognised go first, and the picture decides when they do not. In doubt, nothing is chosen: the step fails, as without it.
 
 - `type Healed = HashMap<usize, Rc<MapNode>>`: The nodes of the map that are recognised in another way, only during this run.
 - `fn chain<'a>(rt: &'a Runtime, healed: &'a Healed, at: &[usize]) -> Option<Vec<&'a MapNode>>`: The chain of the map with those that have changed, when there is any.
@@ -425,6 +451,7 @@ TestComplete. All the units of a project are in the same engine, so what one giv
 Static check: reads everything a suite uses and lists what this runner would not know how to do.
 
 - `fn run(files: &[PathBuf]) -> Result<bool, String>`
+- `fn findings(files: &[PathBuf]) -> Result<(Vec<String>, Vec<String>), String>`: The problems and the warnings.
 
 ## clipboard.rs
 

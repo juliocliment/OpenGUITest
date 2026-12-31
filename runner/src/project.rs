@@ -123,6 +123,8 @@ pub enum Kind {
     Finally,
     /// Another text for the indicator or, without it, the one that it had.
     Indicator(Option<Vec<Named>>),
+    /// One that is not known here, and what is said of it. Neither it nor what it has inside is run.
+    Unknown(String),
 }
 
 #[derive(Debug)]
@@ -226,6 +228,8 @@ pub struct TestedApp {
     /// Whether `TestedApps.RunAll` opens it, and how many times.
     pub launch: bool,
     pub count: i64,
+    /// The way of TestComplete to open it: `apps::SIMPLE`, or another one.
+    pub mode: String,
 }
 
 pub struct Table {
@@ -381,6 +385,16 @@ fn operation(s: &Step) -> P<Op> {
         // It keeps its place, with nothing to do.
         return Ok(Op { kind: Kind::Comment, wait: None, children: vec![] });
     }
+    let unknown = match &s.kind {
+        keyword::Kind::Unknown(id) => Some(format!("unknown kind of step {id}")),
+        keyword::Kind::IfObject(ObjectCheck::Unknown) => Some("unknown check of an object".to_string()),
+        _ => None,
+    };
+    if let Some(what) = unknown {
+        // What it has inside is not run: it is only there to be counted and looked at, and what is wrong in it does not take the test away.
+        let children = s.children.iter().map(|c| operation(c).unwrap_or_else(|e| Op { kind: Kind::Unknown(e), wait: None, children: vec![] })).collect();
+        return Ok(Op { kind: Kind::Unknown(what), wait: None, children });
+    }
     let args = || s.fields[s.arguments.clone()].iter().map(|f| Ok(Named { name: f.name.clone(), arg: arg(f)? })).collect::<P<Vec<Named>>>();
     let text = |name: &str| s.field(name).map(|f| f.value.clone()).unwrap_or_default();
     let object = || s.fields.first().filter(|f| f.name == "Object").ok_or("operation without an object".to_string()).and_then(expression);
@@ -395,7 +409,6 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::Keyword(test) => Kind::Keyword { test: test.clone(), args: args()? },
         keyword::Kind::If => Kind::If(root()?),
         keyword::Kind::While => Kind::While(root()?),
-        keyword::Kind::IfObject(ObjectCheck::Unknown) => return Err("unknown check of an object".into()),
         keyword::Kind::IfObject(check) => Kind::IfObject(object()?, *check),
         keyword::Kind::Else => Kind::Else,
         keyword::Kind::For => {
@@ -460,7 +473,7 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::Finally => Kind::Finally,
         keyword::Kind::PushIndicator => Kind::Indicator(Some(args()?)),
         keyword::Kind::PopIndicator => Kind::Indicator(None),
-        keyword::Kind::Unknown(id) => return Err(format!("unknown kind of operation {id}")),
+        keyword::Kind::Unknown(_) => unreachable!("said above"),
     };
     let wait = s.wait.as_ref().and_then(|t| t.parse().ok()).map(Duration::from_millis);
     Ok(Op { kind, wait, children: s.children.iter().map(operation).collect::<P<_>>()? })
@@ -643,7 +656,7 @@ impl Project {
         p.map_file = read.maps.last().cloned();
         for map in &read.maps {
             match Doc::open(map).and_then(|d| d.read(|root, _| NameMap::load(root))) {
-                Ok(m) => p.map = m,
+                Ok(m) => p.map = m.with_pictures(map),
                 Err(e) => p.problems.push(e),
             }
         }
@@ -670,7 +683,7 @@ impl Project {
             for e in extra.entries {
                 let value = |i: usize| e.fields.get(i).map(|f| f.value.clone()).unwrap_or_default();
                 match extra.kind {
-                    ExtraKind::Apps => p.apps.get_mut().push(TestedApp { launch: e.launch, count: value(apps::COUNT).trim().parse().unwrap_or(1), name: e.name.clone(), file: value(apps::PROGRAM), folder: folder_of(&extra.path, path, &value(apps::FOLDER), &value(apps::PROGRAM)), parameters: value(apps::PARAMETERS), work: apps::placed(&extra.path, &value(apps::WORK_FOLDER), None) }),
+                    ExtraKind::Apps => p.apps.get_mut().push(TestedApp { mode: e.mode.clone(), launch: e.launch, count: value(apps::COUNT).trim().parse().unwrap_or(1), name: e.name.clone(), file: value(apps::PROGRAM), folder: folder_of(&extra.path, path, &value(apps::FOLDER), &value(apps::PROGRAM)), parameters: value(apps::PARAMETERS), work: apps::placed(&extra.path, &value(apps::WORK_FOLDER), None) }),
                     ExtraKind::Regions | ExtraKind::Files => p.pictures.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Db => p.databases.extend(e.file.map(|f| (e.name.to_lowercase(), f))),

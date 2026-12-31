@@ -94,6 +94,8 @@ pub struct Entry {
     pub file: Option<PathBuf>,
     /// Of a program: whether it is opened with all the others.
     pub launch: bool,
+    /// How a program is opened: `apps::SIMPLE` or another way.
+    pub mode: String,
 }
 
 /// A file listed in a `.tcKDT`, a `.tcScript` or a `.tcTbls`.
@@ -217,30 +219,30 @@ pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
     let path = &doc.path;
     if kind == ExtraKind::Scenarios {
         let all = crate::gherkin::listed(path, doc.text()).unwrap_or_default();
-        return all.into_iter().map(|(name, file)| Entry { name, fields: vec![], whole: None, file: Some(file), launch: false }).collect();
+        return all.into_iter().map(|(name, file)| Entry { name, fields: vec![], whole: None, file: Some(file), launch: false, mode: String::new() }).collect();
     }
     if kind == ExtraKind::Images {
-        return crate::images::sets(doc).into_iter().map(|(name, file)| Entry { name, fields: vec![], whole: None, file: Some(file), launch: false }).collect();
+        return crate::images::sets(doc).into_iter().map(|(name, file)| Entry { name, fields: vec![], whole: None, file: Some(file), launch: false, mode: String::new() }).collect();
     }
     if kind == ExtraKind::Events {
-        return crate::events::names(&crate::events::of(doc)).into_iter().map(|name| Entry { name, fields: vec![], whole: None, file: None, launch: false }).collect();
+        return crate::events::names(&crate::events::of(doc)).into_iter().map(|name| Entry { name, fields: vec![], whole: None, file: None, launch: false, mode: String::new() }).collect();
     }
     doc.read(|root, offset| {
         child(root, "children").into_iter().flat_map(|c| c.children()).filter(|n| n.has_tag_name("child")).filter_map(|n| match kind {
             ExtraKind::Apps => {
                 let fields = crate::apps::fields(n, offset)?;
-                Some(Entry { name: fields[crate::apps::NAME].value.clone(), whole: Some(crate::apps::whole(&fields)), fields, file: None, launch: crate::apps::launched(n) })
+                Some(Entry { name: fields[crate::apps::NAME].value.clone(), whole: Some(crate::apps::whole(&fields)), fields, file: None, launch: crate::apps::launched(n), mode: crate::apps::mode(n) })
             }
             // They are read below.
             ExtraKind::Events | ExtraKind::Scenarios | ExtraKind::Images => None,
             ExtraKind::Xml | ExtraKind::Db => {
                 let fields = crate::keyword::Field::attribute(n, offset, "name", "name", crate::keyword::Format::Text).into_iter().collect();
-                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)), launch: false })
+                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)), launch: false, mode: String::new() })
             }
             ExtraKind::Regions | ExtraKind::Files => {
                 let file = child(n, "data").and_then(|d| d.attribute("FileName")).map(|f| resolve(path, f));
                 let fields = crate::regions::fields(n, offset).unwrap_or_default();
-                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file, launch: false })
+                Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file, launch: false, mode: String::new() })
             }
         }).collect()
     })

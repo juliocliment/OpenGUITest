@@ -3,14 +3,6 @@
 use super::*;
 use crate::gherkin::{self, Answers, Feature, Pattern, Sort, Step, Written};
 
-/// A step that nobody answers, or that several functions do.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Unanswered {
-    pub step: Step,
-    /// How many functions answer it.
-    pub functions: usize,
-}
-
 impl Session {
     /// One of its files, as it is now, saved or not.
     pub fn feature(&self, file: &Path) -> Result<Feature, String> {
@@ -84,24 +76,6 @@ impl Session {
             Some(gherkin::written(language, &self.script_text(&s.path)?).into_iter().map(|w| (s.name.clone(), w)).collect::<Vec<_>>())
         };
         project.scripts.iter().filter_map(of).flatten().collect()
-    }
-
-    /// The steps of a feature that have no function, or more than one.
-    pub fn unanswered(&self, functions: &[(String, Written)], feature: &Feature) -> Vec<Unanswered> {
-        let all: Vec<(Sort, Pattern)> = functions.iter().filter_map(|(_, w)| if let Answers::Step(s) = w.what { Some((s, Pattern::new(&w.text))) } else { None }).collect();
-        let answers = |s: &Step| all.iter().filter(|(sort, p)| (*sort == s.sort || [*sort, s.sort].contains(&Sort::Any)) && p.fits(&s.text).is_some()).count();
-        let mut out: Vec<Unanswered> = Vec::new();
-        // With the values of the examples: the same step can have a function with some of them, and not with others.
-        let steps = feature.scenarios.iter().flat_map(|s| feature.runs(s, &|_| true)).flat_map(|r| r.steps);
-        let plain = feature.background.iter().chain(feature.scenarios.iter().filter(|s| s.outline && s.examples.is_empty()).flat_map(|s| &s.steps)).cloned();
-        for step in steps.chain(plain) {
-            let functions = answers(&step);
-            if functions != 1 && !out.iter().any(|u| u.step.line == step.line) {
-                out.push(Unanswered { step, functions });
-            }
-        }
-        out.sort_by_key(|u| u.step.line);
-        out
     }
 
     /// Where the only function that answers a step is: its unit and its line.

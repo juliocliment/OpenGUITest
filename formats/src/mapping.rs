@@ -482,11 +482,15 @@ fn inside(list: &[Fresh]) -> String {
     }).collect()
 }
 
+/// As TestComplete writes a number, and a text of several lines: the value, and its kind.
+fn valued(property: &str, v: &str) -> (String, &'static str) {
+    if property == OF_JAVAFX[2] || property == OF_SWING[2] { (v.to_string(), " Type=\"0\"") } else if v.contains(['\n', '\r', '\t']) { (encode_hex(v), " Type=\"7\"") } else { (escape(v), "") }
+}
+
 /// An object as it is written, with those inside it.
 fn object(f: &Fresh) -> String {
     let property = |n: &str, v: &str| {
-        // As TestComplete writes a number, and a text of several lines.
-        let (v, sort) = if n == OF_JAVAFX[2] || n == OF_SWING[2] { (v.to_string(), " Type=\"0\"") } else if v.contains(['\n', '\r', '\t']) { (encode_hex(v), " Type=\"7\"") } else { (escape(v), "") };
+        let (v, sort) = valued(n, v);
         format!("\t\t<Property Name=\"{n}\">\n\t\t\t<Value Value=\"{v}\"{sort} />\n\t\t</Property>\n")
     };
     // A container without a name is not in the map: this one has to be looked for deeper.
@@ -659,6 +663,29 @@ pub fn update(doc: &Doc, program: &str, tree: &[Tree], only: Option<&dyn Fn(&[us
     run(doc, program, tree, only, None, &mut id).map(|(entries, edits, _)| (entries, edits))
 }
 
+/// Another way to recognise an object, given by its real names from its program: the values of the properties that it already has. The others stay.
+pub fn recognise(doc: &Doc, path: &[String], values: &[(String, String)]) -> P<Vec<Edit>> {
+    read(doc, |root, lines| {
+        let gone = || t!("that object is no longer in the name mapping").to_string();
+        let mut at = child(root, "Nodes").and_then(|n| children(n).find(|c| c.attribute("Name") == Some("Sys"))).ok_or(t!("map with an unknown form"))?;
+        for name in path {
+            at = children(at).find(|c| c.attribute("Name") == Some(name)).ok_or_else(gone)?;
+        }
+        let mut edits = Vec::new();
+        for p in child(at, "Properties").into_iter().flat_map(elements) {
+            let (Some(name), Some(value)) = (p.attribute("Name"), child(p, "Value")) else { continue };
+            let Some((_, new)) = values.iter().find(|(k, _)| k == name) else { continue };
+            if criteria(at).iter().any(|(k, v)| k == name && v == new) {
+                continue;
+            }
+            let (written, sort) = valued(name, new);
+            let range = value.range();
+            edits.push(Edit { range: range.start + lines.offset..range.end + lines.offset, text: format!("<Value Value=\"{written}\"{sort} />") });
+        }
+        Ok(edits)
+    })
+}
+
 /// Takes objects out of the map: those of `gone`, `aliases.app.form` in lower case, with everything inside them, and the real ones that only they
 /// stood for. `named` are the real ones that something uses by themselves, `sys.app.form`: those stay.
 pub fn remove(doc: &Doc, gone: &HashSet<String>, named: &HashSet<String>) -> P<Vec<Edit>> {
@@ -731,6 +758,7 @@ pub fn remove(doc: &Doc, gone: &HashSet<String>, named: &HashSet<String>) -> P<V
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use crate::namemap::Map;
 
     #[test]
@@ -971,5 +999,20 @@ mod tests {
         assert_eq!(news(&moved(vec![t("TLabel", "Box2", vec![])]), &mut id).len(), 2);
         let m = add(&doc, "APP", &chain(&[("TFormC", "FormC"), ("TPanel", "Box"), ("TLabel", "Box2")]), &mut id).unwrap();
         assert_eq!((m.alias.as_str(), m.edits.len()), ("Aliases.APP.FormC.Box2", 0));
+    }
+
+    #[test]
+    fn an_object_is_recognised_in_another_way() {
+        let property = |n: &str, v: &str| format!("\t\t\t\t\t<Property Name=\"{n}\">\r\n\t\t\t\t\t\t<Value Value=\"{v}\" />\r\n\t\t\t\t\t</Property>\r\n");
+        let whole = |name: &str| format!("<Root>\r\n\t<Nodes Name=\"NameMapping\">\r\n\t\t<Children>\r\n\t\t\t<Child Name=\"Sys\" Key=\"{{0}}\">\r\n\t\t\t<Children>\r\n\t\t\t<Child Name=\"App\" Key=\"{{1}}\">\r\n\t\t\t<Children>\r\n\t\t\t\t<Child Name=\"Save\" Key=\"{{2}}\">\r\n\t\t\t\t<Properties>\r\n{}{}\t\t\t\t</Properties>\r\n\t\t\t\t</Child>\r\n\t\t\t</Children>\r\n\t\t\t</Child>\r\n\t\t\t</Children>\r\n\t\t\t</Child>\r\n\t\t</Children>\r\n\t</Nodes>\r\n\t<LogicalNodes Name=\"Aliases\" />\r\n</Root>\r\n",
+            property("ClassName", "TButton"), property("ObjectIdentifier", name));
+        let mut doc = Doc::create(Path::new("x.tcNM"));
+        doc.apply(vec![Edit { range: 0..0, text: whole("btnSave") }]).unwrap();
+        let path = ["App", "Save"].map(String::from);
+        let edits = recognise(&doc, &path, &[("ClassName".into(), "TButton".into()), ("ObjectIdentifier".into(), "a & b".into())]).unwrap();
+        assert_eq!(edits.len(), 1);
+        doc.apply(edits).unwrap();
+        assert_eq!(doc.text(), whole("a &amp; b"));
+        assert!(recognise(&doc, &["App".into(), "Other".into()], &[]).is_err());
     }
 }

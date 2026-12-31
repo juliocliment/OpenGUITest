@@ -5,6 +5,7 @@
 extern crate alloc;
 
 mod absent;
+mod again;
 mod agent;
 mod api;
 mod app;
@@ -134,7 +135,7 @@ What runs:
   --debug               Stops where it is told, through the standard input, and lets go step by step and see and change the
                         values. The editor uses it; its orders are in runner/src/debug.rs
   --no-retry            Does not run them again (default)
-  --retry               At the end runs again the tests with errors, with the project that opened the program, and says which
+  --retry               At the end runs again the tests with errors, with what opened the program, and says which
                         ones are unstable
 
 How:
@@ -485,6 +486,7 @@ fn like_testexecute(args: &[String]) -> ExitCode {
     let mut error_log = None;
     let done = compat::translate(args).and_then(|o| {
         error_log = o.error_log;
+        o.ignored.iter().for_each(|i| eprintln!("warning: {i}"));
         run(&options(&o.args)?)
     });
     match done {
@@ -652,12 +654,12 @@ fn tree(args: &[String]) -> Result<bool, String> {
     Ok(true)
 }
 
-/// A test of the run, by its position in it.
-struct Failed {
-    at: usize,
-    name: String,
-    /// What has to run again to repeat it, in order: what opens the program, and itself.
-    again: BTreeSet<usize>,
+/// How a run, or the repetition of some of its tests, has gone.
+struct Passed {
+    right: bool,
+    failed: Vec<again::Failed>,
+    /// The positions of those that have run.
+    ran: BTreeSet<usize>,
 }
 
 /// The last run has been cut because of its longest time.
@@ -729,8 +731,8 @@ fn passes(o: &Options, settings: &settings::Settings) -> Result<bool, String> {
     status::results(&results);
     // From here: waiting for the turn does not count.
     let limit = (settings.whole > 0).then(|| std::time::Instant::now() + Duration::from_secs(settings.whole));
-    let (right, failed) = pass(o, settings, None, &results, limit)?;
-    let (mut stable, mut unstable) = (Vec::new(), Vec::new());
+    let Passed { right, failed, .. } = pass(o, settings, None, &results, limit)?;
+    let (mut stable, mut unstable, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
     for f in failed.iter().filter(|_| settings.retry) {
         if limit.is_some_and(|t| std::time::Instant::now() > t) {
             println!("\nThe time of the run is over: nothing else is repeated");
@@ -741,10 +743,14 @@ fn passes(o: &Options, settings: &settings::Settings) -> Result<bool, String> {
         }
         println!("\n══ Repeating {}", f.name);
         let folder: String = f.name.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
-        let (_, again) = pass(o, settings, Some(&f.again), &results.join("repeated").join(format!("{}-{folder}", f.at + 1)), limit)?;
-        if again.iter().any(|x| x.at == f.at) { stable.push(&f.name) } else { unstable.push(&f.name) }
+        let again = pass(o, settings, Some(&f.again), &results.join("repeated").join(format!("{}-{folder}", f.at + 1)), limit)?;
+        match f.verdict(&again.failed, &again.ran) {
+            again::Verdict::Stable => stable.push(&f.name),
+            again::Verdict::Unstable => unstable.push(&f.name),
+            again::Verdict::Unknown => unknown.push(&f.name),
+        }
     }
-    for (list, title) in [(stable, "They fail again when repeated"), (unstable, "Unstable, right when repeated")] {
+    for (list, title) in [(stable, "They fail again when repeated"), (unstable, "Unstable, right when repeated"), (unknown, "Not repeated: what goes before them stopped the run")] {
         if !list.is_empty() {
             println!("\n{title}:");
             list.iter().for_each(|n| println!("  {n}"));
@@ -759,7 +765,7 @@ fn places(o: &Options, p: &Project, from: usize) -> HashMap<usize, usize> {
 }
 
 /// Runs the tests, or only those in some positions, and says whether all went right and which did not.
-fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize>>, results: &Path, limit: Option<std::time::Instant>) -> Result<(bool, Vec<Failed>), String> {
+fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize>>, results: &Path, limit: Option<std::time::Instant>) -> Result<Passed, String> {
     let mut log = Log::new(false);
     log.limit.set(limit);
     log.hold = hold::shared();
@@ -816,9 +822,8 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
     let longest = settings.longest;
     // Nothing else runs in the suite.
     let mut over = false;
-    // Position of the test in progress, tests that failed, and positions of the last project that
-    // began by opening the program.
-    let (mut next, mut failures, mut opening) = (0, Vec::<Failed>::new(), BTreeSet::new());
+    // Position of the test in progress, what failed with what it needs to be repeated, and those that have run.
+    let (mut next, mut again, mut ran) = (0, again::Again::default(), BTreeSet::new());
     for SuiteItem { suite: of, project: path, stops, timeout, .. } in paths {
         let project = load(o, &path)?;
         let playback = follow.then(|| if settings.on_error.is_some() { project.playback.chosen() } else { project.playback });
@@ -840,8 +845,7 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
         rt.log.project.set(minutes(timeout).filter(|_| follow));
         // Nothing else runs in this project.
         let mut stop = over;
-        let first = next;
-        let mut opens = false;
+        again.project(next);
         let mut failed = false;
         // The time of a group counts from its first test.
         let mut begun = BTreeSet::new();
@@ -874,8 +878,10 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
                     rt.log.groups.borrow_mut().extend(minutes(*n).map(|end| (*group, end)));
                 }
             }
-            let open = |rt: &Runtime| rt.agent.borrow().as_ref().filter(|a| a.alive()).map(|a| a.pid);
+            let open = |rt: &Runtime| rt.agent.borrow().as_ref().filter(|a| a.alive()).map(|a| (a.pid, a.born()));
             let before = open(&rt);
+            again.begin(at, agent::now(), before);
+            ran.insert(at);
             let on_error = settings.on_error.or(playback.map(|p| item.on_error.unwrap_or(p.on_error))).unwrap_or_default();
             // In TestComplete, what stops the project stops the test too.
             rt.log.stops.set(matches!(on_error, settings::OnError::Test | settings::OnError::Suite) || on_error == settings::OnError::Project && settings.on_error.is_none() && follow);
@@ -917,10 +923,7 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             failed |= errors > 0;
             over |= errors > 0 && on_error == settings::OnError::Suite;
             stop |= over || errors > 0 && on_error == settings::OnError::Project;
-            if errors > 0 && failures.iter().all(|f| f.at != at) {
-                let again = opening.iter().copied().chain([at]).collect();
-                failures.push(Failed { at, name: format!("{name} · {test}"), again });
-            }
+            again.end(at, before, open(&rt), (errors > 0).then(|| format!("{name} · {test}")));
             stop |= rt.events.closed.get();
             if cut {
                 (over, stop) = (true, true);
@@ -929,13 +932,10 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             if rt.events.cut.get() {
                 halted.insert(at);
             }
-            opens |= at == first && open(&rt).is_some_and(|now| before != Some(now));
         }
         // It is the suite that says whether the other projects run after one that fails.
         over |= failed && stops && follow && settings.on_error.is_none();
-        if opens {
-            opening = (first..next).collect();
-        }
+        again.finish(next, rt.agent.borrow().as_ref().filter(|a| a.alive()).map(|a| (a.pid, a.born())));
         for said in filling::fill(&rt) {
             println!("name mapping: {said}");
         }
@@ -975,7 +975,7 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
     if log.hold.aborted() {
         println!("The run was {}", hold::ABORTED);
     }
-    Ok((failed == 0 && !results.is_empty() && !cut, failures))
+    Ok(Passed { right: failed == 0 && !results.is_empty() && !cut, failed: again.failed, ran })
 }
 
 fn execute(rt: &Runtime, item: &project::TestItem, part: keyword::Part) -> Res<Value> {

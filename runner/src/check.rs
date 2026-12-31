@@ -4,7 +4,7 @@ use crate::project::{Arg, Cond, KeywordTest, Kind, Named, Op, Project, Target};
 use crate::syntax::{Expr, Literal, Routine, Stmt};
 use crate::value::Value;
 use crate::{host, projects_of};
-use openguitest_formats::keys;
+use openguitest_formats::{gherkin, keys};
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
@@ -27,6 +27,31 @@ struct Checker<'a> {
 }
 
 pub fn run(files: &[PathBuf]) -> Result<bool, String> {
+    let (all, read) = look(files)?;
+    println!("{read}");
+    let show = |title: &str, map: &BTreeMap<String, usize>| {
+        println!("\n{title}: {}", map.len());
+        let mut v: Vec<_> = map.iter().collect();
+        v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+        for (k, n) in v {
+            println!("  {n:5}  {k}");
+        }
+    };
+    show("Not implemented", &all.later);
+    show("Not mapped: looked for by their name", &all.unmapped);
+    show("Warnings", &all.warnings);
+    show("Problems", &all.problems);
+    Ok(all.problems.is_empty())
+}
+
+/// The problems and the warnings.
+#[cfg(test)]
+pub fn findings(files: &[PathBuf]) -> Result<(Vec<String>, Vec<String>), String> {
+    look(files).map(|(all, _)| (all.problems.into_keys().collect(), all.warnings.into_keys().collect()))
+}
+
+/// What there is, and how much has been read.
+fn look(files: &[PathBuf]) -> Result<(Findings, String), String> {
     let (mut all, mut seen) = (Findings::default(), HashSet::new());
     let (mut tests, mut keywords, mut routines) = (0, 0, 0);
     for f in files {
@@ -73,6 +98,9 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
                     *all.problems.entry(format!("the table {name} could not be read: {e}")).or_default() += 1;
                 }
             }
+            for a in p.apps.borrow().iter().filter(|a| a.mode != openguitest_formats::apps::SIMPLE) {
+                *all.later.entry(format!("opening a program as {}  [{}: TestedApps.{}]", a.mode, p.name, a.name)).or_default() += 1;
+            }
             for (_, h) in &p.handlers {
                 let there = match p.target(&h.moniker) {
                     Some(Target::Keyword(_)) => true,
@@ -86,6 +114,7 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
                     *all.later.entry(format!("event {}  [{}]", h.event, h.name)).or_default() += 1;
                 }
             }
+            scenarios(&p, &mut all);
             let mut c = Checker { p: &p, out: &mut all, names: HashSet::new(), place: String::new() };
             for k in p.keywords.values() {
                 keywords += 1;
@@ -106,20 +135,30 @@ pub fn run(files: &[PathBuf]) -> Result<bool, String> {
             }
         }
     }
-    println!("{} projects, {tests} tests, {keywords} keyword tests, {routines} routines, {} references to controls", seen.len(), all.aliases);
-    let show = |title: &str, map: &BTreeMap<String, usize>| {
-        println!("\n{title}: {}", map.len());
-        let mut v: Vec<_> = map.iter().collect();
-        v.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
-        for (k, n) in v {
-            println!("  {n:5}  {k}");
+    let read = format!("{} projects, {tests} tests, {keywords} keyword tests, {routines} routines, {} references to controls", seen.len(), all.aliases);
+    Ok((all, read))
+}
+
+/// The steps of the scenarios that no function answers, or that several do. As in Studio, those of a feature that the plan does not run are only a warning.
+fn scenarios(p: &Project, all: &mut Findings) {
+    let functions: Vec<_> = p.unit_names.iter().filter_map(|n| p.units.get(&n.to_lowercase())?.foreign.as_ref().map(|f| (n, f)))
+        .flat_map(|(n, f)| gherkin::written(f.language, &f.text).into_iter().map(|w| (n.clone(), w))).collect();
+    // The text of one that is made while it runs cannot be read here: it may be the one that is missing.
+    let unread = functions.iter().any(|(_, w)| matches!(w.what, gherkin::Answers::Step(_)) && w.text.is_empty());
+    let planned: HashSet<String> = p.runnable().iter().filter_map(|(_, i)| if let Some(Target::Scenarios(f, _)) = p.target(&i.moniker) { Some(f.to_lowercase()) } else { None }).collect();
+    for (name, read) in &p.features {
+        let Ok(feature) = read else { continue };
+        for left in gherkin::unanswered(&functions, feature) {
+            let how = match left.functions {
+                0 if unread => "no function whose text can be read answers".into(),
+                0 => "no function answers".into(),
+                n => format!("{n} functions answer"),
+            };
+            let sure = planned.contains(&name.to_lowercase()) && (left.functions > 0 || !unread);
+            let to = if sure { &mut all.problems } else { &mut all.warnings };
+            *to.entry(format!("{}: {name}, line {}: {how} '{}'", p.name, left.step.line, left.step.written())).or_default() += 1;
         }
-    };
-    show("Not implemented", &all.later);
-    show("Not mapped: looked for by their name", &all.unmapped);
-    show("Warnings", &all.warnings);
-    show("Problems", &all.problems);
-    Ok(all.problems.is_empty())
+    }
 }
 
 impl Checker<'_> {
@@ -171,6 +210,7 @@ impl Checker<'_> {
                     }
                     args.extend(a);
                 }
+                Kind::Unknown(what) => self.problem(format!("{what}: it is not run, and it is an error of the test (used by {test})")),
                 Kind::If(c) | Kind::While(c) => self.cond(c, test, vars),
                 Kind::IfObject(o, _) => self.expr(o),
                 Kind::Code(code) => self.stmts(code),

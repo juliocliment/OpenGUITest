@@ -19,7 +19,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Script objects | 29 | 8 | 8 | 45 | **64 %** | 82 % | ██████▒▒░░ |
 | Everyday work ◦ | 14 | 4 | 4 | 22 | **64 %** | 82 % | ██████▒▒░░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
-| Command line | 23 | 3 | 12 | 38 | **61 %** | 68 % | ██████▒░░░ |
+| Command line | 24 | 6 | 8 | 38 | **63 %** | 79 % | ██████▒▒░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
 | Intelligent Quality | 1 | 2 | 4 | 7 | **14 %** | 43 % | █▒▒▒░░░░░░ |
 
@@ -31,7 +31,7 @@ OpenGUITest is intended for TestComplete suites of **Windows desktop application
 It sees Java (JavaFX, Swing and AWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. The others, such as those of .NET and Win32, are tested through UI Automation: their controls, texts and values.
 It does not support web or mobile testing.
 
-To find out whether a suite uses unsupported features, `OpenGUITestRunner check <suite>` reports them without running anything. A keyword test with an unknown kind of step does not run. Studio shows that step and keeps it unchanged when saving.
+To find out whether a suite uses unsupported features, `OpenGUITestRunner check <suite>` reports them without running anything. In a keyword test with an unknown kind of step the others run, and that one is an error in the log. Studio shows that step and keeps it unchanged when saving.
 
 ## Applications that can be tested
 
@@ -65,7 +65,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 | Name Mapping | ✅ | Edited, filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects |
 | Script | ✅ | A project has units of one language, chosen when it is created. The languages and the objects are below |
 | Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML` and `DBTables`. The others, such as those of web services, are missing. Tables of version 14 are run, but not edited |
-| Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. The other ways of launching them, such as with another user, are not there |
+| Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. One that has to be launched as another user is an error, and with the debugger or AQtime, a warning |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
 | Image Repository | 🟡 | Read, shown and used by the steps and the scripts. Its pictures are taken in TestComplete |
 | Scenarios (BDD, Gherkin) | ✅ | In JavaScript, JScript, VBScript and Python, as there. The words of 12 languages. They are not taken from CucumberStudio |
@@ -284,12 +284,12 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Generating test data | ❌ | |
 | Playback settings of the project | 🟡 | The seven that change most. "On object recognition error" is not told apart, nor is the test run again with "Stop and rerun current item" |
 | Real mouse and keyboard | ✅ | `--input physical`. By default they are sent to the application, and the computer is free |
-| Running again the tests that fail | ✅ | `--retry`, and it says which ones are unstable |
+| Running again the tests that fail | ✅ | `--retry`, with what opens and closes the application, and it says which ones are unstable |
 | Time limit of a test | ✅ | That of each entry and each group of the plan, and of each project of the suite, also edited; one for all, with `--max-test`, and another one for the whole run, with `--max-run` |
 | Tags | ✅ | Of keyword tests and of routines, to choose what runs, also as an entry of the plan |
 | Running tests in parallel | ❌ | One run at a time in each computer |
 | Distributing tests among computers | ❌ | |
-| Self-healing | 🟡 | With `--heal`, a control that has changed is found by its class and by texts like those it had, with a warning. Not by its picture, and the change is not taken to the map from the log. A control that is not in the map is looked for by its Delphi name |
+| Self-healing | 🟡 | With `--heal`, a control that has changed is found by its class, by texts like those it had and by its picture in the name mapping, with a warning. The change is not taken to the map from the log. A control that is not in the map is looked for by its Delphi name |
 | Log with details and pictures | ✅ | Kept in the `Log` folder in the format of TestComplete, and those of TestComplete are read |
 | Accepting the new value from a failure | ✅ | Properties, tables, pictures, files, XML, PDF and workbooks |
 
@@ -336,20 +336,20 @@ The runner has its own options (`runner --help`) and also accepts those of TestC
 | /ForceConversion | 🟡 | Accepted; it converts nothing |
 | /Timeout | ✅ | Seconds for the whole run. Also with `--max-run` |
 | /ns | ✅ | It never shows a splash screen |
-| /agpatcheroff | ❌ | |
+| /agpatcheroff | ✅ | Accepted: nothing is patched |
 | /UsageStatistics | ✅ | Accepted: nothing is collected |
-| /install | ❌ | |
-| /uninstall | ❌ | |
-| /EnableModule | ❌ | |
-| /RestServerPort | ❌ | |
-| /ForkLimitUnlimited | ❌ | |
-| /ForkLimitBrowser | ❌ | |
+| /install | ❌ | An error that says why: the plug-ins only work inside of TestComplete |
+| /uninstall | ❌ | The same |
+| /EnableModule | 🟡 | Accepted, with a warning: there are no modules to turn on or off, and those that are not named are not turned off |
+| /RestServerPort | ❌ | Accepted, with a warning: that service is not here. The runner has an API of its own, only to read |
+| /ForkLimitUnlimited | 🟡 | Accepted, with a warning: it is about web pages, that are not tested |
+| /ForkLimitBrowser | 🟡 | The same |
 | /ZephyrVersion | ❌ | |
 | /ZephyrCycle | ❌ | |
 | /DisableExternalReporting | ✅ | Accepted: nothing is sent anywhere |
 | /AccessKey | ✅ | Accepted; no licence is needed |
 
-An argument with a ❌ is not ignored: the run does not begin, and says which one it is.
+An argument with a ❌ is not ignored, unless its note says so: the run does not begin, and says which one it is.
 
 ## Integrations
 
@@ -381,7 +381,7 @@ An argument with a ❌ is not ignored: the run does not begin, and says which on
 | PDF to Text | ✅ | Its two steps and its two methods, without the add-on |
 | Optical Character Recognition | 🟡 | From the scripts, and read by Windows. Without its steps |
 | Visual Object Detection | ❌ | |
-| Self-Healing Tests | 🟡 | By the class and the texts of the control, and not by its picture |
+| Self-Healing Tests | 🟡 | By the class, the texts and the picture of the control, with a warning. The change cannot be accepted from the log yet |
 | Data Generator AI | ❌ | |
 | Headless Web Browser support | ❌ | |
 | Web Audits checkpoint | ❌ | |

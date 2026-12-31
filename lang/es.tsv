@@ -2536,3 +2536,4 @@ Image	Imagen
 Only inside of	Solo dentro de
 Self-healing: use the control that is most like one that has changed	Autocorrección: usar el control más parecido a uno que ha cambiado
 Next to where it was and of the same class. The log warns about it, and the name mapping does not change. In doubt none is used, and the step fails.	Junto a donde estaba y de su misma clase. El registro lo avisa, y el mapa de nombres no cambia. En caso de duda no se usa ninguno, y el paso falla.
+that object is no longer in the name mapping	ese objeto ya no está en el mapa de nombres

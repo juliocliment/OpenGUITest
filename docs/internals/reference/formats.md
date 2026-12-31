@@ -15,7 +15,9 @@ value changes only its text.
 - `const PARAMETERS: usize`
 - `const WORK_FOLDER: usize`
 - `const COUNT: usize`
+- `const SIMPLE: &str`: The way to open a program that does nothing else.
 - `fn launched(app: Node) -> bool`: Whether `TestedApps.RunAll` opens it.
+- `fn mode(app: Node) -> String`: The way to open it that is chosen: `Simple`, `RunAs`, `Debug` or `Profile`.
 - `fn fields(app: Node, offset: usize) -> Option<Vec<Field>>`: Values of a program that can be changed: name, file, folder, parameters, working folder and times. Users and passwords are not read.
 - `fn whole(fields: &[Field]) -> Field`: Folder and file of a program together, as people write a path. TestComplete keeps them apart.
 - `fn set_whole(fields: &[Field], path: &str) -> P<Vec<Edit>>`: Another path for a program, written by hand.
@@ -271,6 +273,8 @@ As TestComplete reads them: `Rule` is only a line of the description, and what c
 - `fn listed(list: &std::path::Path, text: &str) -> Result<Vec<(String, std::path::PathBuf)>, String>`: The features of a `.tcTestCases`, with their names.
 - `struct Written`: A function of a script that answers something, as it is written.
 - `fn written(language: Language, text: &str) -> Vec<Written>`: Those of a script, without running it: only the ones whose text is written where they are.
+- `struct Unanswered`: A step that nobody answers, or that several functions do.
+- `fn unanswered(functions: &[(String, Written)], feature: &Feature) -> Vec<Unanswered>`: The steps of a feature that have no function, or more than one. The functions go with their unit.
 - `fn pattern_of(step: &str) -> String`: The text with which a function would answer a step: its values are `{arg}`.
 - `fn skeleton(language: Language, steps: &[&Step], end: &str) -> String`: The functions for some steps, that only say that they are not done yet, as TestComplete writes them.
 - `fn keyword_of(words: &str, line: &str) -> Option<(usize, bool)>`: The sort of the words of a line, to colour it: how long its keyword is, and whether it is a step.
@@ -536,6 +540,7 @@ control by its class and its Delphi name, inside those that contain it, and an a
 - `fn difference(old: &str, new: &str) -> Edit`: What changes from one text to another, in one piece.
 - `fn add(doc: &Doc, program: &str, chain: &[Control], mut id: impl FnMut() -> String) -> P<Mapped>`: Finds what is missing for a control to be used in a test, given with its containers, the outermost first. `program` is the name of the process.
 - `fn update(doc: &Doc, program: &str, tree: &[Tree], only: Option<&dyn Fn(&[usize]) -> bool>, mut id: impl FnMut() -> String) -> P<(Vec<Entry>, Vec<Edit>)>`: Compares the map with the controls that the program has now. Only the chosen ones change, or all of them. What the program does not have now stays: its window may not be open.
+- `fn recognise(doc: &Doc, path: &[String], values: &[(String, String)]) -> P<Vec<Edit>>`: Another way to recognise an object, given by its real names from its program: the values of the properties that it already has. The others stay.
 - `fn remove(doc: &Doc, gone: &HashSet<String>, named: &HashSet<String>) -> P<Vec<Edit>>`: Takes objects out of the map: those of `gone`, `aliases.app.form` in lower case, with everything inside them, and the real ones that only they stood for. `named` are the real ones that something uses by themselves, `sys.app.form`: those stay.
 
 ## members.rs
@@ -608,6 +613,8 @@ mapped name from the alias of its parent.
 **`NameMap`**
 
 - `fn load(root: Node) -> Result<NameMap, String>`
+- `fn with_pictures(mut self, map: &Path) -> NameMap`: Finds the pictures that are kept next to the map. `Images.NMimg` says which file is each one; many maps no longer have them.
+- `fn picture(&self, node: usize) -> Option<(&Path, [i32; 4])>`: The file with the picture of an object, and the part of it that is the object.
 - `fn real(&self, name: &str) -> Option<usize>`: `Sys`, what is above all the real names: `NameMapping.Sys`.
 - `fn child(&self, parent: Option<usize>, name: &str) -> Option<usize>`
 - `fn chain(&self, node: usize) -> Vec<&MapNode>`: Real objects from the process down to the node.

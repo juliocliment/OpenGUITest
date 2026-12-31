@@ -134,6 +134,17 @@ pub enum Trouble {
     Failed(String),
 }
 
+fn moment(t: windows::Win32::Foundation::FILETIME) -> std::time::SystemTime {
+    // Windows counts from 1601.
+    let since = (u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)).saturating_sub(116_444_736_000_000_000);
+    std::time::SystemTime::UNIX_EPOCH + Duration::from_nanos(since * 100)
+}
+
+/// Now, by a clock that is never ahead of the one that says when a program was opened: the most exact one is, by some milliseconds.
+pub fn now() -> std::time::SystemTime {
+    moment(unsafe { windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime() })
+}
+
 /// The library that is loaded in the program.
 fn library() -> Result<PathBuf, String> {
     crate::parts::find("agent.dll")
@@ -206,6 +217,14 @@ impl Agent {
         let _ = unsafe { windows::Win32::System::Threading::GetProcessTimes(self.process, a, b, &mut kernel, &mut user) };
         let ticks = |t: windows::Win32::Foundation::FILETIME| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime);
         Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
+    }
+
+    /// When it was opened.
+    pub fn born(&self) -> std::time::SystemTime {
+        let mut all = [windows::Win32::Foundation::FILETIME::default(); 4];
+        let [created, a, b, c] = &mut all;
+        let _ = unsafe { windows::Win32::System::Threading::GetProcessTimes(self.process, created, a, b, c) };
+        moment(*created)
     }
 
     pub fn alive(&self) -> bool {

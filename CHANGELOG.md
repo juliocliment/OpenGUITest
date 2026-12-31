@@ -19,6 +19,11 @@ What is new for who uses OpenGUITest.
 - **The log of TestComplete says which time it is of what is repeated**, `Group < Iteration 2 >`, and a test that has others inside is there once, with its messages in `Script Test Log […]`, as in TestComplete.
 - **An action for GitHub**, `uses: juliocliment/OpenGUITest@main`: it downloads OpenGUITest, runs a suite and writes the tests that failed in the summary of the job. The guide also says how to do it in GitLab, Azure Pipelines and Bamboo.
 - **Self-healing, `--heal` or `/SelfHealing:On`**: a control that is not as the name mapping says, because the application has changed, is replaced for the rest of the run with the one next to it that is most like it, and a warning says which one. In doubt, none is used. It is off by default, also in the settings of Studio.
+- A program of `TestedApps` that has to be opened as another user (`RunAs`) is an error: it was opened as the user of the tests, without a word. With `Debug` or `Profile` it is opened, with a warning, and `check` says all three.
+- **A keyword test with a kind of step that is not known runs the other ones**: until now none of it ran. The unknown step is an error in the log when the test gets to it, what it contains is not run, and a step that uses its last result fails. `check` still says it before.
+- **`--retry` works with a project that opens and closes its own application**: the test that opens it goes before the one that is repeated, and the one that closes it, after. Until now it did not find the application and was said to fail again. A test that could not be repeated is no longer said to be unstable.
+- **`OpenGUITestRunner check` says which steps of the scenarios have no function, or several**, with their line, as Studio does.
+- **Orders of TestComplete with `/EnableModule`, `/agpatcheroff`, `/ForkLimitUnlimited`, `/ForkLimitBrowser` or `/RestServerPort` run**: they do nothing here, and a warning says why. `/install` and `/uninstall` say why they cannot be done.
 - The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
 
 ## 0.4.1 - 2026-12-31

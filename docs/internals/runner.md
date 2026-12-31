@@ -5,7 +5,7 @@
 1. **`main.rs`** reads the command line, or that of TestExecute (`compat.rs`), and joins it with `runner.ini` (`settings.rs`). The command line goes first, then the file, then what is usual.
 2. **`turn.rs`** waits for its turn: only one run at a time in each computer.
 3. **`project.rs`** loads each project: `suite::Project` of `formats` becomes a `Project` with everything ready. Values become `Value`, expressions are parsed, and what is turned off is left out. A step becomes an `Op`, with its `Kind` and its steps inside.
-4. **`pass()`**, in `main.rs`, goes through the projects and their entries. For each one it starts a result in the log, sets the longest times, calls `begin_test`, runs it, calls `end_test`, and decides what the errors stop.
+4. **`pass()`**, in `main.rs`, goes through the projects and their entries. For each one it starts a result in the log, sets the longest times, calls `begin_test`, runs it, calls `end_test`, and decides what the errors stop. For `--retry`, `again.rs` notes what each test that fails needs to be repeated: which test opened the program, by when its process began, and which one closed it.
 5. The log is saved after each entry: a run that is cut keeps what it did.
 
 `OpenGUITestRunner check` does the first three steps and then `check.rs` goes through everything that was read, to say what is not implemented, what is missing and what is not in the name mapping.
@@ -85,6 +85,7 @@ A script like these can make objects of Windows that nobody watches, so it is no
 - **Positions:** `rt.log.steps` has where each test in progress is, as indexes from the outside in. That is how an error says its step, and what the editor uses to go to it.
 - **`Part`** is a piece of a test, from one step to another. It is what `--from` and `--to` give, and also how a jump begins again: the steps that contain the first one are entered whatever their condition says.
 - **What goes wrong:** an action on the screen that cannot be done is an error in the log and the test goes on, as in TestComplete. What a script does wrong is a `Flow::Error`.
+- **A step that is not known** is a `Kind::Unknown`, made in `project.rs` with what it contains, that is only counted and looked at by `check`. When it is reached it writes its error, also with the log turned off, and leaves a `Lost` as the last result: whoever reads it fails, instead of taking that of an earlier step.
 
 ## Controls
 
@@ -124,7 +125,8 @@ other one, and ends when the pipe is closed. It is loaded again by the next run.
 ### Self-healing
 
 `app/heal.rs`, when `locate_ref` is going to say that a control does not exist, and only for an `Alias`: who asks whether something exists, or waits for it, gets the truth. `instead` goes through what is directly inside of the parent in the map (`below`), leaves out what
-is of another class (`KINDS`) or is another node of the map, and gives points to the rest by their texts, `alike`: by their words, without those that only say what a control is, or by pairs of letters. The first one needs enough points, and to be ahead of the second.
+is of another class (`KINDS`) or is another node of the map, and gives points to the rest by their texts, `alike`: by their words, without those that only say what a control is, or by pairs of letters. The first one needs enough points, and to be ahead of the second. Otherwise `by_picture` compares how each one is
+seen with its picture in the map (`NameMap::picture`, `alike::likeness`), and only one can be like it.
 The node, with what the control says now, goes to `Runtime::healed`, and `Alias::find` uses it after the map itself: that is how what is inside of a container that has changed is found too.
 
 ## The log

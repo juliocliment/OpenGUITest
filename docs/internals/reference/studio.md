@@ -823,8 +823,6 @@ it has its own way to be renamed, that follows it everywhere.
 
 The scenarios of a project, see `gherkin`: their files, the functions of the scripts that answer them, and their entries in the plan.
 
-- `struct Unanswered`: A step that nobody answers, or that several functions do.
-
 **`Session`**
 
 - `fn feature(&self, file: &Path) -> Result<Feature, String>`: One of its files, as it is now, saved or not.
@@ -834,7 +832,6 @@ The scenarios of a project, see `gherkin`: their files, the functions of the scr
 - `fn plan_scenario(&mut self, p: usize, feature: &str, one: Option<&str>) -> Result<(), String>`: Puts a feature, or one of its scenarios, at the end of the plan.
 - `fn scenario_known(&self, project: &suite::Project, feature: &str, one: Option<&str>) -> bool`: Whether a scenario can be run by its name: there is one, and only one.
 - `fn functions(&self, project: &suite::Project) -> Vec<(String, Written)>`: The functions of the scripts of a project that answer steps, with their unit.
-- `fn unanswered(&self, functions: &[(String, Written)], feature: &Feature) -> Vec<Unanswered>`: The steps of a feature that have no function, or more than one.
 - `fn function_of(&self, functions: &[(String, Written)], step: &Step) -> Option<(String, usize)>`: Where the only function that answers a step is: its unit and its line.
 - `fn step_at(feature: &Feature, line: usize) -> Option<Step>`: The step that a line has. In an outline, with the values of its first example.
 - `fn write_functions(&mut self, script: &Path, file: &Path, lines: &[usize]) -> Result<usize, String>`: Writes at the end of a script the functions that some steps of a feature lack. How many of them.

@@ -7,6 +7,8 @@ pub struct Order {
     /// The same order for this program.
     pub args: Vec<String>,
     pub error_log: Option<String>,
+    /// What has been accepted without doing anything, and why, to be said.
+    pub ignored: Vec<String>,
 }
 
 /// How the paths of what can be run without being in the plan begin.
@@ -17,7 +19,7 @@ pub fn is_order(args: &[String]) -> bool {
 }
 
 pub fn translate(args: &[String]) -> Result<Order, String> {
-    let mut order = Order { args: vec![args[0].clone(), "--quiet".into()], error_log: None };
+    let mut order = Order { args: vec![args[0].clone(), "--quiet".into()], error_log: None, ignored: vec![] };
     let mut rest = args[1..].iter();
     // With both, TestExecute leaves the first one out.
     let tagged = args.iter().any(|a| a.to_lowercase().starts_with("/tags:"));
@@ -73,6 +75,21 @@ pub fn translate(args: &[String]) -> Result<Order, String> {
             // The files that TestComplete calls XML are always left with the run, there are no pictures of its Visualizer, and nothing is said to anybody. The detailed
             // summary is not written by TestComplete 15.86 either.
             "/exportlogtoxmlalso" | "/skipvisualizerdata" | "/exportdetailedsummary" | "/usagestatistics" | "/disableexternalreporting" => {}
+            // They do not change what the tests do here, but whoever wrote them may expect something of them.
+            "/agpatcheroff" => order.ignored.push(format!("{a}: nothing is patched here, neither the applications of Silverlight")),
+            "/forklimitunlimited" | "/forklimitbrowser" => order.ignored.push(format!("{a}: it says in which browsers web pages are looked for, and they are not tested here")),
+            "/enablemodule" => {
+                const MODULES: [&str; 8] = ["desktop", "mobile", "web", "intelligent quality", "intelligentquality", "iq", "devicecloud", "dc"];
+                if !MODULES.contains(&value.trim().to_lowercase().as_str()) {
+                    return Err(format!("{a}: it needs a module: Desktop, Mobile, Web, IntelligentQuality or DeviceCloud"));
+                }
+                order.ignored.push(format!("{a}: there are no modules here to turn on or off, and what is supported is always there"));
+            }
+            "/restserverport" => {
+                value.trim().parse::<u16>().map_err(|_| format!("{a}: it needs the number of a port"))?;
+                order.ignored.push(format!("{a}: the REST service of TestComplete is not here, and nobody listens on that port. The state of the run is in http://127.0.0.1:{}/status", crate::api::PORT));
+            }
+            "/install" | "/ip" | "/uninstall" | "/up" => return Err(format!("{a}: the plug-ins of TestComplete (.pls) cannot be installed or removed here, because they only work inside of it. Take this argument out to run the tests")),
             _ => return Err(format!("{a}: unknown option")),
         }
     }
@@ -122,5 +139,17 @@ mod tests {
         assert_eq!(translate(&args("s.pjs /run /ExportSummary:C:\\a\\s.xml /NoSummary")).unwrap().args[2..].join(" "), "--export-summary C:\\a\\s.xml --no-summary");
         assert_eq!(translate(&args("s.pjs /run /ExportLogToXMLAlso /SkipVisualizerData /ExportDetailedSummary:a.xml /UsageStatistics:Off /DisableExternalReporting")).unwrap().args.len(), 2);
         assert!(!is_order(&args("run s.pjs --project P")));
+    }
+
+    #[test]
+    fn what_does_nothing_here_is_accepted_and_said() {
+        let o = translate(&args("s.pjs /run /agpatcheroff /EnableModule:Desktop /enablemodule:IQ /ForkLimitUnlimited /ForkLimitBrowser /RestServerPort:2378 /p:P")).unwrap();
+        assert_eq!(o.args.join(" "), "s.pjs --quiet --project P");
+        assert_eq!(o.ignored.len(), 6);
+        assert!(o.ignored[0].starts_with("/agpatcheroff: ") && o.ignored[5].contains("nobody listens"), "{:?}", o.ignored);
+        assert!(translate(&args("s.pjs /run /p:P")).unwrap().ignored.is_empty());
+        for (wrong, why) in [("/EnableModule:Other", "it needs a module"), ("/EnableModule", "it needs a module"), ("/RestServerPort:x", "the number of a port"), ("/install:C:\\p.pls", "cannot be installed"), ("/up:C:\\p.pls", "cannot be installed")] {
+            assert!(translate(&args(&format!("s.pjs /run {wrong}"))).is_err_and(|e| e.starts_with(wrong) && e.contains(why)), "{wrong}");
+        }
     }
 }
