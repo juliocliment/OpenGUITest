@@ -478,7 +478,7 @@ Only one run fits in the computer, whoever started it.
 
 ## search.rs
 
-Looking for a text in everything that a suite has: steps, scripts, tables, what runs and programs.
+Looking for a text in everything that a suite has: steps, scripts, tables, scenarios, what runs and programs.
 
 - `struct Query`
 
@@ -738,6 +738,21 @@ Files of the projects: other names for them, and new scripts and tables.
 - `fn create_suite_in(&self, home: Option<&Path>, name: &str, projects: &[usize], language: Option<Language>) -> Result<PathBuf, String>`: The same, with the language of its empty project.
 - `fn remove_part(&mut self, p: usize, kind: ListKind, index: usize) -> Result<(), String>`: Takes a script or a table out of a project, when nothing in it uses it. The file stays.
 
+## session_images.rs
+
+The image repository of a project, see `images`: its sets, the controls of each one and their pictures, that are made with the first one.
+
+**`Session`**
+
+- `fn image_items(&self, set: &Path) -> Vec<Item>`: The controls of a set, as they are now, saved or not.
+- `fn image_sets(&self, project: &suite::Project) -> Vec<(String, Vec<Item>)>`: The sets of a project, with their controls.
+- `fn add_image(&mut self, p: usize, set: &str, name: &str, png: &[u8], area: [usize; 4]) -> Result<(usize, usize), String>`: Puts a control in a set by its picture, a `.png`, of which only an area is looked for. The repository and the set are made when they are not there. The picture is in its folder at once, and the lists when they are saved. Returns the places of the set and of the control.
+- `fn remove_image(&mut self, p: usize, set: &str, index: usize) -> Result<(), String>`: Takes a control out of its set. Its picture stays in the disk.
+- `fn remove_image_set(&mut self, repository: &Path, index: usize) -> Result<(), String>`: Takes a set out of the repository.
+- `fn tolerate_image(&mut self, p: usize, set: &str, (index, look): (usize, usize), pixels: i64, colour: i64) -> Result<(), String>`
+- `fn choose_part(&mut self, p: usize, set: &str, (index, look): (usize, usize), size: (usize, usize), area: [usize; 4]) -> Result<(), String>`: Another part of one of its pictures is looked for.
+- `fn rename_image(&mut self, p: usize, set: &str, index: usize, new: &str) -> Result<(), String>`: Another name for a control, also in the steps that use it. Its picture is called as before.
+
 ## session_map.rs
 
 The name mappings of the projects: controls that a test needs and they do not have.
@@ -747,6 +762,7 @@ The name mappings of the projects: controls that a test needs and they do not ha
 - `fn catalog(&self, project: &Project) -> Catalog`: Names that a project can use, as they are now, saved or not.
 - `fn mapped(&self, p: usize, program: Option<&str>, chain: &[Control]) -> Result<Mapped, String>`: How a control would be called in a project, and what is missing for it.
 - `fn map_control(&mut self, p: usize, program: Option<&str>, chain: &[Control], test: Option<&Path>) -> Result<(String, bool, Vec<String>), String>`: Puts a control in the map of a project, and in those of the other projects that have the same test: with only one of them, the test would fail in the others. Returns its alias, whether something has changed, and where it could not be.
+- `fn accept_healed(&mut self, p: usize, healed: &crate::healed::Healed) -> Result<(), String>`: Takes to the map of a project how a run recognised a control that had changed. What it has now has to be what the run looked for.
 - `fn language_of(&self, project: usize) -> Option<crate::languages::Language>`: The language of a project.
 - `fn is_forms(&self, project: usize, alias: &str) -> bool`: Whether a name of the map is of a control of WinForms.
 - `fn bring_names(&mut self, p: usize, test: Option<&Path>, text: &str) -> Result<(Vec<String>, Vec<String>), String>`: Brings to the map of a project, and to those of the others that have the same test, the names that a text uses and that only another project has: some steps, or a whole test, come from it. Returns those that have entered and those that could not, with their reason.
@@ -1151,6 +1167,7 @@ Pointing at the controls of the open program: choosing one by dragging the targe
 - `fn end_aim(&mut self)`: Nothing is pointed at any more, and the editor is in front again. With the small window, that is always seen, the program stays.
 - `fn aim_failed(&mut self, why: &str)`
 - `fn aim_ended(&mut self, v: &serde_json::Value)`: The target has been let go over something.
+- `fn take_picture(&mut self, object: u64)`: Asks how a control is seen, to keep its picture.
 - `fn alias_of(&mut self, project: usize, test: &Path, p: &Pointed) -> Result<(String, bool, Vec<String>), String>`: How the map calls a control. When it does not have it, it enters: whether it has, and what the other projects of the test lack.
 - `fn light(&mut self, ctx: &egui::Context, project: usize, code: &str, what: Seek)`: Looks for an object in the open program: by the map or, when it is not there, by its name.
 - `fn find_light(&mut self)`: The controls have come: where the one that is looked for is.
@@ -1277,6 +1294,10 @@ Where the rows of a variable come from: the window that asks for one of the four
 **`AskingData`**
 
 - `fn new(file: &Path, index: Option<usize>, data: Option<&Data>) -> AskingData`
+
+**In the file**
+
+- `fn shown(ui: &mut Ui, columns: &[String], rows: &[Vec<String>])`: The first rows of a file, under the names of its columns.
 
 **`Studio`**
 
@@ -1480,7 +1501,8 @@ What would not work in the suite: a list to go through.
 
 ## ui_images.rs
 
-The image repository: the controls that are found by their picture, by sets, and the chosen one with the part that is looked for.
+The image repository: the controls that are found by their picture, by sets, and the chosen one with the part that is looked for. The pictures are taken from the open
+program or from a file.
 
 - `struct Images`: What is known of the sets of a project, read again when something changes.
 
@@ -1488,15 +1510,15 @@ The image repository: the controls that are found by their picture, by sets, and
 
 - `fn see(&mut self, set: usize)`
 - `fn go(&mut self, (set, item): (usize, usize))`
-
-**In the file**
-
-- `fn sets_of(project: &Project) -> Vec<(String, Vec<Item>)>`: The controls of each set of a project.
+- `fn is_asking(&self) -> bool`
 
 **`Studio`**
 
 - `fn image_sets(&mut self, p: usize) -> Vec<(String, Vec<Item>)>`
 - `fn images_view(&mut self, ui: &mut Ui, p: usize)`
+- `fn ask_which_part(&mut self, ctx: &egui::Context, p: usize, set: &str, name: &str, png: Vec<u8>) -> Result<(), String>`: Asks which part of a picture is looked for, and how it is called: at first, all of it.
+- `fn image_window(&mut self, ctx: &egui::Context)`: What is asked for before a picture enters, or goes.
+- `fn picture_taken(&mut self, ctx: &egui::Context, png: Option<Vec<u8>>)`: The picture of a control of the open program has come.
 
 ## ui_inspect.rs
 
@@ -1547,6 +1569,17 @@ controls with their properties and methods.
 - `fn change_for_tests(&mut self, mark: u64)`
 - `fn point_for_tests(&mut self, x: i32, y: i32)`
 - `fn keep_for_tests(&mut self, x: i32, y: i32)`
+
+## ui_invent.rs
+
+The window that makes up the rows of a CSV file: which columns, what each one has, how many rows and the seed that gives always the same ones.
+
+- `struct Making`
+
+**`Making`**
+
+- `fn new(name: String) -> Making`
+- `fn window(mut self, ctx: &egui::Context, folder: &Path) -> Result<Option<PathBuf>, Making>`: Shows it. The file when it is accepted, nothing when it is left, and itself while it goes on.
 
 ## ui_lists.rs
 
@@ -1788,7 +1821,7 @@ The settings of a project that say how it runs.
 
 ## ui_record.rs
 
-Recording: what is done with the open program becomes steps of the test that is being seen, with a small window over the program.
+Recording: what is done with the open program becomes steps of the test that is being seen, or a new routine of the script, with a small window over the program.
 
 - `struct Recording`: The recording in progress.
 - `struct Fresh`: What has just been recorded or added: steps of a test, or programs of a list, by their position. It is forgotten in a few seconds, or when something changes.
@@ -1796,7 +1829,7 @@ Recording: what is done with the open program becomes steps of the test that is 
 **`Studio`**
 
 - `fn recording(&self) -> bool`
-- `fn start_recording(&mut self, ctx: &egui::Context)`: Begins below the chosen step or, without any, at the end of the test.
+- `fn start_recording(&mut self, ctx: &egui::Context)`: Begins below the chosen step or, without any, at the end of the test. With a script, it will be another routine at its end.
 - `fn record_now(&mut self, ctx: &egui::Context, comments: &str)`: The same, for the captures, with these comments.
 - `fn pause_recording(&mut self, ctx: &egui::Context)`
 - `fn stop_recording(&mut self)`
@@ -1893,6 +1926,7 @@ The scenarios of a project: its files, what is written in one of them, and the s
 - `fn open_scenarios(&mut self, p: usize)`: Makes the list of a project that does not have it, and shows it.
 - `fn scenarios_at(&self, p: usize) -> Option<usize>`
 - `fn see_scenario(&mut self, p: usize, feature: &str, one: Option<&str>)`: Shows what an entry of the plan runs.
+- `fn see_line_of_scenarios(&mut self, file: &Path, line: Option<usize>)`: One of the files of the list that is being seen, and one of its lines.
 - `fn scenarios_view(&mut self, ui: &mut Ui, p: usize, e: usize)`
 
 ## ui_script.rs

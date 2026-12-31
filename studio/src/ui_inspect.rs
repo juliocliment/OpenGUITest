@@ -51,6 +51,8 @@ enum Wanted {
     Where(u64),
     /// How a control is seen.
     Picture(u64),
+    /// The same, for the image repository.
+    Taken(u64),
     /// What has been done with the program, to put it in a test.
     Recorded,
     /// Control under the mouse while it is recorded.
@@ -842,6 +844,9 @@ impl Studio {
                     if matches!(w, Some(Wanted::Tree | Wanted::AimEnd(..) | Wanted::Where(_))) {
                         self.aim_failed(&e);
                     }
+                    if matches!(w, Some(Wanted::Taken(_))) {
+                        self.message = Some((false, e.clone()));
+                    }
                     self.inspecting.message = Some(e);
                 }
                 (Some(Wanted::Tree), Ok(v)) => {
@@ -902,6 +907,12 @@ impl Studio {
                     }
                 }
                 (Some(Wanted::Picture(o)), Ok(v)) => self.picture_read(o, &v),
+                (Some(Wanted::Taken(_)), Ok(v)) => {
+                    self.attended();
+                    if let Some(ctx) = self.inspecting.ctx.clone() {
+                        self.picture_taken(&ctx, inspect::picture(&v));
+                    }
+                }
                 (Some(Wanted::Recorded), Ok(v)) => self.recorded(&v),
                 (Some(Wanted::Under), Ok(v)) => self.under_mouse(&v),
                 (Some(Wanted::Aim), Ok(v)) => self.aimed(&v),
@@ -998,6 +1009,7 @@ impl Studio {
                 }
                 Wanted::AimEnd(x, y) => self.ask_at((x, y), Wanted::AimEnd(x, y)),
                 Wanted::Where(o) => self.ask_where(o),
+                Wanted::Taken(o) => self.take_picture(o),
                 Wanted::Level(_) | Wanted::Point | Wanted::Aim | Wanted::Picture(_) | Wanted::Value(..) => {}
                 Wanted::Offers(o) => {
                     if let Some(l) = &mut self.inspecting.link {

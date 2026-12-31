@@ -475,11 +475,15 @@ fn failures(desk: Desk, given: &Given) -> Answer {
         }
     }
     let skipped: Vec<String> = tests.iter().filter(|t| t.skipped).map(|t| format!("{} · {}", t.project, t.name)).collect();
+    let last = tests.iter().rfind(|t| !t.skipped && !t.errors().is_empty());
     if out.len() == 1 {
         out.push("No test had errors.".into());
     }
     if !skipped.is_empty() {
         out.push(format!("Not run: {}", skipped.join(", ")));
+        if let Some(t) = last {
+            out.push(format!("The last one with errors was {} · {}. What stops the others is On error, of the test in the plan, of its project or of the suite; a limit of time; or somebody. read_log of it says how it ended.", t.project, t.name));
+        }
     }
     let mut all = vec![Content::Text(page(&out, given.skip()))];
     if given.is("pictures") {

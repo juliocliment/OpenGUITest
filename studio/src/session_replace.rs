@@ -2,7 +2,7 @@
 //! it has its own way to be renamed, that follows it everywhere.
 
 use super::*;
-use crate::describe;
+use crate::{describe, gherkin};
 use crate::search::{self, Group, Of, Query, Spot};
 use std::ops::Range;
 
@@ -32,7 +32,7 @@ pub struct Replaced {
 /// How to change it in the file.
 enum Way {
     Field(Box<Field>),
-    /// A line of a script, from 0.
+    /// A line of a script or of a file of scenarios, from 0.
     Line(usize),
     Cell(usize, usize),
     /// The routine that a step runs, of this script.
@@ -52,6 +52,8 @@ enum Contents {
     Test(Box<KeywordTest>),
     Script(Vec<String>),
     Table(Table),
+    /// The lines of a file of scenarios, and those with a scenario that a plan runs by its name, from 0.
+    Scenarios(Vec<String>, Vec<usize>),
     Other,
 }
 
@@ -65,8 +67,26 @@ impl Session {
             Of::List(ListKind::Keywords, _) => Contents::Test(Box::new(self.test_now(&g.file).ok_or(t!("it cannot be read¦reason"))?)),
             Of::List(ListKind::Scripts, _) => Contents::Script(self.script_text(&g.file).ok_or(t!("it cannot be read¦reason"))?.lines().map(Into::into).collect()),
             Of::List(ListKind::Tables, _) => Contents::Table(self.table_now(&g.file).ok_or(t!("it cannot be read¦reason"))?),
+            Of::Scenarios(..) => {
+                let text = self.script_text(&g.file).ok_or(t!("it cannot be read¦reason"))?;
+                Contents::Scenarios(text.lines().map(Into::into).collect(), self.planned_scenarios(&g.file, &text))
+            }
             Of::Plan | Of::Programs(_) | Of::Regions(_) | Of::Files(_) | Of::Events(_) => Contents::Other,
         })
+    }
+
+    /// The lines with the scenarios of a file that the plans of the suite run by their name, from 0.
+    fn planned_scenarios(&self, file: &Path, text: &str) -> Vec<usize> {
+        let Ok(read) = gherkin::Feature::read(text) else { return vec![] };
+        let (id, mut out) = (file_id(file), Vec::new());
+        for project in self.suite.iter().flat_map(|s| &s.projects) {
+            let entries = project.extras.iter().filter(|x| x.kind == suite::ExtraKind::Scenarios).flat_map(|x| &x.entries);
+            let Some(own) = entries.into_iter().find(|e| e.file.as_ref().is_some_and(|f| file_id(f) == id)) else { continue };
+            project.each_item(&mut |_, item, _| if let Some(suite::Target::Scenarios(feature, Some(one))) = project.target(item) && feature.eq_ignore_ascii_case(&own.name) {
+                out.extend(read.scenarios.iter().filter(|s| s.name == one).map(|s| s.line - 1));
+            });
+        }
+        out
     }
 
     /// Values in the place of a result, whether they have the text or not.
@@ -92,7 +112,7 @@ impl Session {
                 }
                 out
             }
-            (Spot::Line(n), Contents::Script(lines)) => vec![Target { what: String::new(), value: lines.get(n - 1).ok_or(t!(GONE))?.clone(), way: Way::Line(n - 1) }],
+            (Spot::Line(n), Contents::Script(lines) | Contents::Scenarios(lines, _)) => vec![Target { what: String::new(), value: lines.get(n - 1).ok_or(t!(GONE))?.clone(), way: Way::Line(n - 1) }],
             (_, Contents::Table(t)) if t.old => return Err(t!("it is a table of version 14: it cannot be changed").into()),
             (Spot::Cell(r, c), Contents::Table(t)) => {
                 let cell = t.rows.get(*r).and_then(|row| row.get(*c)).ok_or(t!(GONE))?;
@@ -158,6 +178,8 @@ impl Session {
             let good = match &t.way {
                 Way::Field(f) => self.exists(g, f, &new, now).and_then(|_| f.set(&new).map(drop).map_err(|e| tf!("'{}': {}", new.trim(), e))),
                 Way::Routine(unit) => self.will_have(q, with, g, unit, &new),
+                // The plan runs a scenario by its name: with another one, its entry would run nothing.
+                Way::Line(n) if matches!(now, Contents::Scenarios(_, planned) if planned.contains(n)) => Err(t!("the execution plan runs this scenario by its name").into()),
                 Way::Cell(..) | Way::Line(_) => Ok(()),
             };
             if let Err(e) = good {
@@ -208,7 +230,7 @@ impl Session {
             match g.of {
                 Of::List(ListKind::Keywords, _) => self.open_test(&g.file)?,
                 Of::List(ListKind::Tables, _) => self.open_table(&g.file)?,
-                Of::List(ListKind::Scripts, _) => self.open_script(&g.file)?,
+                Of::List(ListKind::Scripts, _) | Of::Scenarios(..) => self.open_script(&g.file)?,
                 Of::Plan | Of::Programs(_) | Of::Regions(_) | Of::Files(_) | Of::Events(_) => self.open_list(&g.file)?,
             }
             let now = self.contents(g)?;
@@ -244,8 +266,13 @@ impl Session {
             if !lines.is_empty() {
                 let old = doc.plain();
                 let text = old.split('\n').enumerate().map(|(n, l)| lines.get(&n).map_or(l, |x| x.as_str())).collect::<Vec<_>>().join("\n");
-                // A script that could be read has to be read after it.
-                if let (Ok(_), Err(e)) = (crate::syntax::parse_unit(&g.name, &old), crate::syntax::parse_unit(&g.name, &text)) {
+                // What could be read has to be read after it.
+                if let Of::Scenarios(..) = g.of {
+                    if let (Ok(_), Err(e)) = (gherkin::Feature::read(&old), gherkin::Feature::read(&text)) {
+                        out.failed.push(tf!("the scenarios of {} do not change, because they could no longer be read: {e}", g.name; e = e));
+                        continue;
+                    }
+                } else if let (Ok(_), Err(e)) = (crate::syntax::parse_unit(&g.name, &old), crate::syntax::parse_unit(&g.name, &text)) {
                     out.failed.push(tf!("the script {} does not change, because it could no longer be read: {e}", g.name; e = e));
                     continue;
                 }

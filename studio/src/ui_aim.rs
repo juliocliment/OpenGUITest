@@ -11,6 +11,8 @@ pub(in super::super) enum To {
     Inspector,
     /// It is the object of a step, or of a table.
     Object(Place),
+    /// Its picture goes to the image repository of a project, to a set.
+    Picture(usize, String),
 }
 
 /// What an object of the map is looked for in the open program for.
@@ -145,7 +147,7 @@ impl Studio {
 
     /// Whether all the controls are needed when connecting.
     pub(super) fn wants_tree(&self) -> bool {
-        self.inspector_open() || !matches!(self.inspecting.aim, Some(Aim { to: To::Object(_), .. }))
+        self.inspector_open() || !matches!(self.inspecting.aim, Some(Aim { to: To::Object(_) | To::Picture(..), .. }))
     }
 
     pub(in super::super) fn is_aiming(&self) -> bool {
@@ -154,7 +156,7 @@ impl Studio {
 
     /// The program is needed for this, though no tab shows it.
     pub(super) fn aiming(&self) -> bool {
-        self.recording() || self.inspecting.aim.is_some() || self.inspecting.light.is_some() || self.inspecting.waiting.values().any(|w| matches!(w, Wanted::Where(_)))
+        self.recording() || self.inspecting.aim.is_some() || self.inspecting.light.is_some() || self.inspecting.waiting.values().any(|w| matches!(w, Wanted::Where(_) | Wanted::Taken(_)))
     }
 
     /// The windows of the program in front, so that what is pointed at is seen.
@@ -287,6 +289,10 @@ impl Studio {
         };
         match aim.to {
             To::Inspector => self.choose_or_read(p.object),
+            To::Picture(project, set) => {
+                self.images.wanted = Some((project, set, p.names.last().cloned().unwrap_or_default()));
+                self.take_picture(p.object);
+            }
             To::Object(place) => match self.put_object(&place, &p) {
                 Ok(said) => {
                     if let Some(a) = p.area {
@@ -296,6 +302,14 @@ impl Studio {
                 }
                 Err(e) => self.message = Some((false, e)),
             },
+        }
+    }
+
+    /// Asks how a control is seen, to keep its picture.
+    pub(super) fn take_picture(&mut self, object: u64) {
+        if let Some(l) = &mut self.inspecting.link {
+            let id = l.picture(object);
+            self.inspecting.waiting.insert(id, Wanted::Taken(object));
         }
     }
 

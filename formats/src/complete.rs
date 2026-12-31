@@ -93,7 +93,7 @@ pub fn control_at(names: &Names, path: &Path, text: &str, at: usize) -> Option<S
         end -= 1;
     }
     let point = end.checked_sub(1).filter(|p| &text[before[*p].0.clone()] == ".")?;
-    let chain = followed(names, Language::of(path), chain(text, &before, point)?, path, text, before[point].0.start);
+    let chain = settled(names, followed(names, Language::of(path), chain(text, &before, point)?, path, text, before[point].0.start));
     let alias = chain.join(".");
     (chain.len() > 1 && chain[0] == "aliases").then(|| names.map.objects.iter().find(|o| o.alias.eq_ignore_ascii_case(&alias)).map(|o| o.alias.clone()))?
 }
@@ -125,7 +125,7 @@ pub fn at_in(names: &Names, path: &Path, unit: &str, text: &str, at: usize, aske
     let start = text[typed..at].to_lowercase();
     let last = if end > 0 { word(end - 1) } else { "" };
     let mut list: Vec<Offer> = if last == "." {
-        members_of(names, &followed(names, language, chain(text, &before, end - 1)?, path, text, before[end - 1].0.start), asked)
+        members_of(names, &settled(names, followed(names, language, chain(text, &before, end - 1)?, path, text, before[end - 1].0.start)), asked)
     } else {
         if start.chars().count() < 2 && !asked || ["procedure", "function", "def", "sub", "class", "dim", "let"].iter().any(|k| last.eq_ignore_ascii_case(k)) {
             return None;
@@ -178,19 +178,28 @@ fn units_named(names: &Names, language: Option<Language>, unit: &str, text: &str
     (!list.is_empty()).then_some(Offers { from: at - typed.len(), list })
 }
 
-/// The names before a point, in lower case: of `Project.Variables.`, both. What is in brackets does not count. Nothing when it does not begin with a name.
+/// The names before a point, in lower case: of `Project.Variables.`, both. What is in brackets does not count, but a text by itself, as in `Sys["Process"]`, that goes with its quote:
+/// see `settled`. Nothing when it does not begin with a name.
 fn chain(text: &str, before: &[&(std::ops::Range<usize>, Piece)], mut point: usize) -> Option<Vec<String>> {
     let mut out = Vec::new();
     loop {
         let mut i = point.checked_sub(1)?;
         let mut deep = 0;
+        // A member of an object may have the name of a word of the language.
+        let name = |i: usize| before[i].1 == Piece::Name || before[i].1 == Piece::Keyword && i.checked_sub(1).is_some_and(|p| &text[before[p].0.clone()] == ".");
         loop {
+            if deep == 0 && i > 2 && &text[before[i].0.clone()] == "]" && &text[before[i - 2].0.clone()] == "[" && before[i - 1].1 == Piece::Text {
+                let said = &text[before[i - 1].0.clone()];
+                out.push(format!("\"{}", said.trim_matches(['"', '\'']).to_lowercase()));
+                i -= 3;
+                continue;
+            }
             match &text[before[i].0.clone()] {
                 ")" | "]" => deep += 1,
                 "(" | "[" => deep -= 1,
                 _ => {}
             }
-            if deep == 0 && before[i].1 == Piece::Name {
+            if deep == 0 && name(i) {
                 break;
             }
             // A bracket that is not of a call.
@@ -209,7 +218,43 @@ fn chain(text: &str, before: &[&(std::ops::Range<usize>, Piece)], mut point: usi
     Some(out)
 }
 
-/// What a variable stands for, when it was given an object by its name: with `x := Aliases.APP.Form;`, that form for `x`.
+/// Without the texts in brackets that are not a member: `Sys["Process"]("x")` is as `Sys.Process("x")`, and in `Value["City"]` it is only which one.
+fn settled(names: &Names, chain: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for word in chain {
+        match word.strip_prefix('"') {
+            None => out.push(word),
+            Some(said) => {
+                let own = out[0] == "aliases" && names.map.has(&format!("{}.{said}", out.join("."))) || sort_of(names, &out).is_some_and(|s| members::all_of(s).iter().any(|m| m.0.eq_ignore_ascii_case(said)));
+                if own {
+                    out.push(said.into());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What some names give, one after another, by its name in `members`: that of `Sys.Process("x").Window("y")` is a control.
+fn sort_of(names: &Names, chain: &[String]) -> Option<&'static str> {
+    let first = chain.first()?.as_str();
+    if names.units.contains_key(first) {
+        return None;
+    }
+    let has = |list: &[String], name: &String| list.iter().any(|n| n.eq_ignore_ascii_case(name));
+    let (mut sort, mut at) = match (first, chain.get(1)) {
+        // The longest name that the map has; what follows is asked to that control.
+        ("aliases", _) => ("Control", (2..=chain.len()).rev().find(|n| names.map.has(&chain[..*n].join(".")))?),
+        ("testedapps", Some(app)) if has(&names.apps, app) => ("TestedApp", 2),
+        _ => (members::HELPERS.iter().chain(members::OBJECTS).find(|o| o.0.eq_ignore_ascii_case(first))?.0, 1),
+    };
+    while let Some(member) = chain.get(at) {
+        (sort, at) = (members::given(sort, member)?, at + 1);
+    }
+    Some(sort)
+}
+
+/// What a variable stands for, when it was given an object, by its name or by a call that gives it: with `x := Aliases.APP.Form;`, that form for `x`.
 fn followed(names: &Names, language: Option<Language>, mut chain: Vec<String>, path: &Path, text: &str, at: usize) -> Vec<String> {
     let start = routines(path, text).iter().rev().find(|r| r.range.start < at).map_or(0, |r| r.range.start);
     let code = &text[start..at];
@@ -219,9 +264,10 @@ fn followed(names: &Names, language: Option<Language>, mut chain: Vec<String>, p
     let sign = if language.is_none() { 2 } else { 1 };
     let given_at = |i: usize| if language.is_none() { word(i + 1) == ":" && word(i + 2) == "=" } else { word(i + 1) == "=" && word(i + 2) != "=" };
     // In the others, a statement ends with its line too.
+    let split = |i: usize| code[all[i - 1].0.end..all[i].0.start].contains('\n');
     let ends = |i: usize| match language {
         None => word(i) == ";" || word(i).eq_ignore_ascii_case("end") || word(i).eq_ignore_ascii_case("else"),
-        Some(_) => i >= all.len() || word(i) == ";" || code[all[i - 1].0.end..all[i].0.start].contains('\n'),
+        Some(_) => i >= all.len() || word(i) == ";" || split(i),
     };
     let mut until = all.len();
     // One may be given another one.
@@ -234,15 +280,25 @@ fn followed(names: &Names, language: Option<Language>, mut chain: Vec<String>, p
         let Some(i) = (0..until).rev().find(|&i| word(i).eq_ignore_ascii_case(first) && given_at(i) && (i == 0 || word(i - 1) != ".")) else { break };
         let mut given = Vec::new();
         let mut j = i + 1 + sign;
-        while all.get(j).is_some_and(|p| p.1 == Piece::Name) {
+        while all.get(j).is_some_and(|p| p.1 == Piece::Name || p.1 == Piece::Keyword && !given.is_empty()) {
             given.push(word(j).to_lowercase());
-            if word(j + 1) != "." || ends(j + 1) {
+            j += 1;
+            // What it is called with, and what it is asked for.
+            while !ends(j) && matches!(word(j), "(" | "[") {
+                let Some(close) = closing(&word, j, all.len()) else { return chain };
+                if word(j) == "[" && close == j + 2 && all[j + 1].1 == Piece::Text {
+                    given.push(format!("\"{}", word(j + 1).trim_matches(['"', '\'']).to_lowercase()));
+                }
+                j = close + 1;
+            }
+            // In JavaScript the point may be in the next line.
+            if word(j) != "." || ends(j) && !(language.is_some_and(|l| matches!(l.engine(), Language::JavaScript | Language::JScript))) {
                 break;
             }
-            j += 2;
+            j += 1;
         }
-        // Something else follows: it is what a call gives, or a sum.
-        if given.is_empty() || !ends(j + 1) {
+        // Something else follows, as in a sum.
+        if given.is_empty() || !ends(j) {
             break;
         }
         given.extend(chain.drain(1..));
@@ -251,14 +307,32 @@ fn followed(names: &Names, language: Option<Language>, mut chain: Vec<String>, p
     chain
 }
 
+/// Where the bracket that opens at a place is closed.
+fn closing<'a>(word: &impl Fn(usize) -> &'a str, from: usize, all: usize) -> Option<usize> {
+    let mut deep = 0;
+    (from..all).find(|&i| {
+        match word(i) {
+            "(" | "[" => deep += 1,
+            ")" | "]" => deep -= 1,
+            _ => {}
+        }
+        deep == 0
+    })
+}
+
+/// What an object that something gives has.
+fn of_sort(names: &Names, chain: &[String]) -> Vec<Offer> {
+    sort_of(names, chain).map_or(vec![], |s| members::all_of(s).into_iter().map(|m| offer(m.0, Kind::Member)).collect())
+}
+
 fn members_of(names: &Names, chain: &[String], asked: bool) -> Vec<Offer> {
     let own = |list: &[String]| list.iter().map(|n| offer(n, Kind::Own)).collect::<Vec<_>>();
     let first = chain[0].as_str();
     if first == "aliases" {
         let alias = chain.join(".");
-        // Of something that a control gives, such as its rows, nothing is known.
+        // What a control gives: another one, a picture… Of others, such as its rows, nothing is known.
         if chain.len() > 1 && !names.map.has(&alias) {
-            return vec![];
+            return of_sort(names, chain);
         }
         let head = format!("{alias}.");
         let mut out: Vec<Offer> = names.map.objects.iter().filter(|o| o.depth + 2 == chain.len() + 1 && o.alias.to_lowercase().starts_with(&head))
@@ -292,13 +366,13 @@ fn members_of(names: &Names, chain: &[String], asked: bool) -> Vec<Offer> {
         ("project", 2, Some("variables")) => return variables(&names.variables),
         ("projectsuite", 2, Some("variables")) => return variables(&names.suite_variables),
         ("keywordtests", 2, _) => return words("Parameters Run Variables", Kind::Member).collect(),
-        ("tables" | "files" | "regions" | "xml", 2, _) => return words("Check", Kind::Member).collect(),
+        ("tables" | "files" | "regions" | "xml", 2, Some(one)) if members::given(first, one).is_none() => return words("Check", Kind::Member).collect(),
         ("imagerepository", 2, Some(set)) => return names.images.iter().find(|s| s.0.eq_ignore_ascii_case(set)).map_or(vec![], |s| own(&s.1)),
         ("imagerepository", 3, _) => return crate::steps::OF_IMAGE.iter().map(|o| offer(o.0, Kind::Member)).collect(),
         ("dbtables", 2, _) => return words("Check Compare Name ColumnCount ColumnIndex ConnectionString RowCount Values", Kind::Member).collect(),
-        ("testedapps", 2, _) => return words("Run", Kind::Member).collect(),
+        ("win32api", 2, Some(structure)) => return members::fields_of(structure).into_iter().map(|f| offer(f, Kind::Member)).collect(),
         (_, 1, _) => {}
-        _ => return vec![],
+        _ => return of_sort(names, chain),
     }
     // A unit goes before: a script may be called as something of TestComplete.
     if let Some(u) = names.units.get(first) {
@@ -313,6 +387,7 @@ fn members_of(names: &Names, chain: &[String], asked: bool) -> Vec<Offer> {
         "regions" => own(&names.regions),
         "imagerepository" => names.images.iter().map(|s| offer(&s.0, Kind::Own)).collect(),
         "testedapps" => own(&names.apps),
+        "win32api" => members::of_windows().map(|n| offer(n, Kind::Member)).collect(),
         _ => vec![],
     };
     out.extend(members::HELPERS.iter().chain(members::OBJECTS).filter(|o| o.0.eq_ignore_ascii_case(first)).flat_map(|o| words(o.1, Kind::Member)));
@@ -442,10 +517,10 @@ mod tests {
         let button = one("Aliases.APP.FormA.Accept.Cl|");
         assert!(button.contains(&"Click".into()) && button.contains(&"ClickButton".into()), "{button:?}");
         assert!(one("Aliases.APP.FormA.Rows(3).|").is_empty() && one("lost.|").is_empty() && one("(a + b).|").is_empty());
-        // What a variable was given, also through another one, and not what a call gives.
+        // What a variable was given, also through another one.
         assert_eq!(one("x := Aliases.APP; y := x.FormA; x.|")[..2], ["FormA", "FormB"]);
         assert_eq!(one("x := Aliases.APP; y := x.FormA; y.Acc|"), ["Accept"]);
-        assert!(one("x := Aliases.APP.FormA.Find('a'); x.|").is_empty() && one("x := x; x.|").is_empty() && one("x.Name := Aliases.APP; x.|").is_empty());
+        assert!(one("x := Aliases.APP.FormA.Rows(3); x.|").is_empty() && one("x := x; x.|").is_empty() && one("x.Name := Aliases.APP; x.|").is_empty());
         assert_eq!((one("KeywordTests.First.Variables.|"), one("KeywordTests.first.Parameters.|"), one("KeywordTests.Other.Variables.|")), (vec!["total".into()], vec!["who".into()], vec![]));
         assert_eq!(one("aqFile.Read|"), ["ReadWholeTextFile"]);
         assert_eq!(one("Project.Variables.us|"), ["user"]);
@@ -474,7 +549,7 @@ mod tests {
         // By what follows a point, and what a variable was given. The end of a line is that of a statement.
         for (file, code) in [("a.js", "function f() {\n  var x = Aliases.APP\n  x.Form|\n}"), ("a.sj", "function f() { x = Aliases.APP; x.Form| }"), ("a.svb", "Sub f\n  Set x = Aliases.APP\n  x.Form|\nEnd Sub"), ("a.py", "def f():\n  x = Aliases.APP\n  x.Form|")] {
             assert_eq!(of(file, code, false), ["FormA", "FormB"], "{file}");
-            assert_eq!(of(file, &code.replace("Aliases.APP", "Aliases.APP.Find('a')"), false), [""; 0], "{file}");
+            assert_eq!(of(file, &code.replace("Aliases.APP", "Aliases.APP.Rows('a')"), false), [""; 0], "{file}");
             assert_eq!(of(file, &code.replace("x.Form|", "Project.Variables.us|"), false), ["user"], "{file}");
             // A comparison gives nothing.
             assert!(of(file, &code.replace("x = Aliases.APP", "x == Aliases.APP"), false).is_empty(), "{file}");
@@ -492,6 +567,62 @@ mod tests {
         // The scripts, where they are said.
         assert_eq!((of("a.js", "//USEUNIT Ot|", false), of("a.svb", "'USEUNIT |", false), of("a.py", "import |", true), of("a.py", "from Ot|", false)), (vec!["Other".into()], vec!["Other".into()], vec!["Other".into()], vec!["Other".into()]));
         assert!(of("a.js", "// USE Ot|", false).is_empty() && of("a.js", "function Oth|", false).is_empty());
+    }
+
+    #[test]
+    fn what_a_call_gives() {
+        let one = |c: &str| offered(&format!("procedure A; begin {c}"), false);
+        // By its call, one after another, and by the variable that keeps it.
+        assert_eq!((one("Sys.Process('a').Termi|"), one("Sys.Process('a', 2).Window('b', '*').ClickBut|")), (vec!["Terminate".into()], vec!["ClickButton".into()]));
+        assert_eq!(one("p := Sys.Process('a'); w := p.Window('b', f(1, 'x')); w := w.FindChild(a[1], 2); w.ClickBut|"), ["ClickButton"]);
+        assert_eq!((one("q := ADO.CreateADOQuery(); q.ExecS|"), one("q := ADO.CreateADOQuery; q.FieldByName('a').AsStr|")), (vec!["ExecSQL".into()], vec!["AsString".into()]));
+        assert_eq!(one("aqFileSystem.GetFolderInfo('a').Files.Next.OpenText|"), ["OpenTextFile"]);
+        assert_eq!(one("aqFileSystem.GetFileInfo('a').ParentFolder.SubF|"), ["SubFolders"]);
+        assert_eq!((one("aqHttp.CreateGetRequest('a').Send.Status|"), one("Regions.GetPicture('a').SaveToC|"), one("Regions.A.Ch|")), (vec!["StatusCode".into(), "StatusText".into()], vec!["SaveToClipboard".into()], vec!["Check".into()]));
+        // What a control gives, and what nobody knows.
+        assert_eq!((one("Aliases.APP.FormA.FindChild('a', 'b').ClickBut|"), one("Aliases.APP.FormA.Picture().Size.W|")), (vec!["ClickButton".into()], vec!["Width".into()]));
+        assert!(one("Sys.OleObject('Excel.Application').|").is_empty() && one("x := Sys.Process('a').Path; x.|").is_empty() && one("x := Sys.Process('a') + 1; x.|").is_empty() && one("x := Sys.Process('a'; x.|").is_empty());
+        // The last thing that it was given counts.
+        assert!(one("x := Sys.Process('a'); x := Lost(1); x.|").is_empty());
+        assert_eq!((one("Win32API.FindWindowE|"), one("Win32API.SW_SHOWNOA|"), one("p := Win32API.POINT; p.|")), (vec!["FindWindowEx".into()], vec!["SW_SHOWNOACTIVATE".into()], vec!["x".into(), "y".into()]));
+    }
+
+    #[test]
+    fn what_a_call_gives_in_the_other_languages() {
+        let of = |file: &str, code: &str| {
+            let (place, text) = (code.find('|').unwrap(), code.replace('|', ""));
+            at_in(&Names::default(), Path::new(file), "Me", &text, place, false).map_or(vec![], |o| o.list.into_iter().map(|o| o.name).collect::<Vec<_>>())
+        };
+        for (file, code) in [
+            ("a.js", "function f() {\n  const x = GIVEN\n  x.LAST|\n}"), ("a.sj", "function f() { var x = GIVEN; x.LAST| }"), ("a.scs", "function f() { var x = GIVEN; x.LAST| }"), ("a.scpp", "function f() { var x = GIVEN; x.LAST| }"),
+            ("a.svb", "Sub f\n  Set x = GIVEN\n  x.LAST|\nEnd Sub"), ("a.py", "def f():\n  x = GIVEN\n  x.LAST|"),
+        ] {
+            for (given, last, offered) in [("Sys.Process(\"a\")", "Termi", "Terminate"), ("Sys.Process(\"a\").Window(\"b\", \"c\", 1)", "ClickBut", "ClickButton"), ("ADO.CreateADOQuery()", "ExecS", "ExecSQL"), ("aqFileSystem.FindFiles(\"a\", \"b\").Next()", "ReadWh", "ReadWholeTextFile"), ("Win32API.POINT()", "X", "")] {
+                let list = of(file, &code.replace("GIVEN", given).replace("LAST", last));
+                assert_eq!(list, if offered.is_empty() { vec![] } else { vec![offered] }, "{file} {given}");
+                if !offered.is_empty() {
+                    assert_eq!(of(file, &code.replace("x.LAST", &format!("{given}.{last}"))), [offered], "{file} {given}");
+                }
+            }
+        }
+        // As C++Script and C#Script are often written, and with the point in the next line.
+        assert_eq!(of("a.scs", "function f() { var x = Sys[\"Process\"](\"a\")[\"Window\"](\"b\"); x.ClickBut| }"), ["ClickButton"]);
+        assert_eq!(of("a.scpp", "function f() { Sys[\"Desktop\"].ActiveW| }"), ["ActiveWindow"]);
+        assert_eq!(of("a.js", "function f() {\n  let x = Sys.Process('a')\n    .Window('b')\n  x.ClickBut|\n}"), ["ClickButton"]);
+    }
+
+    /// Whatever something gives is known too.
+    #[test]
+    fn what_is_given_has_something() {
+        let known = |n: &str| members::MADE.iter().any(|m| m.0 == n);
+        for (object, names) in members::GIVES.iter().chain(members::MADE) {
+            assert!(names.split_whitespace().filter_map(|n| n.strip_prefix('<').or(n.split_once('>').map(|n| n.1))).all(|n| n == "Variables" || known(n)), "{object}");
+        }
+        for (object, names) in members::GIVES {
+            let own = members::HELPERS.iter().chain(members::OBJECTS).find(|o| o.0 == *object).unwrap_or_else(|| panic!("{object}")).1;
+            assert!(names.split_whitespace().all(|n| own.split_whitespace().any(|o| Some(o) == n.split('>').next())), "{object}");
+        }
+        assert!(members::of_windows().count() > 6000 && members::fields_of("trect") == members::fields_of("RECT") && members::fields_of("RECT").len() == 4 && members::fields_of("FindWindow").is_empty());
     }
 
     /// What the open program has said goes before what the class seems to have.

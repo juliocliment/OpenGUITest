@@ -403,6 +403,8 @@ it would stay the same	se quedaría igual
 it is what the step does, which is not changed here	es lo que hace el paso, que aquí no se cambia
 it is in the description or in a value with a name, which are not changed here	está en la descripción o en un valor con nombre, que aquí no se cambian
 it has changed since it was searched	ha cambiado desde que se buscó
+the execution plan runs this scenario by its name	el plan de ejecución ejecuta este escenario por su nombre
+the scenarios of {} do not change, because they could no longer be read: {e}	los escenarios de {} no cambian, porque dejarían de poder leerse: {e}
 the script {} does not change, because it could no longer be read: {e}	el script {} no cambia, porque dejaría de poder leerse: {e}
 unknown option {a}	no se conoce la opción {a}
 there is nowhere to keep the settings	no hay dónde guardar los ajustes
@@ -1286,7 +1288,6 @@ Unexpected windows	Ventanas inesperadas
 Windows that cover others	Ventanas que tapan a otras
 How this project runs	Cómo se ejecuta este proyecto
 This project has no settings	Este proyecto no tiene ajustes
-Open first the test to record in	Abre antes el test en el que se graba
 This test is read-only	Este test es de solo lectura
 No step was recorded{}	No se ha grabado ningún paso{}
 It was not possible to record {m}	No se ha podido grabar {m}
@@ -1458,7 +1459,7 @@ There are scripts that other suites use too: what those have is not looked at	Ha
 If the name of a routine is changed, the tests of projects that are not in this suite will go on calling it by the old one	Si cambias el nombre de una rutina, los tests de los proyectos que no están en esta suite la seguirán llamando por el viejo
 {} cannot be changed here: the reason is next to each one	{} no se pueden cambiar aquí: al lado dice por qué
 Try with fewer letters, or without "Whole word"	Prueba con menos letras, o sin «Palabra completa»
-Searches in the steps, scripts, tables, plans and programs of all the projects of the suite	Busca en los pasos, los scripts, las tablas, los planes y los programas de todos los proyectos de la suite
+Searches in the steps, scripts, tables, scenarios, plans and programs of all the projects of the suite	Busca en los pasos, los scripts, las tablas, los escenarios, los planes y los programas de todos los proyectos de la suite
 , {outside} out of this suite	, {outside} fuera de esta suite
    shared by {all} projects{far}	   compartido por {all} proyectos{far}
 {} is no longer there: search again	{} ya no está: busca otra vez
@@ -2122,7 +2123,6 @@ Add one…	Añadir…
 Leave it as it was	Dejarlo como estaba
 New project…	Proyecto nuevo…
 Last report	Último informe
-Record: open first the test to record in	Grabar: abre antes el test en el que grabar
 Libraries	Librerías
 Their licences	Sus licencias
 Those of others that go inside the programs	Las de otros que van dentro de los programas
@@ -2511,7 +2511,6 @@ An agent is looking at the application. Connect again to go on	Un agente está m
 Use the application	Usar la aplicación
 Click where a picture is	Pulsar donde está una imagen
 Click with the middle button	Pulsar con el botón central
-Controls that are found by their picture. They are added in TestComplete	Controles que se encuentran por su imagen. Se añaden en TestComplete
 Difference of colour	Diferencia de color
 Different pixels	Píxeles distintos
 Do something in a control that is found by its picture	Hacer algo en un control que se encuentra por su imagen
@@ -2527,7 +2526,6 @@ On the image 	En la imagen
 The image repository does not have {name}	El repositorio de imágenes no tiene {name}
 Where it is	Dónde está
 Whether it is seen	Si se ve
-the pictures of the image repository are changed in TestComplete	las imágenes del repositorio se cambian en TestComplete
 the project has no pictures in its image repository	el proyecto no tiene imágenes en su repositorio
 Find the images at any scale of the screen	Encontrar las imágenes con cualquier escala de pantalla
 Those of the image repository that are not seen as they were taken are looked for as they would be from 100 to 200 %. TestComplete does not do it.	Las del repositorio de imágenes que no se ven como se tomaron se buscan como serían del 100 al 200 %. TestComplete no lo hace.
@@ -2537,3 +2535,71 @@ Only inside of	Solo dentro de
 Self-healing: use the control that is most like one that has changed	Autocorrección: usar el control más parecido a uno que ha cambiado
 Next to where it was and of the same class. The log warns about it, and the name mapping does not change. In doubt none is used, and the step fails.	Junto a donde estaba y de su misma clase. El registro lo avisa, y el mapa de nombres no cambia. En caso de duda no se usa ninguno, y el paso falla.
 that object is no longer in the name mapping	ese objeto ya no está en el mapa de nombres
+the name mapping no longer recognises that object as in that run	el mapa de nombres ya no reconoce ese objeto como en esa ejecución
+Take it to the name mapping	Llevarlo al mapa de nombres
+From now on, the control is recognised by what it had in the run. It can be undone	Desde ahora, el control se reconoce por lo que tenía en la ejecución. Se puede deshacer
+the project {project} is not in the suite that is open	el proyecto {project} no está en la suite abierta
+{name} is recognised now as in that run. It has to be saved	{name} se reconoce ahora como en esa ejecución. Falta guardarlo
+Open first the test or the script to record in	Abre antes el test o el script en el que grabar
+Record: open first the test or the script to record in	Grabar: abre antes el test o el script en el que grabar
+What is done with the open application is a new routine, at the end of the script	Lo que se haga con la aplicación abierta será una rutina nueva, al final del script
+This script is read-only	Este script es de solo lectura
+Recorded in the routine {name}: {}	Grabado en la rutina {name}: {}
+What was recorded could not be written: {e}	No se ha podido escribir lo grabado: {e}
+the script cannot be read	no se puede leer el script
+that step cannot be written as code	ese paso no se puede escribir como código
+the value of {} cannot be written as code	el valor de {} no se puede escribir como código
+Controls that are found by their picture	Controles que se encuentran por su imagen
+Controls that are found on the screen by their picture, when they cannot be recognised in another way	Controles que se buscan en la pantalla por su imagen, cuando no se pueden reconocer de otra forma
+ImageRepository is created empty. Its pictures are taken in it	ImageRepository se crea vacío. Sus imágenes se capturan en él
+the image repository	el repositorio de imágenes
+that set is no longer there	ese conjunto ya no está
+set	conjunto
+it is not a .png picture that can be read	no es una imagen .png que se pueda leer
+choose which part of the picture is looked for	elige qué parte de la imagen se busca
+Capture a control	Capturar un control
+Copies a .png next to the others, and the part that is looked for is chosen	Copia un .png junto a los demás, y se elige la parte que se busca
+Choose the part that is looked for…	Elegir la parte que se busca…
+Its picture stays on the disk.	Su imagen se queda en el disco.
+It is used by {}, that will fail without it. Its picture stays on the disk.	La usa {}, que fallará sin ella. Su imagen se queda en el disco.
+The part of {} that is looked for	La parte de {} que se busca
+A new picture	Una imagen nueva
+Drag over the picture to choose only a part: what does not change, without what is around it	Arrastra sobre la imagen para elegir solo una parte: lo que no cambia, sin lo que tiene alrededor
+Set	Conjunto
+One that is not there yet is made	Si todavía no está, se crea
+{} × {} pixels, from {}, {}	{} × {} píxeles, desde {}, {}
+All of it	Entera
+It could not be seen: it may be hidden	No se ha podido ver: puede estar oculto
+Make them up…	Inventarlos…
+Creates a file with made-up rows: names, dates, numbers, codes…	Crea un archivo con filas inventadas: nombres, fechas, números, códigos…
+Made-up data	Datos inventados
+They go to a CSV file next to the test. The same seed gives the same rows again	Van a un archivo CSV junto al test. La misma semilla vuelve a dar las mismas filas
+Seed	Semilla
+Another column	Otra columna
+Remove the column	Quitar la columna
+Column{n}	Columna{n}
+to¦limit	a
+Number of the row	Número de la fila
+1, 2, 3… beginning with this one	1, 2, 3… empezando por este
+Whole number	Número entero
+Between two, both included	Entre dos, los dos incluidos
+Decimal	Decimal
+Between two, with as many decimals as they have	Entre dos, con tantos decimales como tengan
+Between two, written as the first one: 2026-12-31, 31/12/2026 or 12/31/2026	Entre dos, escrita como la primera: 2026-12-31, 31/12/2026 o 12/31/2026
+First name	Nombre
+Last name	Apellido
+Whole name	Nombre completo
+With the first name and the last name of the same row	Con el nombre y el apellido de la misma fila
+Email	Correo
+With the names of its row, and different in each one. They are of example.com, that belongs to nobody	Con los nombres de su fila, y distinto en cada una. Son de example.com, que no es de nadie
+A letter for each A, a digit for each #, and the rest as it is	Una letra por cada A, una cifra por cada # y lo demás como está
+One of a list	Uno de una lista
+The texts, separated by |	Los textos, separados por |
+Yes or no	Sí o no
+True or False	True o False
+the number of rows has to be from 1 to {MOST}	el número de filas tiene que ser de 1 a {MOST}
+the seed is a whole number	la semilla es un número entero
+the column {}: '{}' is not a right value	la columna {}: «{}» no es un valor correcto
+the column {}: it ends before it begins	la columna {}: termina antes de empezar
+a column has no name	hay una columna sin nombre
+there are two columns called {}	hay dos columnas que se llaman {}

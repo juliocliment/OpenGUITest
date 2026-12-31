@@ -2,7 +2,7 @@
 # It only works with Windows PowerShell 5:
 #   $env:OPENGUITEST_STUDIO_BACKGROUND = 1; Start-Process dist\OpenGUITestStudio.exe '<suite.pjs> <test> <step>'
 #   powershell.exe -ExecutionPolicy Bypass -File tools\window.ps1 C:\path\picture.png [width height]
-# The map of names in an object: $env:OPENGUITEST_STUDIO_INSPECT = '<alias>' before opening it. All the programs, in one of them and on a control: $env:OPENGUITEST_STUDIO_BROWSE = 'javaw/save'. A small window: $env:OPENGUITEST_STUDIO_WINDOW = save, find, about, updates, options, "run options", help, guide, "guide of comparison", "plan values", "take out", fold, names, events, "add events", data, files, xml, table, suite, open, project, item, existing, test, projects, operations or added. The window of the inspector: also
+# The map of names in an object: $env:OPENGUITEST_STUDIO_INSPECT = '<alias>' before opening it. All the programs, in one of them and on a control: $env:OPENGUITEST_STUDIO_BROWSE = 'javaw/save'. A small window: $env:OPENGUITEST_STUDIO_WINDOW = save, find, about, updates, options, "run options", help, guide, "guide of comparison", "plan values", "take out", fold, names, events, "add events", data, files, xml, images, "images part", invent, table, suite, open, project, item, existing, test, projects, operations or added. The window of the inspector: also
 # $env:OPENGUITEST_STUDIO_SPY = 1, and -Title 'OpenGUITest · Inspector'.
 # The window of the recording: $env:OPENGUITEST_STUDIO_RECORD = '|one comment|another', with the program that is tested open, and -Title 'OpenGUITest · Recording' (in English).
 # With the computer locked the picture comes out empty: open the editor with --graphics=directx.

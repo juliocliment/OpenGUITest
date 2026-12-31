@@ -106,6 +106,14 @@ impl Studio {
         self.stored.go = line.map(|l| (file, l));
     }
 
+    /// One of the files of the list that is being seen, and one of its lines.
+    pub(super) fn see_line_of_scenarios(&mut self, file: &Path, line: Option<usize>) {
+        let Some(Chosen::Extra(p, e)) = self.chosen else { return };
+        let Some(i) = self.projects()[p].extras[e].entries.iter().position(|x| x.file.as_ref().is_some_and(|f| file_id(f) == file_id(file))) else { return };
+        self.see_stored(p, e, i);
+        self.stored.go = line.map(|l| (file.into(), l));
+    }
+
     pub(super) fn scenarios_view(&mut self, ui: &mut Ui, p: usize, e: usize) {
         let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
         let Some(extra) = project.extras.get(e) else { return };

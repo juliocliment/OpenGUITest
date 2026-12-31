@@ -19,13 +19,13 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `.tcKDTest` | A keyword test | `keyword.rs` |
 | `.sd` | A unit of DelphiScript | `syntax.rs`, `script.rs` |
 | `.js`, `.sj`, `.svb`, `.py` | A unit of JavaScript, JScript, VBScript or Python. A project has them of one language, that of `config language` in its `.mds`; the steps of its tests say it too, in `LangId` | `languages.rs`: which routines and variables it has; `stops.rs`: where a run can stop |
-| `.tcNM` | The name mapping: the real objects, and the aliases that point to them | `namemap.rs`, `names.rs`, `mapping.rs` |
+| `.tcNM` | The name mapping: the real objects, and the aliases that point to them. The `Image` of an object says the picture (`FileName`, that is the `Checksum` of a file in `Images\Images.NMimg`) and which part of it is the object | `namemap.rs`, `names.rs`, `mapping.rs` |
 | `.tcTAs` | The tested applications | `apps.rs` |
 | `.tcAX` | The events | `events.rs` |
 | `.tcStores` | The stores, each one in its own list | `suite.rs` |
 | `.tcTbls`, `.tcTbl` | Tables, and one of them | `table.rs` |
 | `.tcRegions`, `.tcFiles` | Pictures and files, that are next to the list. The text of a PDF is one of these files, a `.json` | `regions.rs`, `pdf.rs` |
-| `.tcIR`, `.tcIRIS` | The image repository, and one of its sets: the pictures of each control, which part of them it is and how much it may change. They are only read | `images.rs` |
+| `.tcIR`, `.tcIRIS` | The image repository, and one of its sets: the pictures of each control, which part of them it is and how much it may change | `images.rs` |
 | `.tcXmls`, `.tcXmlCheckpoint` | XML documents. Each one has its folder, with how it is compared and the document, with the same name and `.xml` | `xmls.rs` |
 | `.tcLogs`, `Log\<date>\` | The logs | `runner/src/tclog.rs`, `studio/src/tclog.rs` |
 
@@ -34,6 +34,11 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 **An entry of the plan** (`testItem`): `enabled`, `count`, `timeout` in minutes (0, without limit), `stopOnError` (0 continues, 1 stops the project, 2 the entry, 3 what the project says), `testCase`, and the parameters that it gives. A group has them too: its `timeout` is for all that it has inside. The projects of a suite have theirs in the same way.
 
 **What it gives to a parameter** (`param0`, `param1`…) is in `value`, and `type` says of which kind: 0 a whole number, 1 a text, 2 yes or no, and 3 another one, with `varType` (5, a decimal, with a comma). With a variable, `localVarName` has its name and `localVarLevel` where it is, 0 in the suite and 1 in the project; then `value` is empty, `type` is still the same and there is no `varType`. Without one, `localVarName` is empty and there is no `localVarLevel`.
+
+**The image repository.** `ImageRepository.tcIR` lists its sets, and each one is a `.tcIRIS` next to it, with its controls in `data`: an `item` has its name in `caption`, and an `image` for each of its looks. `imageFileName` is the picture, in `Data`, and
+`selectionLeft`, `selectionTop`, `selectionWidth` and `selectionHeight` the part of it that is the control; `initialLeft` and the others are the same when it has just been added. `isComposite` is `True` when that part is not all the picture. `pixelTolerance` is how many
+pixels may be different, and `colorTolerance`, how much each colour of the others. How `initialHash` is worked out is not known: TestComplete reads and finds one with zeros, which is what is written here. The key of a set is that of its place in the repository, and the key
+of the repository, that of its place in the project.
 
 ## A keyword test
 

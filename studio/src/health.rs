@@ -150,8 +150,7 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
         Kind::CheckPicture(name) if !entries(ExtraKind::Regions).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the picture {name}"; name = name)),
         Kind::CheckFile(name) | Kind::CheckExcel(name) | Kind::CheckPdf(name) if !entries(ExtraKind::Files).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the file {name}"; name = name)),
         Kind::Image { set, item, .. } => {
-            let found = entries(ExtraKind::Images).find(|e| e.name.eq_ignore_ascii_case(set)).and_then(|e| openguitest_formats::xml::Doc::open(e.file.as_deref()?).ok());
-            if !found.is_some_and(|d| openguitest_formats::images::items(&d).iter().any(|i| i.name.eq_ignore_ascii_case(item))) {
+            if !entries(ExtraKind::Images).any(|e| e.name.eq_ignore_ascii_case(set) && e.inside.iter().any(|i| i.eq_ignore_ascii_case(item))) {
                 wrong(tf!("The image repository does not have {name}"; name = format!("{set}.{item}")));
             }
         }

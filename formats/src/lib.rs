@@ -9,6 +9,7 @@ pub mod lang;
 
 pub mod apps;
 pub mod around;
+pub mod code;
 pub mod complete;
 pub mod create;
 pub mod dbtable;
@@ -16,8 +17,10 @@ pub mod describe;
 pub mod edit;
 pub mod events;
 pub mod gherkin;
+pub mod healed;
 pub mod images;
 pub mod ini;
+pub mod invent;
 pub mod keys;
 pub mod keyword;
 pub mod languages;

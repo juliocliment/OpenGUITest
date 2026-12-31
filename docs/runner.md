@@ -53,7 +53,7 @@ If the run goes on after a failure, the windows that the test left open stay as 
 - It is looked for only next to where it was, inside of what contained it, among those that can be seen, have its class and its kind, and are not in the map with another name.
 - The texts by which it was recognised have to be alike: `btnSave` is now `saveButton`, or `Save` is `Save order`. When they do not decide, the picture of the control that the name mapping keeps does, if it is still there: another text or another colour is another control.
 - When neither of them points to only one, nothing is chosen, and the step fails as always.
-- The log has a warning, *Object 'Save' was replaced with a similar object*, that says by what it was looked for and what it has now. The name mapping does not change: it has to be corrected there.
+- The log has a warning, *Object 'Save' was replaced with a similar object*, that says by what it was looked for and what it has now. The name mapping does not change: in Studio, **Take it to the name mapping**, in the detail of that warning, does it.
 
 It is off by default: a test that fails because a control has changed may be right. TestComplete chooses only with the picture.
 

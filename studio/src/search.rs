@@ -1,4 +1,4 @@
-//! Looking for a text in everything that a suite has: steps, scripts, tables, what runs and programs.
+//! Looking for a text in everything that a suite has: steps, scripts, tables, scenarios, what runs and programs.
 
 use crate::describe;
 use crate::keyword::{Kind, KeywordTest, Step};
@@ -84,7 +84,7 @@ pub enum Spot {
     Step(Vec<usize>, usize),
     /// A variable (`true`) or a parameter of a test, and its position.
     Declared(bool, usize),
-    /// A line of a script, from 1.
+    /// A line of a script or of a file of scenarios, from 1.
     Line(usize),
     Cell(usize, usize),
     /// The control of a table.
@@ -115,6 +115,8 @@ pub enum Of {
     Regions(usize),
     Files(usize),
     Events(usize),
+    /// Position of the list of scenarios among the other parts, and of the file in it.
+    Scenarios(usize, usize),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -170,6 +172,10 @@ pub(crate) fn hit(spot: Spot, text: &str, found: Range<usize>) -> Hit {
 /// In the first of these texts that has it.
 fn first(q: &Query, spot: Spot, texts: impl IntoIterator<Item = String>) -> Option<Hit> {
     texts.into_iter().find_map(|t| q.find(&t).map(|r| hit(spot.clone(), &t, r)))
+}
+
+fn in_lines(q: &Query, text: &str) -> Vec<Hit> {
+    text.lines().enumerate().filter_map(|(n, l)| q.find(l).map(|r| hit(Spot::Line(n + 1), l, r))).collect()
 }
 
 fn in_test(q: &Query, test: &KeywordTest) -> Vec<Hit> {
@@ -228,9 +234,7 @@ impl Session {
                     let mut hits: Vec<Hit> = first(q, Spot::Name, [f.name.clone()]).into_iter().collect();
                     let inside = match kind {
                         ListKind::Keywords => self.test_now(&f.path).map(|t| in_test(q, &t)),
-                        ListKind::Scripts => self.script_text(&f.path).map(|text| {
-                            text.lines().enumerate().filter_map(|(n, l)| q.find(l).map(|r| hit(Spot::Line(n + 1), l, r))).collect()
-                        }),
+                        ListKind::Scripts => self.script_text(&f.path).map(|text| in_lines(q, &text)),
                         ListKind::Tables => self.table_now(&f.path).map(|t| {
                             let object = t.object.as_ref().and_then(|o| first(q, Spot::Control, [o.value.clone()]));
                             let cells = t.rows.iter().enumerate().flat_map(|(r, row)| row.iter().enumerate().map(move |(c, cell)| (r, c, cell)));
@@ -250,6 +254,17 @@ impl Session {
                     first(q, Spot::Program(i), std::iter::once(a.name.clone()).chain(values))
                 }).collect();
                 add(&mut out, p, Of::Programs(e), "TestedApps", extra.path.clone(), hits);
+            }
+            for (e, extra) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Scenarios) {
+                for (i, f) in extra.entries.iter().enumerate() {
+                    let Some(file) = f.file.as_ref().filter(|f| seen.insert(file_id(f))) else { continue };
+                    let mut hits: Vec<Hit> = first(q, Spot::Name, [f.name.clone()]).into_iter().collect();
+                    match self.script_text(file) {
+                        Some(text) => hits.extend(in_lines(q, &text)),
+                        None => out.unread += 1,
+                    }
+                    add(&mut out, p, Of::Scenarios(e, i), &f.name, file.clone(), hits);
+                }
             }
         }
         out

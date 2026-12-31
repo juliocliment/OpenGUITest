@@ -48,7 +48,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "read_table", title: n!("Read a table"), needs: May::Read, required: 1,
         takes: &[("table", "string", "Its name"), PROJECT, SKIP], call: read_table,
-        about: "A stored table (Tables), that a test compares with a control: which control it is, and its cells. Those between brackets are not compared.",
+        about: "A stored table (Tables), that a test compares with a control: which control it is, and its cells. Those between brackets are not compared. Or the rows of a database that are kept (DBTables): where they come from, their keys and the rows.",
     },
     Tool {
         name: "read_file", title: n!("Read a file"), needs: May::Read, required: 1,
@@ -450,6 +450,15 @@ fn read_table(desk: Desk, given: &Given) -> Answer {
     desk.has_suite()?;
     let mut session = desk.look.session;
     let project = chosen(&session, given)?;
+    let wanted = given.needed("table")?;
+    let is_table = projects(&session).iter().enumerate().any(|(i, p)| project.is_none_or(|o| o == i) && p.files(ListKind::Tables).iter().any(|l| l.name.eq_ignore_ascii_case(wanted)));
+    let of_database = projects(&session).iter().enumerate().filter(|(i, _)| project.is_none_or(|o| o == *i))
+        .find_map(|(i, p)| p.extras.iter().filter(|x| x.kind == ExtraKind::Db).flat_map(|x| &x.entries).find(|e| e.name.eq_ignore_ascii_case(wanted)).and_then(|e| Some((i, e.name.clone(), e.file.clone()?))));
+    if let Some((p, name, file)) = of_database.filter(|_| !is_table) {
+        let mut out = vec![format!("Database table {name} of {} — {}", projects(&session)[p].name, file.display())];
+        out.extend(tell_rows(&session.database(&file)?));
+        return text(page(&out, given.skip()));
+    }
     let (p, path, name) = {
         let (p, t) = listed(&session, project, ListKind::Tables, given.needed("table")?, "table")?;
         (p, t.path.clone(), t.name.clone())
@@ -471,6 +480,17 @@ pub fn tell_table(t: &crate::table::Table) -> Vec<String> {
     out.extend(t.rows.iter().enumerate().map(|(i, row)| {
         format!("{i}: {}", row.iter().map(|c| if c.ignored { format!("[{}]", c.text) } else { c.text.clone() }).collect::<Vec<_>>().join(" | "))
     }));
+    out
+}
+
+/// The rows of a database. How it is connected is not said: it may have a password.
+fn tell_rows(t: &crate::dbtable::DbTable) -> Vec<String> {
+    let mut out = vec![format!("From the {} {}", if t.query { "query" } else { "table" }, t.source)];
+    if let Some(n) = t.only {
+        out.push(format!("Only its first {n} rows are compared"));
+    }
+    out.push(format!("Columns: {}", t.columns.iter().map(|c| if c.key { format!("{} (key)", c.name) } else { c.name.clone() }).collect::<Vec<_>>().join(" | ")));
+    out.extend(t.rows.iter().enumerate().map(|(i, r)| format!("{i}: {}", r.iter().map(|c| if c.sort == crate::dbtable::Sort::Null { "NULL" } else { c.text.as_str() }).collect::<Vec<_>>().join(" | "))));
     out
 }
 
@@ -545,6 +565,7 @@ fn heading(session: &Session, project: usize, of: &Of, name: &str) -> String {
         Of::Regions(_) => "Pictures:",
         Of::Files(_) => "Files:",
         Of::Events(_) => "Events:",
+        Of::Scenarios(..) => "Scenarios",
     };
     let project = projects(session).get(project).map_or("", |p| &p.name);
     if matches!(of, Of::Plan) { format!("Plan of {project}") } else { format!("{what} {name} ({project})") }
@@ -560,18 +581,6 @@ fn search(desk: Desk, given: &Given) -> Answer {
     for g in found.groups.iter().filter(|g| project.is_none_or(|p| p == g.project)) {
         out.push(heading(&session, g.project, &g.of, &g.name));
         out.extend(g.hits.iter().map(|h| format!("  {}: {}", spot(&h.spot), h.text)));
-    }
-    // The library does not look in them.
-    let mut seen = vec![];
-    for (p, e) in projects(&session).iter().enumerate().filter(|(i, _)| project.is_none_or(|p| p == *i)).flat_map(|(_, p)| p.extras.iter().filter(|e| e.kind == ExtraKind::Scenarios).flat_map(|e| &e.entries).map(move |e| (p, e))) {
-        let Some(file) = e.file.as_ref().filter(|f| !seen.contains(&file_id(f))) else { continue };
-        seen.push(file_id(file));
-        let Ok(code) = openguitest_formats::xml::read_text(file) else { continue };
-        let lines: Vec<String> = code.lines().enumerate().filter(|(_, l)| query.find(l).is_some()).map(|(i, l)| format!("  line {}: {}", i + 1, l.trim())).collect();
-        if !lines.is_empty() {
-            out.push(format!("Scenarios {} ({})", e.name, p.name));
-            out.extend(lines);
-        }
     }
     if out.is_empty() {
         out.push("It is not there.".into());

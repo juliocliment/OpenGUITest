@@ -94,9 +94,10 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
 - **Bar of a script:** undo, cut, copy and paste, comment or uncomment lines (`Ctrl+/`), indent (`Tab` with several lines chosen) and unindent (`Shift+Tab`), show spaces, tabs and line breaks (¶; a red circle is a space that is not a real
   one), search with previous and next, and go to a line (`Ctrl+G`).
 - **Code completion:** a list of names appears after a point, and from the second letter of a word: controls of the name mapping, routines of the script and of those in its `uses`, variables, tests, tables, programs and variables of the
-  project, and what the runner has of the objects of TestComplete. The arrows choose, `Enter`, `Tab` or a click put the name, and `Esc` closes it. `Ctrl+Space` opens it anywhere, also with the names that have the word in the middle.
+  project, what the runner has of the objects of TestComplete, and the constants, functions and structures of `Win32API`. The arrows choose, `Enter`, `Tab` or a click put the name, and `Esc` closes it. `Ctrl+Space` opens it anywhere, also with the names that have the word in the middle.
   Of a control it offers what the open program says that it has, when the inspector has looked at it. With `Ctrl+Space` it is asked then, connecting to the program for a moment if it is open. Without the program, what its class
-  usually has or, with `Ctrl+Space`, what any control may have. It works in all the languages; after `//USEUNIT`, `'USEUNIT` or `import`, the scripts are offered. A variable is known by the object that it was given: `x := Aliases.App.Form;`. The code of the steps has it too, with the variables and
+  usually has or, with `Ctrl+Space`, what any control may have. It works in all the languages; after `//USEUNIT`, `'USEUNIT` or `import`, the scripts are offered. A variable is known by the object that it was given, by its name or by a call: after `x := Aliases.App.Form;`, `q := ADO.CreateADOQuery();` or
+  `w := Sys.Process("App").Window("TMain");`, and after the call itself, what that object has is offered. What a routine of the scripts gives is not known, nor what `Sys.OleObject` opens. The code of the steps has it too, with the variables and
   the parameters of its test.
 - **Folding a script:** when the mouse is near the line numbers, the arrows of the routines, of the `begin`, `try`, `case` and `repeat` blocks and of the long comments appear. In the bar, fold all the routines and unfold everything. Only
   what is seen changes, not the file: searching, going to a line or undoing opens what hides it, and the arrow keys skip it. An error in a folded line is marked on the visible one.
@@ -149,6 +150,8 @@ The log stays in the `Log` folder of the suite or, when only a project or one of
 next to **Go to the step**. It works for "equal to" and "contains" checks, and for tables. It should be reviewed first: if the failure is of the application, the test would no longer find it. It is not offered if what is
 expected comes from a variable or from code, or if the step has already changed. **Pictures, files, workbooks, XML documents and the text of a PDF** too: what there was in the run takes the place of the stored one, that goes to the Recycle Bin. That is done at once and is not undone with `Ctrl+Z`. What is ignored of a PDF goes on being so. **The rows of a database** too, and those can be undone.
 
+**A control that has changed.** With self-healing (**Settings**, or `--heal`), the warning *Object … was replaced with a similar object* has in its detail the button **Take it to the name mapping**: from then on the object is recognised by what it had in that run. It can be undone, and it is not done when somebody has changed that object since.
+
 ### Log
 
 **Logs of the suite**, below it in the tree, has the runs made with Studio, with `OpenGUITestRunner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
@@ -178,6 +181,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
   not kept.
   **Check**, in the small window, adds a checkpoint: the next click does not reach the program, and what that control has becomes the expected value (the text, the check box, the chosen item, the rows of a grid or, if it says
   nothing, that it is visible). Passwords are not checked. Windows dialogs opened by the application are recorded too, and so is its main menu, as `Window.MainMenu.Click('File|Open')`.
+- **Recording in a script:** the same button, with a script open. When the recording stops, a new routine is written at the end of the script, `Test1` or the next one that is free, in its language. It is undone in one go; the controls that have entered the name mapping stay in it.
 - **Inspector with other programs:** of those that are not made with Delphi, what Windows knows of each control is seen: its kind, text, place, state and picture. They are put in the map, recorded and used in tests like the others. Their
   internal properties are not seen. How they are recognised and what can be done with them is in [the runner guide](runner.md#applications-that-are-not-made-with-delphi).
 - **Debugging:** `F9`, or a click on the number, puts a breakpoint in a step or in a line of a script. The run stops before doing it, and the panel below shows what it is going to do, with the buttons to go on; the values, first the watched ones, those that the step uses and those that the last one has changed, with what they were; and what the last step left in the log. A value is changed by clicking it. When a test or a routine has been called, there is also the call stack. `F10` does the next
@@ -209,7 +213,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 - **Steps:** in columns, as in TestComplete: object, operation, value and, if there is room, description. Their width is changed by dragging. Instructions are in English (`If`, `While`, `SetText`…). A button above the steps turns them into sentences.
 - **Variables and parameters:** in the tabs at the bottom of each test, as in TestComplete. The name, type, value, description and whether it is optional are changed in place, and they can be sorted. A new name reaches the steps of the test,
   the plans of the projects and the tests that give it a value. If it is used in the code of another test or of a script, Studio says so and does not change it.
-- **Data for a loop:** **Data…**, in the **Variables** tab of a test, adds a variable with rows, that "Data-Driven Loop" goes through: those of an Excel sheet, a CSV file, a table of a database or a query. The pencil next to its value changes where they come from. For any value of a step, **column of some data**, in
+- **Data for a loop:** **Data…**, in the **Variables** tab of a test, adds a variable with rows, that "Data-Driven Loop" goes through: those of an Excel sheet, a CSV file, a table of a database or a query. The pencil next to its value changes where they come from. **Make them up…**, with a CSV file, creates one next to the test with made-up rows: numbers, dates, names, emails, codes as `AA-####` or one of a list, between the limits of each column. The same seed gives the same rows. For any value of a step, **column of some data**, in
   the button at its right, takes one of its columns; those of a database are typed, as `People.Name`.
 - **File > Discard all the changes…** leaves the whole suite as it is on the disk, after showing which files have changed.
 - **Help > User guide** has this guide, that of the runner and the comparison with TestComplete, in a window, and **Help > What is new** has the changes of each version.
@@ -234,7 +238,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
   double click. `Ctrl+Tab` goes to the next one and `Ctrl+W` closes it, without losing the changes: they are still to be saved. The ones that stay are recovered at the start.
 - **Back and forward:** the arrows, `Ctrl+Alt+←` and `Ctrl+Alt+→`, or the side buttons of the mouse.
 - **Adding a step:** the button or `Insert` open a list with a search box. It is chosen with the arrows and `Enter`.
-- **Searching in the whole suite:** `Ctrl+Shift+F`. It looks at steps, scripts, tables, plans and programs of its projects, including what has not been saved yet. A click goes to the place; `F4` and `Shift+F4` go to the next and previous result.
+- **Searching in the whole suite:** `Ctrl+Shift+F`. It looks at steps, scripts, tables, scenarios, plans and programs of its projects, including what has not been saved yet. A click goes to the place; `F4` and `Shift+F4` go to the next and previous result.
 - **Problems:** the button at the top opens the list of what would not work in the suite, without running it: missing tests, tables, pictures, routines, variables, programs or windows of the map, entries of the plan with nothing to run,
   names not declared in the scripts and files that cannot be read. A click, or `F4`, goes to the place. In red, what fails; in amber, the warnings: windows that are not in the map, which the runner looks for by name but TestComplete would
   not find, and misspelled keys, such as `[TAB]` instead of `[Tab]`, which are not sent. What the suite does not run is listed apart. It is updated by itself with each change. Inside a test, a step that cannot work, such as one that calls
@@ -243,7 +247,9 @@ In the menu of one, **Export** writes it in another format, in the file that is 
   (the file stays) and replaced by another one, which is written at once and cannot be undone. Changing the name changes it in the steps too. The step that compares with one is "Region Checkpoint". Those without their file are in amber
   here and in the problems: in red if a step that runs uses them. **Update** is the check box of TestComplete to take the picture again: the runner does not follow it and always compares. In a project without `Regions`, the
   first one is added with the **+** of the project, in **Region**.
-- **Controls found by their picture (`ImageRepository`):** the sets, with the part of each picture that is looked for, how much it may change and who uses it. The step is **Image Based Action**. The pictures are taken in TestComplete: here they are only read.
+- **Controls found by their picture (`ImageRepository`):** the sets, with the part of each picture that is looked for, how much it may change and who uses it. The step is **Image Based Action**. In a project without it, it is added with the **+** of the project, in
+  **Image Repository**. A picture is added in two ways: dragging **Capture a control** to a control or a window of the open application, or with **Add a picture…**, from a `.png`. Then only the part that does not change is chosen, dragging over it, with a name and
+  the set where it goes, that is made if it is not there. That part, its name, that changes in the steps too, and its tolerance can be changed later. A picture that is taken out of its set stays on the disk; a whole set is taken out with the right button, in the tree.
 - **Files (`Files`):** those that others are compared with, in the step "File Checkpoint" or with `Files.X.Check`. They are added, by copying them next to the others, named, also in the steps, and removed from the list when nobody uses them; the
   file stays. The **+** of the project adds them too, in **File**.
 - Each one is also in the tree, below `Files`, `Regions` or `XML`, inside of `Stores`, and leads to its own, with what it has inside. **All of them** goes back to the list.

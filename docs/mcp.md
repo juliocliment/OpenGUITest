@@ -54,7 +54,7 @@ What runs is what is saved. Without the permission to save, the agent leaves its
 | `suites`, `open_suite` | The suites that can be opened, and opens one. Not when something is not saved |
 | `show` | Puts a test, a step, a routine or a table in front of the person |
 | `suite_overview` | The projects of the suite or, of one of them, its plan, tests, scripts, tables, applications, settings and variables |
-| `read_test`, `read_script`, `read_table` | The steps of a test, in sentences and with their numbers, or a file of scenarios; a script or one of its routines; and a stored table |
+| `read_test`, `read_script`, `read_table` | The steps of a test, in sentences and with their numbers, or a file of scenarios; a script or one of its routines; and a stored table, or the rows of a database that are kept (`DBTables`), without how it is connected |
 | `read_file` | The data of a CSV, or a file or a picture that the tests compare with |
 | `read_map` | The aliases of the name mapping, and how each one is recognised |
 | `search` | Where a text is: who uses a control, a table or a routine |
@@ -64,7 +64,7 @@ What runs is what is saved. Without the permission to save, the agent leaves its
 | `run_status`, `run_stop` | How the run in progress goes, its errors and messages so far, and how the application is seen; and stops it |
 | `debug` | A run that is stopped: its values, evaluates code, changes a variable, and goes on step by step |
 | `runs`, `read_log` | The runs of before, also those of TestComplete, and the whole log of a test |
-| `failures` | Each error of a run: its test, its step or its line of a script and what it says now, what happened just before and the picture |
+| `failures` | Each error of a run: its test, its step or its line of a script and what it says now, what happened just before and the picture. And, when some tests did not run, after which one the run stopped |
 | **To see the application** | |
 | `apps`, `open_app` | The programs of the suite and which ones are open, and opens one |
 | `app_controls` | The controls of a program, with their texts and the alias that the map gives them |

@@ -58,6 +58,14 @@ impl Session {
         Ok((alias, some, left))
     }
 
+    /// Takes to the map of a project how a run recognised a control that had changed. What it has now has to be what the run looked for.
+    pub fn accept_healed(&mut self, p: usize, healed: &crate::healed::Healed) -> Result<(), String> {
+        let map = self.project(p)?.maps.last().ok_or(t!("the project has no name mapping"))?.clone();
+        self.open_list(&map)?;
+        let edits = mapping::recognise(self.doc(&map)?, &healed.path, &healed.wanted, &healed.has)?;
+        if edits.is_empty() { Ok(()) } else { self.apply(vec![(map, edits)]) }
+    }
+
     /// The language of a project.
     pub fn language_of(&self, project: usize) -> Option<crate::languages::Language> {
         self.suite.as_ref()?.projects.get(project)?.language

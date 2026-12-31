@@ -17,11 +17,11 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Steps: creating them in the editor | 57 | 0 | 25 | 82 | **70 %** | 70 % | ███████░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
 | Script objects | 29 | 8 | 8 | 45 | **64 %** | 82 % | ██████▒▒░░ |
-| Everyday work ◦ | 14 | 4 | 4 | 22 | **64 %** | 82 % | ██████▒▒░░ |
+| Everyday work ◦ | 17 | 3 | 2 | 22 | **77 %** | 91 % | ████████▒░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
 | Command line | 24 | 6 | 8 | 38 | **63 %** | 79 % | ██████▒▒░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
-| Intelligent Quality | 1 | 2 | 4 | 7 | **14 %** | 43 % | █▒▒▒░░░░░░ |
+| Intelligent Quality | 2 | 1 | 4 | 7 | **29 %** | 43 % | ███▒░░░░░░ |
 
 In the bars, █ is full support, ▒ is partial and ░ is missing.
 
@@ -67,7 +67,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 | Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML` and `DBTables`. The others, such as those of web services, are missing. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. One that has to be launched as another user is an error, and with the debugger or AQtime, a warning |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
-| Image Repository | 🟡 | Read, shown and used by the steps and the scripts. Its pictures are taken in TestComplete |
+| Image Repository | 🟡 | Read, used by the steps and the scripts, and made in Studio: pictures are captured from the application or added from a file. A second picture for the same control is only added in TestComplete |
 | Scenarios (BDD, Gherkin) | ✅ | In JavaScript, JScript, VBScript and Python, as there. The words of 12 languages. They are not taken from CucumberStudio |
 | User Forms | ❌ | |
 | Low-Level Procedures Collection | ❌ | |
@@ -271,17 +271,17 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Feature | | Notes |
 |---|---|---|
 | Recording a test | 🟡 | Clicking, typing, choosing, dragging, menus, dialogs of Windows and checkpoints. Partly tested |
-| Recording scripts | ❌ | Keyword tests are recorded |
+| Recording scripts | ✅ | With a script open, what is done is a new routine at its end, in its language. The same that is recorded in a keyword test |
 | Object Browser and Object Spy | ✅ | The inspector: all the programs that are open, their tree, properties, fields, methods and picture, pointing, highlighting, and mapping a control or what it has inside |
 | Debugging | ✅ | Breakpoints, step by step, call stack, changing values, evaluating and watching, in tests and in scripts |
 | Running from a step | ✅ | To the end, or only some steps. Not inside a loop |
-| Script editor | 🟡 | Colours, errors, routines, who uses them, folding and code completion, in every language. Of a control it offers what the open program says of it, and otherwise what is usual in its class. What a call gives is not known |
+| Script editor | ✅ | Colours, errors, routines, who uses them, folding and code completion, in every language, also of what a call gives. Of a control it offers what the open program says of it, and otherwise what is usual in its class |
 | Find and replace in the whole suite | ✅ | Shows each change before making it |
 | Variables and parameters of a test | ✅ | Each entry of the plan gives its values to the parameters, or a variable of the project or of the suite |
 | Project variables | ✅ | Also `Password` |
 | Suite variables | ✅ | Edited in Studio, and shared by the projects of a run. Chosen as the value of a step, or as where it stores something |
 | Data from Excel, CSV and databases | ✅ | With a variable and a "Data-Driven Loop", whose columns are the value of any step, or from a script |
-| Generating test data | ❌ | |
+| Generating test data | 🟡 | In a CSV file, that feeds a Data-Driven Loop. Not in a Table variable |
 | Playback settings of the project | 🟡 | The seven that change most. "On object recognition error" is not told apart, nor is the test run again with "Stop and rerun current item" |
 | Real mouse and keyboard | ✅ | `--input physical`. By default they are sent to the application, and the computer is free |
 | Running again the tests that fail | ✅ | `--retry`, with what opens and closes the application, and it says which ones are unstable |
@@ -289,7 +289,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Tags | ✅ | Of keyword tests and of routines, to choose what runs, also as an entry of the plan |
 | Running tests in parallel | ❌ | One run at a time in each computer |
 | Distributing tests among computers | ❌ | |
-| Self-healing | 🟡 | With `--heal`, a control that has changed is found by its class, by texts like those it had and by its picture in the name mapping, with a warning. The change is not taken to the map from the log. A control that is not in the map is looked for by its Delphi name |
+| Self-healing | ✅ | With `--heal`, a control that has changed is found by its class, by texts like those it had and by its picture in the name mapping, with a warning, and Studio takes the change to the map from the log. Tested with WinForms, WPF and Swing. A control that is not in the map is looked for by its Delphi name |
 | Log with details and pictures | ✅ | Kept in the `Log` folder in the format of TestComplete, and those of TestComplete are read |
 | Accepting the new value from a failure | ✅ | Properties, tables, pictures, files, XML, PDF and workbooks |
 
@@ -381,7 +381,7 @@ An argument with a ❌ is not ignored, unless its note says so: the run does not
 | PDF to Text | ✅ | Its two steps and its two methods, without the add-on |
 | Optical Character Recognition | 🟡 | From the scripts, and read by Windows. Without its steps |
 | Visual Object Detection | ❌ | |
-| Self-Healing Tests | 🟡 | By the class, the texts and the picture of the control, with a warning. The change cannot be accepted from the log yet |
+| Self-Healing Tests | ✅ | By the class, the texts and the picture of the control. Off by default |
 | Data Generator AI | ❌ | |
 | Headless Web Browser support | ❌ | |
 | Web Audits checkpoint | ❌ | |

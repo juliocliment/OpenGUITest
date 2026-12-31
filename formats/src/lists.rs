@@ -261,6 +261,11 @@ pub fn add_scenarios(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
     add_part(project, "Scenarios", ("Scenarios", "{146B1623-3D4E-46FF-A0E5-CC234C212913}", "Gherkin / BDD"), key, file)
 }
 
+/// Puts the image repository in a project that does not have it.
+pub fn add_images(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
+    add_part(project, "ImageRepository", ("Image Repository", "{E7C36009-4A66-4899-99AE-DEFC5C22C057}", ""), key, file)
+}
+
 /// Puts a map of names in a project that does not have it.
 pub fn add_map(project: &Doc, key: &str, name: &str, file: &Path) -> P<Vec<Edit>> {
     add_part(project, name, ("Name Mapping", "{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}", "NameMapping"), key, file)

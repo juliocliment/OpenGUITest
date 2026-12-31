@@ -864,6 +864,38 @@ fn helpers_are_all_there() {
     assert!(crate::aq::has("aqFile", "GetSize") == Some(true) && crate::aq::has("aqFile", "Nothing") == Some(false) && crate::aq::has("Log", "x").is_none());
 }
 
+/// The same, with what they give: what the editor offers of it is there.
+#[test]
+fn what_is_given_is_all_there() {
+    use openguitest_formats::members::all_of;
+    let rt = runtime(&[]);
+    let own = std::env::current_exe().unwrap();
+    let (own, mut lost) = (own.display(), Vec::new());
+    let given = |code: &str| match rt.eval(&crate::syntax::parse_expression(code).unwrap()) {
+        Ok(Value::Obj(o)) => o,
+        other => panic!("{code}: {:?}", other.map(|v| v.text())),
+    };
+    for (code, name) in [
+        ("Sys.OSInfo", "OSInfo"), ("Utils.Picture", "Picture"), ("Utils.Point", "Point"), ("Utils.Rect", "Rect"), ("Utils.Size", "Size"), ("Utils.Timers", "Timers"), ("Utils.Timers.Add(100000, 'a.b', false)", "Timer"),
+        (&format!("aqFile.OpenTextFile('{own}', aqFile.faRead, aqFile.ctANSI)"), "TextFile"), (&format!("aqFile.OpenBinaryFile('{own}', aqFile.faRead)"), "BinaryFile"),
+        (&format!("aqFileSystem.GetFileInfo('{own}').ParentFolder"), "Folder"), (&format!("aqFileSystem.GetFileInfo('{own}').ParentFolder.Files"), "FileItems"), (&format!("aqFileSystem.GetFileInfo('{own}').Drive"), "Drive"), ("aqFileSystem.Drives", "Drives"),
+        ("aqHttp.CreateGetRequest('http://localhost:1/')", "HttpRequest"), ("aqObject.GetProperties(Utils)", "Properties"), ("aqObject.GetMethods(Utils)", "Methods"), ("aqObject.GetMethods(Utils).Next", "Method"),
+        ("ADO.CreateADOQuery.Parameters", "Parameters"), ("ADO.CreateADOQuery.Parameters.ParamByName('a')", "Parameter"), ("HISUtils.RegExpr", "RegExpr"), ("HISUtils.StopWatch", "StopWatch"),
+        ("Log.CallStackSettings", "CallStackSettings"), ("Options.Run", "RunOptions"), ("XML.CreateCheckpointOptions", "XmlCheckpointOptions"), ("DLL.Options", "DLLOptions"), ("Project.TestItems", "TestItems"), ("Project.Logs", "Logs"),
+    ] {
+        let o = given(code);
+        for (m, _) in all_of(name).into_iter().filter(|m| !["Copy", "Delete", "Move", "SaveToClipboard", "SaveToFile", "Send", "SetAttributes"].contains(&m.0)) {
+            // Without its name, it is another error.
+            if let Err(Flow::Error(e)) = o.invoke(&rt, m, if m == "ParamByName" { &[Value::Null] } else { &[] }) {
+                if ["not implemented", "has no '", "Undeclared identifier"].iter().any(|w| e.contains(w)) {
+                    lost.push(format!("{name}.{m}: {e}"));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
+}
+
 #[test]
 fn helpers_of_texts_and_dates() {
     let is = |code: &str, wanted: &str| assert_eq!(ok(&format!("function f; begin result := {code}; end;")), wanted, "{code}");
@@ -1293,6 +1325,47 @@ fn a_list_with_columns_is_used() {
 }
 
 /// What is read of a window, and used by its text. Windows reads it, with the languages that it has.
+/// A set as the editor makes it, with the picture of a control and with a part of it.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_picture_that_has_been_taken_is_found() {
+    use openguitest_formats::images;
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let home = std::env::temp_dir().join(format!("openguitest-taken-{}", std::process::id()));
+    std::fs::create_dir_all(home.join("Data")).unwrap();
+    let picture = home.join("Data").join("Save.png");
+    let mut rt = runtime(&[("U", &format!("procedure take; begin Sys.Process('openguitest-sample').WaitWinFormsObject('Sample*', 60000).WinFormsObject('save').Picture.SaveToFile('{}'); end;
+        function f; var w, s; begin w := Sys.Process('openguitest-sample').WinFormsObject('Sample*'); s := w.WinFormsObject('status'); w.WinFormsObject('customer').SetText('Eva');
+            ImageRepository.Shop.Save.Click; s.WaitProperty('wText', 'Saved: Eva*', 3000); result := s.wText + '|'; w.WinFormsObject('customer').SetText('Leo');
+            // With the real mouse over it, or with the focus, a button is drawn in another way.
+            w.WinFormsObject('customer').Click; result := result + VarToStr(ImageRepository.Shop.Save.Exists) + '|';
+            ImageRepository.Shop.Middle.Click; s.WaitProperty('wText', 'Saved: Leo*', 3000); result := result + s.wText; end;", picture.display()))]);
+    rt.config.auto_wait = Duration::from_secs(5).into();
+    let mut open = std::process::Command::new(&exe).arg("forms").spawn().unwrap();
+    let taken = rt.call(&rt.find_routine(Some("u"), "take").unwrap(), vec![]).map(|_| ()).map_err(|e| format!("{e:?}"));
+    let head = std::fs::read(&picture).unwrap_or_default();
+    let side = |at: usize| head.get(at..at + 4).map_or(0, |b| u32::from_be_bytes(b.try_into().unwrap()) as usize);
+    let size = (side(16), side(20));
+    let mut set = openguitest_formats::xml::Doc::create(&home.join("Shop.tcIRIS"));
+    set.apply(vec![openguitest_formats::xml::Edit { range: 0..0, text: images::new_set("{B}", "Shop") }]).unwrap();
+    let mut items = vec![];
+    if size.0 > 12 && size.1 > 12 {
+        for (name, area) in [("Save", [0, 0, size.0, size.1]), ("Middle", [5, 5, size.0 - 10, size.1 - 10])] {
+            let edits = images::add(&set, name, "{C}", &picture, size, area).unwrap();
+            set.apply(edits).unwrap();
+        }
+        items = images::items(&set);
+    }
+    rt.project.images.insert("shop".into(), Rc::new(items));
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    let _ = open.kill();
+    let _ = open.wait();
+    let _ = std::fs::remove_dir_all(&home);
+    assert_eq!(taken, Ok(()));
+    let said = said.map_err(|e| format!("{e:?}")).unwrap();
+    assert!(said.starts_with("Saved: Eva") && said.contains("|true|Saved: Leo"), "{size:?} {said}");
+}
+
 #[test]
 #[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
 fn the_text_of_the_screen_is_read_and_used() {

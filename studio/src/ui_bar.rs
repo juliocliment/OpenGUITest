@@ -186,8 +186,10 @@ impl Studio {
             }
             return;
         }
-        let free = self.test.as_ref().is_some_and(|t| !self.session.locked(&t.0)) && self.script.is_none() && self.table.is_none();
-        let said = if free { format!("{}. {}", t!("Record"), t!("What is done with the open application is added as steps, below the chosen one")) } else { t!("Record: open first the test to record in").into() };
+        let in_script = self.script.as_ref().is_some_and(|v| openguitest_studio::languages::is_script(&v.file) && !self.session.locked(&v.file));
+        let free = in_script || self.test.as_ref().is_some_and(|t| !self.session.locked(&t.0)) && self.script.is_none() && self.table.is_none();
+        let what = if in_script { t!("What is done with the open application is a new routine, at the end of the script") } else { t!("What is done with the open application is added as steps, below the chosen one") };
+        let said = if free { format!("{}. {what}", t!("Record")) } else { t!("Record: open first the test or the script to record in").into() };
         if theme::bar_tool(ui, (size.height, size.icon), icon::RECORD, look().bad, t!("Record"), &said, "", free && !self.busy(), false, 0) {
             self.start_recording(ui.ctx());
         }

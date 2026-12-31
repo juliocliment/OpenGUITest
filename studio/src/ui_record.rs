@@ -1,7 +1,8 @@
-//! Recording: what is done with the open program becomes steps of the test that is being seen, with a small window over the program.
+//! Recording: what is done with the open program becomes steps of the test that is being seen, or a new routine of the script, with a small window over the program.
 
 use super::*;
 use openguitest_studio::frame;
+use openguitest_studio::languages::Language;
 
 /// How many of the recorded steps are seen in the small window.
 const SEEN: usize = 10;
@@ -11,6 +12,8 @@ const ROW: f32 = 26.0;
 struct Recorded {
     at: usize,
     said: String,
+    /// How many lines it is, in a script.
+    lines: usize,
     /// It has been taken out. It is kept, because undoing that brings it back.
     out: bool,
 }
@@ -18,6 +21,8 @@ struct Recorded {
 /// The recording in progress.
 pub(in super::super) struct Recording {
     test: PathBuf,
+    /// When it is a script: its language, and the lines of the routine. They are written at the end, all at once.
+    code: Option<(Option<Language>, Vec<String>)>,
     project: usize,
     /// Where the next step goes.
     parent: Vec<usize>,
@@ -64,17 +69,19 @@ impl Studio {
         self.inspecting.recording.is_some()
     }
 
-    /// Begins below the chosen step or, without any, at the end of the test.
+    /// Begins below the chosen step or, without any, at the end of the test. With a script, it will be another routine at its end.
     pub(in super::super) fn start_recording(&mut self, ctx: &egui::Context) {
         if self.recording() || !self.commit() {
             return;
         }
-        let Some((test, project)) = self.test.clone() else {
-            self.message = Some((false, t!("Open first the test to record in").into()));
+        let script = self.script.as_ref().map(|v| (v.file.clone(), v.project)).filter(|v| openguitest_studio::languages::is_script(&v.0));
+        let code = script.as_ref().map(|v| (Language::of(&v.0), vec![]));
+        let Some((test, project)) = script.or_else(|| self.test.clone()) else {
+            self.message = Some((false, t!("Open first the test or the script to record in").into()));
             return;
         };
         if self.session.locked(&test) {
-            self.message = Some((false, t!("This test is read-only").into()));
+            self.message = Some((false, if code.is_some() { t!("This script is read-only") } else { t!("This test is read-only") }.into()));
             return;
         }
         self.message = None;
@@ -86,12 +93,12 @@ impl Studio {
             self.message = Some((false, self.inspecting.message.clone().unwrap_or(t!("The application cannot be read").into())));
             return;
         }
-        let (parent, index) = match self.selection() {
+        let (parent, index) = match self.selection().filter(|_| code.is_none()) {
             Some(s) => (s.parent, s.range.end),
             None => (vec![], self.session.test(&test).map_or(0, |t| t.steps.len())),
         };
         self.inspecting.recording = Some(Recording {
-            test, project, parent, index, paused: false, checking: false, asked: Instant::now(), under: None, done: vec![], version: self.session.version, missed: None, comment: None, ending: None, away: false,
+            test, code, project, parent, index, paused: false, checking: false, asked: Instant::now(), under: None, done: vec![], version: self.session.version, missed: None, comment: None, ending: None, away: false,
         });
         self.tell_recorder(true);
         self.leave_the_screen(ctx);
@@ -151,9 +158,16 @@ impl Studio {
         if gone || r.ending.is_some_and(|e| !waiting || e.elapsed() > Duration::from_secs(5)) {
             self.find_recorded();
             let r = self.inspecting.recording.take().unwrap();
-            let steps = r.there().map(|(_, d)| [&r.parent[..], &[d.at]].concat()).collect();
-            self.inspecting.fresh = Some(Fresh { test: r.test.clone(), steps, version: self.session.version, lasts: 6.0, since: None });
+            let written = r.code.as_ref().map(|(language, lines)| self.write_routine(&r.test, *language, lines));
+            if written.is_none() {
+                let steps = r.there().map(|(_, d)| [&r.parent[..], &[d.at]].concat()).collect();
+                self.inspecting.fresh = Some(Fresh { test: r.test.clone(), steps, version: self.session.version, lasts: 6.0, since: None });
+            }
             self.message = Some(match r.there().count() {
+                n if n > 0 && written.is_some() => match written.unwrap() {
+                    Ok(name) => (true, tf!("Recorded in the routine {name}: {}", plan_ui::count(n, t!("step"), t!("steps")); name = name)),
+                    Err(e) => (false, tf!("What was recorded could not be written: {e}"; e = e)),
+                },
                 0 => (false, tf!("No step was recorded{}", r.missed.map(|m| format!(". {m}")).unwrap_or_default())),
                 n => (true, tf!("Recorded: {}", plan_ui::count(n, t!("step"), t!("steps")))),
             });
@@ -239,9 +253,30 @@ impl Studio {
         }
     }
 
+    /// A new routine at the end of the script. Its name, when there is something to write.
+    fn write_routine(&mut self, file: &Path, language: Option<Language>, lines: &[String]) -> Result<String, String> {
+        if lines.is_empty() {
+            return Ok(String::new());
+        }
+        // What is being typed in it goes first.
+        if !self.commit_script() {
+            return Err(self.message.take().map(|m| m.1).unwrap_or_default());
+        }
+        let text = self.session.script_text(file).ok_or(t!("the script cannot be read"))?;
+        let taken: Vec<String> = openguitest_studio::languages::places(file, &text).into_iter().map(|p| p.name).collect();
+        let name = openguitest_studio::code::free_name(&taken);
+        let end = if text.contains("\r\n") || !text.contains('\n') { "\r\n" } else { "\n" };
+        let before = text.trim_end_matches(['\r', '\n']);
+        let gap = if before.trim_start_matches('\u{feff}').is_empty() { String::new() } else { end.repeat(2) };
+        self.session.set_script(file, &format!("{before}{gap}{}", openguitest_studio::code::routine(language, &name, lines, end)))?;
+        self.reread_script();
+        self.catalog = None;
+        Ok(name)
+    }
+
     /// The steps can be changed in the editor at the same time: those that are no longer there leave the list, and the next one goes after the last.
     fn find_recorded(&mut self) {
-        let Some(r) = self.inspecting.recording.as_mut().filter(|r| r.version != self.session.version) else { return };
+        let Some(r) = self.inspecting.recording.as_mut().filter(|r| r.version != self.session.version && r.code.is_none()) else { return };
         r.version = self.session.version;
         let test = self.session.test(&r.test);
         let steps = test.map_or(&[][..], |t| if r.parent.is_empty() { &t.steps } else { t.step(&r.parent).map_or(&[], |s| &s.children) });
@@ -262,6 +297,16 @@ impl Studio {
     /// Takes a recorded step out of the test.
     fn drop_recorded(&mut self, which: usize) {
         self.find_recorded();
+        if let Some(r) = self.inspecting.recording.as_mut().filter(|r| r.code.is_some()) {
+            // Its lines stay with their numbers: they are only empty.
+            if let (Some(d), Some((_, lines))) = (r.done.get_mut(which).filter(|d| !d.out), &mut r.code) {
+                lines.drain(d.at..d.at + d.lines);
+                let (at, gone) = (d.at, d.lines);
+                (d.out, d.lines) = (true, 0);
+                r.done.iter_mut().filter(|d| d.at > at).for_each(|d| d.at -= gone);
+            }
+            return;
+        }
         let Some(r) = &self.inspecting.recording else { return };
         let Some(d) = r.done.get(which).filter(|d| !d.out) else { return };
         let (test, parent, at) = (r.test.clone(), r.parent.clone(), d.at);
@@ -321,12 +366,20 @@ impl Studio {
     }
 
     fn put_at(&mut self, test: &Path, parent: &[usize], index: usize, xml: &str) -> Result<(), String> {
+        if let Some(r) = self.inspecting.recording.as_mut().filter(|r| r.code.is_some()) {
+            let (language, lines) = r.code.as_mut().unwrap();
+            let new = openguitest_studio::code::of_xml(*language, xml)?;
+            r.done.push(Recorded { at: lines.len(), said: new.join(" "), lines: new.len(), out: false });
+            lines.extend(new);
+            r.missed = None;
+            return Ok(());
+        }
         self.session.insert_steps(test, parent, index, xml)?;
         let path = [parent, &[index]].concat();
         let said = self.session.test(test).and_then(|t| t.step(&path)).map(says).unwrap_or_default();
         if let Some(r) = &mut self.inspecting.recording {
             (r.index, r.version, r.missed) = (index + 1, self.session.version, None);
-            r.done.push(Recorded { at: index, said, out: false });
+            r.done.push(Recorded { at: index, said, lines: 0, out: false });
         }
         // It is seen as it grows.
         if self.test.as_ref().is_some_and(|t| t.0 == test) {
@@ -339,6 +392,13 @@ impl Studio {
         self.find_recorded();
         let Some(r) = &self.inspecting.recording else { return };
         let (test, parent, index) = (r.test.clone(), r.parent.clone(), r.index);
+        if let Some(r) = self.inspecting.recording.as_mut().filter(|r| r.code.is_some()) {
+            let (language, lines) = r.code.as_mut().unwrap();
+            let new = openguitest_studio::code::comment(*language, text);
+            r.done.push(Recorded { at: lines.len(), said: new.join(" "), lines: new.len(), out: false });
+            lines.extend(new);
+            return;
+        }
         let text = &text.replace("\r\n", "\n").replace('\n', "\r\n");
         let done = steps::create("comment", &steps::Near::default()).and_then(|xml| self.put_at(&test, &parent, index, &xml)).and_then(|_| self.session.set(&Place::Step(test, [&parent[..], &[index]].concat(), 0), text));
         let Some(r) = &mut self.inspecting.recording else { return };

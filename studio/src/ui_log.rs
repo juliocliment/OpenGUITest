@@ -1,6 +1,7 @@
 //! The log of a run that has ended: its totals, what each test said, and its pictures.
 
 use super::*;
+use openguitest_studio::healed::Healed;
 use openguitest_studio::log::{self, Filter, KINDS, Outline, Past};
 use openguitest_studio::trace::{self, TestResult};
 
@@ -403,7 +404,7 @@ impl Studio {
         // It is given back at the end: what is chosen in it may change the window.
         let Some(mut v) = self.log.take() else { return };
         let mut go = None;
-        let mut accept = false;
+        let (mut accept, mut healed) = (false, None);
         let mut other = None;
         if v.details {
             log_tools(ui, &mut v, &mut other);
@@ -411,7 +412,7 @@ impl Studio {
             let frame = |x: i8, y: i8| Frame::new().inner_margin(Margin::symmetric(x, y));
             egui::Panel::left("log tests").frame(frame(0, 0)).default_size(270.0).size_range(160.0..=700.0).show(ui, |ui| log_tests(ui, &mut v));
             if v.line.is_some() {
-                low_panel(ui, "log detail", Frame::new().inner_margin(Margin { left: 8, right: 0, top: 6, bottom: 0 }), 270.0, 90.0, |ui| log_detail(ui, &mut v, &mut go, &mut accept));
+                low_panel(ui, "log detail", Frame::new().inner_margin(Margin { left: 8, right: 0, top: 6, bottom: 0 }), 270.0, 90.0, |ui| log_detail(ui, &mut v, &mut go, &mut accept, &mut healed));
             }
             egui::CentralPanel::no_frame().frame(frame(8, 0)).show(ui, |ui| {
                 log_filters(ui, &mut v);
@@ -433,6 +434,14 @@ impl Studio {
         if let Some(folder) = other {
             self.open_log(&folder);
             return;
+        }
+        if let Some((project, h)) = healed {
+            let known = self.projects().iter().position(|p| p.name.eq_ignore_ascii_case(&project)).ok_or_else(|| tf!("the project {project} is not in the suite that is open"; project = project));
+            let name = h.path.last().cloned().unwrap_or_default();
+            self.message = Some(match known.and_then(|p| self.session.accept_healed(p, &h)) {
+                Ok(()) => (true, tf!("{name} is recognised now as in that run. It has to be saved"; name = name)),
+                Err(e) => (false, e),
+            });
         }
         if let Some((r, l, suite)) = step {
             let own = self.session.suite.as_ref().is_some_and(|s| s.name.eq_ignore_ascii_case(&suite) || s.projects.iter().any(|p| p.name.eq_ignore_ascii_case(&r.project)));
@@ -716,7 +725,7 @@ fn log_summary(ui: &mut Ui, v: &mut LogView, go: &mut Option<(usize, usize)>) {
 }
 
 /// All that a line says, and its picture.
-fn log_detail(ui: &mut Ui, v: &mut LogView, go: &mut Option<(usize, usize)>, accept: &mut bool) {
+fn log_detail(ui: &mut Ui, v: &mut LogView, go: &mut Option<(usize, usize)>, accept: &mut bool, healed: &mut Option<(String, Healed)>) {
     let (Some(t), Some(i)) = (v.test, v.line) else { return };
     let Some(l) = v.tests[t].log.get(i).cloned() else { return };
     let (symbol, shade, name, _) = look_of(&l.level);
@@ -757,6 +766,11 @@ fn log_detail(ui: &mut Ui, v: &mut LogView, go: &mut Option<(usize, usize)>, acc
             let new = l.level == "Error" && (l.table.is_some() || l.new.is_some() || trace::refused(&l.text).is_some_and(|r| ["equal to", "text that contains"].contains(&r.condition.as_str())));
             if new && ui.add(theme::button(icon::TICK, t!("Accept the new value"))).on_hover_text(t!("The test will expect what there was in the application. It can be undone")).clicked() {
                 (*go, *accept) = (Some((t, i)), true);
+            }
+            if let Some(h) = Some(&l).filter(|l| l.level == "Warning").and_then(|l| Healed::read(&l.text)) {
+                if ui.add(theme::button(icon::TICK, t!("Take it to the name mapping"))).on_hover_text(t!("From now on, the control is recognised by what it had in the run. It can be undone")).clicked() {
+                    *healed = Some((v.tests[t].project.clone(), h));
+                }
             }
         });
     });

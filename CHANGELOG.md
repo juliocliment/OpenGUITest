@@ -5,7 +5,7 @@ What is new for who uses OpenGUITest.
 ## 0.5.0
 
 - **Reading the text of the screen, `OCR.Recognize`**, in the scripts: what is only drawn is read, checked, clicked by its text and typed next to it. Windows reads it, in this computer: nothing is sent anywhere, as TestComplete does, and the words may not be the same. Its steps, "OCR Action" and "OCR Checkpoint", are still missing.
-- **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the sets are seen, with the part of each picture that is looked for and who uses it; the pictures are still taken in TestComplete.
+- **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the pictures are taken too: a target is dragged to a control of the open application, or a `.png` is added, and the part that is looked for is chosen over it. Their name, that changes in the steps too, and their tolerance are changed there.
   - **They are found at any scale of the screen**: a picture taken at 150 % works in a computer at 100 %, and TestComplete does not find it. The log says when it happens, and `--same-scale` turns it off.
 - `Position(x, y, width, height)` moves the windows of .NET too, and not only those of Delphi.
 - **Scripts of C#Script and C++Script**, the two languages of TestComplete that were missing. Both are JScript with another name.
@@ -18,12 +18,17 @@ What is new for who uses OpenGUITest.
   - An entry of a menu or of a list that is unfolded took three seconds more.
 - **The log of TestComplete says which time it is of what is repeated**, `Group < Iteration 2 >`, and a test that has others inside is there once, with its messages in `Script Test Log […]`, as in TestComplete.
 - **An action for GitHub**, `uses: juliocliment/OpenGUITest@main`: it downloads OpenGUITest, runs a suite and writes the tests that failed in the summary of the job. The guide also says how to do it in GitLab, Azure Pipelines and Bamboo.
-- **Self-healing, `--heal` or `/SelfHealing:On`**: a control that is not as the name mapping says, because the application has changed, is replaced for the rest of the run with the one next to it that is most like it, and a warning says which one. In doubt, none is used. It is off by default, also in the settings of Studio.
+- **Self-healing, `--heal` or `/SelfHealing:On`**: a control that is not as the name mapping says, because the application has changed, is replaced for the rest of the run with the one next to it that is most like it, by its texts or by the picture that the map keeps, and a warning says which one. In doubt, none is used. From that warning, Studio takes the change to the name mapping. It is off by default, also in the settings of Studio.
 - A program of `TestedApps` that has to be opened as another user (`RunAs`) is an error: it was opened as the user of the tests, without a word. With `Debug` or `Profile` it is opened, with a warning, and `check` says all three.
 - **A keyword test with a kind of step that is not known runs the other ones**: until now none of it ran. The unknown step is an error in the log when the test gets to it, what it contains is not run, and a step that uses its last result fails. `check` still says it before.
 - **`--retry` works with a project that opens and closes its own application**: the test that opens it goes before the one that is repeated, and the one that closes it, after. Until now it did not find the application and was said to fail again. A test that could not be repeated is no longer said to be unstable.
 - **`OpenGUITestRunner check` says which steps of the scenarios have no function, or several**, with their line, as Studio does.
 - **Orders of TestComplete with `/EnableModule`, `/agpatcheroff`, `/ForkLimitUnlimited`, `/ForkLimitBrowser` or `/RestServerPort` run**: they do nothing here, and a warning says why. `/install` and `/uninstall` say why they cannot be done.
+- **Recording in a script**: with one open, the red button records a new routine, `Test1`, at its end, in the language of the project. Until now only the steps of a keyword test could be recorded.
+- **For the agents of AI**: `read_table` also reads the rows of a database that are kept in the project, and `failures` says after which test the others did not run.
+- **Code completion knows what a call gives**: after `Sys.Process("App").Window("TMain").`, `ADO.CreateADOQuery().` or a variable that keeps it, what that object has is offered, in all the languages. Also the constants, functions and structures of `Win32API`.
+- **Searching and replacing in the whole suite looks at the scenarios too**, and so do the agents. The name of a scenario that the plan runs is not replaced: its entry would run nothing.
+- **Made-up data for a loop**: **Make them up…**, in the data of a variable, creates a CSV file with names, dates, numbers, emails or codes, between the limits of each column. The same seed gives the same rows.
 - The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
 
 ## 0.4.1 - 2026-12-31

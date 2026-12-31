@@ -184,6 +184,11 @@ fn what_is_out_of_the_steps_is_told_too() {
     a.session.borrow_mut().open_suite(&a.dir.join("S/S.pjs")).unwrap();
     has(&a.says("search", json!({"text": "TEA"})), &["Scenarios Orders (P)\n  line 3: When a tea is asked for"]);
     has(&a.says("read_test", json!({"test": "orders"})), &["   3     When a tea"]);
+    // As it is now, and not as it is in the disk.
+    let feature = a.dir.join("P/Scenarios/Orders.feature");
+    a.session.borrow_mut().open_script(&feature).unwrap();
+    a.session.borrow_mut().set_script(&feature, "Feature: Orders\n  Scenario: One\n    When a coffee is asked for\n").unwrap();
+    has(&a.says("search", json!({"text": "coffee"})), &["Scenarios Orders (P)\n  line 3: When a coffee is asked for"]);
     // What is of a line of a script, as it is now.
     let session = a.session.borrow();
     assert_eq!(suites::told_line(&session, "P", "{t}", 8).as_deref(), Some("line 8 of the script Tools: Log.Message(lost);"));
@@ -291,6 +296,34 @@ fn a_run_is_followed_to_its_failures() {
     let name = runs.split(' ').next().unwrap();
     has(&a.says("read_log", json!({"run": name})), &["P · Group / First: 2 errors"]);
     has(&a.fails("read_log", json!({"run": "..\\.."})), &["no run"]);
+}
+
+/// The rows of a database are read as a table, and how it is connected is not said.
+#[test]
+fn the_rows_of_a_database_are_read() {
+    use crate::dbtable::{Cell, Column, DbTable, Sort};
+    let a = Agent::new("rows");
+    let cell = |sort, text: &str| Cell { sort, text: text.into() };
+    let rows = DbTable {
+        name: "Clients".into(), connection: "Provider=x;Password=secret".into(), login: "ann".into(), query: true, source: "select Id, Name from Clients".into(), only: Some(1),
+        columns: vec![Column { name: "Id".into(), key: true }, Column { name: "Name".into(), key: false }], rows: vec![vec![cell(Sort::Integer, "7"), cell(Sort::Null, "")]],
+    };
+    a.session.borrow_mut().add_database(0, &rows).unwrap();
+    let said = a.says("read_table", json!({"table": "clients"}));
+    has(&said, &["Database table Clients of P", "From the query select Id, Name from Clients", "Only its first 1 rows", "Columns: Id (key) | Name", "\n0: 7 | NULL"]);
+    assert!(!said.contains("secret") && !said.contains("ann"), "{said}");
+    has(&a.fails("read_table", json!({"table": "Nothing"})), &["there is no table Nothing"]);
+}
+
+/// Why the others did not run.
+#[test]
+fn what_stopped_the_others_is_said() {
+    let a = Agent::new("stopped");
+    let folder = a.dir.join("S/Log/31_12_2026_10_00_00_1");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("junit.xml"), r#"<testsuite name="S" tests="2" failures="1" skipped="1" timestamp="2026-12-31T10:00:00"><testcase classname="S.P" name="Group / First" time="1"><failure message="bad">bad</failure><system-out>    0.10  Error: bad
+</system-out></testcase><testcase classname="S.P" name="Group / Second" time="0"><skipped message="not run"/></testcase></testsuite>"#).unwrap();
+    has(&a.says("failures", json!({})), &["error: bad", "Not run: P · Group / Second", "The last one with errors was P · Group / First"]);
 }
 
 #[test]

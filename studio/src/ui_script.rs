@@ -34,7 +34,7 @@ enum Change {
 
 pub(super) struct ScriptView {
     pub(super) file: PathBuf,
-    project: usize,
+    pub(super) project: usize,
     /// What is in the box. It reaches the session when the box loses the focus or something else is done.
     pub(super) text: String,
     changed: bool,

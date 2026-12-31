@@ -21,6 +21,8 @@ pub(super) struct AskingData {
     /// What the file has, for what it was when it was looked at: its sheets and its columns.
     seen: Option<(String, Seen)>,
     error: Option<String>,
+    /// The window that makes a file with made-up rows, over this one.
+    pub(super) making: Option<invent_ui::Making>,
 }
 
 /// The sheets; the columns and the first rows.
@@ -42,7 +44,7 @@ impl AskingData {
     pub(super) fn new(file: &Path, index: Option<usize>, data: Option<&Data>) -> AskingData {
         let mut a = AskingData {
             file: file.into(), index, kind: 0, path: data.map(|d| d.file.clone()).unwrap_or_default(), csv: Csv { separators: ",".into(), united: false, quote: Some('"'), header: true },
-            sheet: String::new(), header: true, connection: String::new(), table: String::new(), query: String::new(), seen: None, error: None,
+            sheet: String::new(), header: true, connection: String::new(), table: String::new(), query: String::new(), seen: None, error: None, making: None,
         };
         match data.map(|d| d.from.clone()) {
             Some(Origin::Csv(c)) => (a.kind, a.csv) = (1, c),
@@ -101,7 +103,7 @@ fn place(path: &str, home: Option<&Path>) -> PathBuf {
 }
 
 /// The first rows of a file, under the names of its columns.
-fn shown(ui: &mut Ui, columns: &[String], rows: &[Vec<String>]) {
+pub(super) fn shown(ui: &mut Ui, columns: &[String], rows: &[Vec<String>]) {
     egui::ScrollArea::both().id_salt("rows").max_height(170.0).auto_shrink([false, true]).show(ui, |ui| {
         egui::Grid::new("rows").striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
             for c in columns {
@@ -148,6 +150,17 @@ impl Studio {
     pub(super) fn data_window(&mut self, ctx: &egui::Context) {
         let Some(mut a) = self.asking_data.take() else { return };
         let home = a.file.parent().map(Path::to_path_buf);
+        if let Some(making) = a.making.take() {
+            match making.window(ctx, home.as_deref().unwrap_or(Path::new(""))) {
+                Ok(made) => if let Some(f) = made {
+                    a.path = self.session.data_path(&a.file, &f);
+                    a.csv = Csv { separators: ",".into(), united: false, quote: Some('"'), header: true };
+                },
+                Err(on) => a.making = Some(on),
+            }
+            self.asking_data = Some(a);
+            return;
+        }
         a.look_at(home.as_deref());
         let (mut accept, mut cancel) = (false, false);
         let head = dialog_ui::Head { icon: icon::TABLE, shade: look().good, title: if a.index.is_some() { t!("Where the data come from") } else { t!("Variable with data") }, about: t!("Its rows feed a \"Data-Driven Loop\": the steps inside of it take their values from the columns") };
@@ -234,10 +247,18 @@ impl Studio {
                 ui.label(RichText::new(e).color(look().bad));
             }
             let ready = a.ready();
-            dialog_ui::foot(ui, |_| {}, |ui| {
+            let mut make = false;
+            dialog_ui::foot(ui, |ui| if a.kind == 1 {
+                make = ui.add(dialog_ui::other(t!("Make them up…"))).on_hover_text(t!("Creates a file with made-up rows: names, dates, numbers, codes…")).clicked();
+            }, |ui| {
                 accept = ui.add_enabled(ready, dialog_ui::main(if a.index.is_some() { t!("Accept") } else { t!("Add") })).clicked();
                 cancel = ui.add(dialog_ui::other(t!("Cancel"))).clicked();
             });
+            if make {
+                let folder = home.as_deref().unwrap_or(Path::new(""));
+                let name = std::iter::once("Data".to_string()).chain((2..).map(|n| format!("Data{n}"))).find(|n| !folder.join(format!("{n}.csv")).exists()).unwrap();
+                a.making = Some(invent_ui::Making::new(name));
+            }
         });
         if accept {
             let done = match a.index {

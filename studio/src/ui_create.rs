@@ -23,6 +23,7 @@ pub(super) enum New {
     Map,
     Events,
     Scenarios,
+    Images,
 }
 
 impl New {
@@ -42,6 +43,7 @@ impl New {
             New::Map => (icon::CONTROL, look().accent, "Name Mapping", t!("The name mapping: how the controls that the tests use are recognised"), "NameMapping"),
             New::Events => (icon::ACT, look().accent, "Events", t!("A test or a routine that is called when something happens while it runs: a test begins, an error is written…"), ""),
             New::Scenarios => (icon::LIST, look().good, "Scenarios", t!("Tests in Gherkin, in the words of whoever uses the program: Given, When, Then. The functions of the scripts do each step"), ""),
+            New::Images => (icon::PICTURE, look().accent, "Image Repository", t!("Controls that are found on the screen by their picture, when they cannot be recognised in another way"), ""),
         }
     }
 
@@ -55,6 +57,7 @@ impl New {
             New::Db => ("Stores > DBTables", ExtraKind::Db),
             New::Events => ("Events", ExtraKind::Events),
             New::Scenarios => ("Scenarios", ExtraKind::Scenarios),
+            New::Images => ("ImageRepository", ExtraKind::Images),
             _ => return None,
         })
     }
@@ -66,7 +69,7 @@ impl New {
 
     /// Those that are only made here, without anything to choose of what already exists.
     fn only_new(self) -> bool {
-        matches!(self, New::Db | New::Events | New::Scenarios)
+        matches!(self, New::Db | New::Events | New::Scenarios | New::Images)
     }
 }
 
@@ -139,6 +142,9 @@ impl Studio {
         // TestComplete does not have them in DelphiScript.
         if project.language.is_some() && !self.has_list(p, ExtraKind::Scenarios) {
             out.push(New::Scenarios);
+        }
+        if !self.has_list(p, ExtraKind::Images) {
+            out.push(New::Images);
         }
         if project.maps.is_empty() {
             out.push(New::Map);
@@ -267,7 +273,7 @@ impl Studio {
         let project = p.and_then(|p| self.projects().get(p));
         let of = |list: fn(&Project) -> Vec<&str>| project.map(list).unwrap_or_default();
         let taken: Vec<&str> = match kind {
-            New::Suite | New::App | New::Region | New::File | New::Xml | New::Events | New::Scenarios => vec![],
+            New::Suite | New::App | New::Region | New::File | New::Xml | New::Events | New::Scenarios | New::Images => vec![],
             New::Map => return base.into(),
             New::Db => of(|p| p.extras.iter().filter(|x| x.kind == ExtraKind::Db).flat_map(|x| &x.entries).map(|e| e.name.as_str()).collect()),
             New::Project => self.projects().iter().map(|p| p.name.as_str()).collect(),
@@ -413,7 +419,7 @@ impl Studio {
             (New::Project, _) if a.now == New::Suite => t!("A project is added to the open suite, with its \"+\" in the tree").into(),
             (New::Project, _) => t!("A project does not go inside another one: it is added with the \"+\" of the suite").into(),
             (New::Map, Some(p)) if !p.maps.is_empty() => tf!("There can only be one name mapping in each project, and {} already has its own", p.name),
-            (New::Events | New::Scenarios, Some(p)) if kind.list().is_some_and(|l| p.extras.iter().any(|x| x.kind == l.1)) => tf!("There can only be one {} in each project, and {} already has its own", kind.about().2, p.name),
+            (New::Events | New::Scenarios | New::Images, Some(p)) if kind.list().is_some_and(|l| p.extras.iter().any(|x| x.kind == l.1)) => tf!("There can only be one {} in each project, and {} already has its own", kind.about().2, p.name),
             (New::Scenarios, Some(p)) if p.language.is_none() => t!("TestComplete does not have scenarios in the projects of DelphiScript").into(),
             (_, Some(p)) => tf!("Only {} can be added here. To add {what}, use the \"+\" of {}", singular(a.now), p.name; what = what),
             _ if self.session.suite.is_none() => tf!("A suite with a project has to be opened or created first: {what} goes inside it"; what = what),
@@ -663,7 +669,7 @@ impl Studio {
 /// is another.
 fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Option<New> {
     let mut out = None;
-    let all = [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Map, New::Events, New::Scenarios];
+    let all = [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Map, New::Events, New::Scenarios, New::Images];
     // All of them are seen, also in a low window.
     let high = (ui.available_height() / all.len() as f32 - ui.spacing().item_spacing.y).floor().clamp(18.0, 33.0);
     for kind in all {
@@ -701,7 +707,7 @@ fn extensions(kind: New) -> &'static [&'static str] {
         New::File => &[],
         New::Xml => &["xml"],
         New::Map => &["tcNM"],
-        New::Db | New::Events | New::Scenarios => &[],
+        New::Db | New::Events | New::Scenarios | New::Images => &[],
     }
 }
 
@@ -729,5 +735,6 @@ fn singular(kind: New) -> &'static str {
         New::Db => t!("the rows of a database"),
         New::Events => t!("the events"),
         New::Scenarios => t!("the scenarios"),
+        New::Images => t!("the image repository"),
     }
 }

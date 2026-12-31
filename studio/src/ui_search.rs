@@ -46,6 +46,7 @@ pub(super) fn look_of(of: Of) -> (&'static str, Color32, &'static str) {
         Of::Regions(_) => (icon::PICTURE, look().accent, t!("pictures")),
         Of::Files(_) => (icon::PAGE, look().accent, t!("files")),
         Of::Events(_) => (icon::ACT, look().accent, t!("events")),
+        Of::Scenarios(..) => (icon::LIST, look().accent, t!("scenarios")),
     }
 }
 
@@ -282,7 +283,7 @@ impl Studio {
             std::iter::once(Shown::File(g)).chain((0..if open { x.hits.len() } else { 0 }).map(move |h| Shown::Hit(g, h)))
         }).collect();
         if lines.is_empty() {
-            let text = if self.searching.done.is_some() { t!("Try with fewer letters, or without \"Whole word\"") } else { t!("Searches in the steps, scripts, tables, plans and programs of all the projects of the suite") };
+            let text = if self.searching.done.is_some() { t!("Try with fewer letters, or without \"Whole word\"") } else { t!("Searches in the steps, scripts, tables, scenarios, plans and programs of all the projects of the suite") };
             ui.label(RichText::new(text).color(look().dim));
         }
         let at = self.searching.at;
@@ -405,6 +406,10 @@ impl Studio {
             return;
         };
         self.choose(chosen);
+        if let Of::Scenarios(..) = group.of {
+            self.see_line_of_scenarios(&group.file, if let Spot::Line(n) = spot { Some(*n) } else { None });
+            return;
+        }
         match spot.clone() {
             Spot::Step(path, _) => {
                 let there = self.test.as_ref().and_then(|(f, _)| self.session.test(f)).is_some_and(|t| t.step(&path).is_some());
@@ -456,6 +461,7 @@ impl Studio {
                 let i = x.files(kind).iter().position(|f| file_id(&f.path) == file)?;
                 Some(if kind == ListKind::Keywords { Chosen::Keyword(p, i) } else { Chosen::Part(p, kind, i) })
             }),
+            Of::Scenarios(..) => ordered().find_map(|(p, x)| Some(Chosen::Extra(p, x.extras.iter().position(|e| e.kind == suite::ExtraKind::Scenarios && e.entries.iter().any(|f| f.file.as_ref().is_some_and(|f| file_id(f) == file)))?))),
             Of::Programs(_) | Of::Regions(_) | Of::Files(_) | Of::Events(_) => projects().find_map(|(p, x)| Some(Chosen::Extra(p, x.extras.iter().position(|e| file_id(&e.path) == file)?))),
         }
     }

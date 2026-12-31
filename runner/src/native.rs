@@ -70,7 +70,7 @@ fn known() -> &'static Known {
     ALL.get_or_init(|| {
         let mut all = Known::default();
         let mut part = 0;
-        for l in include_str!("win32.txt").lines().skip(1) {
+        for l in openguitest_formats::members::WIN32.lines().skip(1) {
             match part {
                 _ if l == "--" => part += 1,
                 0 => {

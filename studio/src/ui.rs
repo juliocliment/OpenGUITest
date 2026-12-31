@@ -72,6 +72,8 @@ mod regions_ui;
 mod offers_ui;
 #[path = "ui_events.rs"]
 mod events_ui;
+#[path = "ui_invent.rs"]
+mod invent_ui;
 #[path = "ui_files.rs"]
 mod files_ui;
 #[path = "ui_databases.rs"]
@@ -1254,6 +1256,7 @@ impl Studio {
         self.add_events_window(&ctx);
         self.data_window(&ctx);
         self.region_window(&ctx);
+        self.image_window(&ctx);
         self.remove_window(&ctx);
         self.erase_window(&ctx);
         self.clean_window(&ctx);
@@ -1273,7 +1276,7 @@ impl Studio {
 impl Studio {
     /// Whether there is a small window that takes the keyboard.
     fn is_asking(&self) -> bool {
-        self.removing.is_some() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.regions.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
+        self.removing.is_some() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.regions.is_asking() || self.images.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -2527,7 +2530,7 @@ impl Studio {
             }
             Format::Text if f.name == "Method" && test.step(path).is_some_and(|s| s.kind == Kind::Request) => same(vec!["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "TRACE", "PATCH"]),
             Format::Text if (f.name == "ImageSet" || f.name == "Image") && test.step(path).is_some_and(|s| matches!(s.kind, Kind::Image { .. })) => {
-                let sets = self.session.suite.as_ref().and_then(|s| s.projects.get(self.test.as_ref()?.1)).map(images_ui::sets_of).unwrap_or_default();
+                let sets = self.session.suite.as_ref().and_then(|s| s.projects.get(self.test.as_ref()?.1)).map(|p| self.session.image_sets(p)).unwrap_or_default();
                 let set = test.step(path).and_then(|s| s.field("ImageSet")).map(|f| f.value.clone()).unwrap_or_default();
                 match f.name.as_str() {
                     "ImageSet" => same(sets.iter().map(|s| s.0.as_str()).collect()),
@@ -2790,6 +2793,11 @@ impl Studio {
                 let of = list.iter().position(|d| d.data.is_some());
                 self.asking_data = Some(data_ui::AskingData::new(&file, of, of.and_then(|i| list[i].data.as_ref())));
             },
+            "invent" => if let Some((file, _)) = self.test.clone() {
+                let mut asking = data_ui::AskingData::new(&file, None, None);
+                asking.making = Some(invent_ui::Making::new("Data".into()));
+                self.asking_data = Some(asking);
+            },
             "events" | "add events" => {
                 if !self.projects().is_empty() {
                     self.open_events(0);
@@ -2799,13 +2807,17 @@ impl Studio {
                 }
             }
             // With a number, that one with what it has: `xml 0`.
-            _ if name.starts_with("files") || name.starts_with("xml") || name.starts_with("databases") || name.starts_with("scenarios") => {
-                let kind = if name.starts_with("d") { suite::ExtraKind::Db } else if name.starts_with("s") { suite::ExtraKind::Scenarios } else if name.starts_with("xml") { suite::ExtraKind::Xml } else { suite::ExtraKind::Files };
+            _ if name.starts_with("files") || name.starts_with("xml") || name.starts_with("databases") || name.starts_with("scenarios") || name.starts_with("images") => {
+                let kind = if name.starts_with("d") { suite::ExtraKind::Db } else if name.starts_with("i") { suite::ExtraKind::Images } else if name.starts_with("s") { suite::ExtraKind::Scenarios } else if name.starts_with("xml") { suite::ExtraKind::Xml } else { suite::ExtraKind::Files };
                 let found = self.projects().iter().enumerate().find_map(|(p, x)| Some((p, x.extras.iter().position(|e| e.kind == kind)?)));
                 if let Some((p, e)) = found {
                     self.choose(Chosen::Extra(p, e));
                     if let Some(i) = name.split(' ').nth(1).and_then(|n| n.parse().ok()) {
                         self.see_stored(p, e, i);
+                    }
+                    // And the part of its first picture that is looked for.
+                    if name == "images part" {
+                        self.images.part_of = Some(p);
                     }
                 }
             }

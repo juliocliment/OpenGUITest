@@ -42,6 +42,129 @@ pub const OBJECTS: &[(&str, &str)] = &[
     ("WMI", "ComputerName ConnectToComputer CreateProcess GetEnvironmentVariable GetServiceState MaxEventCount PostDrivesInfo PostEnvironmentVariableInfo PostEventsInfo PostInstalledAppsInfo PostProcessorInfo ProcessExists Service WaitForComputer WaitForProcessExit WaitForServiceState"), ("HISUtils", "RegExpr StopWatch"), ("Win32API", ""), ("DLL", "DefineDLL DefineEnvironment DefineEnvironmentByDLL DefineType DefineTypeWithAlignment Load New Options"), ("WshShell", "AppActivate CreateShortcut CurrentDirectory Environment Exec ExpandEnvironmentStrings LogEvent Popup RegDelete RegRead RegWrite Run SendKeys SpecialFolders"), ("JavaClasses", ""),
 ];
 
+/// What the objects of a script give besides texts and numbers: `Process>Process`, a member and the name in `MADE` of what comes out of it. As it is known without running anything, only
+/// what is always the same: not what `Sys.OleObject` or a variable of the project have.
+pub const GIVES: &[(&str, &str)] = &[
+    ("Sys", "Child>Any Desktop>Desktop Find>Any FindChild>Any FindChildEx>Any FindEx>Any FindId>Any OSInfo>OSInfo Process>Process WaitChild>Any WaitProcess>Process WindowFromHandle>Control"),
+    ("aqFile", "OpenBinaryFile>BinaryFile OpenTextFile>TextFile"),
+    ("aqFileSystem", "Drives>Drives FindFiles>FileItems FindFolders>FolderItems GetDriveInfo>Drive GetFileInfo>File GetFolderInfo>Folder"),
+    ("aqObject", "GetFields>Fields GetMethods>Methods GetProperties>Properties"),
+    ("aqHttp", "CreateGetRequest>HttpRequest CreatePostRequest>HttpRequest CreateRequest>HttpRequest"),
+    ("ADO", "CreateADOCommand>ADOCommand CreateADOConnection>ADOConnection CreateADODataSet>ADODataSet CreateADOQuery>ADOQuery CreateADOStoredProc>ADOStoredProc CreateADOTable>ADOTable \
+        CreateCommand>Command CreateConnection>Connection CreateRecordset>Recordset"),
+    ("DDT", "ADODriver>Driver CSVDriver>Driver CurrentDriver>Driver DriverByName>Driver ExcelDriver>Driver"),
+    ("DLL", "DefineDLL>Definition Options>DLLOptions"), ("Features", "Item>Feature"), ("HISUtils", "RegExpr>RegExpr StopWatch>StopWatch"),
+    ("Log", "CallStackSettings>CallStackSettings CreateNewAttributes>LogAttributes CreatePictureConfiguration>PictureConfiguration"), ("OCR", "Recognize>OCRText"), ("Options", "Run>RunOptions"),
+    ("Project", "Logs>Logs TestItems>TestItems Variables>Variables"), ("ProjectSuite", "TestItems>SuiteItems Variables>Variables"),
+    ("Regions", "Find>Rect FindRegion>Rect GetPicture>Picture"), ("Runner", "CallObjectMethodAsync>AsyncResult SetObjectPropertyAsync>AsyncResult"),
+    ("Storages", "Binary>Section INI>Section Registry>Section XML>Section"), ("TestedApps", "Items>TestedApp"),
+    ("Utils", "Enumerator>Enumerator Picture>Picture Point>Point Rect>Rect Size>Size Timers>Timers"), ("WMI", "Service>WMIService"),
+    ("WshShell", "CreateShortcut>Shortcut Environment>Environment Exec>Exec SpecialFolders>SpecialFolders"), ("XML", "CreateCheckpointOptions>XmlCheckpointOptions"),
+];
+
+/// The objects that others give, with what they have, written as in `GIVES`. `<Dataset` is all that another one has. The controls are apart: see `Control` in `given`.
+pub const MADE: &[(&str, &str)] = &[
+    ("Any", "<Process <Control"),
+    ("Process", "AWTObject>Control Child>Control ChildCount Close CommandLine CPUUsage Exists FileVersionInfo Find>Control FindAll FindAllChildren FindChild>Control FindChildEx>Control FindEx>Control FullName HandleCount Id Index JavaFXObject>Control \
+        MemUsage Name Path Priority ProcessName ProcessType Refresh SaveDumpToFile SwingObject>Control Terminate ThreadCount UIAObject>Control UserName VCLObject>Control WaitAWTObject>Control WaitChild>Control \
+        WaitJavaFXObject>Control WaitProperty WaitSwingObject>Control WaitUIAObject>Control WaitVCLObject>Control WaitWindow>Control WaitWinFormsObject>Control WaitWPFObject>Control Window>Control WinFormsObject>Control WPFObject>Control"),
+    // What any of them has besides `CONTROLS` and `OF_CONTROLS`.
+    ("Control", "AWTObject>Control Child>Control ChildCount Find>Control FindAll FindAllChildren FindChild>Control FindChildEx>Control FindEx>Control FullName Handle JavaFXObject>Control MappedName Parent>Control Picture>Picture Refresh \
+        SwingObject>Control UIAObject>Control VCLObject>Control WaitChild>Control WaitWindow>Control Window>Control WinFormsObject>Control WPFObject>Control"),
+    ("Desktop", "ActiveWindow>Control FocusedWindow>Control Height KeyDown Keys KeyUp MouseDown MouseUp MouseX MouseY ObjectFromPoint>Control Picture>Picture PictureUnderMouse>Picture Width WindowFromHandle>Control"),
+    ("OSInfo", "Edition FullName MediaCenter Name NetCoreCount NetCoreVersion RemoteSession ServicePackVersion SystemDirectory TabletPC TempDirectory Version VirtualPC VMWare Windows64bit WindowsDirectory"),
+    ("Picture", "Compare CreatePictureConfiguration>PictureConfiguration Difference>Picture Find>Rect GetRect>Picture LoadFromFile Pixels SaveToClipboard SaveToFile Size>Size Stretch"),
+    ("PictureConfiguration", "ColorDepth CompressionLevel GrayScale Interlaced Quality"), ("Point", "X Y"), ("Rect", "Bottom Left Right Top"), ("Size", "Height Width"),
+    ("TextFile", "Close Column Cursor FileLength IsEndOfFile IsEndOfLine Line LineLength LinesCount ReadAll ReadLine ReadString ReadToSymbol SetPosition Skip SkipLine SkipSpaces Write WriteBlankLines WriteLine"),
+    ("BinaryFile", "Close Cursor IsEndOfFile ReadBool ReadByte ReadBytes ReadCurrency ReadDate ReadFloat ReadInt ReadInt64 ReadShort ReadString WriteBool WriteByte WriteBytes WriteCurrency WriteDate WriteFloat WriteInt WriteInt64 WriteShort WriteString"),
+    ("Entry", "Attributes Copy DateCreated DateLastAccessed DateLastModified Delete Drive>Drive Exists Move Name ParentFolder>Folder Path SetAttributes ShortName ShortPath Size"),
+    ("File", "<Entry CertificateInfo>CertificateInfo Compare NameWithoutExtension OpenBinaryFile>BinaryFile OpenTextFile>TextFile ReadWholeTextFile VersionInfo>VersionInfo WriteToTextFile"),
+    ("Folder", "<Entry Files>FileItems IsRootFolder SubFolders>FolderItems"),
+    ("Drive", "DriveLetter DriveType Files>FileItems FileSystem Folders>FolderItems FreeSpace SerialNumber TotalSize"),
+    ("FileItems", "Count HasNext Item>File Next>File Reset Skip"), ("FolderItems", "Count HasNext Item>Folder Next>Folder Reset Skip"), ("Drives", "Count HasNext Item>Drive Next>Drive Reset Skip"),
+    ("VersionInfo", "FileBuildVersion FileFlags FileMajorVersion FileMinorVersion FileRevisionVersion FileSubType FileType Languages OSFile ProductBuildVersion ProductMajorVersion ProductMinorVersion ProductRevisionVersion"),
+    ("CertificateInfo", "Algorithm Issuer NotAfter NotBefore PublicKey SerialNumber Subject Version"),
+    ("Fields", "Count HasNext Item>Field Next>Field Reset Skip"), ("Methods", "Count HasNext Item>Method Next>Method Reset Skip"), ("Properties", "Count HasNext Item>Property Next>Property Reset Skip"),
+    ("Field", "Category Name Value"), ("Method", "HasRetValue Name ParamCount ParamName ParamType ValueType"), ("Property", "Access Name ParamCount ParamName ParamType Value ValueType"),
+    ("HttpRequest", "Send>HttpResponse SetHeader SetTimeouts"), ("HttpResponse", "AllHeaders GetHeader SaveToFile StatusCode StatusText Text"),
+    ("Dataset", "Active Append Bof Bookmark Cancel CancelBatch CancelUpdates CanModify CheckBrowseMode Close ConnectionString ControlsDisabled Delete DisableControls Edit EnableControls Eof Field>DatasetField FieldByName>DatasetField FieldCount \
+        FieldValues Filter Filtered FindField>DatasetField First GetBookmark GotoBookmark Insert IsEmpty Last LoadFromFile Locate LockType Modified MoveBy Next Open Parameters>Parameters Post Prior RecNo RecordCount Recordset>Recordset \
+        RecordsetState Refresh Requery SaveToFile Sort State Supports UpdateBatch"),
+    ("ADOQuery", "<Dataset ExecSQL SQL"), ("ADOCommand", "<Dataset CommandText Execute"), ("ADODataSet", "<Dataset CommandText"), ("ADOTable", "<Dataset TableName"), ("ADOStoredProc", "<Dataset ExecProc ProcedureName"),
+    ("DatasetField", "AsBoolean AsCurrency AsDateTime AsFloat AsInteger AsString AsVariant CanModify Clear CurValue DataSize DataType DisplayLabel DisplayName DisplayText FieldName FieldNo FullName Index IsBlob IsNull NewValue OldValue ReadOnly Size Text Value"),
+    ("Parameters", "ParamByName>Parameter"), ("Parameter", "Value"),
+    ("ADOConnection", "Attributes Close CommandTimeout Connected ConnectionString ConnectionTimeout CursorLocation DefaultDatabase Errors>Errors Execute>Recordset InTransaction IsolationLevel KeepConnection LoginPrompt Mode Open Properties Provider State Version"),
+    // Those of Windows, ADODB.
+    ("Connection", "Attributes BeginTrans Cancel Close CommandTimeout CommitTrans ConnectionString ConnectionTimeout CursorLocation DefaultDatabase Errors>Errors Execute>Recordset IsolationLevel Mode Open OpenSchema>Recordset Properties Provider RollbackTrans State Version"),
+    ("Command", "ActiveConnection>Connection Cancel CommandText CommandTimeout CommandType CreateParameter>CommandParameter Execute>Recordset Name NamedParameters Parameters>CommandParameters Prepared Properties State"),
+    ("CommandParameters", "Append Count Delete Item>CommandParameter Refresh"), ("CommandParameter", "AppendChunk Attributes Direction Name NumericScale Precision Properties Size Type Value"),
+    ("Recordset", "AbsolutePage AbsolutePosition ActiveCommand>Command ActiveConnection>Connection AddNew BOF Bookmark CacheSize Cancel CancelBatch CancelUpdate Clone>Recordset Close CompareBookmarks CursorLocation CursorType DataMember DataSource Delete EditMode EOF \
+        Fields>RecordsetFields Filter Find GetRows GetString Index LockType MarshalOptions MaxRecords Move MoveFirst MoveLast MoveNext MovePrevious NextRecordset>Recordset Open PageCount PageSize Properties RecordCount Requery Resync Save Seek Sort Source State Status StayInSync Supports Update UpdateBatch"),
+    ("RecordsetFields", "Append CancelUpdate Count Delete Item>RecordsetField Refresh Resync Update"), ("RecordsetField", "ActualSize AppendChunk Attributes DefinedSize GetChunk Name NumericScale OriginalValue Precision Properties Status Type UnderlyingValue Value"),
+    ("Errors", "Clear Count Item>Error Refresh"), ("Error", "Description HelpContext HelpFile NativeError Number Source SQLState"),
+    ("Driver", "ColumnCount ColumnName DriveMethod EOF BOF First Name Next Value"), ("Definition", "DefineAlias DefineProc DLLNickname"), ("DLLOptions", "ClearSettingsBeforeEachRun StringParameterMaxLength"),
+    ("Feature", "Description Name Run Scenarios>Scenarios StopOnError Tags>Tags"), ("Scenarios", "Count Item>Scenario"), ("Scenario", "Description Examples>Examples Name Run StopOnError Tags>Tags"), ("Tags", "Contains Count Item"),
+    ("Examples", "Count Item>Example"), ("Example", "Run Tags>Tags"),
+    ("RegExpr", "Compile CompilerErrorPos ErrorMsg Exec ExecNext ExecPos Expression InputString LastError LinePairedSeparator LineSeparators Match MatchLen MatchPos ModifierStr Replace SpaceChars SubExprMatchCount Substitute WordChars"),
+    ("StopWatch", "Reset Split Start Stop ToString"),
+    ("CallStackSettings", "EnableStackOnCheckpoint EnableStackOnError EnableStackOnEvent EnableStackOnFile EnableStackOnImage EnableStackOnLink EnableStackOnMessage EnableStackOnWarning"),
+    ("LogAttributes", "BackColor Bold ExtendedMessageAsPlainText FontColor Italic StrikeOut Underline"),
+    ("OCRText", "Block>OCRBlock BlockByText>OCRBlock BlockCount CheckText FullText"), ("OCRBlock", "Bounds>Bounds Click ClickM ClickNextTo ClickR DblClick DblClickR Exists HoverMouse SendKeys Text"), ("Bounds", "Bottom Height Left Right Top Width"),
+    ("RunOptions", "CaseSensitive ClickOnButton Delay ErrorDialog IgnoreOverWindow ObjectSearchStrategy PressEnter PressEsc SendWMClose StopOnUnexpWindow Timeout"),
+    ("TestItems", "Current>TestItem ItemCount TestItem>TestItem"), ("TestItem", "Count Description ElementToBeRun>TestElement Enabled ItemCount Iteration Name Parent>TestItem StopOnError StopOnException TestItem>TestItem Timeout"),
+    ("TestElement", "Caption ParamCount ParamName ParamType ParamValue"), ("SuiteItems", "Current>SuiteItem ItemCount TestItem>SuiteItem"), ("SuiteItem", "Description Enabled ProjectLocation ProjectName StopOnError Timeout"), ("Logs", "LogItem LogItemsCount"),
+    ("AsyncResult", "Completed ReturnValue WaitForCompletion"),
+    ("Section", "Clear DeleteSubSection DeleteSubSectionByIndex GetOption GetOptionByIndex GetOptionName GetOptionNames GetSectionName GetSectionNames GetSubSection>Section GetSubSectionByIndex>Section Name OptionCount OptionExists RemoveOption \
+        RemoveOptionByIndex Save SaveAs SectionCount SetOption SetOptionByIndex SubSectionExists"),
+    ("TestedApp", "Activate ActiveParams>TestedApp AutoRunOnRecording Close CommandLineParameters Count FileName FullFileName IsActive ItemName Launch Name Params>TestedApp Path Run>Process SimpleParams>TestedApp Terminate WorkFolder"),
+    ("Enumerator", "AtEnd Item MoveFirst MoveNext"), ("Timers", "Add>Timer Clear Count Delete Items>Timer"), ("Timer", "Enabled Interval Name TimerProc"),
+    ("XmlCheckpointOptions", "CompareInSubTreeMode ExtendedLogging IgnoreAttributes IgnoreNamespaceDeclarations IgnoreNodeOrder IgnorePrefixes"),
+    // Those of Windows, of WScript.Shell and of WMI.
+    ("Shortcut", "Arguments Description FullName Hotkey IconLocation RelativePath Save TargetPath WindowStyle WorkingDirectory"), ("Environment", "Count Item Length Remove"), ("SpecialFolders", "Count Item Length"),
+    ("Exec", "ExitCode ProcessID Status StdErr>Stream StdIn>Stream StdOut>Stream Terminate"), ("Stream", "AtEndOfLine AtEndOfStream Close Column Line Read ReadAll ReadLine Skip SkipLine Write WriteBlankLines WriteLine"),
+    ("WMIService", "Delete ExecMethod ExecNotificationQuery ExecQuery>WMIObjects Get InstancesOf>WMIObjects"), ("WMIObjects", "Count Item ItemIndex"),
+];
+
+/// What an object has, by its name in `HELPERS`, `OBJECTS` or `MADE`: each member and, when it is known, what it gives.
+pub fn all_of(object: &str) -> Vec<(&'static str, Option<&'static str>)> {
+    let mut out = Vec::new();
+    for (_, names) in HELPERS.iter().chain(OBJECTS).chain(GIVES).chain(MADE).filter(|o| o.0.eq_ignore_ascii_case(object)) {
+        for n in names.split_whitespace() {
+            match (n.strip_prefix('<'), n.split_once('>')) {
+                (Some(other), _) => out.extend(all_of(other)),
+                (_, Some((name, gives))) => out.push((name, Some(gives))),
+                _ => out.push((n, None)),
+            }
+        }
+    }
+    if object == "Control" {
+        out.extend(CONTROLS.iter().map(|c| c.1).chain(CLASSES.iter().map(|c| c.2)).chain([OF_CONTROLS]).flat_map(str::split_whitespace).map(|n| (n, None)));
+    }
+    out
+}
+
+/// What a member of an object gives, by its name in `MADE`.
+pub fn given(object: &str, member: &str) -> Option<&'static str> {
+    all_of(object).into_iter().find_map(|(n, gives)| gives.filter(|_| n.eq_ignore_ascii_case(member)))
+}
+
+/// What `Win32API` has: constants, functions and structures. How it is written is in its first line.
+pub const WIN32: &str = include_str!("win32.txt");
+
+/// The names of `Win32API`, once each one.
+pub fn of_windows() -> impl Iterator<Item = &'static str> {
+    WIN32.lines().skip(1).filter(|l| *l != "--").map(|l| l.split(['=', ' ']).next().unwrap_or(l))
+}
+
+/// The fields of a structure of `Win32API`, by any of its names.
+pub fn fields_of(structure: &str) -> Vec<&'static str> {
+    let line = WIN32.lines().skip_while(|l| *l != "--").skip(1).skip_while(|l| *l != "--").skip(1).find(|l| {
+        let mut parts = l.splitn(3, ' ');
+        parts.next().is_some_and(|n| n.eq_ignore_ascii_case(structure)) || parts.next().is_some_and(|others| others.split('|').any(|n| n.eq_ignore_ascii_case(structure)))
+    });
+    line.map_or(vec![], |l| l.split(' ').skip(4).filter_map(|f| f.split_once(':')).map(|f| f.0).collect())
+}
+
 /// The objects of TestComplete that are not here at all.
 pub const ABSENT: [&str; 9] = ["AQtimeIntegration", "BDE", "DbgServices", "DebugAgent", "Jira", "ManualTestBuilder", "Mobile", "UserForms", "Web"];
 

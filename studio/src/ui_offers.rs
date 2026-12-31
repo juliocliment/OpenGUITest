@@ -120,7 +120,7 @@ impl Studio {
         let variables = |l: &[openguitest_studio::keyword::Declared]| l.iter().map(|d| d.field.name.clone()).collect();
         Names {
             map: catalog.unwrap_or_else(|| self.session.catalog(project).map), units, scripts: listed(&project.scripts), tests: listed(&project.keywords), tables: listed(&project.tables),
-            files: extra(suite::ExtraKind::Files), xmls: extra(suite::ExtraKind::Xml), databases: extra(suite::ExtraKind::Db), regions: extra(suite::ExtraKind::Regions), images: images_ui::sets_of(project).into_iter().map(|(set, items)| (set, items.into_iter().map(|i| i.name).collect())).collect(), apps: extra(suite::ExtraKind::Apps), variables: variables(&project.variables), suite_variables: variables(&suite.variables), own: None, live: self.learned().clone(),
+            files: extra(suite::ExtraKind::Files), xmls: extra(suite::ExtraKind::Xml), databases: extra(suite::ExtraKind::Db), regions: extra(suite::ExtraKind::Regions), images: self.session.image_sets(project).into_iter().map(|(set, items)| (set, items.into_iter().map(|i| i.name).collect())).collect(), apps: extra(suite::ExtraKind::Apps), variables: variables(&project.variables), suite_variables: variables(&suite.variables), own: None, live: self.learned().clone(),
         }
     }
 

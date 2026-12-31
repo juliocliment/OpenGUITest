@@ -48,6 +48,17 @@ most, in the two above, while there is something there that has to do with it.
 - `fn around(file: &Path) -> Found`: The suites and the projects around a suite or a project.
 - `fn suites_from(folder: &Path) -> Vec<PathBuf>`: The suites around a folder, for who is in it.
 
+## code.rs
+
+Steps as lines of a script, in the language of a project: what is recorded with a script open. Only the steps that a line of code says the same as; the others
+are an error, and never something that only looks like them.
+
+- `fn of_xml(l: Option<Language>, xml: &str) -> P<Vec<String>>`: The lines of a step that is written as in the file of a test.
+- `fn free_name(taken: &[String]) -> String`: A name for a new routine that no other one has: `Test1`, as TestComplete calls the first one.
+- `fn lines(l: Option<Language>, s: &Step) -> P<Vec<String>>`: The lines of a step, without what is around them.
+- `fn comment(l: Option<Language>, text: &str) -> Vec<String>`: A comment, that may have several lines.
+- `fn routine(l: Option<Language>, name: &str, lines: &[String], end: &str) -> String`: A routine without parameters with those lines, to go at the end of a script.
+
 ## complete.rs
 
 What can be typed at a place of a script: names of the map, routines, things of the project and what TestComplete has.
@@ -284,6 +295,18 @@ As TestComplete reads them: `Rule` is only a line of the description, and what c
 - `fn add(list: &Doc, file: &Path) -> Result<Vec<Edit>, String>`: Puts a file in the list.
 - `fn remove(list: &Doc, index: usize) -> Result<Vec<Edit>, String>`: Takes one out of it, by its place.
 
+## healed.rs
+
+A control of the name mapping that has been replaced with one that is like it: what the runner says of it in the log, and what the editor reads there to take the
+change to the map.
+
+- `struct Healed`: Where the object is in the map, by its real names from its program; by what it was looked for, and what the other one has.
+
+**`Healed`**
+
+- `fn said(&self) -> String`: The details of its warning.
+- `fn read(text: &str) -> Option<Healed>`: From a message of the log, with its details.
+
 ## images.rs
 
 `Image Repository`: sets of pictures of controls, to look for them on the screen. `ImageRepository.tcIR` lists the sets, `.tcIRIS`, and each one says its items: the
@@ -293,6 +316,16 @@ file of each picture, which part of it is the control and how much it may change
 - `struct Item`: A control, with all the looks that it may have.
 - `fn sets(doc: &Doc) -> Vec<(String, PathBuf)>`: The sets of a repository, with their names.
 - `fn items(doc: &Doc) -> Vec<Item>`: The controls of a set.
+- `fn new_repository(key: &str) -> String`: A repository without sets. Its key is that of its place in the project.
+- `fn new_set(key: &str, name: &str) -> String`: A set without controls. Its key is that of its place in the repository.
+- `fn add_set(repository: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`
+- `fn remove_set(repository: &Doc, index: usize) -> P<Vec<Edit>>`
+- `fn add(set: &Doc, name: &str, id: &str, file: &Path, size: (usize, usize), area: [usize; 4]) -> P<Vec<Edit>>`: A control at the end of a set. `file` is its picture, of a size, and the area the part that is looked for.
+- `fn remove(set: &Doc, index: usize) -> P<Vec<Edit>>`
+- `fn rename(set: &Doc, index: usize, name: &str) -> P<Vec<Edit>>`
+- `fn tolerate(set: &Doc, index: usize, look: usize, pixels: i64, colour: i64) -> P<Vec<Edit>>`: How many pixels of one of its pictures may be different, and how much each colour of the others.
+- `fn choose(set: &Doc, index: usize, look: usize, size: (usize, usize), area: [usize; 4]) -> P<Vec<Edit>>`: Another part of one of its pictures, as if it had just been added with it.
+- `fn rename_in_test(test: &Doc, set: &str, old: &str, new: &str) -> P<Vec<Edit>>`: The steps of a test that use a control, with its new name.
 
 ## ini.rs
 
@@ -305,6 +338,31 @@ lines of its key: the comments and the rest stay as they are.
 - `fn write(file: &Path, text: &str) -> std::io::Result<()>`: Writes them, with their folder when it is not there yet.
 - `fn with(text: &str, section: &str, key: &str, values: &[String]) -> String`: Text with those values for a key, one in each line, or without it when there are none. They take the place of the ones it has; if it has none, they go at the end of the section, which is made when it is not there.
 - `fn values(text: &str) -> impl Iterator<Item = (String, String, &str)>`: Lines with a key and a value: section, key and value, the first two in lower case.
+
+## invent.rs
+
+Data that are made up, to feed a test: rows with a kind of value in each column. The same seed gives the same ones, in any computer.
+
+- `enum Sort`: What a column has.
+
+**`Sort`**
+
+- `const ALL: [Sort; 11]`
+- `fn has_limits(self) -> bool`: Whether it goes from a value to another one.
+- `fn usual(self) -> (&'static str, &'static str, &'static str)`: What it has at first: from, to and its text.
+
+**In the file**
+
+- `struct Column`
+
+**`Column`**
+
+- `fn new(name: &str, sort: Sort) -> Column`
+
+**In the file**
+
+- `fn rows(columns: &[Column], count: usize, seed: u64) -> Result<Vec<Vec<String>>, String>`: The rows, or what is wrong in a column. Those of a person go together: the address of a row is made with its names.
+- `fn csv(columns: &[Column], rows: &[Vec<String>]) -> String`: As a CSV with the names of the columns, as `rows::fields` reads it.
 
 ## keys.rs
 
@@ -490,6 +548,7 @@ Changes in the lists: tests of a project (`.mds`), its keyword tests (`.tcKDT`) 
 - `fn add_apps(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `TestedApps` in a project that does not have it.
 - `fn add_events(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `Events` in a project that does not have it.
 - `fn add_scenarios(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts `Scenarios` in a project that does not have it.
+- `fn add_images(project: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the image repository in a project that does not have it.
 - `fn add_map(project: &Doc, key: &str, name: &str, file: &Path) -> P<Vec<Edit>>`: Puts a map of names in a project that does not have it.
 - `fn add_tests_or_scripts(project: &Doc, tests: bool, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of keyword tests, or that of scripts, in a project that does not have it.
 - `fn new_tests_or_scripts(tests: bool) -> String`: A new one, with nothing yet.
@@ -540,7 +599,7 @@ control by its class and its Delphi name, inside those that contain it, and an a
 - `fn difference(old: &str, new: &str) -> Edit`: What changes from one text to another, in one piece.
 - `fn add(doc: &Doc, program: &str, chain: &[Control], mut id: impl FnMut() -> String) -> P<Mapped>`: Finds what is missing for a control to be used in a test, given with its containers, the outermost first. `program` is the name of the process.
 - `fn update(doc: &Doc, program: &str, tree: &[Tree], only: Option<&dyn Fn(&[usize]) -> bool>, mut id: impl FnMut() -> String) -> P<(Vec<Entry>, Vec<Edit>)>`: Compares the map with the controls that the program has now. Only the chosen ones change, or all of them. What the program does not have now stays: its window may not be open.
-- `fn recognise(doc: &Doc, path: &[String], values: &[(String, String)]) -> P<Vec<Edit>>`: Another way to recognise an object, given by its real names from its program: the values of the properties that it already has. The others stay.
+- `fn recognise(doc: &Doc, path: &[String], before: &[(String, String)], values: &[(String, String)]) -> P<Vec<Edit>>`: Another way to recognise an object, given by its real names from its program: the values of the properties that it already has. It has to be recognised yet as `before` says: otherwise somebody has changed it.
 - `fn remove(doc: &Doc, gone: &HashSet<String>, named: &HashSet<String>) -> P<Vec<Edit>>`: Takes objects out of the map: those of `gone`, `aliases.app.form` in lower case, with everything inside them, and the real ones that only they stood for. `named` are the real ones that something uses by themselves, `sys.app.form`: those stay.
 
 ## members.rs
@@ -550,6 +609,13 @@ editor what can be typed.
 
 - `const HELPERS: &[(&str, &str)]`: The helpers whose members are all known here.
 - `const OBJECTS: &[(&str, &str)]`: The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
+- `const GIVES: &[(&str, &str)]`: What the objects of a script give besides texts and numbers: `Process>Process`, a member and the name in `MADE` of what comes out of it. As it is known without running anything, only what is always the same: not what `Sys.OleObject` or a variable of the project have.
+- `const MADE: &[(&str, &str)]`: The objects that others give, with what they have, written as in `GIVES`. `<Dataset` is all that another one has. The controls are apart: see `Control` in `given`.
+- `fn all_of(object: &str) -> Vec<(&'static str, Option<&'static str>)>`: What an object has, by its name in `HELPERS`, `OBJECTS` or `MADE`: each member and, when it is known, what it gives.
+- `fn given(object: &str, member: &str) -> Option<&'static str>`: What a member of an object gives, by its name in `MADE`.
+- `const WIN32: &str`: What `Win32API` has: constants, functions and structures. How it is written is in its first line.
+- `fn of_windows() -> impl Iterator<Item = &'static str>`: The names of `Win32API`, once each one.
+- `fn fields_of(structure: &str) -> Vec<&'static str>`: The fields of a structure of `Win32API`, by any of its names.
 - `const ABSENT: [&str; 9]`: The objects of TestComplete that are not here at all.
 - `const VARIABLES: &str`: Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
 - `const CONTROLS: &[(&str, &str)]`: What TestComplete adds to each class of controls. Values are read with "get".

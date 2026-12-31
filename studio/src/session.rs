@@ -29,6 +29,8 @@ pub mod answers;
 pub mod files;
 #[path = "session_map.rs"]
 pub mod map;
+#[path = "session_images.rs"]
+pub mod pictures;
 #[path = "session_replace.rs"]
 pub mod replace;
 
@@ -1012,9 +1014,16 @@ impl Session {
             open.test = KeywordTest::read(&open.doc).ok();
             return;
         }
-        if id.extension().is_some_and(|e| e == "tctas" || e == "tcax" || e == "tcregions" || e == "tcfiles" || e == "tcxmls" || e == "tcdb" || e == "tctestcases") {
+        if id.extension().is_some_and(|e| e == "tctas" || e == "tcax" || e == "tcregions" || e == "tcfiles" || e == "tcxmls" || e == "tcdb" || e == "tctestcases" || e == "tcir") {
             for x in self.suite.iter_mut().flat_map(|s| &mut s.projects).flat_map(|p| &mut p.extras).filter(|x| file_id(&x.path) == id) {
                 x.entries = suite::extra_entries(x.kind, &open.doc);
+            }
+            return;
+        }
+        // A set of the image repository: what it has now.
+        if id.extension().is_some_and(|e| e == "tciris") {
+            for e in self.suite.iter_mut().flat_map(|s| &mut s.projects).flat_map(|p| &mut p.extras).flat_map(|x| &mut x.entries).filter(|e| e.file.as_ref().is_some_and(|f| file_id(f) == id)) {
+                e.inside = openguitest_formats::images::items(&open.doc).into_iter().map(|i| i.name).collect();
             }
             return;
         }
@@ -1038,7 +1047,7 @@ impl Session {
         let own: Vec<_> = self.suite.iter().flat_map(|s| &s.projects).enumerate().filter(|(_, p)| file_id(&p.path) == id).map(|(i, p)| (i, self.list_now(&p.path))).collect();
         for (i, parts) in own {
             let of = |extension: &str| parts.iter().map(|l| l.path.clone()).filter(|f| suite::has_extension(f, extension)).collect::<Vec<_>>();
-            let now = [(suite::ExtraKind::Apps, "tcTAs"), (suite::ExtraKind::Events, "tcAX"), (suite::ExtraKind::Scenarios, "tcTestCases")].map(|(kind, extension)| (kind, of(extension).into_iter().map(|path| {
+            let now = [(suite::ExtraKind::Apps, "tcTAs"), (suite::ExtraKind::Events, "tcAX"), (suite::ExtraKind::Scenarios, "tcTestCases"), (suite::ExtraKind::Images, "tcIR")].map(|(kind, extension)| (kind, of(extension).into_iter().map(|path| {
                 let entries = match self.files.get(&file_id(&path)) {
                     Some(open) => suite::extra_entries(kind, &open.doc),
                     None => Doc::open(&path).map(|d| suite::extra_entries(kind, &d)).unwrap_or_default(),
@@ -1664,6 +1673,7 @@ impl Session {
             let (text, edits) = match kind {
                 suite::ExtraKind::Apps => (crate::create::programs(&key), lists::add_apps(doc, &key, &list)?),
                 suite::ExtraKind::Events => (openguitest_formats::events::new_list(&key), lists::add_events(doc, &key, &list)?),
+                suite::ExtraKind::Images => (openguitest_formats::images::new_repository(&key), lists::add_images(doc, &key, &list)?),
                 _ => (openguitest_formats::gherkin::EMPTY_LIST.into(), lists::add_scenarios(doc, &key, &list)?),
             };
             (vec![(list.clone(), text)], vec![(own, edits)])

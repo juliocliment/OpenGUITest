@@ -65,6 +65,16 @@ impl Session {
                     suite::ExtraKind::Apps | suite::ExtraKind::Events => vec![],
                     suite::ExtraKind::Xml => vec![file.clone(), crate::xmls::document(&file)],
                     suite::ExtraKind::Db => vec![file.clone(), crate::dbtable::data(&file)],
+                    // With its pictures, once each one: several controls may be in the same.
+                    suite::ExtraKind::Images => {
+                        let mut out = vec![file.clone()];
+                        for l in self.image_items(&file).into_iter().flat_map(|i| i.looks) {
+                            if !out.contains(&l.file) {
+                                out.push(l.file);
+                            }
+                        }
+                        out
+                    }
                     _ => vec![file],
                 }
             }
@@ -256,8 +266,7 @@ impl Session {
                     suite::ExtraKind::Apps => self.remove_program(&list, *i)?,
                     suite::ExtraKind::Events => self.remove_event(p, &name)?,
                     suite::ExtraKind::Scenarios => self.remove_feature(p, *i)?,
-                    // Its list is not as those of Stores.
-                    suite::ExtraKind::Images => return Err(t!("the pictures of the image repository are changed in TestComplete").into()),
+                    suite::ExtraKind::Images => self.remove_image_set(&list, *i)?,
                     _ => self.remove_region(&list, *i)?,
                 }
             }

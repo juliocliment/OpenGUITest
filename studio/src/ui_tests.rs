@@ -2350,6 +2350,40 @@ fn fake_to_record() -> Order {
     })
 }
 
+/// With a script open, it is a new routine at its end, in its language, that is written all at once.
+#[test]
+fn what_is_done_with_the_program_becomes_a_routine() {
+    let mut s = Screen::new("record-code");
+    s.app.inspect_for_tests(fake_to_record);
+    let file = s.app.session.suite.as_ref().unwrap().projects[0].scripts.iter().find(|x| x.name == "Tools").unwrap().path.clone();
+    s.app.show_script(0, &file);
+    s.frame(vec![]);
+    let text = |s: &Screen| s.app.session.script_text(&file).unwrap();
+    let before = text(&s);
+    s.click("Grabar");
+    wait_for_a_moment(&mut s, "Usa el programa");
+    wait_for(&mut s, "4 pasos grabados");
+    s.click("Comentario");
+    s.frame(vec![Event::Text("Hasta aquí".into())]);
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    s.click("Quitar el paso 2");
+    s.frame(vec![]);
+    // Nothing is written until the end.
+    assert_eq!(text(&s), before);
+    s.click("Parar");
+    wait_for(&mut s, "Grabado en la rutina Test1: 4 pasos");
+    let now = text(&s);
+    let end = if before.contains("\r\n") { "\r\n" } else { "\n" };
+    let body = ["  Aliases.APP.FormA.btnNew.SetText('a & b');", "  Aliases.APP.FormA.Accept.ClickButton(cbUnchecked);", "  Aliases.APP.FormA.Accept.ClickButton;", "  // Hasta aquí"].join(end);
+    assert_eq!(now, format!("{}{end}{end}procedure Test1;{end}begin{end}{body}{end}end;{end}", before.trim_end()), "{:?}", s.app.message);
+    assert_eq!(s.app.script.as_ref().unwrap().text, now);
+    // In one go, it goes away.
+    s.key(Key::Z, Modifiers::CTRL);
+    s.frame(vec![]);
+    assert_eq!(text(&s), before);
+}
+
 #[test]
 fn what_is_done_with_the_program_becomes_steps() {
     let mut s = Screen::new("record");
@@ -3113,6 +3147,38 @@ fn the_problems_of_the_suite_are_listed() {
     s.key(Key::F, Modifiers::CTRL | Modifiers::SHIFT);
     s.frame(vec![]);
     assert!(!s.app.health.shown && s.app.searching.shown);
+}
+
+/// A control that a run found in another way: the map learns it from the log, once.
+#[test]
+fn a_healed_control_goes_to_the_map() {
+    let mut s = Screen::new("healed");
+    let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+    let healed = |name: &str| openguitest_studio::healed::Healed { path: vec!["APP".into(), "FormB".into()], wanted: vec![pair("ObjectIdentifier", name)], has: vec![pair("ObjectIdentifier", "FormNew")] };
+    let folder = s.dir.join("results/one");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("junit.xml"), format!("<testsuite name=\"S\" tests=\"1\"><testcase classname=\"S.P\" name=\"Group / First\" time=\"6\"><system-out>    0.10  Warning: Object 'FormB' was replaced with a similar object\n{}\n    0.20  Warning: other\n</system-out></testcase></testsuite>", healed("FormB").said().replace('>', "&gt;"))).unwrap();
+    s.app.open_log(&folder);
+    let v = s.app.log.as_mut().unwrap();
+    (v.details, v.test, v.line) = (true, Some(0), Some(0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let before = everything(&s.dir);
+    s.click("Llevarlo al mapa de nombres");
+    s.frame(vec![]);
+    assert!(s.sees("FormB se reconoce ahora como en esa ejecución. Falta guardarlo"), "{:?}", s.app.message);
+    s.key(Key::S, Modifiers::CTRL);
+    assert!(s.file(4).contains("<Value Value=\"FormNew\" />") && !s.file(4).contains("<Value Value=\"FormB\" />"), "{}", s.file(4));
+    s.key(Key::Z, Modifiers::CTRL);
+    s.key(Key::S, Modifiers::CTRL);
+    assert_eq!(everything(&s.dir), before);
+    // One that somebody has changed since then.
+    assert!(s.app.session.accept_healed(0, &healed("FormOld")).is_err());
+    // What says nothing of that has no button.
+    s.app.log.as_mut().unwrap().line = Some(1);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(!s.sees("Llevarlo al mapa de nombres"));
 }
 
 #[test]
@@ -4018,7 +4084,7 @@ fn the_window_that_adds_opens_on_what_is_wanted() {
     assert_eq!(adding(&mut s, Node::Parts(0, ListKind::Scripts), Change::New), (vec![New::Script], New::Script, Side::New));
     assert_eq!(adding(&mut s, Node::Stores(0), Change::New), (vec![New::Table, New::Region, New::File, New::Xml, New::Db], New::Table, Side::New));
     // A project has all of it, and it begins with what is being seen.
-    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Events];
+    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Events, New::Images];
     assert_eq!(adding(&mut s, Node::Project(0), Change::New), (all.clone(), New::Test, Side::New));
     assert!(s.app.creating.as_ref().unwrap().plan);
     s.app.choose(Chosen::Part(0, ListKind::Scripts, 0));
@@ -4139,7 +4205,7 @@ fn what_already_exists_is_marked_and_added() {
     assert!(tool(&s, "Añadir a la suite") && tool(&s, "Añadir a Near") && !tool(&s, "Añadir a KeywordTests"));
     s.click("Añadir a P");
     s.frame(vec![]);
-    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 9);
+    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 10);
     s.click("Cancelar");
     assert!(s.app.creating.is_none() && s.app.asking.is_none());
 }
@@ -7101,6 +7167,241 @@ fn scenarios_are_written_with_their_functions() {
     assert!(s.app.projects()[p].extras[e].entries.len() == 1 && s.app.session.add_feature(p, "login", None).is_err());
 }
 
+/// Rows that are made up, for a loop.
+#[test]
+fn data_are_made_up_for_a_loop() {
+    let mut s = Screen::new("invent");
+    s.click("First");
+    let test = s.dir.join(FILES[3].0);
+    s.app.asking_data = Some(data_ui::AskingData::new(&test, None, None));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    // Only of a file that it can write.
+    assert!(!s.sees("Inventarlos…"), "{:?}", s.texts);
+    s.click("Archivo CSV");
+    s.frame(vec![]);
+    s.click("Inventarlos…");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Datos inventados") && s.sees("@example.com"), "{:?}", s.texts);
+    s.click("Otra columna");
+    s.frame(vec![]);
+    let making = |s: &mut Screen, change: &dyn Fn(&mut invent_ui::Making)| {
+        change(s.app.asking_data.as_mut().unwrap().making.as_mut().unwrap());
+        // The window grows with what it has, and goes to the middle again.
+        (0..4).for_each(|_| s.frame(vec![]));
+    };
+    making(&mut s, &|m| (m.name, m.count, m.columns[3].from) = ("People".into(), "12".into(), "500".into()));
+    assert!(s.sees("termina antes de empezar"), "{:?}", s.texts);
+    making(&mut s, &|m| m.columns[3].to = "600".into());
+    s.click("Crear");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let file = test.with_file_name("People.csv");
+    let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{e} {:?}", s.texts));
+    assert!(text.lines().count() == 13 && text.starts_with("Id,Name,Email,Columna4\r\n1,"), "{text}");
+    s.click("Añadir");
+    let data = s.app.session.declared(&test, true).unwrap().last().unwrap().clone();
+    assert!(data.field.name == "People" && data.data.as_ref().unwrap().file == "People.csv", "{data:?}");
+    // One that is there is not written over.
+    let mut again = data_ui::AskingData::new(&test, None, Some(data.data.as_ref().unwrap()));
+    again.making = Some(invent_ui::Making::new("People".into()));
+    s.app.asking_data = Some(again);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Crear");
+    s.frame(vec![]);
+    assert!(s.sees("ya existe") && std::fs::read_to_string(&file).unwrap() == text, "{:?}", s.texts);
+}
+
+/// The picture of a button, 40 by 20, where the program is asked how it is seen.
+fn fake_to_capture() -> Order {
+    inspector(false, |q, _| {
+        if q["do"] != "picture" {
+            return aimed(q);
+        }
+        let png: String = plain_png(40, 20).iter().map(|b| format!("{b:02x}")).collect();
+        Some(if q["object"] == 12 { Told::Ok(format!(r#"{{"png":"{png}"}}"#)) } else { Told::Ok("null".into()) })
+    })
+}
+
+fn plain_png(w: u32, h: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut e = png::Encoder::new(&mut out, w, h);
+    e.set_color(png::ColorType::Rgb);
+    e.write_header().unwrap().write_image_data(&vec![120; (w * h * 3) as usize]).unwrap();
+    out
+}
+
+/// The image repository, from nothing: a control of the open program, a file, the part that is looked for, its name, its tolerance and out.
+#[test]
+fn pictures_of_controls_are_taken_and_changed() {
+    use create_ui::New;
+    let mut s = Screen::new("images");
+    s.app.inspect_for_tests(fake_to_capture);
+    let project = s.app.projects()[0].path.clone();
+    s.app.add(Node::Project(0), vec![New::Images], New::Images, None);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Crear");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let e = s.app.projects()[0].extras.iter().position(|x| x.kind == suite::ExtraKind::Images).unwrap();
+    assert!(s.app.chosen == Some(Chosen::Extra(0, e)) && s.sees("Capturar un control"), "{:?} {:?}", s.app.message, s.texts);
+    let press = |s: &mut Screen, at: Pos2, pressed: bool| s.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
+    let point = |s: &mut Screen, to: Pos2, until: &str| {
+        let at = s.ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique(("tool", "Elegir arrastrando".to_string())))).unwrap().center();
+        s.frame(vec![Event::PointerMoved(at)]);
+        press(s, at, true);
+        s.frame(vec![]);
+        s.frame(vec![Event::PointerMoved(to)]);
+        s.frame(vec![]);
+        press(s, to, false);
+        wait_for(s, until);
+    };
+    // One that cannot be seen says so, and nothing is asked.
+    point(&mut s, Pos2::new(900.0, 300.0), "No se ha podido ver");
+    point(&mut s, Pos2::new(700.0, 300.0), "Una imagen nueva");
+    s.frame(vec![]);
+    assert!(s.sees("40 × 20 píxeles, desde 0, 0"), "{:?}", s.texts);
+    // Only its middle.
+    let shown = s.ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique("part of a picture"))).unwrap();
+    let scale = (shown.width() / 40.0).min(shown.height() / 20.0).min(6.0) * 0.96;
+    let pixel = |x: f32, y: f32| shown.center() + egui::vec2(x - 20.0, y - 10.0) * scale;
+    let drag = |s: &mut Screen, from: Pos2, to: Pos2| {
+        s.frame(vec![Event::PointerMoved(from)]);
+        press(s, from, true);
+        s.frame(vec![Event::PointerMoved(from + (to - from) / 2.0)]);
+        s.frame(vec![Event::PointerMoved(to)]);
+        press(s, to, false);
+        s.frame(vec![]);
+    };
+    drag(&mut s, pixel(30.5, 15.5), pixel(10.5, 5.5));
+    assert!(s.sees("21 × 11 píxeles, desde 10, 5"), "{:?}", s.texts);
+    s.click("Añadir");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let items = |s: &Screen| s.app.session.image_sets(&s.app.projects()[0]);
+    let all = items(&s);
+    assert!(all.len() == 1 && all[0].0 == "ImageSet1" && all[0].1[0].name == "btnOk" && all[0].1[0].looks[0].area == [10, 5, 21, 11], "{all:?} {:?}", s.app.message);
+    assert_eq!(std::fs::read(&all[0].1[0].looks[0].file).unwrap(), plain_png(40, 20));
+    assert!(s.sees("btnOk añadida") && s.sees("21 × 11") && s.sees("ImageSet1"), "{:?}", s.texts);
+    // Before saving it, a step can use it, and one that uses another one is wrong.
+    let test = s.dir.join(FILES[3].0);
+    s.app.session.open_test(&test).unwrap();
+    let step = |name: &str| format!("<Operation Type=\"{{19D49D7D-E1B4-4986-9252-E04D3D66ABDE}}\">\n\t<Data Action=\"Click\" ImageSet=\"ImageSet1\" Image=\"{name}\" />\n</Operation>\n");
+    s.app.session.insert_steps(&test, &[], 0, &step("btnOk")).unwrap();
+    s.app.session.insert_steps(&test, &[], 0, &step("Lost")).unwrap();
+    let sick: Vec<String> = s.app.session.troubles().iter().flat_map(|t| t.troubles.iter().map(|x| x.text.clone())).filter(|t| t.contains("ImageSet1")).collect();
+    assert!(sick.len() == 1 && sick[0].contains("ImageSet1.Lost"), "{sick:?}");
+    s.app.session.undo();
+    // Its name changes in the step too, and all of it is undone at once.
+    s.frame(vec![]);
+    let write = |s: &mut Screen, id: &str, text: &str| {
+        let id = egui::Id::unique(("image value", id.to_string().leak() as &str));
+        s.ctx.memory_mut(|m| m.request_focus(id));
+        s.frame(vec![]);
+        s.key(Key::A, Modifiers::COMMAND);
+        s.frame(vec![Event::Text(text.into())]);
+        s.key(Key::Enter, Modifiers::NONE);
+        s.frame(vec![]);
+        s.frame(vec![]);
+    };
+    write(&mut s, "name", "Accept");
+    let used = |s: &Screen| s.app.session.test(&test).unwrap().steps.iter().map(|x| format!("{:?}", x.kind)).collect::<String>();
+    assert!(items(&s)[0].1[0].name == "Accept" && used(&s).contains("\"Accept\"") && !used(&s).contains("btnOk"), "{:?} {}", s.app.message, used(&s));
+    s.app.session.undo();
+    assert!(items(&s)[0].1[0].name == "btnOk" && used(&s).contains("btnOk"));
+    s.app.session.redo();
+    s.frame(vec![]);
+    write(&mut s, "name", "with spaces");
+    assert!(matches!(&s.app.message, Some((false, _))) && items(&s)[0].1[0].name == "Accept");
+    write(&mut s, "pixels", "300");
+    write(&mut s, "colour", "8");
+    write(&mut s, "colour", "999");
+    assert_eq!((items(&s)[0].1[0].looks[0].pixels, items(&s)[0].1[0].looks[0].colour), (300, 8));
+    // Another one from a file, whose name is taken, and then with another name.
+    let ctx = s.ctx.clone();
+    s.app.ask_which_part(&ctx, 0, "ImageSet1", "Accept", plain_png(30, 30)).unwrap();
+    s.frame(vec![]);
+    s.click("Añadir");
+    s.frame(vec![]);
+    assert!(s.sees("ya hay una imagen que se llama Accept") && items(&s)[0].1.len() == 1, "{:?}", s.texts);
+    s.click("Cancelar");
+    s.app.ask_which_part(&ctx, 0, "Other", "Pay", plain_png(30, 30)).unwrap();
+    s.frame(vec![]);
+    s.click("Añadir");
+    s.frame(vec![]);
+    assert!(items(&s).len() == 2 && items(&s)[1].1[0].looks[0].area == [0, 0, 30, 30] && s.sees("Other"));
+    assert!(s.app.ask_which_part(&ctx, 0, "Other", "x", b"no".to_vec()).is_err());
+    // Saved, it is read as the runner does.
+    s.key(Key::S, Modifiers::CTRL);
+    let read = suite::Project::load(&project, true);
+    let found: Vec<_> = read.extras.iter().filter(|x| x.kind == suite::ExtraKind::Images).flat_map(|x| &x.entries).map(|e| (e.name.as_str(), e.inside.join(" "))).collect();
+    assert!(read.problems.is_empty() && found == [("ImageSet1", "Accept".to_string()), ("Other", "Pay".into())], "{found:?} {:?}", read.problems);
+    // Out: it says who uses it. The set goes as anything else of the project.
+    s.app.images.go((0, 0));
+    s.frame(vec![]);
+    let at = s.ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique(("tool", "Quitar la imagen…".to_string())))).unwrap().center();
+    s.click_at(at);
+    s.frame(vec![]);
+    assert!(s.sees("La usa First"), "{:?}", s.texts);
+    s.click("Quitar de todas formas");
+    s.frame(vec![]);
+    assert!(items(&s)[0].1.is_empty() && s.sees("Accept quitado"), "{:?}", s.app.message);
+    s.app.session.take_out(0, &openguitest_studio::session::remove::Goes::Entry(e, 1), false).unwrap();
+    assert_eq!(items(&s).len(), 1);
+    s.app.session.undo();
+    s.app.session.undo();
+    assert_eq!(items(&s).iter().map(|x| x.1.len()).collect::<Vec<_>>(), [1, 1]);
+}
+
+/// What is written in a scenario is found and replaced as the rest, and leads to its line.
+#[test]
+fn scenarios_are_searched_and_replaced() {
+    use openguitest_studio::languages::Language;
+    let mut s = Screen::new("search scenarios");
+    let project = s.app.session.create_project_in(None, "Js", None, Some(Language::JavaScript)).unwrap();
+    let p = s.app.projects().iter().position(|x| file_id(&x.path) == file_id(&project)).unwrap();
+    s.app.session.create_scenarios(p).unwrap();
+    let file = s.app.session.add_feature(p, "Login", None).unwrap();
+    let text = "Feature: Login\n\n  Scenario: Right zebra\n    Given the zebra is there\n    Then it says Zébra\n\n  Scenario: Another\n    Given a zebra\n";
+    s.app.session.open_script(&file).unwrap();
+    s.app.session.set_script(&file, text).unwrap();
+    s.app.session.plan_scenario(p, "Login", Some("Right zebra")).unwrap();
+    s.app.choose(Chosen::Project(0));
+    s.app.search_for("zebra is");
+    s.frame(vec![]);
+    assert!(s.sees("Login   escenarios · Js"), "{:?}", s.texts);
+    s.app.next_hit(1);
+    let e = s.app.scenarios_at(p).unwrap();
+    assert!(s.app.chosen == Some(Chosen::Extra(p, e)) && s.app.stored_at == Some((p, e, 0)), "{:?}", s.app.message);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert_eq!(document_ui::cursor_line(&s.ctx, &file, text), 4);
+    // The scenario that the plan runs keeps its name.
+    s.app.replace_with("lion");
+    s.app.search_for("zebra");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let own: Vec<_> = s.app.searching.results_for_tests().into_iter().filter(|r| r.0 == "Login").collect();
+    assert!(own.len() == 4 && own[0].2.as_ref().is_err_and(|e| e.contains("el plan de ejecución ejecuta este escenario por su nombre")) && own[1..].iter().all(|r| r.2.is_ok()), "{own:?}");
+    let button = s.texts.iter().find(|(t, _)| t.starts_with("Reemplazar en ") && t.contains("sitio")).unwrap().1.center();
+    s.click_at(button);
+    let now = |s: &Screen| s.app.session.script(&file).unwrap();
+    assert_eq!(now(&s), "Feature: Login\n\n  Scenario: Right zebra\n    Given the lion is there\n    Then it says lion\n\n  Scenario: Another\n    Given a lion\n", "{:?}", s.app.message);
+    s.frame(vec![]);
+    s.app.session.undo();
+    assert_eq!(now(&s), text);
+    // What Gherkin would not understand is not written.
+    s.app.replace_with("Nothing");
+    s.app.search_for("Then");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Reemplazar en 1 sitio");
+    assert!(matches!(&s.app.message, Some((false, m)) if m.contains("dejarían de poder leerse")) && now(&s) == text, "{:?}", s.app.message);
+}
+
 /// A text of `Files` is not a document of TestComplete: it can be changed, whatever it has.
 #[test]
 fn a_plain_text_is_changed() {
@@ -7312,12 +7613,12 @@ fn the_lists_of_a_project_are_made_empty() {
     };
     let entries = |s: &Screen, kind: suite::ExtraKind| s.app.projects()[p].extras.iter().find(|x| x.kind == kind).map(|x| x.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>());
     // Each one empty, with one step back, and it is there after reading it again.
-    for kind in [New::App, New::Region, New::File, New::Xml, New::Db, New::Events, New::Scenarios] {
+    for kind in [New::App, New::Region, New::File, New::Xml, New::Db, New::Events, New::Scenarios, New::Images] {
         let (name, extra) = kind.list().unwrap();
         open(&mut s, kind, None);
         assert!(s.app.creating.as_ref().unwrap().side == Side::New && entries(&s, extra).is_none(), "{name}");
         assert!(s.sees("Carpeta del archivo") || kind == New::Db, "{name}");
-        assert_eq!(s.sees("Ya existe"), !matches!(kind, New::Db | New::Events | New::Scenarios), "{name}");
+        assert_eq!(s.sees("Ya existe"), !matches!(kind, New::Db | New::Events | New::Scenarios | New::Images), "{name}");
         s.click("Crear");
         s.frame(vec![]);
         s.frame(vec![]);
@@ -7333,7 +7634,7 @@ fn the_lists_of_a_project_are_made_empty() {
     }
     // There is only one of these; and the others open on what there is around.
     let kinds = s.app.new_in(&Node::Project(p));
-    assert!(!kinds.contains(&New::Events) && !kinds.contains(&New::Scenarios));
+    assert!(!kinds.contains(&New::Events) && !kinds.contains(&New::Scenarios) && !kinds.contains(&New::Images));
     // With its list there is nothing new to make: the calculator is added from the disk, and it is called as its file.
     open(&mut s, New::App, None);
     assert!(s.app.creating.as_ref().unwrap().side == Side::Old && !s.sees("Nuevo") && s.sees("Elegir del disco…"), "{:?}", s.texts);

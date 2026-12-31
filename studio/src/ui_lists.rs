@@ -367,8 +367,6 @@ impl Studio {
                     (if item.is_enabled() { t!("Disable") } else { t!("Enable") }, Change::Toggle), (t!("Remove from the list"), Change::Remove),
                 ]);
             }
-            // The image repository is only read.
-            Node::Stored(p, e, _) if self.projects().get(*p).and_then(|x| x.extras.get(*e)).is_some_and(|x| x.kind == suite::ExtraKind::Images) => {}
             Node::Stored(..) => list.push((t!("Remove from the project…"), Change::AskRemove)),
             Node::Part(_, kind, _) => list.extend([
                 (t!("Rename…"), Change::Rename), (if *kind == ListKind::Tables { t!("New table like this one…") } else { t!("New script like this one…") }, Change::CopyPart), (t!("Remove from the project"), Change::Remove),
@@ -581,7 +579,7 @@ impl Studio {
             New::Test => self.ask_for_test(node, p?, false)?,
             New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
             New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
-            New::App | New::Region | New::File | New::Xml | New::Events | New::Scenarios => {
+            New::App | New::Region | New::File | New::Xml | New::Events | New::Scenarios | New::Images => {
                 let (project, extra) = (p?, kind.list().ok_or(t!("it cannot be added here"))?.1);
                 let folder = self.session.place_of_extra(project, extra)?.parent().map(|f| f.display().to_string()).unwrap_or_default();
                 Asking::Kept { project, kind, folder, name: String::new(), fresh, error }
@@ -959,6 +957,7 @@ impl Studio {
         note(ui, &match kind {
             New::Events => t!("Events is created empty. Which ones are answered, and by what, is chosen in it").to_string(),
             New::Scenarios => t!("Scenarios is created empty. Its files are written or added in it").into(),
+            New::Images => t!("ImageRepository is created empty. Its pictures are taken in it").into(),
             New::App => t!("TestedApps is created empty. The programs are added in it").into(),
             _ => tf!("{list} is created empty. What it has is added in it"; list = list),
         });

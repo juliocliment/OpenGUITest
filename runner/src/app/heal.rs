@@ -67,9 +67,9 @@ pub(super) fn instead(rt: &Runtime, alias: &Alias) -> Res<Option<Place>> {
         rt.healed.borrow_mut().remove(&own);
         return Ok(None);
     }
-    let list = |all: &[(String, String)]| all.iter().map(|(k, v)| format!("  {k}: {v}")).collect::<Vec<_>>().join("\n");
+    let healed = openguitest_formats::healed::Healed { path: at.iter().map(|i| map.nodes[*i].name.clone()).collect(), wanted: missing.criteria.clone(), has: criteria.clone() };
     rt.note(Level::Warning, format!("Object '{}' was replaced with a similar object", missing.name),
-        format!("{} does not exist as the name mapping says, and the control that is most like it is used until the run ends. The name mapping has not changed.\nIt was looked for with:\n{}\nIt has:\n{}", alias.describe(), list(&missing.criteria), list(criteria)));
+        format!("{} does not exist as the name mapping says, and the control that is most like it is used until the run ends. The name mapping has not changed.\n{}", alias.describe(), healed.said()));
     Ok(found)
 }
 

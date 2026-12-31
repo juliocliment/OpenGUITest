@@ -663,19 +663,24 @@ pub fn update(doc: &Doc, program: &str, tree: &[Tree], only: Option<&dyn Fn(&[us
     run(doc, program, tree, only, None, &mut id).map(|(entries, edits, _)| (entries, edits))
 }
 
-/// Another way to recognise an object, given by its real names from its program: the values of the properties that it already has. The others stay.
-pub fn recognise(doc: &Doc, path: &[String], values: &[(String, String)]) -> P<Vec<Edit>> {
+/// Another way to recognise an object, given by its real names from its program: the values of the properties that it already has. It has to be recognised
+/// yet as `before` says: otherwise somebody has changed it.
+pub fn recognise(doc: &Doc, path: &[String], before: &[(String, String)], values: &[(String, String)]) -> P<Vec<Edit>> {
     read(doc, |root, lines| {
         let gone = || t!("that object is no longer in the name mapping").to_string();
         let mut at = child(root, "Nodes").and_then(|n| children(n).find(|c| c.attribute("Name") == Some("Sys"))).ok_or(t!("map with an unknown form"))?;
         for name in path {
             at = children(at).find(|c| c.attribute("Name") == Some(name)).ok_or_else(gone)?;
         }
+        let has = criteria(at);
+        if has != before && has != values {
+            return Err(t!("the name mapping no longer recognises that object as in that run").into());
+        }
         let mut edits = Vec::new();
         for p in child(at, "Properties").into_iter().flat_map(elements) {
             let (Some(name), Some(value)) = (p.attribute("Name"), child(p, "Value")) else { continue };
             let Some((_, new)) = values.iter().find(|(k, _)| k == name) else { continue };
-            if criteria(at).iter().any(|(k, v)| k == name && v == new) {
+            if has.iter().any(|(k, v)| k == name && v == new) {
                 continue;
             }
             let (written, sort) = valued(name, new);
@@ -1009,10 +1014,14 @@ mod tests {
         let mut doc = Doc::create(Path::new("x.tcNM"));
         doc.apply(vec![Edit { range: 0..0, text: whole("btnSave") }]).unwrap();
         let path = ["App", "Save"].map(String::from);
-        let edits = recognise(&doc, &path, &[("ClassName".into(), "TButton".into()), ("ObjectIdentifier".into(), "a & b".into())]).unwrap();
+        let of = |name: &str| [("ClassName".to_string(), "TButton".to_string()), ("ObjectIdentifier".into(), name.into())];
+        let edits = recognise(&doc, &path, &of("btnSave"), &of("a & b")).unwrap();
         assert_eq!(edits.len(), 1);
         doc.apply(edits).unwrap();
         assert_eq!(doc.text(), whole("a &amp; b"));
-        assert!(recognise(&doc, &["App".into(), "Other".into()], &[]).is_err());
+        assert!(recognise(&doc, &["App".into(), "Other".into()], &[], &[]).is_err());
+        // Done already, and changed by somebody.
+        assert_eq!(recognise(&doc, &path, &of("btnSave"), &of("a & b")), Ok(vec![]));
+        assert!(recognise(&doc, &path, &of("btnSave"), &of("btnOther")).is_err());
     }
 }
