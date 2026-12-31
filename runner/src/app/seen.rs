@@ -11,9 +11,30 @@ type Element = IUIAutomationElement;
 
 /// How long an order may take before going on without its answer: that of a button that opens a window does not come until it is closed.
 const ORDER: Duration = Duration::from_millis(1500);
+/// How much more with the session locked: before each order, Windows spends 2 seconds trying to bring the program to the front, and there it cannot.
+const HELD_BACK: Duration = Duration::from_millis(2500);
 
 fn windows_says(e: windows::core::Error) -> Flow {
-    Flow::Error(format!("the program does not answer: {}", e.message()))
+    Flow::Error(format!("the program does not answer: {}", crate::uia::said(&e)))
+}
+
+/// From now on, only what UI Automation answers to what comes next counts.
+pub(super) fn forget_refused(rt: &Runtime) {
+    if let Some(s) = rt.seen.borrow().as_ref() {
+        s.refused.take();
+    }
+}
+
+/// Why what has just been looked for may be there without having been found.
+pub(super) fn refused(rt: &Runtime) -> Option<String> {
+    rt.seen.borrow().as_ref()?.refused.borrow().clone()
+}
+
+/// What has been read, unless UI Automation has refused something meanwhile: it would look as if the control had nothing.
+fn all_of_it<T>(rt: &Runtime, what: impl FnOnce() -> Res<T>) -> Res<T> {
+    forget_refused(rt);
+    let read = what()?;
+    refused(rt).map_or(Ok(read), |why| fail(format!("the program does not answer: {why}")))
 }
 
 /// The accessibility of the program that is being used now.
@@ -70,7 +91,7 @@ fn read(s: &Seen, from: Option<&Element>, asked: &IUIAutomationCacheRequest) -> 
         None => s.windows()?,
     };
     // One that closes meanwhile is no longer there.
-    Ok(roots.iter().filter_map(|r| unsafe { r.BuildUpdatedCache(asked) }.ok()).collect())
+    Ok(roots.iter().filter_map(|r| unsafe { r.BuildUpdatedCache(asked) }.inspect_err(|e| s.refuse(e)).ok()).collect())
 }
 
 /// Those directly inside one of `whole`.
@@ -89,11 +110,11 @@ fn deep(e: &Element, out: &mut Vec<Element>) {
 /// The controls inside one, or in all the windows of the program, with these: all of them, or only those directly inside.
 fn inside(s: &Seen, from: Option<&Element>, scope: TreeScope) -> windows::core::Result<Vec<Element>> {
     if let Some(e) = from.filter(|_| scope == TreeScope_Children) {
-        let e = unsafe { e.BuildUpdatedCache(&asked(s, TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?) }?;
+        let e = unsafe { e.BuildUpdatedCache(&asked(s, TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?) }.inspect_err(|e| s.refuse(e))?;
         return Ok(below(&e));
     }
     let mut out = Vec::new();
-    for r in whole(s, from)? {
+    for r in whole(s, from).inspect_err(|e| s.refuse(e))? {
         if from.is_none() {
             out.push(r.clone());
         }
@@ -145,9 +166,9 @@ pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Re
     let found = with(rt, |s| {
         let from = match window {
             // One that has just been closed has nothing inside.
-            Some(h) => match unsafe { s.ui.ElementFromHandle(h) } {
-                Ok(e) => Some(e),
-                Err(_) => return Ok(None),
+            Some(h) => match s.of_window(h) {
+                Some(e) => Some(e),
+                None => return Ok(None),
             },
             None => None,
         };
@@ -164,7 +185,7 @@ pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Re
                 return Ok(Some(e));
             }
         }
-        let all = whole(s, from.as_ref()).unwrap_or_default();
+        let all = whole(s, from.as_ref()).inspect_err(|e| s.refuse(e)).unwrap_or_default();
         s.last = Some((own, all.clone()));
         let found = among(all);
         // The panel of a dialog that Windows draws, that is of its `TaskDialog`, is only there when nothing is left out.
@@ -174,6 +195,9 @@ pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Re
         let all = asked(s, TreeScope_Subtree).and_then(|a| unsafe { a.SetTreeFilter(&s.ui.RawViewCondition()?) }.map(|_| a)).and_then(|a| read(s, from.as_ref(), &a));
         Ok(among(all.unwrap_or_default()))
     })?;
+    if found.is_some() {
+        forget_refused(rt);
+    }
     found.map(|e| place(rt, &e)).transpose()
 }
 
@@ -198,9 +222,16 @@ pub(super) fn children(rt: &Runtime, n: u32) -> Res<Vec<Place>> {
 }
 
 pub(super) fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option<Place>> {
+    forget_refused(rt);
     let from = match from {
         Some(Place::Seen(n)) => Some(element(rt, n)?),
-        Some(Place::Window(h)) => with(rt, |s| unsafe { s.ui.ElementFromHandle(hwnd(h)) }.map_err(windows_says)).ok(),
+        Some(Place::Window(h)) => match with(rt, |s| Ok(s.of_window(hwnd(h))))? {
+            Some(e) => Some(e),
+            None => {
+                doubted(rt, name);
+                return Ok(None);
+            }
+        },
         _ => None,
     };
     let all = with(rt, |s| Ok(inside(s, from.as_ref(), TreeScope_Descendants).unwrap_or_default()))?;
@@ -209,11 +240,15 @@ pub(super) fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option
     let found = all.iter().find(|e| texts(e).iter().any(|t| t == name)).or_else(|| {
         all.iter().find(|e| texts(e).iter().any(|t| !t.is_empty() && (matches_pattern(name, t) || matches_pattern(name, &identifier(t)))))
     }).cloned();
+    if found.is_none() {
+        doubted(rt, name);
+    }
     found.map(|e| place(rt, &e)).transpose()
 }
 
 /// First control with that value in a property, for `FindChild`.
 pub(super) fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>> {
+    forget_refused(rt);
     let from = match from {
         Some(Place::Seen(n)) => Some(element(rt, n)?),
         Some(Place::Window(h)) => Some(with(rt, |s| unsafe { s.ui.ElementFromHandle(hwnd(h)) }.map_err(windows_says))?),
@@ -222,7 +257,11 @@ pub(super) fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(Stri
         None => None,
     };
     let all = with(rt, |s| inside(s, from.as_ref(), TreeScope_Descendants).map_err(windows_says))?;
-    all.into_iter().find(|e| wanted.iter().all(|(p, w)| value_of(e, p).is_some_and(|v| matches_pattern(w, &v)))).map(|e| place(rt, &e)).transpose()
+    let found = all.into_iter().find(|e| wanted.iter().all(|(p, w)| value_of(e, p).is_some_and(|v| matches_pattern(w, &v))));
+    if found.is_none() {
+        doubted(rt, &told(wanted));
+    }
+    found.map(|e| place(rt, &e)).transpose()
 }
 
 /// A property by which something is looked for. Those of its window are asked to Windows: there a caption has its `&`.
@@ -271,11 +310,20 @@ fn host(s: &Seen, e: &Element) -> HWND {
 fn over(e: &Element) -> Option<HWND> {
     unsafe {
         let r = e.CurrentBoundingRectangle().ok().filter(|r| r.right > r.left && r.bottom > r.top)?;
-        let there = WindowFromPoint(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
-        let mut pid = 0;
+        let at = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+        let there = WindowFromPoint(at);
+        let (mut pid, own) = (0, e.CurrentProcessId().ok()?);
         GetWindowThreadProcessId(there, Some(&mut pid));
-        (!there.is_invalid() && pid as i32 == e.CurrentProcessId().unwrap_or(-1)).then_some(there)
+        if !there.is_invalid() && pid as i32 == own { Some(there) } else { over_in(own as u32, at) }
     }
+}
+
+/// The same when there is another program over it, or the session is locked and Windows says none: messages get there all the same.
+fn over_in(pid: u32, at: POINT) -> Option<HWND> {
+    windows_of_process(pid).into_iter().find(|h| unsafe {
+        let mut r = Default::default();
+        GetWindowRect(*h, &mut r).is_ok() && (r.left..r.right).contains(&at.x) && (r.top..r.bottom).contains(&at.y) && GetWindowLongW(*h, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 == 0
+    })
 }
 
 /// The window that has unfolded with an entry in it, apart from the one of its menu or its list. One that is folded may say any place.
@@ -299,7 +347,11 @@ pub(super) fn describe(rt: &Runtime, n: u32) -> Res<Spot> {
 }
 
 pub(super) fn exists(rt: &Runtime, n: u32) -> bool {
-    element(rt, n).is_ok_and(|e| unsafe { e.CurrentProcessId() }.is_ok_and(|p| p != 0) && unsafe { e.CurrentBoundingRectangle() }.is_ok())
+    let there = |e: Element| unsafe { e.CurrentProcessId().and_then(|p| e.CurrentBoundingRectangle().map(|_| p != 0)) };
+    element(rt, n).is_ok_and(|e| there(e).unwrap_or_else(|e| {
+        let _ = with(rt, |s| Ok(s.refuse(&e)));
+        false
+    }))
 }
 
 pub(super) fn is(rt: &Runtime, n: u32, kind: Kind) -> bool {
@@ -326,12 +378,29 @@ pub(super) fn hides(rt: &Runtime, n: u32) -> bool {
 pub(super) fn focus(rt: &Runtime, n: u32) -> Res<()> {
     let e = element(rt, n)?;
     if unsafe { e.CurrentIsKeyboardFocusable() }.is_ok_and(|b| b.as_bool()) {
-        unsafe { e.SetFocus() }.map_err(windows_says)?;
+        match unsafe { e.CurrentNativeWindowHandle() }.ok().filter(|h| !h.is_invalid() && crate::machine::locked()) {
+            // The program cannot come to the front, and Windows would spend 2 seconds trying it.
+            Some(h) => focus_behind(HWND(h.0)),
+            None => unsafe { e.SetFocus() }.map_err(windows_says)?,
+        }
         // What its program does with it is done when its windows answer. What comes now waits for the rest: waiting here too was half of the time of each step.
         answer(rt);
         rt.unsettled.set(true);
     }
     Ok(())
+}
+
+/// Gives the focus to a window inside of its program, without bringing it to the front: with the keyboard of its thread, that is shared for a moment.
+fn focus_behind(window: HWND) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    unsafe {
+        let (own, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(window, None));
+        let shared = AttachThreadInput(own, other, true).as_bool();
+        let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(window));
+        if shared {
+            let _ = AttachThreadInput(own, other, false);
+        }
+    }
 }
 
 /// Gives an order in another thread and waits for its answer only for a while.
@@ -350,7 +419,8 @@ fn order(what: impl FnOnce() -> windows::core::Result<()> + 'static) -> Res<()> 
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
         let _ = tell.send(what.open()().map_err(|e| e.message()));
     });
-    match told.recv_timeout(ORDER) {
+    let answer = told.recv_timeout(ORDER);
+    match if answer.is_err() && crate::machine::locked() { told.recv_timeout(HELD_BACK) } else { answer } {
         Ok(Err(m)) => fail(format!("the control cannot be used: {m}")),
         _ => Ok(()),
     }
@@ -380,8 +450,11 @@ fn used(rt: &Runtime, e: &Element, sort: &str) -> Res<bool> {
             post(own, BM_CLICK, 0, 0);
             return Ok(true);
         }
-        // The mouse does not reach an entry of a menu that could not be unfolded, or with another program over it.
-        if framework == "WinForm" && (sort != "MenuItem" || with(rt, |s| Ok(unfolded(e, host(s, e)).is_some()))? || !hidden(e) && over(e).is_some()) {
+        if framework == "WinForm" {
+            // Never with an order: while the window that an entry opens is there, nothing of the program would be found.
+            if sort == "MenuItem" && !with(rt, |s| Ok(unfolded(e, host(s, e)).is_some()))? && (hidden(e) || over(e).is_none()) {
+                return fail("the menu that has it is not unfolded");
+            }
             return Ok(false);
         }
     }
@@ -494,7 +567,12 @@ pub(super) fn set_text(rt: &Runtime, n: u32, new: &str) -> Res<bool> {
         return fail("the control is read-only");
     }
     let _ = focus(rt, n);
-    unsafe { v.SetValue(&BSTR::from(new)) }.map_err(windows_says)?;
+    // It already has the focus: giving it again takes long with the session locked.
+    let by_itself = |on: bool| with(rt, |s| Ok(s.ui.cast::<IUIAutomation2>().and_then(|u| unsafe { u.SetAutoSetFocus(on) }).is_ok()));
+    by_itself(false)?;
+    let done = unsafe { v.SetValue(&BSTR::from(new)) };
+    by_itself(true)?;
+    done.map_err(windows_says)?;
     Ok(true)
 }
 
@@ -539,7 +617,7 @@ fn button_with(bar: &Element, id: i64) -> i64 {
 fn items_of(rt: &Runtime, e: &Element) -> Res<(Vec<Element>, bool)> {
     let sort = sort(e);
     let look = || with(rt, |s| {
-        let all = inside(s, Some(e), if sort == "ComboBox" || sort == "List" { TreeScope_Descendants } else { TreeScope_Children }).unwrap_or_default();
+        let all = inside(s, Some(e), if sort == "ComboBox" || sort == "List" { TreeScope_Descendants } else { TreeScope_Children }).map_err(windows_says)?;
         Ok(all.into_iter().filter(|x| kinds_inside(&sort).contains(&type_name(unsafe { x.CachedControlType() }.map_or(0, |t| t.0)).as_str())).collect::<Vec<_>>())
     });
     let there = look()?;
@@ -572,9 +650,9 @@ fn unfold(rt: &Runtime, menu: &Element, entry: &Element) -> Res<()> {
     }
     let Place::Seen(n) = place(rt, menu)? else { unreachable!() };
     click(rt, n, None, LEFT, false, 0)?;
-    let limit = Instant::now() + rt.config.patient(Duration::from_secs(2));
+    let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get().max(Duration::from_secs(2)));
     while unfolded(entry, host).is_none() && Instant::now() < limit {
-        pause();
+        std::thread::sleep(Duration::from_millis(20));
     }
     Ok(())
 }
@@ -629,7 +707,7 @@ pub(super) fn items(rt: &Runtime, n: u32) -> Res<Vec<String>> {
     if let Some(h) = plain_list(&e) {
         return window_items(h);
     }
-    let (list, opened) = items_of(rt, &e)?;
+    let (list, opened) = all_of_it(rt, || items_of(rt, &e))?;
     let out = names(&list);
     if opened {
         fold(&e);
@@ -691,7 +769,14 @@ fn choose_in(rt: &Runtime, n: u32, wanted: &Value, column: &Value, shift: i64, d
     for (i, step) in path.iter().enumerate() {
         let last = i + 1 == path.len();
         let (item, opened) = loop {
-            let (list, opened) = items_of(rt, &at)?;
+            let (list, opened) = match all_of_it(rt, || items_of(rt, &at)) {
+                // A program that is busy may answer later.
+                Err(_) if refused(rt).is_some() && Instant::now() <= limit => {
+                    pause();
+                    continue;
+                }
+                read => read?,
+            };
             match item_index(&names(&list), step) {
                 Ok(i) => break (list[i].clone(), opened),
                 Err(e) if Instant::now() > limit => {
@@ -768,6 +853,7 @@ impl Object for Strip {
             "count" => Ok(Value::Int(items(rt, self.0)?.len() as i64)),
             "click" => {
                 let path = a.first().map(Value::text).unwrap_or_default();
+                let_through(rt, Place::Seen(self.0))?;
                 rt.action(|| crate::report::Action { text: format!("{}.Click({path})", self.1), detail: format!("Object:\n{}", self.2), said: Some(crate::said::menu(&path)), ..Default::default() });
                 choose(rt, self.0, &Value::str(&path), 0, false).map(|_| Value::Empty)
             }
@@ -796,12 +882,13 @@ struct Grid {
 }
 
 fn grid(rt: &Runtime, e: &Element) -> Res<Grid> {
-    with(rt, |s| Ok(grid_in(s, e)))
+    all_of_it(rt, || with(rt, |s| Ok(grid_in(s, e))))
 }
 
 fn grid_in(s: &Seen, e: &Element) -> Grid {
     if let Some(g) = pattern::<IUIAutomationGridPattern>(e, UIA_GridPatternId) {
-        let (rows, columns) = unsafe { (g.CurrentRowCount().unwrap_or(0).max(0) as usize, g.CurrentColumnCount().unwrap_or(0).max(0) as usize) };
+        let size = |n: windows::core::Result<i32>| n.inspect_err(|e| s.refuse(e)).unwrap_or(0).max(0) as usize;
+        let (rows, columns) = unsafe { (size(g.CurrentRowCount()), size(g.CurrentColumnCount())) };
         if columns > 0 {
             let headers = pattern::<IUIAutomationTablePattern>(e, UIA_TablePatternId).and_then(|t| unsafe {
                 let all = t.GetCurrentColumnHeaders().ok()?;
@@ -957,7 +1044,11 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
         Err(e) => return Some(Err(e)),
     };
     Some(match low {
-        "wtext" | "gettext" | "contenttext" => Ok(Value::str(written_in(&e))),
+        "wtext" | "gettext" | "contenttext" => match written_in(&e) {
+            // Without an answer there is no text either, and it is not the same.
+            t if t.is_empty() => unsafe { e.CurrentName() }.map(|_| Value::str(t)).map_err(windows_says),
+            t => Ok(Value::str(t)),
+        },
         "clickitem" if sort(&e) == "ToolBar" => {
             let wanted = match arg(0) {
                 Value::Int(i) if a.len() > 1 && !arg(1).truthy().unwrap_or(true) => Value::Int(button_with(&e, i)),
@@ -1011,9 +1102,9 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
             Some(Place::Seen(m)) => Value::obj(Control(m)),
             _ => missing(format!("{}.{}", me.describe(), arg(0).text())),
         }),
-        "enabled" => Ok(Value::Bool(unsafe { e.CurrentIsEnabled() }.is_ok_and(|b| b.as_bool()))),
+        "enabled" => unsafe { e.CurrentIsEnabled() }.map(|b| Value::Bool(b.as_bool())).map_err(windows_says),
         "readonly" | "wreadonly" => Ok(Value::Bool(Seen::property(&e, "IsReadOnly").is_some_and(|v| v == "True"))),
-        "wfocus" | "focused" => Ok(Value::Bool(unsafe { e.CurrentHasKeyboardFocus() }.is_ok_and(|b| b.as_bool()))),
+        "wfocus" | "focused" => unsafe { e.CurrentHasKeyboardFocus() }.map(|b| Value::Bool(b.as_bool())).map_err(windows_says),
         "left" | "top" | "width" | "height" | "screenleft" | "screentop" => describe(rt, n).map(|s| Value::Int(match low {
             "left" | "screenleft" => s.x,
             "top" | "screentop" => s.y,
@@ -1154,16 +1245,129 @@ pub(super) fn chord(window: HWND, code: usize, held: i64) {
 
 /// The program has attended all that it had pending: its windows answer, some times in a row.
 pub(super) fn quiet(rt: &Runtime) {
-    let limit = Instant::now() + rt.config.patient(BUSY);
+    let pid = rt.agent.borrow().as_ref().map_or(0, |a| a.pid);
+    attended(pid, 3, rt.config.patient(BUSY));
+}
+
+/// Waits until the windows of a program have answered so many times in a row, but not longer than that. While it does what it was asked, they do not.
+pub fn attended(pid: u32, times: u32, most: Duration) {
+    let limit = Instant::now() + most;
     let mut quiet = 0;
-    while quiet < 3 && Instant::now() < limit {
+    while quiet < times && Instant::now() < limit {
         std::thread::sleep(Duration::from_millis(25));
-        quiet = if answer(rt) { quiet + 1 } else { 0 };
+        quiet = if answers(pid) { quiet + 1 } else { 0 };
     }
 }
 
-/// Whether all the windows of the program attend to what they are asked now.
 fn answer(rt: &Runtime) -> bool {
-    windows_of(rt, None).iter().all(|h| unsafe { SendMessageTimeoutW(*h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None) }.0 != 0 || !unsafe { IsWindow(Some(*h)) }.as_bool())
+    answers(rt.agent.borrow().as_ref().map_or(0, |a| a.pid))
 }
 
+/// Whether all the windows of the program attend to what they are asked now.
+fn answers(pid: u32) -> bool {
+    windows_of_process(pid).iter().all(|h| unsafe { SendMessageTimeoutW(*h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None) }.0 != 0 || !unsafe { IsWindow(Some(*h)) }.as_bool())
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Open(std::process::Child);
+    impl Drop for Open {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// A window of another program over all of it, that nothing gets in front of, until this is dropped.
+    struct Cover(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl Cover {
+        fn over([x, y, width, height]: [i32; 4]) -> Cover {
+            let on = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+            let still = on.clone();
+            std::thread::spawn(move || unsafe {
+                let style = (WS_EX_TOPMOST | WS_EX_NOACTIVATE, WS_POPUP | WS_VISIBLE);
+                let h = CreateWindowExW(style.0, windows::core::w!("STATIC"), None, style.1, x, y, width, height, None, None, None, None).unwrap();
+                while still.load(std::sync::atomic::Ordering::Relaxed) {
+                    let mut m = MSG::default();
+                    while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                        DispatchMessageW(&m);
+                    }
+                    let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let _ = DestroyWindow(h);
+            });
+            Cover(on)
+        }
+    }
+    impl Drop for Cover {
+        fn drop(&mut self) {
+            self.0.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// An entry of a menu that opens a dialog, with another program over the menu: chosen with an order, nothing of the program would be found until the dialog is closed. And
+    /// when that happens, the log says it.
+    #[test]
+    #[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+    fn a_dialog_does_not_leave_the_program_without_an_answer() {
+        const SCRIPT: &str = r"
+            function w; begin result := Sys.Process('openguitest-sample').WaitWindow('*', 'Sample (Forms)', 1, 20000); end;
+            function dialog; begin result := Sys.Process('openguitest-sample').WaitWindow('#32770', 'About', 1, 20000).Exists; end;
+            function menu; begin w.StripMainMenu.Click('File|About'); result := dialog; end;
+            function status; begin result := w.UIAObject('status').Exists; end;
+            procedure press; begin w.UIAObject('status').Click; end;
+            function closed; var d; begin d := Sys.Process('openguitest-sample').Window('#32770', 'About'); d.UIAObject('2').Click; result := d.WaitProperty('Exists', false, 20000); end;";
+        let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+        let open = Open(std::process::Command::new(exe).arg("forms").spawn().unwrap());
+        let mut rt = crate::tests::runtime_of(&[("U.pas", SCRIPT)]);
+        rt.config.settings.physical = std::env::var("OPENGUITEST_INPUT").is_ok_and(|i| i == "physical");
+        rt.config.auto_wait.set(Duration::from_secs(10));
+        rt.log.start("p", "t");
+        let call = |name: &str| rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]).map(|v| v.text());
+        call("w").unwrap();
+        // The real mouse cannot go through another window.
+        let cover = (!hand::real(&rt)).then(|| Cover::over(first_window(open.0.id())));
+        assert_eq!(call("menu").unwrap(), "True");
+        assert_eq!(call("status").unwrap(), "True");
+        assert_eq!(call("closed").unwrap(), "True");
+        drop(cover);
+
+        // As a program may leave it by itself: the order that opens it does not end.
+        let menu = with(&rt, |s| Ok(inside(s, None, TreeScope_Descendants).unwrap().into_iter().find(|e| string(unsafe { e.CachedName() }) == "File").unwrap())).unwrap();
+        let entries = with(&rt, |s| Ok(inside(s, Some(&menu), TreeScope_Children).unwrap())).unwrap();
+        let about = entries.into_iter().find(|e| string(unsafe { e.CachedName() }) == "About").unwrap();
+        let i: IUIAutomationInvokePattern = pattern(&about, UIA_InvokePatternId).unwrap();
+        order(move || unsafe { i.Invoke() }).unwrap();
+        rt.config.auto_wait.set(Duration::from_secs(1));
+        let errors = || rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level == Level::Error).map(|e| e.detail.clone()).collect::<Vec<_>>();
+        assert_eq!(errors(), [""; 0]);
+        // A script goes on, and its error is in the log.
+        call("press").unwrap();
+        assert!(errors().iter().any(|e| e.contains("UI Automation has had no answer in time")), "{:?}", errors());
+        let before = errors().len();
+        // The dialog is closed without it, and everything is there again.
+        for h in windows_of_process(open.0.id()).into_iter().filter(|h| window_class(*h) == "#32770") {
+            post(h, WM_COMMAND, 2, 0);
+        }
+        rt.config.auto_wait.set(Duration::from_secs(20));
+        call("press").unwrap();
+        assert_eq!(errors().len(), before, "{:?}", errors());
+        assert_eq!(rt.log.results.borrow().last().unwrap().count(Level::Warning), 1);
+    }
+
+    #[test]
+    fn what_is_refused_is_told() {
+        let e = |code: u32| windows::core::Error::from_hresult(windows::core::HRESULT(code as i32));
+        assert_eq!(crate::uia::said(&e(UIA_E_TIMEOUT)), "UI Automation has had no answer in time");
+        assert_eq!(crate::uia::said(&e(UIA_E_PROXYASSEMBLYNOTLOADED)), "UI Automation fails with 0x80040203");
+        let s = Seen::new(std::process::id()).unwrap();
+        s.refuse(&e(UIA_E_ELEMENTNOTAVAILABLE));
+        assert_eq!(s.refused.take(), None);
+        s.refuse(&e(UIA_E_TIMEOUT));
+        assert!(s.refused.take().is_some());
+    }
+}

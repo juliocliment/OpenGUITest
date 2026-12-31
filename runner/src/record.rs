@@ -262,7 +262,10 @@ impl Recorder {
         let window = inspect::real(|| unsafe { WindowFromPoint(POINT { x, y }) });
         let class = app::window_class(window);
         if class == "#32768" {
-            let items = inspect::real(|| menu_path(window, POINT { x, y }));
+            let Some(items) = inspect::real(|| menu_path(window, POINT { x, y })) else {
+                self.missed = Some("a menu item: the menu did not answer in time".into());
+                return;
+            };
             let bar = inspect::real(|| from_bar(window));
             if let Some(((first, form), items)) = bar.zip(items.clone()) {
                 match eyes.window(form) {
@@ -643,8 +646,8 @@ fn from_bar(clicked: HWND) -> Option<(String, HWND)> {
     None
 }
 
-/// `Main|Sub|Item`: what has been clicked in a menu, with what was open before it.
-fn menu_path(clicked: HWND, at: POINT) -> Option<String> {
+/// `Main|Sub|Item`: what has been clicked in a menu, with what was open before it; nothing inside, when that does nothing by itself. `None`: the menu does not answer.
+pub fn menu_path(clicked: HWND, at: POINT) -> Option<Option<String>> {
     let menu = |w: HWND| {
         let mut out = 0usize;
         let done = unsafe { SendMessageTimeoutW(w, 0x01e1, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 200, Some(&mut out)) };
@@ -654,7 +657,7 @@ fn menu_path(clicked: HWND, at: POINT) -> Option<String> {
     let i = unsafe { MenuItemFromPoint(None, own, seen_by(clicked, at)) };
     // One that only opens another, or a line.
     if i < 0 || !unsafe { GetSubMenu(own, i) }.is_invalid() || unsafe { GetMenuState(own, i as u32, MF_BYPOSITION) } & (MF_SEPARATOR.0 | MF_GRAYED.0) != 0 {
-        return None;
+        return Some(None);
     }
     // The last one that came out is the first.
     let mut all = Vec::new();
@@ -670,5 +673,5 @@ fn menu_path(clicked: HWND, at: POINT) -> Option<String> {
         (0..unsafe { GetMenuItemCount(Some(m)) }.max(0) as u32).find(|i| unsafe { GetMenuState(m, *i, MF_BYPOSITION) } & MF_HILITE.0 != 0).map(|i| entry(m, i))
     }).collect();
     path.push(entry(own, i as u32));
-    Some(path.join("|"))
+    Some(Some(path.join("|")))
 }

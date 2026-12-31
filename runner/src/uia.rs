@@ -55,6 +55,8 @@ pub struct Seen {
     pub last: Option<(Vec<isize>, Vec<IUIAutomationElement>)>,
     /// Windows that have been found inside others, while they are gathered.
     apart: Vec<Json>,
+    /// Why something that was looked for may be there and has not been found: what UI Automation has answered instead, since this was last taken.
+    pub refused: std::cell::RefCell<Option<String>>,
     /// The way into a program of .NET, for the inspector, once it has been needed; `None` inside when it does not let it in. And how many of its objects have been shown.
     inside: Option<Option<crate::clr::Link>>,
 }
@@ -116,6 +118,17 @@ fn plain_type(whole: &str) -> &str {
     &whole[..end.map_or(whole.len(), |e| e.0)]
 }
 
+/// What an error of UI Automation means. For its own ones, Windows has no text or gives that of something else with the same number.
+pub fn said(e: &windows::core::Error) -> String {
+    match (e.code().0 as u32, e.message()) {
+        (UIA_E_TIMEOUT, _) => "UI Automation has had no answer in time".into(),
+        (UIA_E_ELEMENTNOTAVAILABLE, _) => "the control is no longer there".into(),
+        (UIA_E_ELEMENTNOTENABLED, _) => "the control is disabled".into(),
+        (code, m) if m.trim().is_empty() || (UIA_E_ELEMENTNOTENABLED..=UIA_E_NOTSUPPORTED).contains(&code) => format!("UI Automation fails with {code:#010X}"),
+        (_, m) => m,
+    }
+}
+
 impl Seen {
     pub fn new(pid: u32) -> Win<Seen> {
         unsafe {
@@ -127,14 +140,30 @@ impl Seen {
                 let _ = newer.SetTransactionTimeout(10_000);
             }
             let walker = ui.ControlViewWalker()?;
-            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, unfolded: None, apart: vec![], inside: None })
+            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, unfolded: None, apart: vec![], refused: Default::default(), inside: None })
         }
+    }
+
+    /// Keeps why nothing could be asked, unless it is that the control is no longer there: that is an answer.
+    pub fn refuse(&self, e: &windows::core::Error) {
+        if e.code().0 as u32 != UIA_E_ELEMENTNOTAVAILABLE {
+            *self.refused.borrow_mut() = Some(said(e));
+        }
+    }
+
+    /// A window, when it is still open and UI Automation gives it.
+    pub fn of_window(&self, h: HWND) -> Option<IUIAutomationElement> {
+        let e = unsafe { self.ui.ElementFromHandle(h) };
+        if let Err(e) = &e && unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(h)) }.as_bool() {
+            self.refuse(e);
+        }
+        e.ok()
     }
 
     /// The windows of the program that nobody owns: the others are inside of their owner. Windows knows them at once. The accessibility asks every program with a window
     /// which one it is, and that takes more than a second: only when there is none, as with those that are not usual windows.
     pub fn windows(&self) -> Win<Vec<IUIAutomationElement>> {
-        let own: Vec<_> = crate::app::loose_windows(self.pid).into_iter().filter_map(|h| unsafe { self.ui.ElementFromHandle(h) }.ok()).collect();
+        let own: Vec<_> = crate::app::loose_windows(self.pid).into_iter().filter_map(|h| self.of_window(h)).collect();
         if !own.is_empty() {
             return Ok(own);
         }
@@ -376,7 +405,7 @@ impl Seen {
 
     /// As it is asked in `inspect.rs`.
     pub fn answer(&mut self, q: &Json) -> Result<Json, String> {
-        let win = |e: windows::core::Error| format!("the program does not answer: {}", e.message());
+        let win = |e: windows::core::Error| format!("the program does not answer: {}", said(&e));
         match q["do"].as_str().unwrap_or("") {
             "tree" => {
                 let (hidden, depth) = (q["hidden"].as_bool().unwrap_or(false), q["depth"].as_u64().unwrap_or(u64::MAX));
@@ -631,7 +660,7 @@ impl record::Eyes for Seen {
         None
     }
     fn calm(&mut self) {
-        std::thread::sleep(std::time::Duration::from_millis(120));
+        crate::app::seen::attended(self.pid, 5, std::time::Duration::from_secs(5));
     }
     fn window(&mut self, window: windows::Win32::Foundation::HWND) -> Option<record::Target> {
         let e = unsafe { self.ui.ElementFromHandle(window) }.ok()?;

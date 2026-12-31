@@ -4,7 +4,7 @@ OpenGUITest Runner (`OpenGUITestRunner.exe`) runs TestComplete suites as they ar
 
 ## Usage
 
-`OpenGUITestRunner.exe` does everything, with what it needs in `libs`: `agent.dll`, the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts and to see the applications of .NET from the inside; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
+`OpenGUITestRunner.exe` does everything, with what it needs in `libs`: `agent.dll`, the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts and to see the applications of .NET from the inside; `agent.jar`, for the applications of Java and for `JavaClasses`; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
 from the defaults. The file is not needed.
 
 ```powershell
@@ -18,11 +18,11 @@ from the defaults. The file is not needed.
 
 - **The application** is the one that the name mapping says. The one that is open is used, whether a test opened it or not. If there is none, the step waits for as long as the project says, and fails.
 - **If the application is already open** and a test opens it, it is not opened again, as in TestComplete: a warning says so, and the one that is open is used. Only the copies of that same file count. `TestedApps.App.Run(2)` opens those that are missing to be two, and `Run(1, true)`, or *IgnoreRunning* in the step, another one whatever there is. `Close` and `Terminate` end all its copies.
-- **With the session of Windows locked**, or with its lock screen over everything, the tests go on, and each one has a warning in the log: what needs the screen does not work, and the programs of .NET take some seconds in each menu and in each text.
+- **With the session of Windows locked**, or with its lock screen over everything, the tests go on, and each one has a warning in the log: what needs the screen does not work, and in the programs of WPF each text takes some seconds more and the menus do not open.
 - **`TestedApps` opens what it says:** programs, with their working folder, and `.bat` files, which are waited for at most as long as a control.
 - **Scripts of JavaScript, JScript and VBScript** (`.js`, `.sj`, `.svb`), and of C#Script and C++Script (`.scs`, `.scpp`), that are JScript with another name, run with the engines of Windows: nothing has to be installed. A Windows that does not have one says so, and runs the rest. JavaScript is that of 2017: classes, `=>`, `async` and `require("Unit")`, but not `?.` nor `{...object}`.
 - **Scripts of Python** (`.py`) run with the Python that is installed, 3.8 or later: the one that `--python` says or, without it, the last version that is installed. The last 3.x is the best one; TestComplete brings 3.13, in case a script needs the same. `OpenGUITestRunner python` says which one is used. The units are modules: `import Tools`. What an installed package has can be used too. The one inside of TestComplete is not used.
-- **In all of them:** the expressions and the code inside a keyword test are of the language of its project; a pause can be made inside, with `--debug`; and a loop without end is cut when the time of the test is over. an object that does not exist is an error in the log and the script goes on, as in TestComplete: a `try` does not see it; an `async` routine that fails is a warning, where TestComplete says nothing. A unit with a syntax error is a warning, and the rest runs: in TestComplete nothing would run. They are not run with `only_local` nor with `files`, because what they do cannot be watched.
+- **In all of them:** the expressions and the code inside a keyword test are of the language of its project; a pause can be made inside, with `--debug`; and a loop without end is cut when the time of the test is over. An object that does not exist is an error in the log and the script goes on, as in TestComplete: a `try` does not see it; an `async` routine that fails is a warning, where TestComplete says nothing. A unit with a syntax error is a warning, and the rest runs: in TestComplete nothing would run. They are not run with `only_local` nor with `files`, because what they do cannot be watched.
 - **Scripts do everything they say:** close other programs, copy and delete files, connect to databases and services. With Excel installed, Excel is used; without it, workbooks can still be read, but not saved.
 - `--retry`, or `retry=yes` in `runner.ini`, runs the tests with errors again at the end, each one preceded by what opened the application: the earlier project that began by doing it, whole, or, when its own project does it, only the test that opened it, and the one that closes it goes after. What the
   others of its project prepare, such as signing in, is not done again: it has to be in the test that opens the application, or in a project of its own. It says which ones always fail, which ones are unstable and which ones could not be repeated, because what goes before them stopped the run; the exit
@@ -85,18 +85,16 @@ before its first error if it happens in the middle, and there is a message when 
 **Environment variables that are missing:** if the path or the working folder of a program of `TestedApps`, or the file of some data, names one that Windows does not have, the error says so first, with its name: *The environment variable
 %Home% is not defined on this computer*. In the parameters it is a warning, and the program is opened. After defining it, the program from which the tests are run has to be opened again.
 
-**Status window**: it appears at the top right. It turns red with the first error of the test in progress, and says how many there are. With Ctrl pressed it can be dragged, and it stays there for the next times; Ctrl and a double
+**Status window**: it appears at the top right. It turns red with the first error of the test in progress, and says how many there are. With Ctrl pressed it can be dragged, and it stays there for the next times; Ctrl and a double click return it to its place. `--window` chooses a corner (`top-right`, `top-left`, `bottom-right`, `bottom-left`), a point (`x,y`) or `no`.
 
 It has two buttons. **Pause** waits before the next step, or the next line of a script, and **Resume** goes on: that time does not count for the limits of the test, of the project nor of the run, but it does in how long the test has taken. In a run of Studio it is the same pause as that of its bar: it shows the step and the values, and it goes on from any of both. Of a run that Studio did not begin, it only says that it is paused. The one that **aborts the run** asks for a second click, because the window is over others: the test in progress ends with the error `aborted by the user`, the others do not run, and the exit code is 1. The rest of the window lets clicks through. With `--input physical` there are no buttons: moving the mouse already stops the run.
-click return it to its place. `--window` chooses a corner (`top-right`, `top-left`, `bottom-right`, `bottom-left`), a point (`x,y`) or `no`.
 
 All of this can be fixed in `conf\runner.ini`, in the folder of the program. While it is not there, it is a copy of `conf\runner.example.ini`, which explains each setting and says which option it corresponds to. It can also be changed in the settings window of Studio, which runs the tests with the same ones.
 
 `--project`, `--test` and `--skip` choose projects and tests of the plan. What is not in it can be run too:
 
 - `--item "KeywordTests|Name"`, `--item "Script|Unit|Routine"`, `--item "Scenarios|Feature"` or `--item "Scenarios|Feature|Name"`: that test, that routine or those scenarios, instead of the plan. It can be repeated. Parameters take their default value; a routine that needs one is not run.
-- `--tags "@fast and not (@web or @slow)"`: the tests and the routines with those tags. As in TestComplete, those of a routine are in the comments right above it, `// @fast @web`, and capital letters count. A `not` only chooses among those
-  that have some tag.
+- `--tags "@fast and not (@web or @slow)"`: the tests and the routines with those tags. As in TestComplete, those of a routine are in the comments right above it, `// @fast @web`, and capital letters count. A `not` takes also what has no tags.
 - `--variable name=value` and `--suite-variable name=value`: another value for a variable of the projects or of the suite, only during that run. It has to fit the type of the variable; if the variable does not exist, it does
   during the run, as a text.
 
@@ -181,13 +179,13 @@ initial value: what the skipped steps calculated is not there.
 To imitate a slow node on a fast computer, `--cpu 25` leaves the application 25 % of a core. It is useful to find steps that only work when the application is fast. It does not imitate a slow disk or database.
 
 **Limitations with Jenkins.** It has not been tested in a real installation. The plugin looks for TestExecute in the Windows registry (`HKLM\SOFTWARE\SmartBear\TestExecute\<version>\Setup`), so by itself it does not find this
-program. The `.mht` log is not implemented. The Jenkins agent needs an open Windows session.
+program. The Jenkins agent needs an open Windows session.
 
 ### Continuous integration
 
 Any system that runs an order of Windows and reads JUnit can be used: the exit code is 1 when a test fails, and `junit.xml` says which ones.
 
-**The computer that runs it.** It has to be Windows. Suites that open no windows, such as those that only calculate, compare files or ask a service, also run in a service without a desktop. The tests of an application need a session of Windows that is open: the agent of the system has to be started in it, and not as a service. With `--input physical`, that session cannot be locked either.
+**The computer that runs it.** It has to be Windows. Suites that open no windows, such as those that only calculate, compare files or ask a service, also run in a service without a desktop. The tests of an application need a session of Windows that is open: the agent of the system has to be started in it, and not as a service. The machines that GitHub lends, `windows-latest`, have one: the suite of the example, with its windows, runs there in each version. With `--input physical`, that session cannot be locked either.
 
 **GitHub Actions.** The repository has its own action. It downloads OpenGUITest, runs the suite and writes the tests that failed in the summary of the job:
 
@@ -327,7 +325,7 @@ Invoke-RestMethod "http://localhost:11437/log?level=error" | % messages      # w
 - `ChildCount` and `Child(i)` give what is directly inside of any process, window or control.
 - `aqHttpStatusCode` has the codes of HTTP by their name, as `aqHttpStatusCode.NotFound`.
 - **Push Indicator Text**, **Pop Indicator Text** and `Indicator` write in the status window, instead of the action in progress. The text lasts until it is taken out, also in the next tests.
-- `Files.X.Check(file)` compares with a file stored in the project, and `Files.Compare(one, other)`, any two files, byte by byte. A difference is an error of the test.
+- `Files.X.Check(file)` compares with a file stored in the project: a difference is an error of the test. `Files.Compare(one, other)` compares any two files, byte by byte: a difference is a warning, unless its last value says another thing.
 - `Log.Picture(picture, text, details)` keeps the picture in the log, whatever `--pictures` says, and returns the path of its file. It accepts a control, `Sys.Desktop` (everything on the screens, of any program) or the result of
   their `Picture(x, y, width, height)`. With the session locked there may be no desktop to capture: an error is logged and the script goes on.
 - **Two copies of the same program:** `Sys.Process('App')` is the one that was opened first, and `Sys.Process('App', 2)` the next one; `Sys.WaitProcess('App', 1000, 2)` waits for it. When the first one ends, the other one takes its place. What `TestedApps.App.Run` gives is always the one that it has opened.
@@ -403,7 +401,7 @@ Nothing has to be prepared, nor changed in how the application is opened: the fi
 
 - **In the name mapping:** `JavaFXObjectName` (the `id` of the control), `JavaFXObjectText`, `JavaFXObjectIndex`, `JavaFullClassName` and `JavaClassName`. The containers and the drawings are not in it, as in TestComplete: what they have inside is directly in the control or the scene that contains them.
 - **In scripts:** `Sys.Process('java').JavaFXObject('Stage', 'Title').JavaFXObject('Scene', '').JavaFXObject('id')`, or by class, text and position: `JavaFXObject('Button', 'Save', 2)`; `WaitJavaFXObject`, `FindChild`, `Child`, `ChildCount` and `Parent`. When several programs are called alike, as all those that are opened with `java.exe`, the one with windows of JavaFX is used.
-- **What can be done:** `Click`, `DblClick`, `ClickR`, `HoverMouse`, `Drag`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `wFocusedTab`, `ExpandItem`, `ClickCell`, `wValue`, `wRowCount` and `wColumnCount`. Besides, any public method of Java (`button.getStyleClass()`) and any property by its name (`button.prefWidth`, that can be changed too).
+- **What can be done:** `Click`, `DblClick`, `ClickR`, `HoverMouse`, `Drag`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `wFocusedTab`, `ExpandItem`, `ClickCell`, `wValue`, `wRowCount` and `wColumnCount`. `wItem(row, column)` is for a table: in a list without columns, any other than the first one is an error. Besides, any public method of Java (`button.getStyleClass()`) and any property by its name (`button.prefWidth`, that can be changed too).
 - **Without moving the mouse.** `--input physical` uses the real one.
 - **In Studio,** the inspector shows their controls and what Java says of them, and a test can be recorded. When several programs are called alike, it looks at the one with windows.
 - **Menus:** `bar.JavaFXMenu.Click('_File|_New')` for a menu bar and `control.JavaFXPopupMenu.Click('Copy')` for the one of the other button of the mouse, or for the one that is open. As in TestComplete, each text is as the program has it, with its `_`; a position does too, `[0]|[1]`. They have `Count`, `Items`, `SubMenu`, `Caption`, `Enabled`, `Checked` and `Check`. The menu is not unfolded on the screen, also with `--input physical`. The step *Menu Action* works with both.
@@ -435,11 +433,10 @@ kinds. It has been tested with programs of Windows, WinForms and WPF; others wil
 - **What can be done:** `Click`, `DblClick`, `ClickR`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `wValue` of a counter, `wDate` and `wTime` of a calendar box, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `ClickCell`, `wValue`, `wRowCount`, `wColumnCount`,
   `Enabled`, `Visible` and the properties that the inspector shows. A grid or a list can also be compared with a stored table. In menus and trees, give the path: `File.ClickItem('Open|Recent')`.
 - **Without moving the mouse**, a button is used by asking the control itself. What does not support it is clicked with messages, which some programs do not attend to: those need `--input physical`.
-- **Internal properties and methods are not seen**, and `--hold-documents` and `--printers` have no effect on them.
+- **Internal properties and methods** are only seen in WinForms and WPF. `--hold-documents` and `--printers` have no effect on any of these programs.
 
 ## Limitations
 
 - Without Java, or without its `.jar`, of PDFBox only what reads the text of a PDF is understood (`PDDocument` and `PDFTextStripper`); the paragraphs are in the order of the document, which may not be identical to that of PDFBox.
 - Encrypted PDF files are not read.
-- `DDT.ADODriver` is not implemented.
 - Without Excel installed, workbooks are read with their last results: formulas are not recalculated.

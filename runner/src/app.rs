@@ -472,6 +472,18 @@ fn press(rt: &Runtime, spot: &Spot, at: Option<(i32, i32)>, button: [u32; 3], do
     Ok(())
 }
 
+/// Why an object that is said not to exist may be there: what looks at the program has failed.
+fn not_seen(rt: &Runtime) -> String {
+    seen::refused(rt).map_or(String::new(), |why| format!(": it could not be looked for, because {why}"))
+}
+
+/// The same, when it is only asked whether it is there: the answer is that it is not, and it may not be true. Once for each object and reason.
+fn doubted(rt: &Runtime, name: &str) {
+    if let Some(why) = seen::refused(rt) && rt.told.borrow_mut().insert(format!("{name}: {why}")) {
+        rt.log.add(Level::Warning, format!("{name} is taken as not there, but it could not be looked for: {why}"), "");
+    }
+}
+
 /// What is said of a control that was found and is not in its program any more, before anything is done with it.
 const GONE: &str = "the control is no longer there";
 
@@ -554,10 +566,41 @@ fn ready(rt: &Runtime, p: Place) -> Res<Spot> {
 
 /// For what is asked to a window and not to a control: another one that waits for an answer does not let it, as with any action.
 fn not_blocked(rt: &Runtime, p: Place) -> Res<()> {
-    if blocked(describe(rt, p)?.window) {
+    if waits(rt, p)? {
         ready(rt, p)?;
     }
     Ok(())
+}
+
+/// Whether the window of a control waits for another one that is open. Swing does not tell it to Windows: it is asked inside.
+fn waits(rt: &Runtime, p: Place) -> Res<bool> {
+    let spot = describe(rt, p)?;
+    Ok(blocked(spot.window) || matches!(p, Place::Java(n) if !spot.enabled && fx::waits(rt, n)))
+}
+
+/// Before an action is written down: what a modal window does not let be done has not been done, and only the error goes to the log, as in TestComplete. It is waited for
+/// here, so that the picture of the action is the one of the moment before it, without that window.
+fn let_through(rt: &Runtime, p: Place) -> Res<()> {
+    // Told to ignore those windows, the action waits by itself and is lost. What has no window, as an entry of a menu, does not wait for any.
+    if rt.config.playback.is_some_and(|p| p.ignore_unexpected) || !waits(rt, p).unwrap_or(false) {
+        return Ok(());
+    }
+    ready(rt, p).map(|_| ())
+}
+
+/// The same with a member of a control, when it is one that does something as somebody would.
+fn let_do(rt: &Runtime, p: Place, low: &str, a: &[Value]) -> Res<()> {
+    if !ACTIONS.contains(&low) && low != "close" || !waits(rt, p).unwrap_or(false) {
+        return Ok(());
+    }
+    match low {
+        // Asked for the state that it has, nothing is pressed.
+        "clickbutton" if !a.is_empty() && checked(rt, p)? == a[0].to_int()? => Ok(()),
+        "setchecked" if (checked(rt, p)? != 0) == a.first().map_or(Ok(false), Value::truthy)? => Ok(()),
+        // The window itself takes the click and does nothing with it: it is not an error.
+        "click" | "clickr" | "dblclick" if matches!(p, Place::Delphi(_) | Place::Window(_)) && is(rt, p, &[Kind::Form]) => Ok(()),
+        _ => let_through(rt, p),
+    }
 }
 
 fn blocked(control: HWND) -> bool {
@@ -998,6 +1041,7 @@ pub fn click_menu(rt: &Runtime, o: &Rc<dyn Object>, args: &[Value]) -> Res<Value
     finish(rt);
     let place = locate(rt, o)?;
     disabled(rt, place);
+    let_through(rt, place)?;
     if let Place::Java(n) = place {
         let bar = fx::is_bar(rt, n);
         let Some(menu) = fx::menu(rt, n, bar)? else { return fail("no menu is open, and the control has none of its own") };
@@ -1169,6 +1213,7 @@ impl Alias {
         while child.find(rt)?.is_none() {
             rt.over()?;
             if Instant::now() >= limit {
+                doubted(rt, &child.1);
                 return Ok(missing(name));
             }
             pause();
@@ -1177,6 +1222,7 @@ impl Alias {
     }
 
     fn find(&self, rt: &Runtime) -> Res<Option<Place>> {
+        seen::forget_refused(rt);
         let at = rt.project.map.path(self.0);
         let found = Alias::follow(rt, &at.iter().map(|i| &rt.project.map.nodes[*i]).collect::<Vec<_>>())?;
         if found.is_some() || rt.healed.borrow().is_empty() {
@@ -1353,7 +1399,7 @@ impl Missing {
                 _ => pause(),
             }
         }
-        lost(rt, &self.0, format!("{} does not exist", self.0))
+        lost(rt, &self.0, format!("{} does not exist{}", self.0, not_seen(rt)))
     }
 }
 
@@ -1450,6 +1496,7 @@ fn current(rt: &Runtime, o: &dyn Object) -> Res<Option<Place>> {
     // Whoever looks for a control is going to use it, in a step or in a comparison: the step before ends first.
     // `WaitProperty`, which looks at the program as it is, has already said that nothing is pending.
     finish(rt);
+    seen::forget_refused(rt);
     let a = o.as_any();
     if let Some(x) = a.downcast_ref::<Alias>() {
         x.find(rt)
@@ -1506,7 +1553,7 @@ fn locate_ref(rt: &Runtime, o: &dyn Object) -> Res<Place> {
                 return Ok(p);
             }
             let open = rt.agent.borrow().as_ref().is_some_and(Agent::alive);
-            return lost(rt, &o.describe(), format!("{} does not exist{}", o.describe(), if open { "" } else { ": the application is not running" }));
+            return lost(rt, &o.describe(), format!("{} does not exist{}", o.describe(), if open { not_seen(rt) } else { ": the application is not running".into() }));
         }
         turn += 1;
         pause();
@@ -1661,7 +1708,8 @@ fn awaited_property(rt: &Runtime, o: &dyn Object, name: &str, wanted: &Value, li
             continue;
         }
         // An object that does not exist yet has no properties: keep waiting.
-        let now = match current(rt, o)? {
+        let place = current(rt, o)?;
+        let now = match place {
             None if name.eq_ignore_ascii_case("exists") => Ok(Value::Bool(false)),
             None => fail("does not exist"),
             Some(p) => member(rt, o, p, name, &[]),
@@ -1671,6 +1719,9 @@ fn awaited_property(rt: &Runtime, o: &dyn Object, name: &str, wanted: &Value, li
         }
         // Without the program nothing is going to change.
         if gone(rt) || Instant::now() >= limit {
+            if place.is_none() {
+                doubted(rt, &o.describe());
+            }
             return Ok(Value::Bool(false));
         }
         // More often at the beginning.
@@ -1930,13 +1981,14 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         p => p,
     };
     show_action(me, name);
+    let low = name.to_ascii_lowercase();
     if !name.eq_ignore_ascii_case("waitproperty") {
         finish(rt);
         if !rt.again.get() {
+            let_do(rt, p, &low, a)?;
             note(rt, me, Some(Placed(p)), name, a);
         }
     }
-    let low = name.to_ascii_lowercase();
     if let Place::Seen(n) = p {
         if let Some(r) = seen::member(rt, me, n, &low, a) {
             return r;
@@ -2072,10 +2124,19 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         "witemlist" => return Ok(Value::str(items(rt, p)?.join(if is(rt, p, &[Kind::ListBox]) || fx::swing(rt) { "|" } else { "\r\n" }))),
         "witem" => {
             // In a list with columns, the text of one of them.
-            if let (Place::Seen(n), Some(column)) = (p, a.get(1)) && let Some(text) = seen::cell_of_list(rt, n, &arg(0), column)? {
+            let cell = match (p, a.get(1)) {
+                (Place::Seen(n), Some(column)) => seen::cell_of_list(rt, n, &arg(0), column)?,
+                (Place::Java(n), Some(column)) => fx::cell_of_list(rt, n, &arg(0), column)?,
+                _ => None,
+            };
+            if let Some(text) = cell {
                 return Ok(Value::str(text));
             }
             let list = items(rt, p)?;
+            // The text of an item is its first column, and there is no other one.
+            if let Some(column) = a.get(1).filter(|c| !c.to_int().is_ok_and(|c| c == 0)) {
+                return fail(format!("the control has no columns: there is no column '{}'", column.text()));
+            }
             return list.get(int(0)? as usize).map(Value::str).ok_or_else(|| Flow::Error("the item is not in the list".into()));
         }
         "wselecteditem" => {
@@ -2298,6 +2359,18 @@ fn assign(rt: &Runtime, me: &dyn Object, name: &str, a: &[Value], value: Value) 
     finish(rt);
     let p = locate_ref(rt, me)?;
     let text = matches!(value, Value::Str(_));
+    // Those that are done as somebody would.
+    let used = match name.to_ascii_lowercase().as_str() {
+        "wtext" => true,
+        "wstate" => checked(rt, p)? != value.to_int()?,
+        "text" | "value" => is(rt, p, &[Kind::Edit]) && matches!(p, Place::Seen(_) | Place::Java(_)),
+        low @ ("checked" | "ischecked" | "wchecked") if matches!(p, Place::Seen(_)) || low != "ischecked" && matches!(p, Place::Java(_)) => (checked(rt, p)? != 0) != value.truthy()?,
+        "itemindex" | "wselecteditem" => matches!(p, Place::Seen(_) | Place::Java(_)),
+        _ => false,
+    };
+    if used {
+        let_through(rt, p)?;
+    }
     rt.action(|| {
         let spot = describe(rt, p).ok().filter(|s| s.width > 0 && s.height > 0);
         crate::report::Action {
@@ -2399,14 +2472,21 @@ impl Object for Alias {
             return Process { name: process_name(rt, self.0), pid: None, index: 1 }.invoke(rt, name, a);
         }
         match name.to_ascii_lowercase().as_str() {
-            "exists" => return Ok(Value::Bool(self.find(rt)?.is_some())),
+            "exists" => {
+                let there = self.find(rt)?.is_some();
+                doubted(rt, &self.1);
+                return Ok(Value::Bool(there));
+            }
             "waitproperty" => return wait_property(rt, self, a),
             "mappedname" => return Ok(Value::str(self.describe())),
             // In a script these are an error like any other use of it; for a step, an answer.
             "name" | "fullname" | "visible" | "visibleonscreen" if goes_on(rt) && self.find(rt)?.is_none() => drop(locate_ref(rt, self)?),
             "name" | "fullname" => return Ok(Value::str(name_of(rt, self, name.len() > 4).map(|n| in_its_quotes(&n)).unwrap_or_else(|| self.describe()))),
             // Asking about something that is not there is a normal question in these suites.
-            "visible" | "visibleonscreen" if self.find(rt)?.is_none() => return Ok(Value::Bool(false)),
+            "visible" | "visibleonscreen" if self.find(rt)?.is_none() => {
+                doubted(rt, &self.1);
+                return Ok(Value::Bool(false));
+            }
             _ => {}
         }
         member_or_child(rt, Rc::new(Alias(self.0, self.1.clone())), name, a)

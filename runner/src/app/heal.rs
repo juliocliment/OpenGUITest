@@ -28,6 +28,10 @@ pub(super) fn instead(rt: &Runtime, alias: &Alias) -> Res<Option<Place>> {
     if !rt.config.settings.heal || !rt.agent.borrow().as_ref().is_some_and(Agent::alive) {
         return Ok(None);
     }
+    // When the program does not answer, nobody knows what is there.
+    if !not_seen(rt).is_empty() {
+        return Ok(None);
+    }
     let at = rt.project.map.path(alias.0);
     // The program itself is not one of its controls.
     let Some((&own, above)) = at.split_last().filter(|(_, above)| !above.is_empty()) else { return Ok(None) };

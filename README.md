@@ -83,8 +83,8 @@ With both, a new version can go over the old one: your settings, in the `conf` f
 ## Build
 
 On Windows, with [Rust](https://rustup.rs) and [MinGW-w64](https://www.mingw-w64.org) in the `PATH`, for its `windres`. Visual Studio is not needed; the
-toolchain, the one of `rust-toolchain.toml`, is installed once with the first line. The script builds the agents and the programs, and leaves everything in `dist`. The agent for JavaFX
-needs any JDK, from the 8 on; without one, only that is missing.
+toolchain, the one of `rust-toolchain.toml`, is installed once with the first line. The script builds the agents and the programs, and leaves everything in `dist`. The agent for Java, and `JavaClasses`,
+need any JDK, from the 8 on; without one, only that is missing.
 
 ```powershell
 .\tools\toolchain.ps1

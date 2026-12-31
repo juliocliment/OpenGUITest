@@ -18,7 +18,7 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `.tcKDT`, `.tcScript` | Lists of keyword tests and of scripts | `suite.rs`, `lists.rs` |
 | `.tcKDTest` | A keyword test | `keyword.rs` |
 | `.sd` | A unit of DelphiScript | `syntax.rs`, `script.rs` |
-| `.js`, `.sj`, `.svb`, `.py` | A unit of JavaScript, JScript, VBScript or Python. A project has them of one language, that of `config language` in its `.mds`; the steps of its tests say it too, in `LangId` | `languages.rs`: which routines and variables it has; `stops.rs`: where a run can stop |
+| `.js`, `.sj`, `.svb`, `.py`, `.scs`, `.scpp` | A unit of JavaScript, JScript, VBScript, Python, C#Script or C++Script. A project has them of one language, that of `config language` in its `.mds`; the steps of its tests say it too, in `LangId` | `languages.rs`: which routines and variables it has; `stops.rs`: where a run can stop |
 | `.tcNM` | The name mapping: the real objects, and the aliases that point to them. The `Image` of an object says the picture (`FileName`, that is the `Checksum` of a file in `Images\Images.NMimg`) and which part of it is the object | `namemap.rs`, `names.rs`, `mapping.rs` |
 | `.tcTAs` | The tested applications | `apps.rs` |
 | `.tcAX` | The events | `events.rs` |
@@ -27,6 +27,8 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `.tcRegions`, `.tcFiles` | Pictures and files, that are next to the list. The text of a PDF is one of these files, a `.json` | `regions.rs`, `pdf.rs` |
 | `.tcIR`, `.tcIRIS` | The image repository, and one of its sets: the pictures of each control, which part of them it is and how much it may change | `images.rs` |
 | `.tcXmls`, `.tcXmlCheckpoint` | XML documents. Each one has its folder, with how it is compared and the document, with the same name and `.xml` | `xmls.rs` |
+| `.tcDB`, `.tcBTable`, `.dbt` | The rows of databases that are kept (`DBTables`): the list, how one is compared, and its rows | `dbtable.rs` |
+| `.tcTestCases`, `.feature` | The scenarios: the list, and one of its files, that is only Gherkin | `gherkin.rs` |
 | `.tcLogs`, `Log\<date>\` | The logs | `runner/src/tclog.rs`, `studio/src/tclog.rs` |
 
 **What something runs** is said in the same way everywhere, in the plan and in the events: `KDT\{key of the test}`, or `{key of the script}Routine`. It is called a *moniker*.
@@ -96,7 +98,7 @@ The whole identifiers and the shape of each step are in `formats/src/templates.x
   - `{94ACFE87-…}`, Excel: `FileName`, `Table`, that is the sheet with a `$` at its end, and `HasColumnNames`.
   - `{E41F84FB-…}`, a table of a database: `ConnectionString` and `Table`.
   - `{002E9C22-…}`, a query: `ConnectionString` and `Query`.
-  - How a login and a password are kept is not known: a connection with something else is told and is not used, nor changed.
+  - The user is in `Login`; how a password is kept is not known: a connection with something else is told and is not used, nor changed.
   - A new variable without anything chosen has an empty `DefValue`.
 - **`Password`**: see `secrets.rs`. It is only kept out of sight, not safe.
 

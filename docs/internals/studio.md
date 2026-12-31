@@ -18,6 +18,8 @@
 | `session_events.rs` | Events and what answers them |
 | `session_map.rs` | Adding controls to the name mapping |
 | `session_replace.rs` | Changing what a search has found |
+| `session_remove.rs`, `session_near.rs` | Taking something out, with who uses it, and what there is around the suite that can be added |
+| `session_db.rs`, `session_scenarios.rs` | The rows of databases, and the scenarios with the functions that answer them |
 | `session_disk.rs` | What other programs change |
 | `health.rs` | Everything that would not work, without running it |
 | `session_images.rs` | The image repository: its sets, and the pictures of each one |
@@ -41,11 +43,11 @@ calculated, and is calculated again when that changes.
 | `guide.rs`, `ui_guide.rs` | The guides of `docs`, that go inside the program: what they have, and their window. It understands only what they use, and a test says when there is something else |
 | `ui_data.rs` | The window that asks where the rows of a variable come from, and the columns that can be chosen, kept until the file changes |
 | `ui_invent.rs` | The window that makes a CSV file with made-up rows. What they have is in `formats/src/invent.rs` |
-| `ui_plan.rs`, `ui_properties.rs`, `ui_apps.rs`, `ui_regions.rs`, `ui_images.rs`, `ui_files.rs`, `ui_events.rs` | The rest of a project |
-| `ui_create.rs`, `ui_lists.rs` | Adding and arranging |
-| `ui_inspect.rs`, `ui_members.rs`, `ui_aim.rs`, `ui_mapping.rs`, `ui_taking.rs`, `ui_record.rs` | What needs the program open: the inspector, pointing, the map, tables and recording |
+| `ui_plan.rs`, `ui_properties.rs`, `ui_apps.rs`, `ui_regions.rs`, `ui_images.rs`, `ui_files.rs`, `ui_events.rs`, `ui_databases.rs`, `ui_scenarios.rs`, `ui_document.rs` | The rest of a project, and what a stored file has inside |
+| `ui_create.rs`, `ui_lists.rs`, `ui_remove.rs` | Adding, arranging and taking out |
+| `ui_inspect.rs`, `ui_browse.rs`, `ui_members.rs`, `ui_aim.rs`, `ui_mapping.rs`, `ui_taking.rs`, `ui_record.rs` | What needs the program open: the inspector, pointing, the map, tables and recording |
 | `ui_run.rs`, `ui_debug.rs`, `ui_log.rs`, `ui_log_summary.rs`, `ui_accept.rs`, `ui_picture.rs` | Running, stopping, and the log |
-| `ui_search.rs`, `ui_find.rs`, `ui_health.rs`, `ui_options.rs`, `ui_updates.rs`, `ui_disk.rs` | Searching, problems, settings, versions and changes from outside |
+| `ui_search.rs`, `ui_find.rs`, `ui_health.rs`, `ui_options.rs`, `ui_updates.rs`, `ui_disk.rs`, `splash.rs` | Searching, problems, settings, versions, changes from outside, and the small window while it opens |
 
 ## Only one window
 

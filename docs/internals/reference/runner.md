@@ -149,6 +149,7 @@ they are looked for and how they are named is decided here, as TestComplete does
 - `struct Within`: Where something is in its scene, in the units of JavaFX, and how many pixels of the screen each one is.
 - `fn spot(d: &[Val]) -> (Spot, Within)`: The same, of what the agent says.
 - `fn describe(rt: &Runtime, n: u32) -> Res<Spot>`
+- `fn waits(rt: &Runtime, n: u32) -> bool`: Whether the window of one of Swing or AWT waits for another one that is open.
 - `fn exists(rt: &Runtime, n: u32) -> bool`
 - `fn is(rt: &Runtime, n: u32, kind: Kind) -> bool`
 - `fn hides(rt: &Runtime, n: u32) -> bool`
@@ -163,6 +164,7 @@ they are looked for and how they are named is decided here, as TestComplete does
 - `fn tab_is_there(rt: &Runtime, n: u32, wanted: &Value) -> Option<String>`: The name of a tab of Swing that is asked for when it is the one that is seen.
 - `fn choose(rt: &Runtime, n: u32, wanted: &Value, button: [u32; 3], double: bool, shift: i64) -> Res<()>`: Chooses an item by its text or its position. In a list, with a click in its cell, that is what the program may be waiting for; a list that has to be unfolded does not need it.
 - `fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)>`: The header of a table and its rows; a list has only one column.
+- `fn cell_of_list(rt: &Runtime, n: u32, row: &Value, wanted: &Value) -> Res<Option<String>>`: What a table has in a column of a row. `None`: it has no columns.
 - `fn below(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: Members of TestComplete. `None`: the usual way of doing it is enough. What is directly inside of one.
 - `fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn menu(rt: &Runtime, n: u32, bar: bool) -> Res<Option<Menu>>`: The menu of a bar, or the one that a control unfolds with the other button of the mouse. When one is open, it is that one.
@@ -249,6 +251,8 @@ picture that the map keeps. Here the texts by which it was recognised go first, 
 Controls of the programs that are not of Delphi, through UI Automation, the accessibility of Windows: any program says there which
 buttons, texts and lists it has, and lets them be used without the mouse. Fewer things than an agent inside, but the same ones for all.
 
+- `fn forget_refused(rt: &Runtime)`: From now on, only what UI Automation answers to what comes next counts.
+- `fn refused(rt: &Runtime) -> Option<String>`: Why what has just been looked for may be there without having been found.
 - `fn element(rt: &Runtime, n: u32) -> Res<Element>`
 - `fn sort(e: &Element) -> String`
 - `fn pattern<T: Interface>(e: &Element, id: UIA_PATTERN_ID) -> Option<T>`
@@ -288,6 +292,7 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `struct Control(pub u32)`: A control reached from another one, outside the map.
 - `fn chord(window: HWND, code: usize, held: i64)`: Presses a key with others held (1 Shift, 2 Ctrl, 4 Alt), in a program without an agent. A key that is sent does not say which ones are held: the program asks its own keyboard, that here is shared with it for a moment. The real one is not touched.
 - `fn quiet(rt: &Runtime)`: The program has attended all that it had pending: its windows answer, some times in a row.
+- `fn attended(pid: u32, times: u32, most: Duration)`: Waits until the windows of a program have answered so many times in a row, but not longer than that. While it does what it was asked, they do not.
 
 ## app/vcl.rs
 
@@ -1348,6 +1353,10 @@ A click is held for a moment, until it is known on what it is: the click itself 
 - `fn new(rt: &'a Runtime) -> Delphi<'a>`
 - `fn runtime(&self) -> &'a Runtime`
 
+**In the file**
+
+- `fn menu_path(clicked: HWND, at: POINT) -> Option<Option<String>>`: `Main|Sub|Item`: what has been clicked in a menu, with what was open before it; nothing inside, when that does nothing by itself. `None`: the menu does not answer.
+
 ## regexpr.rs
 
 `HISUtils.RegExpr`: the regular expressions of TestComplete, that are those of a library of Delphi, over the ones of here. Those that point back to a part of what
@@ -1763,10 +1772,13 @@ The questions and the answers are those of `inspect.rs`.
 - `struct Seen`
 - `fn text(v: &VARIANT) -> String`
 - `fn type_name(id: i32) -> String`
+- `fn said(e: &windows::core::Error) -> String`: What an error of UI Automation means. For its own ones, Windows has no text or gives that of something else with the same number.
 
 **`Seen`**
 
 - `fn new(pid: u32) -> Win<Seen>`
+- `fn refuse(&self, e: &windows::core::Error)`: Keeps why nothing could be asked, unless it is that the control is no longer there: that is an answer.
+- `fn of_window(&self, h: HWND) -> Option<IUIAutomationElement>`: A window, when it is still open and UI Automation gives it.
 - `fn windows(&self) -> Win<Vec<IUIAutomationElement>>`: The windows of the program that nobody owns: the others are inside of their owner. Windows knows them at once. The accessibility asks every program with a window which one it is, and that takes more than a second: only when there is none, as with those that are not usual windows.
 - `fn identity(&self, e: &IUIAutomationElement) -> Vec<i32>`: What the accessibility tells it apart by.
 - `fn number(&mut self, e: &IUIAutomationElement) -> u64`

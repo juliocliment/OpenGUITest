@@ -14,9 +14,9 @@ OpenGUITest edits and runs TestComplete projects without TestComplete. Windows o
 | `runner` | `OpenGUITestRunner.exe`, 64-bit: runs suites from the command line |
 | `studio` | `OpenGUITestStudio.exe`, 64-bit: the editor, made with `egui`. It runs tests by calling `OpenGUITestRunner.exe` |
 | `mcp` | `OpenGUITestMcp.exe`, 64-bit: a bridge between an agent of AI and Studio, by the Model Context Protocol. The tools are in `studio/src/agents` |
-| `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace. In `agent/java`, the same for applications with JavaFX, Swing and AWT: `agent.jar`. In `agent/net`, what `dotNET` of the scripts reaches, in C#: `net.dll`, that `runner/build.rs` compiles |
+| `agent` | `agent.dll`, 32-bit, `no_std`: it is loaded in Delphi applications to see them from the inside. It is a separate workspace. In `agent/java`, the same for applications with JavaFX, Swing and AWT: `agent.jar`. In `agent/net`, what `dotNET` of the scripts reaches and what gets into the applications of .NET, in C#: `net.dll`, that `runner/build.rs` compiles |
 | `library` | `library32.exe`, 32-bit, `no_std`: it loads the 32-bit libraries that a script calls with `DLL`. Its `host.rs` is also in the runner, that does the same for those of 64. It is a separate workspace |
-| `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, `notes.ps1` what is new in it, `toolchain.ps1` installs the version of Rust, `installer.ps1` makes the installer from `dist` with `installer.iss`, and `notices.ps1` gathers the licenses of the libraries |
+| `tools` | `icons` draws the icons, `resources.rs` puts them in the programs with their properties, `window.ps1` takes pictures of the window, `version.ps1` says the version, `notes.ps1` what is new in it, `toolchain.ps1` installs the version of Rust, `installer.ps1` makes the installer from `dist` with `installer.iss`, `notices.ps1` gathers the licenses of the libraries, `ci.ps1` runs a suite in a system of continuous integration (`action.yml`, the action for GitHub, uses it), and `site.ps1` makes the web site |
 | `lang` | Languages of the editor, one file each |
 | `examples` | Suites to begin with, each one with its applications, that `build.ps1` compiles and puts in the zip and in the installer |
 | `docs` | Guides of both programs, the comparison with TestComplete and, in `internals`, how all this is made |
@@ -85,7 +85,7 @@ works goes also in its document there.
 
 ## Good to know
 
-- Applications that are not 32-bit Delphi go through UI Automation (`runner/src/uia.rs` and `runner/src/app/seen.rs`). The runner decides by looking at the `.exe`.
+- Applications that are not 32-bit Delphi go through UI Automation (`runner/src/uia.rs` and `runner/src/app/seen.rs`). The runner decides by looking at the `.exe`. The controls of JavaFX, Swing and AWT have their agent (`runner/src/app/fx.rs`), and what only a program of .NET knows is asked from inside (`runner/src/clr.rs`).
 - By default, clicks and keys are sent as messages and the real mouse does not move, but for an instant in a double click on a list of WinForms. `--input physical` uses the real one, and nobody can touch the computer meanwhile.
 - `.ini` files are changed with `formats/src/ini.rs`, which respects their comments.
 - `formats/tests/fixture` must keep its line endings: the tests compare every byte.

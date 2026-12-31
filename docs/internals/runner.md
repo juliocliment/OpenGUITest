@@ -113,7 +113,13 @@ Before each action, `app.rs` waits for the program to be idle, for the control t
 are no fixed pauses. With `--input physical` the actions go through `app/hand.rs`, with the real mouse and keyboard.
 
 **The menus of WinForms** are used with messages of the mouse, as its buttons: with an order of UI Automation, a window that has to be closed before going on would leave the program without answering any other. Their entries do not say that they are of WinForms, nor whether they are seen, and are there when the menu is folded: it is unfolded with a click, and
-what counts is which window there is where the entry is (`unfold` and `unfolded`, in `app/seen.rs`). When none can be reached, as with another program over it, the order of UI Automation is given.
+what counts is which window there is where the entry is (`unfold` and `unfolded`, in `app/seen.rs`), also with another program over it: messages get there all the same. An order is never given instead. One that opened a dialog with it left every control of the program without being found, 8 seconds each time, until the dialog was closed.
+
+**What UI Automation refuses** is not that there is nothing. While something is looked for, `Seen::refuse` keeps its error, but for the one that says that the control is no longer there. If in the end it is not found, the error of the log says it (`not_seen`, in `app.rs`); when it was only asked whether it exists, a warning does (`doubted`), once. An empty list or grid is an error then, and not an empty one (`all_of_it`).
+
+**With the session locked** no program can come to the front, and UI Automation spends 2 seconds trying it before each order and each change of the focus. A control with a window of its own, as those of WinForms, is given the focus with the keyboard of its thread instead (`focus_behind`), and a text is written without asking for the focus again. A control of WPF has no window, so its 2 seconds are waited for (`HELD_BACK`), and its menus are not unfolded.
+
+**A modal window in the way** is waited for before the action is written in the log (`let_through`, in `app.rs`): if it does not close, there is only the error, as in TestComplete; if it does, the picture of the action is taken afterwards, without that window. Swing does not disable for Windows the one that waits, so it is asked inside (`waits`).
 
 **The windows of a program** are asked to Windows, and each one is taken to UI Automation (`Seen::windows`). Asking it for them goes through all those of the desktop, and each of its programs has to answer.
 
@@ -175,6 +181,17 @@ test: `Project::group_limits` says in which groups each test is.
 | `filling.rs` | Controls that are used and are not in the map: they are added at the end |
 | `spreadsheet.rs`, `workbook.rs` | Reading `.xls` and `.xlsx`, that is in `formats` because the editor needs it too, and writing `.xlsx`, without Excel. Writing replaces only the cells that change; the order of calculation is removed when a formula goes, and Excel is told to calculate again |
 | `xmlcheck.rs` | Comparing two XML documents |
+| `scenarios.rs` | The scenarios of Gherkin, with the functions of the scripts that answer their steps |
+| `dataset.rs`, `databases.rs` | The sets of data of `ADO`, as those of Delphi, and the rows of a database that are compared |
+| `tested.rs` | `TestedApps` for the scripts |
+| `again.rs` | What has to run with a test to repeat it, for `--retry` |
+| `apart.rs` | The calls that the program goes on doing while the script does other things |
+| `app/looking.rs` | `FindAll`, `FindAllChildren`, `FindEx` and `WaitChild`, of any object |
+| `stack.rs` | Who called whom when a message is written |
+| `storage.rs` | `Storages`: values in an INI, an XML, a binary file or the registry |
+| `alike.rs`, `pixels.rs`, `ocr.rs` | Pictures: finding one at another scale, the formats that are not PNG, and the text that is only drawn |
+| `clr.rs`, `net.rs`, `classes.rs` | What gets into a program of .NET, what scripts reach of .NET, and the classes of Java |
+| `page.rs`, `export.rs` | `report.html`, and taking a run to another format |
 | `guard.rs`, `secret.rs` | Keeping the tests in this computer, when it is asked for, and the passwords out of the log |
 
 ## Adding something

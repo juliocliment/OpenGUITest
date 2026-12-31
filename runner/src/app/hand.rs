@@ -353,7 +353,8 @@ fn choose_in(rt: &Runtime, spot: &Spot, i: usize, combo: bool, shift: i64) -> Re
     let limit = Instant::now() + rt.config.patient(Duration::from_secs(2));
     while unsafe { WindowFromPoint(at) } != list {
         if Instant::now() > limit {
-            return fail("the open list is covered");
+            let there = unsafe { WindowFromPoint(at) };
+            return fail(format!("the open list is covered by {} '{}'{}", window_class(there), window_text(there), if unsafe { IsWindowVisible(list) }.as_bool() { "" } else { ": it has been closed" }));
         }
         std::thread::sleep(STEP);
     }

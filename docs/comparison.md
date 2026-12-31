@@ -28,7 +28,7 @@ In the bars, █ is full support, ▒ is partial and ░ is missing.
 The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 86 % of the operations, and the editor creates 89 %.**
 
 OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests, Gherkin scenarios and scripts.
-It sees Java (JavaFX, Swing and AWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. The others, such as those of .NET and Win32, are tested through UI Automation: their controls, texts and values.
+It sees Java (JavaFX, Swing and AWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. Those of .NET are tested through UI Automation and, for what only the program knows, from the inside too. The others, such as those of Win32, only through UI Automation: their controls, texts and values.
 It does not support web or mobile testing.
 
 To find out whether a suite uses unsupported features, `OpenGUITestRunner check <suite>` reports them without running anything. In a keyword test with an unknown kind of step the others run, and that one is an error in the log. Studio shows that step and keeps it unchanged when saving.
@@ -41,7 +41,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 | JavaFX | ✅ | From the inside, with an agent of its own: running tests, inspecting and recording, with the properties of TestComplete, its menus and the methods of Java. Tested with the JavaFX of Java 8, 11, 17 and 25, of 32 and 64 bits |
 | Java: AWT, SWT and Swing | 🟡 | Swing and AWT, from the inside: running tests, inspecting and recording, with the names, the properties and the menus of TestComplete and the methods of Java. Tested with Java 8, 11, 17 and 25, of 32 and 64 bits. SWT, only through UI Automation |
 | .NET: WinForms and WPF | ✅ | Through UI Automation and, what only the program knows, from inside: any property or method of a control, with .NET Framework 4 and the modern .NET, of 32 and 64 bits |
-| Win32 and Visual C++ | 🟡 | The same. Tested with programs of Windows |
+| Win32 and Visual C++ | 🟡 | Through UI Automation: controls, texts and values. Tested with programs of Windows |
 | Dialogs of Windows | ✅ | Open, save, messages and classic menus |
 | Delphi (VCL), 32-bit | ✅ | From the inside: properties, fields and methods of the application, with an agent of its own |
 | Delphi and C++Builder, 64-bit | 🟡 | Only through UI Automation: controls, texts and values, without what is internal. Not tested |
@@ -64,7 +64,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 | Keyword Testing | ✅ | Created, recorded, edited, run and debugged. Its steps are below |
 | Name Mapping | ✅ | Edited, filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects |
 | Script | ✅ | A project has units of one language, chosen when it is created. The languages and the objects are below |
-| Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML` and `DBTables`. The others, such as those of web services, are missing. Tables of version 14 are run, but not edited |
+| Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML` and `DBTables`. Without `Objects`, nor `WebTesting`, that is for web pages. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. One that has to be launched as another user is an error, and with the debugger or AQtime, a warning |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
 | Image Repository | 🟡 | Read, used by the steps and the scripts, and made in Studio: pictures are captured from the application or added from a file. A second picture for the same control is only added in TestComplete |
@@ -95,7 +95,7 @@ but it can be done with code.
 | Process Action | 🟡 | ✅ | Closing, terminating, waiting, searching in it, saving its memory and what it says of itself: path, command line, version… |
 | Run Keyword Test | ✅ | ✅ | |
 | Run Script Routine | ✅ | ✅ | |
-| Run Code Snippet | ✅ | ✅ | DelphiScript |
+| Run Code Snippet | ✅ | ✅ | In the language of the project |
 | Run TestedApp | ✅ | ✅ | |
 | Run Test | ✅ | ✅ | A test, a routine, a tag or an expression with tags. The first two are created with their own steps |
 | Find Object | ✅ | ✅ | With as many properties as are needed |
@@ -301,7 +301,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | tcLogX | ✅ | |
 | MHT | ✅ | A single file, with its pictures. All of them, also from the menu of a log in Studio |
 | XML | ✅ | The folder of files that TestComplete calls so. Every run leaves it, unless `--formats` says otherwise |
-| PDF | ✅ | From the menu of a log in Studio, or with `OpenGUITestRunner export`. Microsoft Edge makes it |
+| PDF | ✅ | From the menu of a log in Studio, or with `OpenGUITestRunner export`. Microsoft Edge makes it, or Google Chrome |
 
 ## Command line
 
@@ -357,7 +357,7 @@ An argument with a ❌ is not ignored, unless its note says so: the run does not
 | With | | Notes |
 |---|---|---|
 | Jenkins | 🟡 | Through `junit.xml`, or with the files of the TestExecute plugin. The plugin does not find this program by itself. Not tested in a real Jenkins |
-| Other continuous integration systems | 🟡 | GitHub Actions, with [an action of its own](runner.md#continuous-integration). The others, with JUnit and exit codes; the guide has an example of GitLab, that has not been tried |
+| Other continuous integration systems | 🟡 | GitHub Actions, with [an action of its own](runner.md#continuous-integration), tested there also with windows. The others, with JUnit and exit codes; the guide has an example of GitLab, that has not been tried |
 | Bamboo | 🟡 | With JUnit and exit codes: the guide says how. Not tested |
 | Azure DevOps and Team Foundation Server | 🟡 | Without an adapter of its own: the guide has an example. Not tested |
 | Source control | 🟡 | Nothing inside the editor, but only what is edited changes, so the diffs are small |

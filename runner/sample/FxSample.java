@@ -84,7 +84,18 @@ public class FxSample extends Application {
         MenuItem off2 = new MenuItem("Off");
         off2.setDisable(true);
         MenuBar bar = id(new MenuBar(new Menu("_File", null, item("_New", status), recent, new SeparatorMenuItem(), off2), new Menu("Edit", null, item("Undo", status), late)), "bar");
-        MenuButton drop = id(new MenuButton("Drop", null, item("First", status), item("Second", status)), "drop");
+        MenuItem modal = new MenuItem("Modal");
+        modal.setOnAction(e -> {
+            Stage other = new Stage();
+            other.initOwner(stage);
+            other.initModality(javafx.stage.Modality.WINDOW_MODAL);
+            Button close = id(new Button("Close"), "close");
+            close.setOnAction(x -> other.close());
+            other.setTitle("Modal");
+            other.setScene(new Scene(new VBox(close), 260, 120));
+            other.show();
+        });
+        MenuButton drop = id(new MenuButton("Drop", null, item("First", status), item("Second", status), modal), "drop");
 
         CheckBox check = id(new CheckBox("Agree"), "agree");
         ToggleGroup sizes = new ToggleGroup();

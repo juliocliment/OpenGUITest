@@ -9,7 +9,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 | [mcp.md](mcp.md) | The agents of AI: the bridge, their tools and what they are allowed |
 | [files.md](files.md) | The files of TestComplete, one by one, and how they are changed |
 | [testcomplete.md](testcomplete.md) | What TestComplete does and its documentation does not say, measured |
-| [reference](reference) | Functions and types of [formats](reference/formats.md), [runner](reference/runner.md), [studio](reference/studio.md), [mcp](reference/mcp.md) and the agents, one for each kind of program: [Delphi](reference/agent-delphi.md) and [Java](reference/agent-java.md), taken from the comments of the code |
+| [reference](reference) | Functions and types of [formats](reference/formats.md), [runner](reference/runner.md), [studio](reference/studio.md), [mcp](reference/mcp.md) [library](reference/library.md) and the agents, one for each kind of program: [Delphi](reference/agent-delphi.md) and [Java](reference/agent-java.md), taken from the comments of the code |
 
 ## The parts
 
@@ -17,6 +17,7 @@ Technical documentation, for whoever changes the code. How the programs are used
  OpenGUITestStudio.exe ──starts──> OpenGUITestRunner.exe ──named pipe──> agent.dll, inside a Delphi program (32 bits)
    (studio, 64 bits)   <──HTTP───  (runner, 64 bits)
             │                           │      ──named pipe──> agent.jar, inside a program with JavaFX, Swing or AWT
+            │                           │      ──named pipe──> net.dll, inside a program of .NET
             │                           │      ──UI Automation──> any other Windows program
             └────────── formats ────────┘
                  files of TestComplete, DelphiScript
@@ -26,7 +27,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 - **`runner`** turns what `formats` reads into something that can be run (`project.rs`), and runs it.
 - **`studio`** has two halves: a library without a window (`session*.rs`, `health.rs`, `search.rs`…), and the window (`ui*.rs`), made with `egui`.
 - **`mcp`** is `OpenGUITestMcp.exe`, a bridge from the agents of AI to Studio, that has their tools (`studio/src/agents`).
-- **`agent`** is a DLL of 32 bits without the standard library. It goes next to `OpenGUITestRunner.exe`. It is another workspace because it is built for another architecture.
+- **`agent`** is a DLL of 32 bits without the standard library. It goes in `libs`, next to `OpenGUITestRunner.exe`. It is another workspace because it is built for another architecture.
 - **`library`** is `library32.exe`, also of 32 bits and without the standard library: the runner opens it to load the libraries of 32 bits that a script calls. The runner opens itself, with `--library`, for those of 64. `library/src/host.rs` is the same code in both.
 - **`agent/java/Classes.java`** goes in `agent.jar` too, but it is not loaded in any program: the runner opens a Java with it, for `JavaClasses` in the scripts.
 - **`agent/net`** is `net.dll`, in C#: `Bridge.cs`, for `dotNET` in the scripts, and `Door.cs`, that answers from inside of the programs of .NET. `runner/build.rs` compiles it with the compiler of the .NET Framework of Windows, and the runner loads it in itself the first time that a script asks for it (`runner/src/net.rs`).

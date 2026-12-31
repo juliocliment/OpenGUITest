@@ -105,7 +105,7 @@ Usage: OpenGUITestRunner, and:
   open  <project.mds> <program>           Opens a program of TestedApps
   logs  <suite.pjs | project.mds>...      Puts again its runs in the list of TestComplete, that may have lost them
   export <folder of a run> <file>         Takes a run to another format, by the ending of the file: html (all in one file), pdf,
-                                                 mht, htmlx, tclogx or xml (JUnit)
+                                                 mht, htmlx, tclogx, xml (JUnit) or txt
   tree  <process> [--all]                 Controls of an open program (with --all, the hidden ones too)
   try   <project.mds> <process> <code>...  Runs loose DelphiScript in an open program
   inspect <process>                       For other programs: controls and properties, in JSON lines

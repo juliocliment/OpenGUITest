@@ -4,7 +4,7 @@ What is new for who uses OpenGUITest.
 
 ## 0.5.0
 
-- **Reading the text of the screen, `OCR.Recognize`**, in the scripts: what is only drawn is read, checked, clicked by its text and typed next to it. Windows reads it, in this computer: nothing is sent anywhere, as TestComplete does, and the words may not be the same. Its steps, "OCR Action" and "OCR Checkpoint", are still missing.
+- **Reading the text of the screen, `OCR.Recognize`**, in the scripts: what is only drawn is read, checked, clicked by its text and typed next to it. Windows reads it, in this computer: nothing is sent anywhere, as TestComplete does, and the words may not be the same. Its steps, "OCR Action" and "OCR Checkpoint", are still missing. Tables too: `AsTable` and `DetectTable` give the texts in rows and columns.
 - **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the pictures are taken too: a target is dragged to a control of the open application, or a `.png` is added, and the part that is looked for is chosen over it. Their name, that changes in the steps too, and their tolerance are changed there.
   - **They are found at any scale of the screen**: a picture taken at 150 % works in a computer at 100 %, and TestComplete does not find it. The log says when it happens, and `--same-scale` turns it off.
 - `Position(x, y, width, height)` moves the windows of .NET too, and not only those of Delphi.
@@ -34,11 +34,16 @@ What is new for who uses OpenGUITest.
 - **`DLL`** takes and gives texts of OLE, variants, currency and values by reference (`vt_bstr`, `vt_variant`, `vt_cy`, `vt_byref`), `DefineType` gives the number of the type, and `DefineEnvironment`, an object with its own libraries. Without a parameter it is now the one of 32 bits, as in TestComplete.
 - What a method of `dotNET` or a library gives by reference comes back to the variable also in VBScript.
 - **`Runner.CallObjectMethodAsync` and `SetObjectPropertyAsync` do not wait any more**: the script goes on, closes the window that a method has opened, and `WaitForCompletion` and `ReturnValue` give the result.
-- **Tables in what is only drawn**: `OCR.Recognize(…).AsTable` and `DetectTable` give the texts in rows and columns, to read a cell or click it.
 - **The messages of a script of VBScript say their line and who called whom**, as in the other languages.
 - Pictures are compared and looked for with a mask, and are read and saved in BMP, JPEG, TIFF, GIF and ICO too. `SaveToFile` always wrote PNG, whatever the ending of the file.
 - `Lookup`, `FindFirst` and `FindNext` in the data of `ADO`, and `CreateVariantArray2` and `CreateVariantArray3`.
 - **Some things that TestComplete does not accept went well here**: more parameters than a method has, a text saved as binary, `Log.SaveResultsAs` in a folder that does not exist and, in Python, an object that is not there in a condition. "Excel - Write Value" writes -1 for True, and the sum of two whole numbers of DelphiScript goes round in 32 bits.
+- **A menu of WinForms that opens a dialog no longer leaves the test without finding anything**: it happened when the menu took long to unfold, or had another window over it.
+- **When UI Automation does not answer, the log says it**, instead of only that the control does not exist.
+- **An action that a modal window prevents is not in the log as done**: there is only its error, as in TestComplete. The menus of Java do not go through that window any more.
+- `wItem(row, column)` gives that column in the tables of Java too, and in a list without columns any other than the first one is an error: until now the column was ignored.
+- **With the session locked, WinForms goes as fast as without it**: each text took 4 seconds and each menu 5. In WPF, a button is waited for until it has been pressed.
+- When recording, a program that is slow to answer is waited for, and a menu item that could not be recorded is said.
 - The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
 
 ## 0.4.1 - 2026-12-31

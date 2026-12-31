@@ -1100,7 +1100,8 @@ fn a_program_with_javafx() {
           s.JavaFXObject('big').ClickButton; Check('radio', s.JavaFXObject('small').wChecked, False);
           s.JavaFXObject('city').ClickItem('Madrid'); Check('combo', status.JavaFXObjectText, 'City: Madrid'); Check('its text', s.JavaFXObject('city').wText, 'Madrid'); Check('its item', s.JavaFXObject('city').wSelectedItem, 1);
           s.JavaFXObject('colours').ClickItem('Blue'); Check('list', status.JavaFXObjectText, 'Colour: Blue'); s.JavaFXObject('colours').ClickItem(0); Check('by position', status.JavaFXObjectText, 'Colour: Red');
-          Check('items', s.JavaFXObject('colours').wItemCount, 3);
+          Check('items', s.JavaFXObject('colours').wItemCount, 3); Check('an item', s.JavaFXObject('colours').wItem(1), 'Green'); Check('its only column', s.JavaFXObject('colours').wItem(1, 0), 'Green');
+          i := ''; try s.JavaFXObject('colours').wItem(1, 1); except i := ExceptionMessage; end; Check('no columns', Pos('the control has no columns', i) > 0, True);
           s.JavaFXObject('tabs').ClickTab('Second'); Check('tab', s.JavaFXObject('tabs').wFocusedTab, 1); Check('what it has', s.JavaFXObject('tabs').JavaFXObject('second').VisibleOnScreen, True);
           Check('of Java', s.JavaFXObject('save').getStyleClass.toString, 'button'); Check('a method', s.JavaFXObject('save').lookup('.text').getText, 'Save');
           s.JavaFXObject('window').ClickButton; o := Sys.Process('javaw').WaitJavaFXObject('Stage', 'Other', 5000); Check('another window', o.Exists, True);
@@ -1195,6 +1196,9 @@ fn a_program_with_swing() {
           s.SwingObject('vip').ClickButton(cbChecked); s.SwingObject('vip').ClickButton(cbChecked); Check('checked', s.SwingObject('vip').wState, 1); s.SwingObject('vip').wState := cbUnchecked; Check('not now', s.SwingObject('vip').wState, 0);
           s.SwingObject('card').ClickButton; Check('radio', s.SwingObject('card').wChecked, True);
           o := p.FindChild('AWTComponentName', 'extras', 20); o.ClickItem('Baby seat'); Check('list', o.wSelectedItem, 1);
+          Check('an item', o.wItem(1), 'Baby seat'); i := ''; try o.wItem(1, 1); except i := ExceptionMessage; end; Check('no columns', Pos('the control has no columns', i) > 0, True);
+          i := p.FindChild('AWTComponentName', 'lines', 20); Check('a column', i.wItem(1, 1), '40'); Check('by its name', i.wItem(0, 'Item'), 'Car');
+          i := ''; try p.FindChild('AWTComponentName', 'lines', 20).wItem(0, 2); except i := ExceptionMessage; end; Check('without that column', Pos('the table has no cell (0, 2)', i) > 0, True);
           s.SwingObject('own').ClickButton; Check('of the program', status.AWTComponentAccessibleName, 'Own pressed');
           s.SwingObject('save').Click(4, 4); Check('saved', status.AWTComponentAccessibleName, 'Saved: Leo, Madrid, false, card, Baby seat');
           o := s.SwingObject('tabs'); Check('tabs', o.wTabCount, 3); i := p.FindChild('AWTComponentName', 'lines', 20); Check('cell', i.wValue(1, 'Price'), '40'); i.ClickCell(1, 'Item'); Check('its row', i.getSelectedRow, 1);
@@ -1258,7 +1262,8 @@ fn programs_that_are_not_of_delphi() {
               w.Customer.Keys('[End] Ruiz');            Check('keys', w.Customer.wText, 'Ana Ruiz');
               w.Customer.Keys('^a');               w.Customer.Keys('Eva');   Check('chord', w.Customer.wText, 'Eva');
               w.Customer.Keys('[Home]J');          Check('special key', w.Customer.wText, 'JEva');
-              Check('items', w.City.wItemCount, 3);
+              Check('items', w.City.wItemCount, 3); Check('an item', w.City.wItem(1), 'Madrid');
+              dlg := ''; try w.Extras.wItem(1, 1); except dlg := ExceptionMessage; end; Check('no columns: ' + dlg, (Pos('the control has no columns', dlg) > 0) or (Pos('the grid has no cell (1, 1)', dlg) > 0), true);
               w.City.ClickItem('Madrid');          Check('combo', w.City.wText, 'Madrid');
               w.City.ClickItem(2);                 Check('by number', w.City.wText, 'Málaga');
               Check('chosen', w.City.wSelectedItem, 2);
@@ -1374,6 +1379,98 @@ fn a_control_that_has_changed_is_healed_by_its_picture() {
     std::fs::remove_dir_all(folder).unwrap();
     assert_eq!(found, ("Saved".into(), vec!["Object 'Save' was replaced with a similar object".to_string()]));
     assert!(none.1.is_empty(), "{none:?}");
+}
+
+/// What a modal window does not let be done has not been done: the log has its error and not that action, that is only there once it is done.
+fn only_the_error_is_logged(name: &str, program: &mut std::process::Command, script: &str) {
+    struct Open(std::process::Child);
+    impl Drop for Open {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let _open = Open(program.stderr(std::process::Stdio::null()).spawn().unwrap());
+    let rt = runtime(&[("U", script)]);
+    let call = |name: &str| rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]).map(|v| v.text());
+    let events = || rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level == Level::Event).map(|e| e.text.clone()).collect::<Vec<_>>();
+    rt.log.start("p", "t");
+    rt.config.auto_wait.set(Duration::from_secs(20));
+    call("open").unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let before = events();
+    assert!(!before.is_empty(), "{name}");
+    rt.config.auto_wait.set(Duration::from_secs(1));
+    for what in script.lines().filter_map(|l| l.trim().strip_prefix("procedure no_")?.split(';').next()) {
+        let Err(Flow::Error(why)) = call(&format!("no_{what}")) else { panic!("{name}, {what}: it was done") };
+        assert!(why.contains("a modal window is open"), "{name}, {what}: {why}");
+        assert_eq!(events(), before, "{name}, {what}");
+    }
+    rt.config.auto_wait.set(Duration::from_secs(20));
+    call("close").unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let closed = events().len();
+    call("after").unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    assert_eq!(events().len(), closed + 1, "{name}: {:?}", events());
+}
+
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
+fn an_action_that_a_modal_window_prevents_is_not_logged() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    for (kind, title, menu) in [("forms", "Forms", "w.StripMainMenu"), ("wpf", "WPF", "w.FindChild('ClassName', 'Menu').WPFMenu")] {
+        only_the_error_is_logged(kind, std::process::Command::new(&exe).arg(kind), &r"
+            function w; begin Sys.WaitProcess('openguitest-sample', 20000); result := Sys.Process('openguitest-sample').WaitWindow('*', 'Sample (TITLE)', 1, 20000); end;
+            function d; begin result := Sys.Process('openguitest-sample').WaitWindow('#32770', 'Question', 1, 20000); end;
+            procedure open; begin w.WaitUIAObject('ask', 20000).Click; if not d.Exists then raise 'no dialog'; end;
+            procedure no_click; begin w.UIAObject('save').Click; end;
+            procedure no_button; begin w.UIAObject('save').ClickButton; end;
+            procedure no_text; begin w.UIAObject('customer').SetText('x'); end;
+            procedure no_value; begin w.UIAObject('customer').wText := 'x'; end;
+            procedure no_keys; begin w.UIAObject('customer').Keys('x'); end;
+            procedure no_item; begin w.UIAObject('city').ClickItem('Madrid'); end;
+            procedure no_check; begin w.UIAObject('vip').wState := 1; end;
+            procedure no_menu; begin MENU.Click('File|New'); end;
+            procedure no_end; begin w.Close; end;
+            procedure close; begin d.UIAObject('6').Click; if not w.UIAObject('status').WaitProperty('wText', 'Yes', 20000) then raise 'still there'; end;
+            procedure after; begin w.UIAObject('save').Click; end;".replace("TITLE", title).replace("MENU", menu));
+    }
+}
+
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/fx.ps1 and swing.ps1"]
+fn an_action_that_a_modal_window_of_java_prevents_is_not_logged() {
+    let _alone = SAMPLE_FX.lock().unwrap_or_else(|e| e.into_inner());
+    let open = |kind: &str| {
+        let read = |end: &str| {
+            let name = format!("openguitest-{kind}.{end}");
+            std::fs::read_to_string(std::env::current_exe().unwrap().ancestors().map(|f| f.join(&name)).find(|f| f.is_file()).expect("fx.ps1 and swing.ps1")).unwrap()
+        };
+        let mut c = std::process::Command::new(read("java"));
+        c.args(read("args").lines());
+        c
+    };
+    only_the_error_is_logged("swing", &mut open("swing"), r"
+        function s(name); begin result := Sys.Process('javaw').FindChild('AWTComponentName', name, 20); end;
+        procedure open; var i; begin for i := 1 to 200 do if not s('ask').Exists then Delay(100); s('ask').ClickButton; if not Sys.Process('javaw').WaitSwingObject('JDialog', 'Question', 0, 20000).Exists then raise 'no dialog'; end;
+        procedure no_click; begin s('save').Click; end;
+        procedure no_text; begin s('customer').SetText('x'); end;
+        procedure no_keys; begin s('customer').Keys('x'); end;
+        procedure no_item; begin s('city').ClickItem('Madrid'); end;
+        procedure no_check; begin s('vip').wState := 1; end;
+        procedure no_menu; begin s('bar').SwingMenu.Click('File|New'); end;
+        procedure close; begin Sys.Process('javaw').FindChild('JavaClassName', 'JDialog').FindChild('AWTComponentAccessibleName', 'No', 20).ClickButton; if not s('status').WaitProperty('AWTComponentAccessibleName', 'No', 20000) then raise 'still there'; end;
+        procedure after; begin s('save').ClickButton; end;");
+    only_the_error_is_logged("fx", &mut open("fx"), r"
+        function s(name); begin result := Sys.Process('javaw').JavaFXObject('Stage', 'Sample (JavaFX)').JavaFXObject('Scene', '').JavaFXObject(name); end;
+        procedure open; var i; begin for i := 1 to 200 do if not Sys.Process('javaw').FindChild('JavaFXObjectName', 'drop', 20).Exists then Delay(100);
+            s('drop').JavaFXPopupMenu.Click('Modal'); if not Sys.Process('javaw').WaitJavaFXObject('Stage', 'Modal', 20000).Exists then raise 'no dialog'; end;
+        procedure no_click; begin s('save').Click; end;
+        procedure no_text; begin s('customer').SetText('x'); end;
+        procedure no_keys; begin s('customer').Keys('x'); end;
+        procedure no_item; begin s('city').ClickItem('Madrid'); end;
+        procedure no_check; begin s('agree').wState := 1; end;
+        procedure no_menu; begin s('bar').JavaFXMenu.Click('_File|_New'); end;
+        procedure close; begin Sys.Process('javaw').JavaFXObject('Stage', 'Modal').JavaFXObject('Scene', '').JavaFXObject('close').ClickButton; end;
+        procedure after; begin s('save').ClickButton; end;");
 }
 
 /// A control of what the inspector says, by its name in the map.
@@ -2359,7 +2456,7 @@ fn menus_checks_and_dialogs_are_recorded() {
     let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
     let open = Open(std::process::Command::new(&exe).arg("classic").spawn().unwrap());
     let rt = runtime(&[("U", "function f(path); var w; begin w := Sys.Process('openguitest-sample').Window('*', 'Sample*'); w.MainMenu.Click(path); result := w.UIAObject('status').wText; end;
-        procedure g; begin Sys.Process('openguitest-sample').UIAObject('Ask').Click; Delay(700); end;")]);
+        procedure g; begin Sys.Process('openguitest-sample').UIAObject('Ask').Click; end;")]);
     rt.config.auto_wait.set(Duration::from_secs(5));
     let mut seen = crate::uia::Seen::new(open.0.id()).unwrap();
     let mut tree = json!([]);
@@ -2392,18 +2489,18 @@ fn menus_checks_and_dialogs_are_recorded() {
         }
         // It is unfolded as with the keyboard.
         PostMessageW(Some(window), WM_SYSCOMMAND, WPARAM(SC_KEYMENU as usize), LPARAM('f' as isize)).unwrap();
-        // It may take long, with other things being done.
-        let popup = (0..50).find_map(|n| {
-            std::thread::sleep(Duration::from_millis(if n == 0 { 600 } else { 100 }));
-            FindWindowW(windows::core::w!("#32768"), None).ok().filter(|h| IsWindowVisible(*h).as_bool())
+        let unfolded = || FindWindowW(windows::core::w!("#32768"), None).ok().filter(|h| IsWindowVisible(*h).as_bool());
+        // Its first entry, in the real pixels of the screen. It is seen a little before it can say what is in it.
+        let (x, y) = patience().find_map(|()| {
+            std::thread::sleep(Duration::from_millis(20));
+            let (popup, mut r) = (unfolded()?, RECT::default());
+            GetWindowRect(popup, &mut r).ok()?;
+            let at = ((r.left + r.right) / 2, r.top + (r.bottom - r.top) / 6);
+            (crate::record::menu_path(popup, windows::Win32::Foundation::POINT { x: at.0, y: at.1 }) == Some(Some("New".into()))).then_some(at)
         }).expect("the menu is not unfolded");
-        // Its first entry, in the real pixels of the screen.
-        let mut r = RECT::default();
-        GetWindowRect(popup, &mut r).unwrap();
-        let (x, y) = ((r.left + r.right) / 2, r.top + (r.bottom - r.top) / 6);
         recorder.note(&mut seen, Raw::Down { x, y, right: false, known: known() });
         PostMessageW(Some(window), WM_CANCELMODE, WPARAM(0), LPARAM(0)).unwrap();
-        std::thread::sleep(Duration::from_millis(300));
+        assert!(patience().any(|()| { std::thread::sleep(Duration::from_millis(20)); unfolded().is_none() }), "the menu is not folded");
         let tree = seen.answer(&json!({"do": "tree"})).unwrap();
         for name in ["status", "VIP", "City", "Secret", "DataGridView"] {
             let c = look(&tree, name).unwrap();
@@ -2421,8 +2518,11 @@ fn menus_checks_and_dialogs_are_recorded() {
     rt.call(&rt.find_routine(Some("u"), "g").unwrap(), vec![]).unwrap();
     let mut delphi = Delphi::new(&rt);
     let done = crate::inspect::real(|| {
-        let tree = seen.answer(&json!({"do": "tree"})).unwrap();
-        let c = tree.as_array().unwrap().iter().find(|w| w["text"] == "Question").and_then(|w| look(&w["children"], "&Sí").or_else(|| look(&w["children"], "&Yes"))).unwrap_or_else(|| panic!("{tree}"));
+        let c = patience().find_map(|()| {
+            std::thread::sleep(Duration::from_millis(20));
+            let tree = seen.answer(&json!({"do": "tree"})).unwrap();
+            tree.as_array().unwrap().iter().find(|w| w["text"] == "Question").and_then(|w| look(&w["children"], "&Sí").or_else(|| look(&w["children"], "&Yes")))
+        }).expect("the question is not seen");
         let n = |k: &str| c[k].as_i64().unwrap() as i32;
         let (x, y) = (n("x") + n("width") / 2, n("y") + n("height") / 2);
         let mut recorder = Recorder::default();

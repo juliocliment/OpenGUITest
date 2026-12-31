@@ -205,6 +205,18 @@ pub(super) fn describe(rt: &Runtime, n: u32) -> Res<Spot> {
     located(rt, n).map(|l| l.0)
 }
 
+/// Whether the window of one of Swing or AWT waits for another one that is open.
+pub(super) fn waits(rt: &Runtime, n: u32) -> bool {
+    let window = || {
+        let (all, mut at) = placed(rt, n).ok()?;
+        while let Some(up) = all[at].parent {
+            at = up;
+        }
+        describe(rt, all[at].number).ok()
+    };
+    swing(rt) && window().is_some_and(|w| !w.enabled)
+}
+
 pub(super) fn exists(rt: &Runtime, n: u32) -> bool {
     tell(rt, vec![s("exists"), Val::Obj(n)]).is_ok_and(|v| v == Val::Bool(true))
 }
@@ -380,6 +392,20 @@ pub(super) fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<Str
     Ok((texts(&all.list()[0]), all.list()[1].list().iter().map(texts).collect()))
 }
 
+/// What a table has in a column of a row. `None`: it has no columns.
+pub(super) fn cell_of_list(rt: &Runtime, n: u32, row: &Value, wanted: &Value) -> Res<Option<String>> {
+    if !is(rt, n, Kind::Grid) {
+        return Ok(None);
+    }
+    in_table(&whole_table(rt, n)?, row, wanted).map(Some)
+}
+
+fn in_table((header, rows): &(Vec<String>, Vec<Vec<String>>), row: &Value, wanted: &Value) -> Res<String> {
+    let (r, c) = (row.to_int()?, column(header, wanted)?);
+    let text = usize::try_from(r).ok().and_then(|r| rows.get(r)).zip(usize::try_from(c).ok()).and_then(|(row, c)| row.get(c));
+    text.cloned().ok_or_else(|| Flow::Error(format!("the table has no cell ({r}, {c})")))
+}
+
 fn column(header: &[String], wanted: &Value) -> Res<i64> {
     match wanted {
         Value::Str(t) if t.trim().parse::<i64>().is_err() => {
@@ -445,10 +471,7 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
         "wcolumncount" => whole_table(rt, n).map(|t| Value::Int(t.0.len() as i64)),
         "wcolumn" => whole_table(rt, n).and_then(|t| t.0.get(int(0) as usize).map(Value::str).ok_or_else(|| Flow::Error("the table does not have that column".into()))),
         "wvalue" if a.is_empty() => property(rt, me, n, "value", a),
-        "wvalue" if a.len() > 1 => whole_table(rt, n).and_then(|t| {
-            let c = column(&t.0, &arg(1))?;
-            t.1.get(int(0) as usize).and_then(|r| r.get(c as usize)).map(Value::str).ok_or_else(|| Flow::Error(format!("the table has no cell ({}, {c})", int(0))))
-        }),
+        "wvalue" if a.len() > 1 => whole_table(rt, n).and_then(|t| in_table(&t, &arg(0), &arg(1))).map(Value::str),
         "clickcell" | "dblclickcell" | "clickcellr" => done((|| {
             let c = column(&whole_table(rt, n)?.0, &arg(1))?;
             click_cell(rt, n, int(0), c, if low == "clickcellr" { RIGHT } else { LEFT }, low == "dblclickcell", int(2))
@@ -497,7 +520,7 @@ pub(super) fn menu(rt: &Runtime, n: u32, bar: bool) -> Res<Option<Menu>> {
     let limit = Instant::now() + rt.config.patient(if bar { Duration::ZERO } else { rt.config.auto_wait.get().min(Duration::from_secs(2)) });
     loop {
         if let Val::Obj(m) = tell(rt, vec![s("menu"), Val::Obj(n), Val::Bool(bar)])? {
-            return Ok(Some(Menu { root: m, path: vec![], item: m }));
+            return Ok(Some(Menu { of: n, root: m, path: vec![], item: m }));
         }
         // A program may make it when the control is pressed.
         if Instant::now() >= limit {
@@ -514,6 +537,8 @@ pub(super) fn is_bar(rt: &Runtime, n: u32) -> bool {
 
 /// A menu of JavaFX or one of its entries, with what TestComplete has in them: `Click`, `Check`, `Count`, `Items`, `Caption`, `SubMenu`…
 pub(super) struct Menu {
+    /// The control that has it.
+    of: u32,
     root: u32,
     /// The positions from the menu to this entry.
     path: Vec<String>,
@@ -537,7 +562,7 @@ impl Menu {
     fn own(&self, rt: &Runtime) -> Res<(Vec<Val>, usize)> {
         let (last, before) = self.path.split_last().ok_or_else(|| Flow::Error("it is a menu, and not one of its items".into()))?;
         let at = last.trim_matches(['[', ']']).parse().unwrap_or(0);
-        let mut up = Menu { root: self.root, path: vec![], item: self.root };
+        let mut up = Menu { of: self.of, root: self.root, path: vec![], item: self.root };
         for step in before {
             up = up.entry(rt, &Value::Int(step.trim_matches(['[', ']']).parse().unwrap_or(0)))?;
         }
@@ -552,7 +577,7 @@ impl Menu {
         };
         let i = i.ok_or_else(|| Flow::Error(format!("the menu item '{}' not found", which.text())))?;
         let Val::Obj(item) = all[i][0] else { return fail("the menu item is no longer there") };
-        Ok(Menu { root: self.root, path: self.path.iter().cloned().chain([format!("[{i}]")]).collect(), item })
+        Ok(Menu { of: self.of, root: self.root, path: self.path.iter().cloned().chain([format!("[{i}]")]).collect(), item })
     }
 }
 
@@ -571,10 +596,10 @@ impl Object for Menu {
             "exists" => Ok(Value::Bool(true)),
             "count" => self.items(rt).map(|l| Value::Int(l.len() as i64)),
             "items" => match a.first() {
-                None => Ok(Value::obj(Menu { root: self.root, path: self.path.clone(), item: self.item })),
+                None => Ok(Value::obj(Menu { of: self.of, root: self.root, path: self.path.clone(), item: self.item })),
                 Some(i) => self.entry(rt, i).map(Value::obj),
             },
-            "submenu" => Ok(if self.path.is_empty() || self.own(rt)?.0[6] == Val::Bool(true) { Value::obj(Menu { root: self.root, path: self.path.clone(), item: self.item }) } else { Value::Null }),
+            "submenu" => Ok(if self.path.is_empty() || self.own(rt)?.0[6] == Val::Bool(true) { Value::obj(Menu { of: self.of, root: self.root, path: self.path.clone(), item: self.item }) } else { Value::Null }),
             "caption" => self.own(rt).map(|o| Value::str(o.0[1].str())),
             "position" => self.own(rt).map(|o| Value::Int(o.1 as i64)),
             "id" => Ok(Value::Int(self.item.into())),
@@ -583,10 +608,14 @@ impl Object for Menu {
             "isradiocheck" => truth(4),
             "isseparator" => truth(5),
             "click" | "select" => {
+                let_through(rt, Place::Java(self.of))?;
                 rt.action(|| crate::report::Action { text: format!("Menu.Click({})", path()), detail: String::new(), mark: None, said: Some(crate::said::menu(&path())) });
                 self.click(rt, &path(), None).inspect(|_| rest(rt))
             }
-            "check" => self.click(rt, &path(), Some(a.get(1).map_or(Ok(true), Value::truthy)?)).inspect(|_| rest(rt)),
+            "check" => {
+                let_through(rt, Place::Java(self.of))?;
+                self.click(rt, &path(), Some(a.get(1).map_or(Ok(true), Value::truthy)?)).inspect(|_| rest(rt))
+            }
             "close" => Ok(Value::Empty),
             _ => fail(format!("a menu has no '{name}'")),
         }

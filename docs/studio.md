@@ -81,7 +81,7 @@ Removing something from a list does not delete its file. The file of a new test 
   an empty group below. `Ctrl+Shift+G` undoes the group and leaves its steps where they were, disabled if the group was. An `Else` is not separated from its `If`.
 - They are moved by dragging them or with `Alt` and the arrows: up, down, `→` to put it inside the one above and `←` to take it out.
 - `Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+D` (duplicate), `Ctrl+E` (disable) and `Del`. Also with the right button. `Shift` chooses several in a row. What is copied can be pasted in another test or in another window of Studio.
-- In the tree, `Del` removes from the project the test, script or table that has just been clicked, and from the suite, the project. It asks first, does not delete the file, and does not remove a test that is used.
+- In the tree, `Del` removes from the project the test, script or table that has just been clicked, and from the suite, the project. It asks first, does not delete the file and, when it is used, says where and asks again.
 - The button next to each value (`abc`, `123`, `var.`…) says where it comes from: text, variable of the test, of the project or of the suite, parameter, object, expression… In a "Set Variable Value" it says which of those variables it is.
 - A red dot warns of something that will fail: an `Else` without its `If`, a `Catch` or a `Finally` without its `Try`, or a test, table, routine, variable or parameter that is missing.
 
@@ -102,7 +102,7 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
 - **Folding a script:** when the mouse is near the line numbers, the arrows of the routines, of the `begin`, `try`, `case` and `repeat` blocks and of the long comments appear. In the bar, fold all the routines and unfold everything. Only
   what is seen changes, not the file: searching, going to a line or undoing opens what hides it, and the arrow keys skip it. An error in a folded line is marked on the visible one.
 - **Scripts:** colours, search, menu with the right button, list of routines and **Who uses** with the name of a routine, which looks at the tests and scripts of the suite. It marks syntax errors and names that are not declared, or that belong to a
-  script missing in `uses`: the line is in red, with an icon before its number that says the reason when the mouse is over it. In JavaScript, JScript, VBScript and Python only the syntax errors are marked, a moment after typing: the runner asks the engine of the language.
+  script missing in `uses`: the line is in red, with an icon before its number that says the reason when the mouse is over it. In the other languages only the syntax errors are marked, a moment after typing: the runner asks the engine of the language.
 - **Tables:** edited like a spreadsheet, with `Enter` and `Tab` to move between cells. On the right are chosen the control, which columns are the key, which cells are not compared and whether the control may have more rows. As in
   TestComplete, an integer typed by hand is compared as a number, and the rest, as text. Tables of version 14 are not read. A project without tables gets its first one with its **+**, in **Table**: its
   `Stores` and its list are created.
@@ -110,14 +110,14 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
   to the test the step that compares it. Everything is undone together.
 - **Updating a table:** **Update from the application**, on the right. The window of the control has to be open. It only changes the rows that the table already looks at (those with the same key, or the first
   ones) and respects the cells in which anything is valid. **Bring all the rows** also adds the others and removes those that the control no longer has.
-- **Creating:** with the right button on `Script` or `Tables`, or with **Add**. Also as a copy of another one. **Remove from the project…** takes one out. **Language of the scripts** is chosen when creating a project, a suite, or the first script of an empty project: DelphiScript, JavaScript, Python, VBScript or JScript. After that all of them are of that one, because TestComplete only admits one in each project.
+- **Creating:** with the right button on `Script` or `Tables`, or with **Add**. Also as a copy of another one. **Remove from the project…** takes one out. **Language of the scripts** is chosen when creating a project, a suite, or the first script of an empty project: DelphiScript, JavaScript, Python, VBScript, JScript, C#Script or C++Script. After that all of them are of that one, because TestComplete only admits one in each project.
 
 ### Events
 
 `Events`, in the tree, has a table with the events that the project follows (a test begins, an error is going to be written, an unexpected window appears…), when each one happens and what answers it. **Add events…** shows
 all those that there are, with their description, to mark one or several. An event can be in the table without an answer: then nothing is called. **Answer it with…** chooses a keyword test, a routine, or a
-new routine in one of the scripts, that is written with its parameters and shown. In a project without `Events`, **Answer its events…**, at the right of its plan, adds it. Another name for a test is changed here too. A test or a script that
-answers an event is not removed from the project, and a handler that no longer exists is an error of the project. What each event receives is in the [runner guide](runner.md#events).
+new routine in one of the scripts, that is written with its parameters and shown. In a project without `Events`, **Answer its events…**, at the right of its plan, adds it. Another name for a test is changed here too. When a test or a script that
+answers an event is taken out, the window says it before, and a handler that no longer exists is an error of the project. What each event receives is in the [runner guide](runner.md#events).
 
 ### Scenarios
 
@@ -157,7 +157,7 @@ expected comes from a variable or from code, or if the step has already changed.
 **Logs of the suite**, below it in the tree, has the runs made with Studio, with `OpenGUITestRunner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
 kept in its `Log` folder; below are those of the suite, which are in its own. When a run made from Studio ends, its log opens by itself, and what was being seen keeps its tab; **See the log**, in the panel of the run, goes back to it. Those from elsewhere are opened with **Run** → **Open a log…**, choosing
 their `Description.tcLog` or `junit.xml`. The menu of one deletes it, also with `Del`, and that of the list or of a project, all of them but the last ones. They go to the Recycle Bin, and out of the list that TestComplete shows. The bin of **Logs of the suite** also deletes them, asking which ones. There are two views, changed at the bottom.
-In the menu of one, **Export** writes it in another format, in the file that is chosen: a web page (`.html`) or a web archive (`.mht`), both a single file with its pictures; `.htmlx`, as TestExecute; `.tclogx`, only if the run left the log of TestComplete; JUnit (`.xml`); or text (`.txt`); and a PDF, with all the tests one after another, that Microsoft Edge makes. Those of TestComplete are exported too. The two views:
+In the menu of one, **Export** writes it in another format, in the file that is chosen: a web page (`.html`) or a web archive (`.mht`), both a single file with its pictures; `.htmlx`, as TestExecute; `.tclogx`, only if the run left the log of TestComplete; JUnit (`.xml`); or text (`.txt`); and a PDF, with all the tests one after another, that Microsoft Edge makes, or Google Chrome. Those of TestComplete are exported too. The two views:
 
 - **Summary**: how many tests went well, with warnings, with errors or did not run, and the table of those that ran, with their errors below. The percentages refer to those. The check boxes above leave only some of them, or show
   the ones that did not run, and the names of the columns sort the table; by duration, the slowest first. Clicking a test, or an error, goes to its details. **General** has the dates and the folder.
@@ -183,7 +183,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
   nothing, that it is visible). Passwords are not checked. Windows dialogs opened by the application are recorded too, and so is its main menu, as `Window.MainMenu.Click('File|Open')`.
 - **Recording in a script:** the same button, with a script open. When the recording stops, a new routine is written at the end of the script, `Test1` or the next one that is free, in its language. It is undone in one go; the controls that have entered the name mapping stay in it.
 - **Inspector with other programs:** of those that are not made with Delphi, what Windows knows of each control is seen: its kind, text, place, state and picture. They are put in the map, recorded and used in tests like the others. Their
-  internal properties are not seen. How they are recognised and what can be done with them is in [the runner guide](runner.md#applications-that-are-not-made-with-delphi).
+  internal properties are only seen in Java, WinForms and WPF. How they are recognised and what can be done with them is in [the runner guide](runner.md#applications-that-are-not-made-with-delphi).
 - **Debugging:** `F9`, or a click on the number, puts a breakpoint in a step or in a line of a script. The run stops before doing it, and the panel below shows what it is going to do, with the buttons to go on; the values, first the watched ones, those that the step uses and those that the last one has changed, with what they were; and what the last step left in the log. A value is changed by clicking it. When a test or a routine has been called, there is also the call stack. `F10` does the next
   step, `F11` goes into the test or routine that it calls, `Shift+F11` leaves it, `F4` goes on to the chosen step and `F5` goes on. Below, an expression is evaluated (`Ctrl+F12`), or watched to see it at each stop. With nothing running,
   `F11` runs and stops at the first step. Breakpoints are not kept when closing.
@@ -192,7 +192,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 - **Values of a step:** the name is dimmed when the value is the default one. The button on the right (`abc`, `123`, `var.`…) changes where it comes from.
 - **Tree:** like that of TestComplete, and the green arrow of a project runs it. The suite, its projects and, in each one, `KeywordTests` (with its folders), the name mapping, `Script`, `Stores`, `TestedApps` and `Events`. A test with a grey icon and the word **auxiliary** does not
   run by itself: others call it. With **test**, in green, it is in the plan of the project. With its name in grey and **disabled**, it is in the plan but does not run. With its name in amber and **unused**, nobody uses
-  it in that project: it is not in its plan, not even disabled, and no other test or script calls it. When the mouse is over it, it says whether other projects have it. Searching `sin usar` in the tree shows only those. In red and with
+  it in that project: it is not in its plan, not even disabled, and no other test or script calls it. When the mouse is over it, it says whether other projects have it. Searching `unused` in the tree shows only those. In red and with
   **with errors**, it has something that cannot work. With an amber triangle, something that may fail: for example, a step that calls a missing test, but is inside an `If`; inside the test it is in amber, with the reason.
   Scripts and tables have the same marks: **unused**, if no step, script, plan or event of the project names them.
 - **Clicking the suite** shows its projects in a table, in the order in which they run: whether each one runs, whether the suite stops when it fails (`Stop on error`), its name, where it is and how many tests it runs. TestComplete and the
@@ -250,7 +250,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 - **Controls found by their picture (`ImageRepository`):** the sets, with the part of each picture that is looked for, how much it may change and who uses it. The step is **Image Based Action**. In a project without it, it is added with the **+** of the project, in
   **Image Repository**. A picture is added in two ways: dragging **Capture a control** to a control or a window of the open application, or with **Add a picture…**, from a `.png`. Then only the part that does not change is chosen, dragging over it, with a name and
   the set where it goes, that is made if it is not there. That part, its name, that changes in the steps too, and its tolerance can be changed later. A picture that is taken out of its set stays on the disk; a whole set is taken out with the right button, in the tree.
-- **Files (`Files`):** those that others are compared with, in the step "File Checkpoint" or with `Files.X.Check`. They are added, by copying them next to the others, named, also in the steps, and removed from the list when nobody uses them; the
+- **Files (`Files`):** those that others are compared with, in the step "File Checkpoint" or with `Files.X.Check`. They are added, by copying them next to the others, named, also in the steps, and removed from the list, after saying who uses them; the
   file stays. The **+** of the project adds them too, in **File**.
 - Each one is also in the tree, below `Files`, `Regions` or `XML`, inside of `Stores`, and leads to its own, with what it has inside. **All of them** goes back to the list.
 - **What is inside:** an XML is seen as a tree, with its elements, attributes, texts and comments, or as a text; the sheets of an Excel and a CSV, as tables; and pictures and texts, as they are. A node of the tree is chosen to change its name or
@@ -284,7 +284,7 @@ controls that there are now and their values, whether or not they are in the map
 
 The map may also have objects of other programs, such as a browser, that enter when a test is recorded: they appear as **another program** and have no influence if no test uses them. The tested program is the one that the
 project, or another one of the suite, opens from `TestedApps` and is in the map; without any, the one with most controls in it. Another one can be chosen in the settings. The inspector looks at that one and at the other `TestedApps`
-programs of the suite that are open and can be read, each one in a branch; it says nothing of those that cannot. Only 32-bit Delphi programs are seen from the inside; of the others, what Windows says.
+programs of the suite that are open and can be read, each one in a branch; it says nothing of those that cannot. Programs of 32-bit Delphi and of Java are seen from the inside, and so are the controls of WinForms and WPF; of the others, what Windows says.
 
 At the top, one view is changed for the other without losing the chosen object. The map is also opened from the tree, and the inspector, with the button at the top. The steps added from them go to the test that was being seen before; its name
 is next to the button and leads to it.
