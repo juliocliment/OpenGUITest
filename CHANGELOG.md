@@ -2,6 +2,10 @@
 
 What is new for who uses OpenGUITest.
 
+## 0.4.1 - 2026-12-31
+
+- **The notice of a later version, at the bottom of Studio, opens the window that updates it**, instead of its page in the browser.
+
 ## 0.4.0 - 2026-12-31
 
 - **The runner is now `OpenGUITestRunner.exe`**, instead of `runner.exe`: whoever calls it from a script or from Jenkins has to change its name. Its settings go on in `conf\runner.ini`. The old one is taken away when Studio of the new version is opened.

@@ -97,10 +97,12 @@ impl Studio {
         self.recent.newest.clone().filter(|v| updates::is_later(v, own) && updates::is_of_develop(own) == updates::is_of_develop(v))
     }
 
-    /// At the right of the bar at the bottom, when there is one, unless it is chosen not to be told.
-    pub(super) fn update_notice(&self, ui: &mut Ui) {
+    /// At the right of the bar at the bottom, when there is one, unless it is chosen not to be told. It opens the window that changes to it.
+    pub(super) fn update_notice(&mut self, ui: &mut Ui) {
         if let Some(v) = self.newest().filter(|_| self.recent.updates) {
-            version_link(ui, &v);
+            if version_link(ui, &v) {
+                self.look_for_updates(ui.ctx());
+            }
             ui.label(theme::symbol(icon::DOWNLOAD, 13.0, look().accent));
             ui.add_space(8.0);
         }
@@ -111,7 +113,7 @@ impl Studio {
         if self.updates.work.is_some() {
             ui.label(RichText::new(t!("Asking…")).color(look().dim));
         } else if let Some(v) = self.newest().filter(|_| !matches!(self.updates.answer, Some(Answer::Failed(_)))) {
-            if ui.link(tf!("Version {} is available", v)).on_hover_text(t!("See what is new in it")).clicked() {
+            if version_link(ui, &v) {
                 self.look_for_updates(ui.ctx());
             }
         } else {
@@ -290,8 +292,6 @@ impl Studio {
     }
 }
 
-fn version_link(ui: &mut Ui, version: &str) {
-    if ui.link(tf!("Version {} is available", version)).on_hover_text(t!("See it in the browser")).clicked() {
-        run_ui::open_outside(Path::new(&updates::page(version)));
-    }
+fn version_link(ui: &mut Ui, version: &str) -> bool {
+    ui.link(tf!("Version {} is available", version)).on_hover_text(t!("See what is new in it")).clicked()
 }

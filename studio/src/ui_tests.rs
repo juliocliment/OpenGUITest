@@ -6060,6 +6060,11 @@ fn updates_are_looked_for_in_the_menu() {
     (s.app.recent.no_update_window, s.app.recent.checked) = (false, None);
     (0..5).for_each(|_| s.frame(vec![]));
     assert!(s.app.recent.checked.is_some() && s.sees("Hay una versión nueva: 0.2.0") && !s.sees("Ir a la descarga"));
+    // And from there, the window, that updates it, and not its page in the browser.
+    s.app.updates.folder = Some(std::env::temp_dir());
+    s.click("Hay una versión nueva: 0.2.0");
+    wait(&mut s, "Ir a la descarga");
+    assert!(s.sees("News") && s.sees("Actualizar"), "{:?}", s.texts);
 }
 
 #[test]

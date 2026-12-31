@@ -2038,7 +2038,7 @@ Later versions: once a day, unless the settings say no, and when it is asked for
 
 - `fn look_for_updates(&mut self, ctx: &egui::Context)`: By hand: it is asked now, whatever has been known before, and its window says it.
 - `fn follow_updates(&mut self, ctx: &egui::Context)`: Every frame.
-- `fn update_notice(&self, ui: &mut Ui)`: At the right of the bar at the bottom, when there is one, unless it is chosen not to be told.
+- `fn update_notice(&mut self, ui: &mut Ui)`: At the right of the bar at the bottom, when there is one, unless it is chosen not to be told. It opens the window that changes to it.
 - `fn update_row(&mut self, ui: &mut Ui)`: In the window of the program.
 - `fn change_version(&mut self)`: Puts the new version in its place and opens it with the same suite. This one is closed; what was not saved has already been asked for.
 - `fn updates_window(&mut self, ctx: &egui::Context)`: What `look_for_updates` has found.
