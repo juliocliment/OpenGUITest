@@ -418,6 +418,7 @@ COM automation objects (ADO), called by name like scripts do.
 - `fn create(prog_id: &str) -> Res<ComObject>`
 - `fn run(&self, name: &str, args: &[Value], by_ref: &[bool]) -> Res<(Value, Vec<Value>)>`: A routine of a script: it only answers to a call. Those that are given by reference come back with what they have at the end.
 - `fn of_script(&self) -> bool`
+- `fn items(&self) -> Option<Vec<Value>>`: What a list of JavaScript or of JScript has, that comes as an object of its engine.
 - `fn apply(&self, args: &[Value]) -> Res<Value>`: A function that a script gives.
 - `fn get(&self, name: &str, args: &[Value]) -> Res<Value>`
 - `fn put(&self, name: &str, args: &[Value], v: &Value) -> Res<()>`

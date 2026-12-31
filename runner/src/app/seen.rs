@@ -405,8 +405,9 @@ pub(super) fn click(rt: &Runtime, n: u32, at: Option<(i32, i32)>, button: [u32; 
     let done = if hand::real(rt) {
         false
     } else if button == LEFT && double {
-        // Twice an item is to open it.
-        match pattern::<IUIAutomationInvokePattern>(&e, UIA_InvokePatternId).filter(|_| ["ListItem", "TreeItem", "DataItem"].contains(&sort.as_str())) {
+        // Twice an item is to open it. Those of Windows and of WinForms say that they do it, and their program is not told: they need the mouse.
+        let by_mouse = ["WinForm", "Win32"].contains(&with(rt, |s| Ok(framework(s, &e)))?.as_str());
+        match pattern::<IUIAutomationInvokePattern>(&e, UIA_InvokePatternId).filter(|_| !by_mouse && ["ListItem", "TreeItem", "DataItem"].contains(&sort.as_str())) {
             Some(i) => order(move || unsafe { i.Invoke() }).map(|_| true)?,
             None => false,
         }
@@ -471,6 +472,13 @@ pub(super) fn set_text(rt: &Runtime, n: u32, new: &str) -> Res<bool> {
     let _ = focus(rt, n);
     unsafe { v.SetValue(&BSTR::from(new)) }.map_err(windows_says)?;
     Ok(true)
+}
+
+/// Which one it is among the items of its list.
+fn position_of(list: &Element, item: &Element, rt: &Runtime) -> Res<i64> {
+    let (all, _) = items_of(rt, list)?;
+    let same = |x: &Element| with(rt, |s| Ok(unsafe { s.ui.CompareElements(x, item) }.is_ok_and(|b| b.as_bool()))).unwrap_or(false);
+    Ok(all.iter().position(same).unwrap_or(0) as i64)
 }
 
 /// The kinds of the items of each kind of list.
@@ -574,8 +582,46 @@ pub(super) fn items(rt: &Runtime, n: u32) -> Res<Vec<String>> {
     Ok(out)
 }
 
+/// Whether it is a list of Windows with columns: there the second value of a click is one of them, by its position or its name.
+fn has_columns(e: &Element) -> bool {
+    window_class(HWND(unsafe { e.CurrentNativeWindowHandle() }.map_or(std::ptr::null_mut(), |h| h.0))).contains("SysListView32")
+}
+
+/// A list of WinForms looks at where the mouse really is to know which item has been clicked twice, and not at what its messages say. It is taken
+/// there until they have been attended, and back to its place.
+fn over_the_item(rt: &Runtime, list: &Element, item: u32, click: impl FnOnce() -> Res<()>) -> Res<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
+    const LVM_SETHOTITEM: u32 = 0x1000 + 60;
+    const LVM_GETHOTITEM: u32 = 0x1000 + 61;
+    let window = HWND(unsafe { list.CurrentNativeWindowHandle() }.map_err(windows_says)?.0);
+    let spot = ready(rt, Place::Seen(item))?;
+    let ask = || {
+        let mut out = 0;
+        (unsafe { SendMessageTimeoutW(window, LVM_GETHOTITEM, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, Some(&mut out)) }.0 != 0).then_some(out as i32)
+    };
+    let mut before = POINT::default();
+    let there = unsafe { GetCursorPos(&mut before).and_then(|()| SetCursorPos(spot.x + spot.width / 2, spot.y + spot.height / 2)) }.is_ok();
+    let done = click();
+    // What is left behind the clicks is seen when they have been attended: there is no other way of knowing it.
+    let mark = if ask() == Some(0) { -1 } else { 0 };
+    post(window, LVM_SETHOTITEM, mark as isize as usize, 0);
+    let limit = Instant::now() + rt.config.patient(Duration::from_secs(5));
+    while ask() != Some(mark) && Instant::now() < limit {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if there {
+        let _ = unsafe { SetCursorPos(before.x, before.y) };
+    }
+    settle(rt);
+    done
+}
+
 /// Chooses an item by its text or its position. In a tree and in a menu, the path to it: `|File|Open`.
 pub(super) fn choose(rt: &Runtime, n: u32, wanted: &Value, shift: i64, double: bool) -> Res<()> {
+    choose_in(rt, n, wanted, &Value::Int(0), shift, double)
+}
+
+fn choose_in(rt: &Runtime, n: u32, wanted: &Value, column: &Value, shift: i64, double: bool) -> Res<()> {
     let mut at = element(rt, n)?;
     let sort = sort(&at);
     ready(rt, Place::Seen(n))?;
@@ -606,7 +652,17 @@ pub(super) fn choose(rt: &Runtime, n: u32, wanted: &Value, shift: i64, double: b
         if last {
             let _ = reveal(&item);
             if hand::real(rt) || double || shift != 0 {
-                let Place::Seen(m) = place(rt, &item)? else { unreachable!() };
+                // The row is as wide as its columns, and only answers over its texts.
+                let cell = if has_columns(&at) {
+                    let row = position_of(&at, &item, rt)?;
+                    grid(rt, &at)?.cell(&Value::Int(row), column).ok()
+                } else {
+                    None
+                };
+                let Place::Seen(m) = place(rt, cell.as_ref().unwrap_or(&item))? else { unreachable!() };
+                if double && cell.is_some() && !hand::real(rt) && with(rt, |s| Ok(framework(s, &at)))? == "WinForm" {
+                    return over_the_item(rt, &at, m, || click(rt, m, None, LEFT, true, shift));
+                }
                 click(rt, m, None, LEFT, double, shift)?;
             } else if !used(rt, &item, &self::sort(&item))? {
                 let Place::Seen(m) = place(rt, &item)? else { unreachable!() };
@@ -846,6 +902,7 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
             };
             done(choose(rt, n, &wanted, int(2), false))
         }
+        "clickitem" | "dblclickitem" if has_columns(&e) => done(choose_in(rt, n, &arg(0), &if a.len() > 1 { arg(1) } else { Value::Int(0) }, int(2), low == "dblclickitem")),
         // In a list with columns, the second one is the column.
         "clickitem" if a.len() > 2 => done(choose(rt, n, &arg(0), int(2), false)),
         "clickitem" | "selectitem" | "clicktab" => done(choose(rt, n, &arg(0), int(1), false)),

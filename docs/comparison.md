@@ -40,7 +40,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 |---|---|---|
 | JavaFX | ✅ | From the inside, with an agent of its own: running tests, inspecting and recording, with the properties of TestComplete, its menus and the methods of Java. Tested with the JavaFX of Java 8, 11, 17 and 25, of 32 and 64 bits |
 | Java: AWT, SWT and Swing | 🟡 | Swing and AWT, from the inside: running tests, inspecting and recording, with the names, the properties and the menus of TestComplete and the methods of Java. Tested with Java 8, 11, 17 and 25, of 32 and 64 bits. SWT, only through UI Automation |
-| .NET: WinForms and WPF | 🟡 | Through UI Automation. Tested with sample applications. Without internal properties or methods |
+| .NET: WinForms and WPF | 🟡 | Through UI Automation. Tested with sample applications. Of the internal properties, only `ClrClassName` and, in WinForms, `ClrFullClassName` |
 | Win32 and Visual C++ | 🟡 | The same. Tested with programs of Windows |
 | Dialogs of Windows | ✅ | Open, save, messages and classic menus |
 | Delphi (VCL), 32-bit | ✅ | From the inside: properties, fields and methods of the application, with an agent of its own |

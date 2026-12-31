@@ -331,6 +331,7 @@ kinds. It has been tested with programs of Windows, WinForms and WPF; others wil
   among several.
 - **In scripts:** `Sys.Process('x').UIAObject('Save')`, `WinFormsObject`, `WPFObject` and `FindChild`; with `Wait` before (`WaitWinFormsObject('Save', 5000)`, `WaitWindow`), until it is there. What is used before it is there is waited for as long as the auto-wait says; `Exists` answers at once.
 - **Menus:** `StripMainMenu.Click('File|New')` of a form of WinForms, `WPFMenu.Click` of a `Menu` of WPF, and `MainMenu.Click` of those that Windows draws.
+- **A double click in a list of WinForms with columns** takes the real mouse over the row for an instant, and back: the list looks at where it is, and not at what it is told. Nothing else moves it.
 - **What can be done:** `Click`, `DblClick`, `ClickR`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `wValue` of a counter, `wDate` and `wTime` of a calendar box, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `ClickCell`, `wValue`, `wRowCount`, `wColumnCount`,
   `Enabled`, `Visible` and the properties that the inspector shows. A grid or a list can also be compared with a stored table. In menus and trees, give the path: `File.ClickItem('Open|Recent')`.
 - **Without moving the mouse**, a button is used by asking the control itself. What does not support it is clicked with messages, which some programs do not attend to: those need `--input physical`.

@@ -2209,6 +2209,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
 fn conditions(names: &Value, values: &Value) -> Res<Vec<(String, String)>> {
     let list = |v: &Value| match v {
         Value::List(l) => l.iter().map(Value::text).collect(),
+        Value::Obj(o) if let Some(l) = o.as_any().downcast_ref::<crate::com::ComObject>().and_then(crate::com::ComObject::items) => l.iter().map(Value::text).collect(),
         v => vec![v.text()],
     };
     let (names, values): (Vec<String>, Vec<String>) = (list(names), list(values));

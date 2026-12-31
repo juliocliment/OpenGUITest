@@ -1101,6 +1101,9 @@ fn programs_that_are_not_of_delphi() {
             begin
               w := Aliases.Sample.Main;
               Check('window', w.WaitProperty('Exists', true, 10000), true);
+              Check('its type', w.City.ClrClassName, 'ComboBox'); Check('by its type', w.FindChild('ClrClassName', 'textbox', 20).Exists, true);
+              Check('its whole type', aqObject.IsSupported(w.City, 'ClrFullClassName'), FORMS);
+              if FORMS then Check('whole type', w.City.ClrFullClassName, 'System.Windows.Forms.ComboBox');
               w.Customer.SetText('Ana');           Check('text', w.Customer.wText, 'Ana');
               w.Customer.Keys('[End] Ruiz');            Check('keys', w.Customer.wText, 'Ana Ruiz');
               w.Customer.Keys('^a');               w.Customer.Keys('Eva');   Check('chord', w.Customer.wText, 'Eva');
@@ -1131,7 +1134,7 @@ fn programs_that_are_not_of_delphi() {
               Check('waited', w.WaitUIAObject('nothing', 100).Exists, false); Check('there', w.WaitUIAObject('status', 3000).Exists, true);
               // In the same measures as the windows, whatever the scale of the screen: that is where the mouse goes.
               result := IntToStr(w.Save.Left) + ' ' + IntToStr(w.Save.Top) + ' ' + IntToStr(w.Save.Width);
-            end;".replace("MENU", &menu))]);
+            end;".replace("MENU", &menu).replace("FORMS", if kind == "forms" { "true" } else { "false" }))]);
         let doc = roxmltree::Document::parse(&map).unwrap();
         rt.project.map = openguitest_formats::names::NameMap::load(doc.root_element()).unwrap();
         rt.config.auto_wait = Duration::from_secs(5).into();
@@ -1150,6 +1153,23 @@ fn programs_that_are_not_of_delphi() {
 /// A control of what the inspector says, by its name in the map.
 fn look(list: &serde_json::Value, name: &str) -> Option<serde_json::Value> {
     list.as_array()?.iter().find_map(|c| if c["map"]["name"] == name { Some(c.clone()) } else { look(&c["children"], name) })
+}
+
+/// As in TestComplete 15.86: the cell of a column, and twice on a row, that WinForms only takes with the mouse over it.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_list_with_columns_is_used() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let mut rt = runtime(&[("U", "function f; var w, l, s; begin w := Sys.Process('openguitest-sample').WinFormsObject('Sample*'); l := w.WinFormsObject('trips'); s := w.WinFormsObject('said');
+        result := VarToStr(l.wItemCount) + ' ' + l.wItem(1, 1) + ' ' + l.wItem(0, 'Days') + ' ' + l.wItem(1) + ' '; l.DblClickItem('Eva'); s.WaitProperty('wText', 'opened*', 3000); result := result + s.wText + ' ';
+        l.DblClickItem('Ana', 0); s.WaitProperty('wText', 'opened Ana', 3000); result := result + s.wText + ' ' + l.ClrFullClassName; end;")]);
+    rt.config.auto_wait = Duration::from_secs(5).into();
+    let mut open = std::process::Command::new(&exe).arg("columns").spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    let _ = open.kill();
+    let _ = open.wait();
+    assert_eq!(said.map_err(|_| ()).unwrap(), "2 Vigo 3 Eva opened Eva opened Ana System.Windows.Forms.ListView");
 }
 
 /// The button of a dialog that Windows draws, with the panel that TestComplete puts in the map between it and the dialog. From the 28th to the 29th of December
@@ -2030,8 +2050,11 @@ fn menus_checks_and_dialogs_are_recorded() {
         }
         // It is unfolded as with the keyboard.
         PostMessageW(Some(window), WM_SYSCOMMAND, WPARAM(SC_KEYMENU as usize), LPARAM('f' as isize)).unwrap();
-        std::thread::sleep(Duration::from_millis(600));
-        let popup = FindWindowW(windows::core::w!("#32768"), None).unwrap();
+        // It may take long, with other things being done.
+        let popup = (0..50).find_map(|n| {
+            std::thread::sleep(Duration::from_millis(if n == 0 { 600 } else { 100 }));
+            FindWindowW(windows::core::w!("#32768"), None).ok().filter(|h| IsWindowVisible(*h).as_bool())
+        }).expect("the menu is not unfolded");
         // Its first entry, in the real pixels of the screen.
         let mut r = RECT::default();
         GetWindowRect(popup, &mut r).unwrap();
@@ -2778,6 +2801,18 @@ fn values_are_kept_in_the_registry() {
     let said = said.unwrap();
     assert!(said.starts_with("año -3 1") && said.contains(" 9 3 One y Failed to set data for 'z'") && said.ends_with(" 1 0 2 0"), "{said}");
     assert!(matches!(call("g"), Err(Flow::Error(m)) if m.contains("Unable to open the  registry key")));
+}
+
+/// In JavaScript and in JScript the lists are objects of their engine, and the others give ours.
+#[test]
+fn something_is_looked_for_by_several_properties() {
+    use crate::process::pretended::{One, open};
+    open(&[One { pid: 5, name: "sample", path: r"C:\one.exe" }, One { pid: 6, name: "sample", path: r"C:\two.exe" }]);
+    let code = |many: &str, one: &str| format!("function f() {{ return {many} + ' ' + {one}; }}");
+    let two = "Sys.FindChild(['ProcessName', 'Id'], ['SAMPLE', 6]).Id + ' ' + Sys.FindAllChildren(['ProcessName', 'Path'], ['sample', '*one*']).length";
+    let rt = runtime_of(&[("A.js", &code(two, "Sys.FindChild(['ProcessName'], ['sample']).Id")), ("B.sj", &code("Sys.FindChild(['ProcessName', 'Id'], ['SAMPLE', 6]).Id", "Sys.FindChild('ProcessName', 'sample').Id"))]);
+    let call = |u: &str| rt.call(&rt.find_routine(Some(u), "f").unwrap(), vec![]).unwrap().text();
+    assert_eq!((call("a"), call("b")), ("6 1 5".into(), "6 5".into()));
 }
 
 /// As in TestComplete 15.86: the copies of that same file that are open count, and only those that are missing are opened; and all of them are ended.

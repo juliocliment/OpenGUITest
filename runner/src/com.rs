@@ -177,6 +177,13 @@ impl ComObject {
         self.name == OF_SCRIPT
     }
 
+    /// What a list of JavaScript or of JScript has, that comes as an object of its engine.
+    pub fn items(&self) -> Option<Vec<Value>> {
+        let get = |name: &str| self.call(name, DISPATCH_PROPERTYGET, &[], None).ok();
+        let long = self.of_script().then(|| get("length")).flatten()?.to_int().ok()?;
+        (0..long).map(|i| get(&i.to_string())).collect()
+    }
+
     /// A function that a script gives.
     pub fn apply(&self, args: &[Value]) -> Res<Value> {
         self.send(None, DISPATCH_METHOD, args.iter().rev().map(crate::engine::give).collect(), false)

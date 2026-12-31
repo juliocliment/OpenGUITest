@@ -13,6 +13,7 @@ static class Sample {
     [STAThread]
     static void Main(string[] args) {
         if (args.Length > 0 && args[0] == "task") { Environment.ExitCode = Task(); return; }
+        if (args.Length > 0 && args[0] == "columns") { Columns(); return; }
         if (args.Length > 0 && args[0] == "wpf") Wpf(); else Forms(args.Length > 0 && args[0] == "classic");
     }
 
@@ -85,6 +86,19 @@ static class Sample {
     }
 
     public class Line { public string Item { get; set; } public string Price { get; set; } }
+
+    // A list with columns: its rows only answer over their texts, and it says which one has been clicked twice.
+    static void Columns() {
+        var form = new System.Windows.Forms.Form { Text = "Sample (Columns)", Width = 520, Height = 260 };
+        var said = new System.Windows.Forms.Label { Name = "said", Text = "nothing", Dock = System.Windows.Forms.DockStyle.Bottom };
+        var list = new System.Windows.Forms.ListView { Name = "trips", View = System.Windows.Forms.View.Details, Dock = System.Windows.Forms.DockStyle.Fill };
+        foreach (var c in new[] { "Who", "Where", "Days" }) list.Columns.Add(c, 140);
+        list.Items.Add(new System.Windows.Forms.ListViewItem(new[] { "Ana", "Lugo", "3" }));
+        list.Items.Add(new System.Windows.Forms.ListViewItem(new[] { "Eva", "Vigo", "5" }));
+        list.DoubleClick += (o, e) => said.Text = list.SelectedItems.Count == 0 ? "no one" : "opened " + list.SelectedItems[0].Text;
+        form.Controls.Add(list); form.Controls.Add(said);
+        System.Windows.Forms.Application.Run(form);
+    }
 
     static void Wpf() {
         var w = new Window { Title = "Sample (WPF)", Name = "MainForm", Width = 520, Height = 520 };

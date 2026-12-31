@@ -6,7 +6,7 @@ use crate::inspect::real;
 use crate::record;
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
-use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, SAFEARRAY};
 use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VT_BSTR, VT_I4, VT_R8};
 use windows::Win32::UI::Accessibility::*;
@@ -67,6 +67,45 @@ pub fn text(v: &VARIANT) -> String {
 
 pub fn type_name(id: i32) -> String {
     TYPES.get((id - 50000).max(0) as usize).filter(|_| id >= 50000).map_or_else(|| "Control".into(), |t| (*t).to_string())
+}
+
+/// The type of a control of WinForms, by the message with which its own tools ask for it: it writes the answer in its memory.
+fn clr_of_window(window: HWND) -> Option<String> {
+    use windows::Win32::Foundation::{CloseHandle, LPARAM, WPARAM};
+    use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    use windows::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx, VirtualFreeEx};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, RegisterWindowMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW};
+    const ROOM: usize = 2048;
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, Some(&mut pid));
+        let process = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, false, pid).ok()?;
+        let at = VirtualAllocEx(process, None, ROOM * 2, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        let (mut read, mut said, mut answered) = (vec![0u16; ROOM], 0usize, false);
+        if !at.is_null() {
+            let asked = RegisterWindowMessageW(windows::core::w!("WM_GETCONTROLTYPE"));
+            answered = SendMessageTimeoutW(window, asked, WPARAM(ROOM - 1), LPARAM(at as isize), SMTO_ABORTIFHUNG, 1000, Some(&mut said)).0 != 0;
+            answered &= said > 0 && ReadProcessMemory(process, at, read.as_mut_ptr().cast(), ROOM * 2, None).is_ok();
+            // Without an answer it may still write there.
+            if answered {
+                let _ = VirtualFreeEx(process, at, 0, MEM_RELEASE);
+            }
+        }
+        let _ = CloseHandle(process);
+        let text = String::from_utf16_lossy(&read[..read.iter().position(|c| *c == 0).unwrap_or(ROOM)]);
+        Some(plain_type(&text).to_string()).filter(|t| answered && !t.is_empty())
+    }
+}
+
+/// `Orders.MainForm, Orders, Version=1.0.0.0…`: the type, without its library. One with types inside has commas between its brackets.
+fn plain_type(whole: &str) -> &str {
+    let mut depth = 0;
+    let end = whole.char_indices().find(|(_, c)| {
+        depth += match c { '[' => 1, ']' => -1, _ => 0 };
+        *c == ',' && depth == 0
+    });
+    &whole[..end.map_or(whole.len(), |e| e.0)]
 }
 
 impl Seen {
@@ -247,7 +286,22 @@ impl Seen {
         self.objects.get((n as usize).wrapping_sub(1)).cloned()
     }
 
+    /// The type of a control of .NET, `System.Windows.Forms.RadioButton`. One of WinForms says it to who asks its window; WPF only says the last part of its name.
+    fn clr(e: &IUIAutomationElement) -> Option<String> {
+        match unsafe { e.CurrentFrameworkId() }.ok()?.to_string().as_str() {
+            "WinForm" => clr_of_window(HWND(unsafe { e.CurrentNativeWindowHandle() }.ok().filter(|h| !h.is_invalid())?.0)),
+            "WPF" => unsafe { e.CurrentClassName() }.ok().map(|c| c.to_string()).filter(|c| !c.is_empty() && !c.starts_with("HwndWrapper")),
+            _ => None,
+        }
+    }
+
     pub fn property(e: &IUIAutomationElement, name: &str) -> Option<String> {
+        if name.eq_ignore_ascii_case("ClrClassName") {
+            return Self::clr(e).map(|t| t.rsplit(['.', '+']).next().unwrap_or_default().to_string());
+        }
+        if name.eq_ignore_ascii_case("ClrFullClassName") {
+            return Self::clr(e).filter(|t| t.contains('.'));
+        }
         let p = PROPERTIES.iter().find(|p| p.0.eq_ignore_ascii_case(name))?;
         let v = unsafe { e.GetCurrentPropertyValueEx(p.1, true) }.ok()?;
         let t = text(&v);
@@ -288,6 +342,11 @@ impl Seen {
                     let v = Self::property(e, name).filter(|v| !v.is_empty())?;
                     Some(json!({"name": name, "kind": "property", "class": "UI Automation", "type": kind, "writable": false, "value": v, "object": null, "params": [], "result": ""}))
                 }).collect();
+                for name in ["ClrClassName", "ClrFullClassName"] {
+                    if let Some(v) = Self::property(e, name) {
+                        out.push(json!({"name": name, "kind": "property", "class": ".NET", "type": "string", "writable": false, "value": v, "object": null, "params": [], "result": ""}));
+                    }
+                }
                 for (name, p) in ACTIONS {
                     if unsafe { e.GetCurrentPropertyValue(p) }.is_ok_and(|v| text(&v) == "True") {
                         let params = if name == "SetValue" { json!([{"name": "Value", "type": "string", "var": false}]) } else { json!([]) };
@@ -580,4 +639,15 @@ pub fn serve(pid: u32) -> Result<bool, String> {
         let mut seen = Seen::new(pid).map_err(|e| format!("Windows does not let the controls of other programs be looked at: {}", e.message()))?;
         crate::inspect::attend(&mut seen, pid)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_type_goes_without_its_library() {
+        assert_eq!(plain_type("System.Windows.Forms.UpDownBase+UpDownEdit, System.Windows.Forms, Version=4.0.0.0, Culture=neutral"), "System.Windows.Forms.UpDownBase+UpDownEdit");
+        assert_eq!((plain_type("A.B`1[[System.Int32, mscorlib]], Lib, Version=1"), plain_type("")), ("A.B`1[[System.Int32, mscorlib]]", ""));
+    }
 }
