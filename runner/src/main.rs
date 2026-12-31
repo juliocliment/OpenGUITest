@@ -53,6 +53,7 @@ mod page;
 mod packer;
 mod parts;
 mod pictures;
+mod ocr;
 mod pdf;
 mod plan;
 mod process;
@@ -104,7 +105,7 @@ Usage: OpenGUITestRunner, and:
   calls <process>                         What a program that does not answer is doing
   java <process>                          Which Java a program uses, and what its windows are made with
   python [python.exe]                     Which Python runs the scripts of Python, and its version
-  syntax <js | sj | svb | py>             Says what is not right in the script that it reads, without running it
+  syntax <js | sj | svb | py | scs | scpp> Says what is not right in the script that it reads, without running it
 
 The program is opened by the tests, if they say so, or by whoever runs them: a test that needs it and does not find it fails.
 A suite can be given only by its name: it is looked for around the current folder, or in --suites.
@@ -429,7 +430,7 @@ fn main() -> ExitCode {
 /// Says what the engine of its language does not understand of a script that comes through the standard input: its line, a tabulator and why. Nothing when it is right.
 fn syntax(ending: Option<&String>) -> Result<bool, String> {
     let name = format!("x.{}", ending.map_or("", String::as_str));
-    let language = openguitest_formats::languages::Language::of(Path::new(&name)).ok_or("the ending of the file is missing: js, sj, svb or py")?;
+    let language = openguitest_formats::languages::Language::of(Path::new(&name)).ok_or("the ending of the file is missing: js, sj, svb, py, scs or scpp")?.engine();
     let text = std::io::read_to_string(std::io::stdin()).map_err(|e| e.to_string())?;
     let found = engine::syntax(language, text.trim_start_matches('\u{feff}'));
     if let Some((line, why)) = &found {
@@ -865,11 +866,15 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             // In TestComplete, what stops the project stops the test too.
             rt.log.stops.set(matches!(on_error, settings::OnError::Test | settings::OnError::Suite) || on_error == settings::OnError::Project && settings.on_error.is_none() && follow);
             rt.only_test.set(on_error == settings::OnError::Test);
-            *rt.now.borrow_mut() = plan::place(&rt.project.items, item).map(|path| plan::Now { path, times });
+            let mut source = rt.project.source_of(item);
+            *rt.now.borrow_mut() = plan::place(&rt.project.items, item).map(|path| {
+                source.turn = plan::turn(&rt.project.items, &path, &times);
+                plan::Now { path, times }
+            });
             println!("\n── ({}/{total}) {name} · {test}", rt.log.results.borrow().len() + 1);
             // Saved test by test: a run that is cut keeps what it did.
             let _ = rt.log.save(results, &suite);
-            rt.log.start_from(&name, &test, rt.project.source_of(item));
+            rt.log.start_from(&name, &test, source);
             rt.log.until.set(minutes(longest));
             rt.log.item.set(minutes(item.timeout).filter(|_| follow));
             status::test(&format!("{suite} · {name}"), &item.name);

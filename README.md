@@ -6,7 +6,7 @@
 Windows desktop applications: Java, .NET, Win32 and Delphi.
 
 It works with the same files (`.pjs`, `.mds`): keyword tests, Gherkin scenarios, name mapping, tables, and scripts in JavaScript, Python, VBScript,
-JScript and DelphiScript. Neither TestComplete nor TestExecute has to be installed.
+JScript, C#Script, C++Script and DelphiScript. Neither TestComplete nor TestExecute has to be installed.
 
 ## ⬇️ Download
 

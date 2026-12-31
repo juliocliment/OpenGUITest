@@ -693,7 +693,7 @@ fn extensions(kind: New) -> &'static [&'static str] {
         New::Suite => &["pjs", "mds"],
         New::Project => &["mds"],
         New::Test => &["tcKDTest"],
-        New::Script => &["sd", "js", "sj", "svb", "py"],
+        New::Script => &["sd", "js", "sj", "svb", "py", "scs", "scpp"],
         New::Table => &["tcTbl"],
         New::App => &["exe", "bat", "cmd"],
         New::Region => &["png"],

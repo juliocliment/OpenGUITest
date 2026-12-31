@@ -47,6 +47,8 @@ pub struct Seen {
     known: HashMap<Vec<i32>, u64>,
     /// The first entry of the menu that has been unfolded while it is recorded, the path to the last one, and this one.
     unfolded: Option<(IUIAutomationElement, Vec<String>, IUIAutomationElement)>,
+    /// The last window that was read whole to look for a control in it, or all those that there were.
+    pub last: Option<(Vec<isize>, Vec<IUIAutomationElement>)>,
     /// Windows that have been found inside others, while they are gathered.
     apart: Vec<Json>,
 }
@@ -119,7 +121,7 @@ impl Seen {
                 let _ = newer.SetTransactionTimeout(10_000);
             }
             let walker = ui.ControlViewWalker()?;
-            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), unfolded: None, apart: vec![] })
+            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, unfolded: None, apart: vec![] })
         }
     }
 

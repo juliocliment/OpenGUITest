@@ -166,6 +166,21 @@ struct Open {
     children: Vec<String>,
 }
 
+/// The name of a test with those of its groups, and which of its times it is.
+fn whole(r: &TestResult) -> &str {
+    if r.source.turn.is_empty() { &r.name } else { &r.source.turn }
+}
+
+/// How the log of a test that has others inside is called: it is there with theirs, below its name.
+fn own_log(r: &TestResult) -> String {
+    let label = &r.source.label;
+    match (label.strip_prefix("Script\\").and_then(|l| l.split_once(" - ")), label.strip_prefix("KeywordTests - ")) {
+        (Some((unit, routine)), _) => format!("Script Test Log [{unit}\\{routine}]"),
+        (_, Some(test)) => format!("Keyword Test Log [{test}]"),
+        _ => format!("Test Log [{label}]"),
+    }
+}
+
 /// Whether it is something that TestComplete does not have: the folder of a called test or of a group of steps, or that a property has been changed.
 fn only_here(e: &Entry) -> bool {
     matches!(e.level, Level::Folder | Level::Event) && e.said.as_deref() == Some("")
@@ -351,7 +366,7 @@ impl Keeper {
         }
         let end = |r: &TestResult| r.begun + r.seconds / 86400.0;
         let named = |r: &TestResult| {
-            let name = r.name.rsplit(" / ").next().unwrap_or(&r.name);
+            let name = whole(r).rsplit(" / ").next().unwrap_or_default();
             if r.source.label.is_empty() { name.to_string() } else { format!("{name} [{}]", r.source.label) }
         };
         let row = |i: usize, name: &str, details: &str, (from, to): (f64, f64), status: usize, whole: bool, why: &str| node(&format!("row{i}"), &[
@@ -395,9 +410,11 @@ impl Keeper {
                 above.tests.extend(g.tests);
                 Ok(())
             };
-            for t in &p.tests {
+            for (k, t) in p.tests.iter().enumerate() {
                 let r = &all[*t];
-                let groups = r.name.rsplit_once(" / ").map_or("", |n| n.0);
+                let has_others = p.tests.get(k + 1).is_some_and(|n| whole(&all[*n]).strip_prefix(whole(r)).is_some_and(|more| more.starts_with(" / ")));
+                let groups = if has_others { whole(r) } else { whole(r).rsplit_once(" / ").map_or("", |n| n.0) };
+                let name = if has_others { own_log(r) } else { named(r) };
                 while open.len() > 1 && !(groups == open.last().unwrap().path || groups.strip_prefix(&open.last().unwrap().path).is_some_and(|more| more.starts_with(" / "))) {
                     close(&mut open, &mut tree)?;
                 }
@@ -412,8 +429,8 @@ impl Keeper {
                 }
                 let own = open.last_mut().unwrap();
                 let test = if r.source.test.is_empty() { NOTHING } else { &r.source.test };
-                tree.push(item(tree.len(), &named(r), (&self.tests[*t], &own.id), test, (&p.key, TEST_DATA), status(r), &[]));
-                own.rows += &row(own.children.len(), &named(r), &self.tests[*t], (r.begun, end(r)), status(r), false, "");
+                tree.push(item(tree.len(), &name, (&self.tests[*t], &own.id), test, (&p.key, TEST_DATA), status(r), &[]));
+                own.rows += &row(own.children.len(), &name, &self.tests[*t], (r.begun, end(r)), status(r), false, "");
                 own.children.push(self.tests[*t].clone());
                 own.tests.push(*t);
             }
@@ -712,7 +729,7 @@ mod tests {
         let folder = keeper.folder().to_path_buf();
         assert_eq!(folder.parent().unwrap(), home.join("Log"));
         *log.keeper.borrow_mut() = Some(keeper);
-        let source = Source { project: "{A}".into(), test: "KDT\\{9}".into(), label: "KeywordTests - One".into() };
+        let source = Source { project: "{A}".into(), test: "KDT\\{9}".into(), label: "KeywordTests - One".into(), ..Default::default() };
         log.start_from("A & B", "G / first", source);
         // Also without a picture in each step.
         log.action(|| crate::report::Action { text: "X.Click".into(), detail: "At the point (3, 4)\n\nObject:\nAliases.X\n(Sys)".into(), mark: None, said: Some("The window was clicked.".into()) });
@@ -785,8 +802,9 @@ mod tests {
         let keeper = Keeper::new(&suite, &home.join("out"));
         let folder = keeper.folder().to_path_buf();
         *log.keeper.borrow_mut() = Some(keeper);
-        for (name, wrong) in [("G / a", false), ("G / In / b", true), ("c", false), ("G / d", false), ("Gone / e", false)] {
-            log.start("P", name);
+        // The last one is repeated, with what it has inside.
+        for (name, wrong, turn) in [("G / a", false, ""), ("G / In / b", true, ""), ("c", false, ""), ("G / d", false, ""), ("Gone", false, "Gone < Iteration 1 >"), ("Gone / e", false, "Gone < Iteration 1 > / e"), ("Gone / e", false, "Gone < Iteration 2 > / e")] {
+            log.start_from("P", name, Source { turn: turn.into(), label: if name == "Gone" { "Script\\U - R" } else { "" }.into(), ..Default::default() });
             if wrong {
                 log.add(Level::Error, "bad", "");
             }
@@ -804,7 +822,7 @@ mod tests {
             let kids: Vec<_> = kids.children().filter_map(|c| c.attribute("value")).map(named).collect();
             format!("{}<{} {} {}", of(*n, "name"), named(&of(*n, "ownermoniker")), of(*n, "status"), kids.join(","))
         }).collect();
-        assert_eq!(found, ["S< 2 P", "P<S 2 G,c,G,Gone", "G<P 2 a,In", "a<G 0 ", "In<G 2 b", "b<In 2 ", "c<P 0 ", "G<P 0 d", "d<G 0 ", "Gone<P 0 e", "e<Gone 0 "]);
+        assert_eq!(found, ["S< 2 P", "P<S 2 G,c,G,Gone < Iteration 1 >,Gone < Iteration 2 >", "G<P 2 a,In", "a<G 0 ", "In<G 2 b", "b<In 2 ", "c<P 0 ", "G<P 0 d", "d<G 0 ", "Gone < Iteration 1 ><P 0 Script Test Log [U\\R],e", "Script Test Log [U\\R]<Gone < Iteration 1 > 0 ", "e<Gone < Iteration 1 > 0 ", "Gone < Iteration 2 ><P 0 e", "e<Gone < Iteration 2 > 0 "]);
         for n in items.iter().filter(|n| of(**n, "name") == "G") {
             assert!(read(&of(*n, "filename")).contains("name=\"row0\""));
         }
@@ -823,7 +841,7 @@ mod tests {
         let folder = keeper.folder().to_path_buf();
         assert_eq!(folder.parent().unwrap(), home.join("Log"));
         *log.keeper.borrow_mut() = Some(keeper);
-        log.start_from("P", "first", Source { project: "{7}".into(), test: "KDT\\{9}".into(), label: "KeywordTests - One".into() });
+        log.start_from("P", "first", Source { project: "{7}".into(), test: "KDT\\{9}".into(), label: "KeywordTests - One".into(), ..Default::default() });
         log.add(Level::Message, "loose", "");
         log.finish();
         log.skipped.borrow_mut().push(("P".into(), "second".into()));

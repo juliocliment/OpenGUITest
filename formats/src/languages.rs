@@ -13,6 +13,9 @@ pub enum Language {
     JScript,
     VBScript,
     Python,
+    /// These two are JScript with another name, also in TestComplete: `engine` says it.
+    CSharpScript,
+    CppScript,
 }
 
 /// The code of a unit of another language.
@@ -34,6 +37,14 @@ impl Foreign {
 }
 
 impl Language {
+    /// The one that runs it. That of `Foreign` and `Expr::Foreign` already is.
+    pub fn engine(self) -> Language {
+        match self {
+            Language::CSharpScript | Language::CppScript => Language::JScript,
+            other => other,
+        }
+    }
+
     /// That of a file, by its extension. Nothing is DelphiScript, or one that is not known.
     pub fn of(path: &Path) -> Option<Language> {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
@@ -41,6 +52,8 @@ impl Language {
             "sj" => Some(Language::JScript),
             "svb" => Some(Language::VBScript),
             "py" => Some(Language::Python),
+            "scs" => Some(Language::CSharpScript),
+            "scpp" => Some(Language::CppScript),
             _ => None,
         }
     }
@@ -52,6 +65,8 @@ impl Language {
             "{E42909F2-4390-4F5D-94B8-FABF59BABFCE}" => Some(Language::JScript),
             "{897793E3-73F3-4895-A956-3D41D3A24A45}" => Some(Language::VBScript),
             "{7D0FC31C-B0A7-4F4F-B5AF-1F16370169CB}" => Some(Language::Python),
+            "{90813F19-086D-4670-83BC-DB51386DC224}" => Some(Language::CSharpScript),
+            "{16EA48F7-F0F6-48A6-B1FA-743F420D4630}" => Some(Language::CppScript),
             _ => None,
         }
     }
@@ -64,6 +79,8 @@ impl Language {
             Some(Language::JScript) => "{E42909F2-4390-4F5D-94B8-FABF59BABFCE}",
             Some(Language::VBScript) => "{897793E3-73F3-4895-A956-3D41D3A24A45}",
             Some(Language::Python) => "{7D0FC31C-B0A7-4F4F-B5AF-1F16370169CB}",
+            Some(Language::CSharpScript) => "{90813F19-086D-4670-83BC-DB51386DC224}",
+            Some(Language::CppScript) => "{16EA48F7-F0F6-48A6-B1FA-743F420D4630}",
         }
     }
 
@@ -71,14 +88,14 @@ impl Language {
     pub fn blank(language: Option<Language>) -> &'static str {
         match language {
             None => "\u{feff}procedure Main;\r\nbegin\r\n\r\nend;\r\n",
-            Some(Language::JavaScript | Language::JScript) => "\u{feff}function Main()\r\n{\r\n\r\n}\r\n",
+            Some(Language::JavaScript | Language::JScript | Language::CSharpScript | Language::CppScript) => "\u{feff}function Main()\r\n{\r\n\r\n}\r\n",
             Some(Language::VBScript) => "\u{feff}Sub Main\r\n\r\nEnd Sub\r\n",
             Some(Language::Python) => "\u{feff}def Main():\r\n  pass\r\n",
         }
     }
 
     /// All the languages that there can be: those that TestComplete recommends go after its own one.
-    pub const ALL: [Option<Language>; 5] = [None, Some(Language::JavaScript), Some(Language::Python), Some(Language::VBScript), Some(Language::JScript)];
+    pub const ALL: [Option<Language>; 7] = [None, Some(Language::JavaScript), Some(Language::Python), Some(Language::VBScript), Some(Language::JScript), Some(Language::CSharpScript), Some(Language::CppScript)];
 
     /// The name of one of them, also of that of TestComplete.
     pub fn called(language: Option<Language>) -> &'static str {
@@ -93,6 +110,8 @@ impl Language {
             Some(Language::JScript) => "sj",
             Some(Language::VBScript) => "svb",
             Some(Language::Python) => "py",
+            Some(Language::CSharpScript) => "scs",
+            Some(Language::CppScript) => "scpp",
         }
     }
 
@@ -103,6 +122,8 @@ impl Language {
             Language::JScript => "JScript",
             Language::VBScript => "VBScript",
             Language::Python => "Python",
+            Language::CSharpScript => "C#Script",
+            Language::CppScript => "C++Script",
         }
     }
 }
@@ -111,7 +132,7 @@ impl Language {
 pub fn expression(language: Option<Language>, text: &str) -> Result<Expr, String> {
     let path = || text.contains('.') && text.starts_with(|c: char| c.is_ascii_alphabetic()) && text.trim().chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.');
     match language.filter(|_| !path()) {
-        Some(language) => Ok(Expr::Foreign { language, text: text.into(), whole: false }),
+        Some(language) => Ok(Expr::Foreign { language: language.engine(), text: text.into(), whole: false }),
         None => syntax::parse_expression(text),
     }
 }
@@ -139,19 +160,15 @@ pub fn assigns(language: Option<Language>, text: &str) -> bool {
 /// The code of a step.
 pub fn snippet(language: Option<Language>, text: &str) -> Result<Vec<Stmt>, String> {
     match language {
-        Some(language) => Ok(vec![Stmt::Expr(Expr::Foreign { language, text: text.into(), whole: true }, 1)]),
+        Some(language) => Ok(vec![Stmt::Expr(Expr::Foreign { language: language.engine(), text: text.into(), whole: true }, 1)]),
         None => syntax::parse_snippet(text),
     }
 }
 
 /// A script, in the language that its file says. In the other ones only the engine knows whether the code is right.
 pub fn unit(path: &Path, name: &str, text: &str) -> Result<Unit, String> {
-    // Two old ones of TestComplete, that nobody would take for DelphiScript.
-    if let Some(old) = [("scs", "C#Script"), ("scpp", "C++Script")].iter().find(|o| path.extension().is_some_and(|e| e.eq_ignore_ascii_case(o.0))) {
-        return Err(tf!("the scripts of {} are not run here", old.1));
-    }
     match Language::of(path) {
-        Some(l) => Ok(foreign(l, name, text)),
+        Some(l) => Ok(foreign(l.engine(), name, text)),
         None => syntax::parse_unit(name, text),
     }
 }
@@ -172,9 +189,9 @@ fn foreign(language: Language, name: &str, text: &str) -> Unit {
     let text = text.trim_start_matches('\u{feff}');
     let bare = bare(language, text);
     let found = match language {
-        Language::JavaScript | Language::JScript => functions(&bare),
         Language::VBScript => procedures(&bare),
         Language::Python => definitions(&bare),
+        _ => functions(&bare),
     };
     let mark = if language == Language::VBScript { "'" } else { "//" };
     let units = || text.lines().filter_map(|l| {
@@ -259,25 +276,25 @@ const OF_PYTHON: &str = "abs all any bool bytes chr dict divmod enumerate filter
 
 pub(crate) fn functions_of(language: Language) -> &'static str {
     match language {
-        Language::JavaScript | Language::JScript => OF_JAVASCRIPT,
         Language::VBScript => OF_VBSCRIPT,
         Language::Python => OF_PYTHON,
+        _ => OF_JAVASCRIPT,
     }
 }
 
 pub(crate) fn keywords(language: Language) -> impl Iterator<Item = &'static str> {
     let (own, more) = match language {
         Language::JavaScript => (JSCRIPT, JAVASCRIPT),
-        Language::JScript => (JSCRIPT, ""),
         Language::VBScript => (VBSCRIPT, ""),
         Language::Python => (PYTHON, ""),
+        Language::JScript | Language::CSharpScript | Language::CppScript => (JSCRIPT, ""),
     };
     own.split_whitespace().chain(more.split_whitespace())
 }
 
 /// The coloured pieces of a script, in the language that its file says.
 pub fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)> {
-    let Some(language) = Language::of(path) else { return script::pieces(text) };
+    let Some(language) = Language::of(path).map(Language::engine) else { return script::pieces(text) };
     let mut out = Vec::new();
     let code = |from: usize, to: usize, out: &mut Vec<(Range<usize>, Piece)>| {
         let mut at = from;
@@ -311,7 +328,7 @@ pub fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)> {
     out
 }
 
-/// What a script uses of TestComplete that is not here: its line, and `OCR` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point,
+/// What a script uses of TestComplete that is not here: its line, and `Mobile` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point,
 /// not after another one, and not something that the script calls so.
 pub fn absent(path: &Path, text: &str) -> Vec<(usize, String)> {
     let language = Language::of(path);
@@ -499,7 +516,12 @@ mod tests {
         assert_eq!(read("U.svb", "\u{feff}Sub one\nEnd Sub\n").1, ["1 one()"]);
         let text = "\u{feff}def one():\n    pass\n";
         assert_eq!(&text[places(Path::new("U.py"), text)[0].at.clone()], "one");
-        assert!(unit(Path::new("U.scs"), "U", "function f() {}").is_err_and(|e| e.contains("C#Script")));
+        // TestComplete runs both with JScript: the same 298 messages in the three, with the same questions.
+        for (file, language, name) in [("U.scs", Language::CSharpScript, "C#Script"), ("U.scpp", Language::CppScript, "C++Script")] {
+            assert_eq!(read(file, "//USEUNIT Other\nfunction f(a) {}\n"), (vec!["Other".to_string()], vec!["2 f(a)".to_string()]));
+            assert_eq!((Language::of(Path::new(file)), Language::of_id(Language::id(Some(language))), language.name()), (Some(language), Some(language), name));
+            assert_eq!(unit(Path::new(file), "U", "").unwrap().foreign.unwrap().language, Language::JScript);
+        }
     }
 
     #[test]
@@ -572,13 +594,13 @@ mod tests {
     #[test]
     fn what_is_not_here_is_said() {
         let of = |file: &str, text: &str| absent(Path::new(file), text).into_iter().map(|(n, w)| format!("{n} {w}")).collect::<Vec<_>>();
-        assert_eq!(of("a.js", "function f() {\n  OCR.Recognize(x);\n  aqEnvironment.RebootAndContinue('a');\n  aqFile.Exists('OCR.x'); // DLL.x\n  my.OCR.x();\n}"), ["2 OCR", "3 aqEnvironment.RebootAndContinue"]);
-        assert_eq!(of("a.sd", "procedure a;\nbegin\n  ocr.System;\n  aqfile.exists('x');\nend;"), ["3 OCR"]);
-        assert_eq!(of("a.svb", "x = ocr.System"), ["1 OCR"]);
+        assert_eq!(of("a.js", "function f() {\n  Mobile.Recognize(x);\n  aqEnvironment.RebootAndContinue('a');\n  aqFile.Exists('Mobile.x'); // DLL.x\n  my.Mobile.x();\n}"), ["2 Mobile", "3 aqEnvironment.RebootAndContinue"]);
+        assert_eq!(of("a.sd", "procedure a;\nbegin\n  mobile.System;\n  aqfile.exists('x');\nend;"), ["3 Mobile"]);
+        assert_eq!(of("a.svb", "x = mobile.System"), ["1 Mobile"]);
         // Another case is another name there, and something of its own is not that of TestComplete.
-        assert!(of("a.py", "ocr.x()\nWeb = 1\nWeb.y()").is_empty() && of("a.js", "function f(OCR) { OCR.x(); }").is_empty() && of("a.py", "import Jira\nJira.x()").is_empty());
-        let u = unit(Path::new("a.py"), "U", "OCR.x()").unwrap();
-        assert_eq!(u.foreign.unwrap().absent(), [(1, "OCR".into())]);
+        assert!(of("a.py", "mobile.x()\nWeb = 1\nWeb.y()").is_empty() && of("a.js", "function f(Mobile) { Mobile.x(); }").is_empty() && of("a.py", "import Jira\nJira.x()").is_empty());
+        let u = unit(Path::new("a.py"), "U", "Mobile.x()").unwrap();
+        assert_eq!(u.foreign.unwrap().absent(), [(1, "Mobile".into())]);
     }
 
     #[test]

@@ -18,6 +18,15 @@ pub fn place(items: &[TestItem], of: &TestItem) -> Option<Vec<usize>> {
     items.iter().enumerate().find_map(|(i, t)| if std::ptr::eq(t, of) { Some(vec![i]) } else { place(&t.children, of).map(|p| [vec![i], p].concat()) })
 }
 
+/// The names of what is in a path of the plan, as the log of TestComplete says them: what is repeated has which of its times it is. Nothing when it all runs once.
+pub fn turn(items: &[TestItem], path: &[usize], times: &[i64]) -> String {
+    let all: Vec<&TestItem> = (1..=path.len()).filter_map(|n| at(items, &path[..n])).collect();
+    if all.iter().all(|i| i.count <= 1) {
+        return String::new();
+    }
+    all.iter().zip(times).map(|(i, n)| if i.count > 1 { format!("{} < Iteration {n} >", i.name) } else { i.name.clone() }).collect::<Vec<_>>().join(" / ")
+}
+
 fn at<'a>(items: &'a [TestItem], path: &[usize]) -> Option<&'a TestItem> {
     let (first, rest) = path.split_first()?;
     let item = items.get(*first)?;

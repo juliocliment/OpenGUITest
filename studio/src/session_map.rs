@@ -207,7 +207,7 @@ impl Session {
             for f in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path()) {
                 if f.is_dir() {
                     walk(&f, out);
-                } else if f.extension().is_some_and(|e| ["tckdtest", "sd", "js", "sj", "svb", "py", "tctbl", "mds"].iter().any(|k| e.eq_ignore_ascii_case(k))) {
+                } else if f.extension().is_some_and(|e| ["tckdtest", "sd", "js", "sj", "svb", "py", "scs", "scpp", "tctbl", "mds"].iter().any(|k| e.eq_ignore_ascii_case(k))) {
                     out.push(f);
                 }
             }

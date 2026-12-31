@@ -16,6 +16,7 @@ static class Launcher {
     [StructLayout(LayoutKind.Sequential)] struct Arguments { public int Version, Count; public IntPtr Options; public byte Ignore; }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryEx(string file, IntPtr none, uint how);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool SetDllDirectory(string folder);
     [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr library, string name);
     [DllImport("shcore.dll")] static extern int SetProcessDpiAwareness(int how);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
@@ -53,6 +54,8 @@ static class Launcher {
             foreach (var part in new[] { @"bin\server\jvm.dll", @"jre\bin\server\jvm.dll" }) {
                 string file;
                 try { file = Path.Combine(home.Trim('"'), part); } catch (ArgumentException) { continue; }
+                // It needs those of Visual C++, that Java has in its bin: in a Windows that has just been installed they are nowhere else.
+                if (File.Exists(file)) SetDllDirectory(Path.GetDirectoryName(Path.GetDirectoryName(file)));
                 // One of 32 bits does not go in here: another one is looked for.
                 var library = File.Exists(file) ? LoadLibraryEx(file, IntPtr.Zero, 8) : IntPtr.Zero;
                 if (library != IntPtr.Zero) return library;

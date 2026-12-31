@@ -2,6 +2,19 @@
 
 What is new for who uses OpenGUITest.
 
+## 0.5.0
+
+- **Reading the text of the screen, `OCR.Recognize`**, in the scripts: what is only drawn is read, checked, clicked by its text and typed next to it. Windows reads it, in this computer: nothing is sent anywhere, as TestComplete does, and the words may not be the same. Its steps, "OCR Action" and "OCR Checkpoint", are still missing.
+- **Scripts of C#Script and C++Script**, the two languages of TestComplete that were missing. Both are JScript with another name.
+- **JScript has what it has in TestComplete**: `JSON`, `"abc"[0]`, `Date.now`, and the kind of an error in its text, `TypeError: …`. Until now a script with `JSON` failed.
+- **Faster with .NET and any other program that is seen through UI Automation**: a window was read whole for each control that was used in it. A real project went from 181 seconds to 109.
+- **With the real mouse, `--input physical`:**
+  - An item can be chosen in the lists of the programs of 64 bits, as those of WinForms: the step failed, and the list was left open over the next ones.
+  - The lists and the menus that unfold are waited for, in WPF and in Swing: the click could arrive before they were there.
+  - An entry of a menu or of a list that is unfolded took three seconds more.
+- **The log of TestComplete says which time it is of what is repeated**, `Group < Iteration 2 >`, and a test that has others inside is there once, with its messages in `Script Test Log […]`, as in TestComplete.
+- The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
+
 ## 0.4.1 - 2026-12-31
 
 - **The notice of a later version, at the bottom of Studio, opens the window that updates it**, instead of its page in the browser.

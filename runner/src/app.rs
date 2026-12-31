@@ -2747,6 +2747,37 @@ fn written_process(name: &str, pid: u32) -> String {
     }
 }
 
+/// The control with a window of its own that is in a point of another one, and that point in it. The real mouse finds it by itself; a message only gets to the one it is sent to.
+pub fn what_is_at(rt: &Runtime, o: &Rc<dyn Object>, x: i32, y: i32) -> Res<Option<(Rc<dyn Object>, i32, i32)>> {
+    if hand::real(rt) {
+        return Ok(None);
+    }
+    let spot = ready(rt, locate(rt, o)?)?;
+    let at = POINT { x: spot.x + x, y: spot.y + y };
+    let mut window = spot.window;
+    loop {
+        let mut inside = at;
+        let _ = unsafe { ScreenToClient(window, &mut inside) };
+        let child = unsafe { ChildWindowFromPointEx(window, inside, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT) };
+        if child.is_invalid() || child == window {
+            break;
+        }
+        window = child;
+    }
+    if window == spot.window {
+        return Ok(None);
+    }
+    let mut area = Default::default();
+    unsafe { GetWindowRect(window, &mut area) }.map_err(|e| Flow::Error(e.message()))?;
+    Ok(Some((Rc::new(Window(window.0 as isize)), at.x - area.left, at.y - area.top)))
+}
+
+/// Writes in what has the keyboard of the window in use.
+pub fn keys_to_focus(rt: &Runtime, text: &str) -> Res<()> {
+    let Some(top) = windows_of(rt, None).into_iter().next() else { return fail("the application is not running") };
+    keys(rt, Place::Window(focused(top).unwrap_or(top).0 as isize), text)
+}
+
 pub fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     let arg = |i: usize| a.get(i).map(|v| v.text()).unwrap_or_default();
     Some(match name {
@@ -3096,6 +3127,20 @@ mod tests {
             assert_eq!(window_items(h).unwrap(), ["Todos (*.*)", "Año"]);
             unsafe { DestroyWindow(h) }.unwrap();
         }
+    }
+
+    #[test]
+    fn a_list_says_where_its_items_are_without_going_inside() {
+        // There is no program here to load the agent in, as in one of 64 bits.
+        let rt = crate::tests::runtime_of(&[]);
+        let h = unsafe { CreateWindowExW(Default::default(), windows::core::w!("LISTBOX"), None, WS_POPUP, 0, 0, 90, 90, None, None, None, None) }.unwrap();
+        for _ in 0..3 {
+            send(h, LB_ADDSTRING, 0, windows::core::w!("x").as_ptr() as isize);
+        }
+        let (first, third) = (rect(&rt, h, LB_GETITEMRECT, 0).ok().unwrap(), rect(&rt, h, LB_GETITEMRECT, 2).ok().unwrap());
+        assert!(first.1 == 0 && first.3 > 0 && third.1 == first.3 * 2, "{first:?} {third:?}");
+        assert!(rect(&rt, h, LB_GETITEMRECT, 9).is_err());
+        unsafe { DestroyWindow(h) }.unwrap();
     }
 
     #[test]

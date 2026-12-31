@@ -750,7 +750,7 @@ impl Project {
             Some(Target::Tags(tag)) => format!("Tags - {}", if tag.is_empty() { "[Tag Expression]" } else { &tag }),
             None => String::new(),
         };
-        crate::report::Source { project: self.key.clone(), test: moniker.into(), label }
+        crate::report::Source { project: self.key.clone(), test: moniker.into(), label, turn: String::new() }
     }
 
     pub fn target(&self, moniker: &str) -> Option<Target> {

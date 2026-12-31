@@ -115,7 +115,7 @@ pub const TOOLS: &[Tool] = &[
             ("from", "string", "To copy another test, script or table of the project, by its name; the file of an app, a file, a picture, an xml or a pdf; an existing .tcKDTest, script, table, .feature or .mds, to add it; or the test or the Unit.Routine that answers an event"),
             ("text", "string", "All the text of a script or of the scenarios"), ("columns", "string[]", "Of a table"), ("rows", "rows", "Of a table: the texts of its cells"), ("object", "string", "Of a table: the control that it is compared with, as Aliases.App.Form.grid"),
             ("control", "any", "Of a table: a control, whose rows are taken as they are now: its alias, or its number in app_controls"), ("plan", "boolean", "Of a test: whether it goes in the plan. If nothing is said, yes, at the end"), ("folder", "string", "Where its file goes. Without it, with the others"),
-            ("language", "string", "Of a project or a suite: JavaScript, Python, VBScript, JScript or DelphiScript"), PROJECT,
+            ("language", "string", "Of a project or a suite: JavaScript, Python, VBScript, JScript, C#Script, C++Script or DelphiScript"), PROJECT,
         ],
         about: "Makes something new in a project, or adds something that already exists. A file, a picture, an xml, a pdf, a project and a suite are written at once: they need the permission to save.",
     },
@@ -884,8 +884,7 @@ fn change_app(desk: Desk, given: &Given) -> Answer {
 }
 
 fn language(name: &str) -> P<Option<Language>> {
-    let all = [None, Some(Language::JavaScript), Some(Language::Python), Some(Language::VBScript), Some(Language::JScript)];
-    all.into_iter().find(|l| Language::called(*l).eq_ignore_ascii_case(name)).ok_or_else(|| format!("{name} is not JavaScript, Python, VBScript, JScript nor DelphiScript"))
+    Language::ALL.into_iter().find(|l| Language::called(*l).eq_ignore_ascii_case(name)).ok_or_else(|| format!("{name} is not JavaScript, Python, VBScript, JScript, C#Script, C++Script nor DelphiScript"))
 }
 
 fn create(desk: Desk, given: &Given) -> Answer {

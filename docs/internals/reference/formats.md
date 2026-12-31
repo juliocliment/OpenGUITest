@@ -417,11 +417,12 @@ The scripts that are not of DelphiScript: what language they have and their rout
 
 **`Language`**
 
+- `fn engine(self) -> Language`: The one that runs it. That of `Foreign` and `Expr::Foreign` already is.
 - `fn of(path: &Path) -> Option<Language>`: That of a file, by its extension. Nothing is DelphiScript, or one that is not known.
 - `fn of_id(id: &str) -> Option<Language>`: That of the keyword tests, by the identifier that TestComplete writes in each step. Nothing is DelphiScript, or one that is not known.
 - `fn id(language: Option<Language>) -> &'static str`: The identifier that TestComplete writes, in the steps and in the project.
 - `fn blank(language: Option<Language>) -> &'static str`: A script to begin with: a routine that does nothing.
-- `const ALL: [Option<Language>; 5]`: All the languages that there can be: those that TestComplete recommends go after its own one.
+- `const ALL: [Option<Language>; 7]`: All the languages that there can be: those that TestComplete recommends go after its own one.
 - `fn called(language: Option<Language>) -> &'static str`: The name of one of them, also of that of TestComplete.
 - `fn ending(language: Option<Language>) -> &'static str`: How the names of its files end.
 - `fn name(self) -> &'static str`: How Windows and TestComplete call it.
@@ -438,7 +439,7 @@ The scripts that are not of DelphiScript: what language they have and their rout
 - `fn functions_of(language: Language) -> &'static str`
 - `fn keywords(language: Language) -> impl Iterator<Item = &'static str>`
 - `fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)>`: The coloured pieces of a script, in the language that its file says.
-- `fn absent(path: &Path, text: &str) -> Vec<(usize, String)>`: What a script uses of TestComplete that is not here: its line, and `OCR` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point, not after another one, and not something that the script calls so.
+- `fn absent(path: &Path, text: &str) -> Vec<(usize, String)>`: What a script uses of TestComplete that is not here: its line, and `Mobile` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point, not after another one, and not something that the script calls so.
 - `fn is_script(path: &Path) -> bool`: Whether a file is a script, of any language.
 - `fn is_name(c: char) -> bool`
 - `fn quoted(language: Option<Language>, text: &str) -> String`: A text as code of a language; without one, of DelphiScript.
@@ -534,7 +535,7 @@ editor what can be typed.
 
 - `const HELPERS: &[(&str, &str)]`: The helpers whose members are all known here.
 - `const OBJECTS: &[(&str, &str)]`: The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
-- `const ABSENT: [&str; 10]`: The objects of TestComplete that are not here at all.
+- `const ABSENT: [&str; 9]`: The objects of TestComplete that are not here at all.
 - `const VARIABLES: &str`: Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
 - `const CONTROLS: &[(&str, &str)]`: What TestComplete adds to each class of controls. Values are read with "get".
 - `const CLASSES: &[(&[&str], &[&str], &str)]`: The classes of `CONTROLS` that go with a class of a program, by a part of its name, and what Delphi has in them. The first line that fits. A program may have classes of its own: when none fits, nothing is known.

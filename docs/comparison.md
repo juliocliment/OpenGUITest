@@ -1,6 +1,6 @@
 # Comparison with TestComplete
 
-This document lists the features of **TestComplete 15.86** and whether **OpenGUITest** supports them, in the version that this document comes with. Last updated: 30 December 2026.
+This document lists the features of **TestComplete 15.86** and whether **OpenGUITest** supports them, in the version that this document comes with. Last updated: 31 December 2026.
 
 - ✅ **Yes.** · 🟡 **Partly:** the note says what is missing. · ❌ **No.**
 - "Yes" means that, well configured, it does what TestComplete does, whatever it is made with; not that it is identical in every case. Details and limits are in the guides of the [runner](runner.md) and of [Studio](studio.md).
@@ -15,13 +15,13 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Project items | 5 | 3 | 10 | 18 | **28 %** | 44 % | ███▒░░░░░░ |
 | Steps: running them | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Steps: creating them in the editor | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
-| Languages | 5 | 0 | 2 | 7 | **71 %** | 71 % | ███████░░░ |
-| Script objects | 29 | 7 | 9 | 45 | **64 %** | 80 % | ██████▒▒░░ |
+| Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
+| Script objects | 29 | 8 | 8 | 45 | **64 %** | 82 % | ██████▒▒░░ |
 | Everyday work ◦ | 14 | 3 | 5 | 22 | **64 %** | 77 % | ██████▒▒░░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
 | Command line | 22 | 3 | 13 | 38 | **58 %** | 66 % | ██████▒░░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
-| Intelligent Quality | 1 | 0 | 6 | 7 | **14 %** | 14 % | █░░░░░░░░░ |
+| Intelligent Quality | 1 | 1 | 5 | 7 | **14 %** | 29 % | █▒▒░░░░░░░ |
 
 In the bars, █ is full support, ▒ is partial and ░ is missing.
 
@@ -209,8 +209,8 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | Python | ✅ | Recommended by TestComplete. With a Python that is installed, 3.8 or later, chosen in Studio: with 3.13, the same version as TestComplete |
 | VBScript | ✅ | |
 | JScript | ✅ | Legacy |
-| C#Script | ❌ | Legacy |
-| C++Script | ❌ | Legacy |
+| C#Script | ✅ | Legacy. It is JScript with another name |
+| C++Script | ✅ | Legacy. The same |
 
 <!-- table: Script objects -->
 | Object | | Notes |
@@ -244,7 +244,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | JavaClasses | 🟡 | Only reading the text of a PDF with PDFBox |
 | WshShell | ✅ | The one of Windows |
 | XML | ✅ | The same |
-| OCR | ❌ | |
+| OCR | 🟡 | `Recognize`, with its blocks: reading, checking, clicking and typing. Windows reads the text, in this computer, instead of a service of SmartBear: the words may not be the same. Without `AsTable`, `DetectTable` or the old `CreateObject` |
 | Objects | ❌ | |
 | Indicator | ✅ | Its text is seen in the status window |
 | UserForms | ❌ | |
@@ -379,7 +379,7 @@ An argument with a ❌ is not ignored: the run does not begin, and says which on
 | Feature | | Notes |
 |---|---|---|
 | PDF to Text | ✅ | Its two steps and its two methods, without the add-on |
-| Optical Character Recognition | ❌ | |
+| Optical Character Recognition | 🟡 | From the scripts, and read by Windows. Without its steps |
 | Visual Object Detection | ❌ | |
 | Self-Healing Tests | ❌ | |
 | Data Generator AI | ❌ | |

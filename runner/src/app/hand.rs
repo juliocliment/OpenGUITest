@@ -84,9 +84,11 @@ pub(super) fn front(rt: &Runtime, window: HWND) -> Res<()> {
     undisturbed(rt)?;
     let top = unsafe { GetAncestor(window, GA_ROOT) };
     let limit = Instant::now() + rt.config.patient(Duration::from_secs(3));
+    // What unfolds, as a menu or a list, is never the one in front: trying it takes time, and may fold it.
+    let unfolds = unsafe { GetWindowLongW(top, GWL_EXSTYLE) } as u32 & (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0) != 0;
     loop {
         let now = unsafe { GetForegroundWindow() };
-        if now == top || of_program(rt, now) && !unsafe { IsWindowEnabled(top) }.as_bool() {
+        if now == top || of_program(rt, now) && (unfolds || !unsafe { IsWindowEnabled(top) }.as_bool()) {
             return Ok(());
         }
         input(&[stroke(0xe8, 0, KEYBD_EVENT_FLAGS(0)), stroke(0xe8, 0, KEYEVENTF_KEYUP)])?;
@@ -291,6 +293,15 @@ pub(super) fn type_char(rt: &Runtime, window: HWND, c: char) -> Res<()> {
 
 /// Chooses an item of a list with the mouse. That of a combo box has to be unfolded before.
 pub(super) fn choose(rt: &Runtime, spot: &Spot, i: usize, combo: bool, shift: i64) -> Res<()> {
+    let done = choose_in(rt, spot, i, combo, shift);
+    if done.is_err() && combo {
+        // Left open, it would cover what is below for the steps that come after.
+        send(spot.window, CB_SHOWDROPDOWN, 0, 0);
+    }
+    done
+}
+
+fn choose_in(rt: &Runtime, spot: &Spot, i: usize, combo: bool, shift: i64) -> Res<()> {
     let list = if combo {
         let mut info = COMBOBOXINFO { cbSize: size_of::<COMBOBOXINFO>() as u32, ..Default::default() };
         unsafe { GetComboBoxInfo(spot.window, &mut info) }.map_err(|e| Flow::Error(format!("the list cannot be dropped down: {e}")))?;
@@ -338,8 +349,13 @@ pub(super) fn choose(rt: &Runtime, spot: &Spot, i: usize, combo: bool, shift: i6
     // The unfolded list is a window apart, that disappears if another one is brought to the front.
     undisturbed(rt)?;
     go(rt, at.x, at.y)?;
-    if unsafe { WindowFromPoint(at) } != list {
-        return fail("the open list is covered");
+    // It appears little by little: until it is there, the mouse is over what is below.
+    let limit = Instant::now() + rt.config.patient(Duration::from_secs(2));
+    while unsafe { WindowFromPoint(at) } != list {
+        if Instant::now() > limit {
+            return fail("the open list is covered");
+        }
+        std::thread::sleep(STEP);
     }
     tap()
 }

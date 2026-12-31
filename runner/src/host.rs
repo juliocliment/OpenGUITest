@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker", "features",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "ocr", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker", "features",
 ];
 
 /// `aqHttpStatusCode`.
@@ -70,7 +70,7 @@ pub fn constant(key: &str) -> Option<Value> {
         "clsilver" | "clltgray" => 0xc0_c0c0, "clred" => 0xff, "cllime" => 0xff00, "clyellow" => 0xffff, "clblue" => 0xff_0000, "clfuchsia" => 0xff_00ff, "claqua" => 0xff_ff00, "clwhite" => 0xff_ffff,
         "pmlowest" => 100, "pmlower" => 200, "pmnormal" => 300, "pmhigher" => 400, "pmhighest" => 500,
         "exceptionmessage" => return None,
-        _ => return None,
+        _ => return crate::ocr::CONSTANTS.iter().find(|c| c.0.eq_ignore_ascii_case(key)).map(|c| Value::Int(c.1)),
     };
     Some(Value::Int(n))
 }
@@ -581,6 +581,7 @@ impl Object for Global {
                 _ => None,
             },
             "javaclasses" => Some(crate::pdf::java(name)),
+            "ocr" => crate::ocr::call(rt, &low, a),
             "pdf" if low == "converttotext" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.text()))),
             "pdf" if low == "gettextcontent" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.given()))),
             "ddt" => crate::data::ddt(rt, &low, a),

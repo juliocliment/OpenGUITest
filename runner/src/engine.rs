@@ -33,6 +33,7 @@ const OWN: &[&str] = &["$at", "$stops", "$in", "$out", "$code", "$put", "$bad", 
 pub const CONSTANTS: &[&str] = &[
     "cmpEqual", "cmpNotEqual", "cmpGreater", "cmpLess", "cmpGreaterOrEqual", "cmpLessOrEqual", "cmpContains", "cmpNotContains", "cmpStartsWith", "cmpNotStartsWith", "cmpEndsWith", "cmpNotEndsWith", "cmpMatches", "cmpNotMatches", "cmpIn", "cmpNotIn", "skNoShift",
     "skShift", "skCtrl", "skAlt", "cbUnchecked", "cbChecked", "cbGrayed", "lmNone", "lmMessage", "lmWarning", "lmError", "pmLowest", "pmLower", "pmNormal", "pmHigher", "pmHighest",
+    "spNone", "spNearestToCenter", "spLeftMost", "spRightMost", "spTopMost", "spBottomMost", "spLargest", "spSmallest", "toLeft", "toTop", "toRight", "toBottom",
     "clAqua", "clBlack", "clBlue", "clDkGray", "clFuchsia", "clGray", "clGreen", "clLime", "clLtGray", "clMaroon", "clNavy", "clOlive", "clPurple", "clRed", "clSilver", "clTeal", "clWhite", "clYellow",
     "lesCurrentProject", "lesCurrentTestItem", "lesFull", "lsHTML", "lsJUnit", "lsMHT", "lsPackedHTML", "lsXML", "lsZip", "HKEY_CLASSES_ROOT", "HKEY_CURRENT_USER", "HKEY_LOCAL_MACHINE", "HKEY_USERS", "HKEY_CURRENT_CONFIG", "AQRT_32_BIT", "AQRT_64_BIT",
     "vt_i2", "vt_i4", "vt_r4", "vt_r8", "vt_date", "vt_bstr", "vt_bool", "vt_b4", "vt_variant", "vt_i1", "vt_ui1", "vt_ui2", "vt_ui4", "vt_i8", "vt_ui8", "vt_int", "vt_uint", "vt_void", "vt_ptr", "vt_lpstr", "vt_lpwstr", "vt_b1",
@@ -369,8 +370,7 @@ pub fn syntax(language: Language, text: &str) -> Option<(u32, String)> {
     let read = || -> Win<()> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let id = CLSIDFromProgID(&HSTRING::from(language.name()))?;
-            let script: IActiveScript = CoCreateInstance(&id, None, CLSCTX_INPROC_SERVER)?;
+            let script = made(language)?;
             let globals: IDispatch = Bridge { what: What::Globals { unit: String::new(), exact: true } }.into();
             let site: IActiveScriptSite = Site { globals: globals.cast()?, said: said.clone() }.into();
             script.SetScriptSite(&site)?;
@@ -386,6 +386,18 @@ pub fn syntax(language: Language, text: &str) -> Option<(u32, String)> {
     };
     let _ = read();
     said.take()
+}
+
+/// An engine of Windows. That of JScript is used as TestComplete does, with what it has since its version 5.8: `JSON`, and the kind of an error in its text.
+fn made(language: Language) -> Win<IActiveScript> {
+    unsafe {
+        let script: IActiveScript = CoCreateInstance(&CLSIDFromProgID(&HSTRING::from(language.name()))?, None, CLSCTX_INPROC_SERVER)?;
+        if language == Language::JScript {
+            let version = VARIANT::from(SCRIPTLANGUAGEVERSION_5_8.0);
+            script.cast::<IActiveScriptProperty>()?.SetProperty(SCRIPTPROP_INVOKEVERSIONING, std::ptr::null(), &version)?;
+        }
+        Ok(script)
+    }
 }
 
 /// Windows also cuts the next script that begins after one that has been cut, whatever it is: one that does nothing, and that nobody watches.
@@ -417,8 +429,7 @@ fn begin(unit: &str, code: &Foreign, marked: bool) -> Res<Engine> {
     let made = || -> Win<Engine> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let id = CLSIDFromProgID(&HSTRING::from(name))?;
-            let script: IActiveScript = CoCreateInstance(&id, None, CLSCTX_INPROC_SERVER)?;
+            let script = self::made(code.language)?;
             let globals: IDispatch = Bridge { what: What::Globals { unit: unit.to_lowercase(), exact: code.language != Language::VBScript } }.into();
             let site: IActiveScriptSite = Site { globals: globals.cast()?, said: said.clone() }.into();
             script.SetScriptSite(&site)?;
@@ -1129,6 +1140,15 @@ mod tests {
 
     fn vb(code: &str) -> Result<String, String> {
         said(&[("U.svb", code)], vec![])
+    }
+
+    #[test]
+    fn jscript_has_what_it_has_in_testcomplete() {
+        // Measured in 15.86: without its version 5.8 there is no JSON, and an error does not say its kind.
+        let code = "function f() { try { null.x; } catch (e) { return JSON.stringify([typeof JSON, 'abc'[1], typeof [].indexOf, String(e).split(':')[0]]); } }";
+        for file in ["U.sj", "U.scs", "U.scpp"] {
+            assert_eq!(said(&[(file, code)], vec![]).unwrap(), "'[\"object\",\"b\",\"undefined\",\"TypeError\"]'", "{file}");
+        }
     }
 
     #[test]

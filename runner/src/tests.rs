@@ -15,7 +15,9 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
         keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
-    let settings = crate::settings::Settings { pace: Duration::ZERO, ..Default::default() };
+    // Those that open windows are also run with the real mouse, in a computer where nobody is working: OPENGUITEST_INPUT=physical.
+    let physical = std::env::var("OPENGUITEST_INPUT").is_ok_and(|i| i == "physical");
+    let settings = crate::settings::Settings { pace: Duration::ZERO, physical, ..Default::default() };
     Runtime::new(project, Config { auto_wait: Duration::ZERO.into(), playback: None, settings }, Log::new(true))
 }
 
@@ -1170,6 +1172,28 @@ fn a_list_with_columns_is_used() {
     let _ = open.kill();
     let _ = open.wait();
     assert_eq!(said.map_err(|_| ()).unwrap(), "2 Vigo 3 Eva opened Eva opened Ana System.Windows.Forms.ListView");
+}
+
+/// What is read of a window, and used by its text. Windows reads it, with the languages that it has.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn the_text_of_the_screen_is_read_and_used() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    for physical in [false, runtime(&[]).config.settings.physical] {
+        let mut rt = runtime(&[("U", "function f; var w, t, b, s; begin w := Sys.Process('openguitest-sample').WinFormsObject('Sample*'); s := w.WinFormsObject('status'); t := OCR.Recognize(w);
+            Log.Message(t.FullText); b := t.BlockByText('Save'); b.Click; s.WaitProperty('wText', 'Saved*', 3000); result := b.Text + '|' + s.wText + '|';
+            OCR.Recognize(w).BlockByText('File').SendKeys('Eva', toBottom, 28); w.WinFormsObject('customer').WaitProperty('wText', 'Eva', 3000); result := result + w.WinFormsObject('customer').wText + '|' + VarToStr(b.Bounds.Width > 10) + VarToStr(b.Bounds.Left < 60) + VarToStr(b.Exists) + '|';
+            OCR.Recognize(w.WinFormsObject('card')).BlockByText('C?rd', spLeftMost).Click; w.WinFormsObject('card').WaitProperty('wChecked', true, 3000); result := result + VarToStr(w.WinFormsObject('card').wChecked);
+            OCR.Recognize(w).CheckText('*Cash*Card*'); result := result + '|' + VarToStr(Log.ErrCount); end;")]);
+        rt.config.settings.physical = physical;
+        rt.config.auto_wait = Duration::from_secs(5).into();
+        let mut open = std::process::Command::new(&exe).arg("forms").spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+        let _ = open.kill();
+        let _ = open.wait();
+        assert_eq!(said.unwrap(), "Save|Saved: , , False, ?, |Eva|truetruetrue|true|0");
+    }
 }
 
 /// The button of a dialog that Windows draws, with the panel that TestComplete puts in the map between it and the dialog. From the 28th to the 29th of December
@@ -2951,7 +2975,6 @@ fn the_desktop_is_used_with_the_real_mouse() {
         unsafe { DefWindowProcW(h, m, w, l) }
     }
     let rt = runtime(&[("U", "procedure f; begin Sys.Desktop.KeyDown(135); Sys.Desktop.MouseDown(4, 120, 120); end; procedure g; begin Sys.Desktop.MouseUp(4, 122, 122); end; procedure h; begin Sys.Desktop.MouseDown(9, 1, 1); end;")]);
-    assert!(!rt.config.settings.physical);
     let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).map(|_| ());
     let down = |k: i32| unsafe { GetAsyncKeyState(k) } as u16 & 0x8000 != 0;
     let mut before = POINT::default();

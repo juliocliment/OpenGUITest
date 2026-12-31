@@ -322,6 +322,8 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `struct Process`: A process of this session: the first one with that name or, when it was looked for, that very one.
 - `const OF_PROCESS: [&str; 33]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
+- `fn what_is_at(rt: &Runtime, o: &Rc<dyn Object>, x: i32, y: i32) -> Res<Option<(Rc<dyn Object>, i32, i32)>>`: The control with a window of its own that is in a point of another one, and that point in it. The real mouse finds it by itself; a message only gets to the one it is sent to.
+- `fn keys_to_focus(rt: &Runtime, text: &str) -> Res<()>`: Writes in what has the keyboard of the window in use.
 - `fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn release_held()`: What a test has left pressed of the real keyboard and mouse.
 - `fn windows_of_number(pid: u32) -> Vec<HWND>`
@@ -959,6 +961,14 @@ first time that a script asks for it. Here is what is asked to it; each thing of
 - `fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `dotNET.Something`, with the libraries that the project has chosen in `CLR Bridge`.
 - `fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, String, Vec<String>)>>>`: What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
 
+## ocr.rs
+
+`OCR`: the text of what is only drawn, as in a chart or a picture. TestComplete sends the picture to a service of its own; here it is read by Windows, in this
+computer, so the words may not be the same. Its members are those of the documentation of TestComplete 15.86, and its constants have been asked for there.
+
+- `const CONSTANTS: &[(&str, i64)]`
+- `fn call(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `OCR.Recognize`: a control, or a picture.
+
 ## overlay.rs
 
 Small window, always on top, that tells what is being run. It never takes the focus and lets
@@ -1025,6 +1035,7 @@ What a script can ask of the plan that is running: `Project.TestItems` and `Proj
 
 - `struct Now`: Where the test in progress is: its place in the plan, and which of its times it is, from 1, for each level of that place.
 - `fn place(items: &[TestItem], of: &TestItem) -> Option<Vec<usize>>`: The place of a test in the plan.
+- `fn turn(items: &[TestItem], path: &[usize], times: &[i64]) -> String`: The names of what is in a path of the plan, as the log of TestComplete says them: what is repeated has which of its times it is. Nothing when it all runs once.
 - `struct Items`
 - `struct Logs`: `Project.Logs`: in a run that nobody watches it has none, also in TestComplete.
 - `struct Projects`

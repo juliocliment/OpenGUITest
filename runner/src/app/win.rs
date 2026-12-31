@@ -162,6 +162,11 @@ pub(super) fn select_several(list: HWND, i: usize, shift: i64) {
 }
 
 pub(super) fn rect(rt: &Runtime, h: HWND, msg: u32, i: usize) -> Res<(i32, i32, i32, i32)> {
+    // Windows takes those of its own lists from one program to another, also of 64 bits; the rest are only understood from the inside.
+    if msg < WM_USER {
+        let mut r = windows::Win32::Foundation::RECT::default();
+        return if send(h, msg, i, &raw mut r as isize) as i32 == LB_ERR { fail("the list does not say where the item is") } else { Ok((r.left, r.top, r.right, r.bottom)) };
+    }
     let r = ask(rt, vec![s("rect"), Val::Int(h.0 as i64), Val::Int(msg.into()), Val::Int(i as i64)])?;
     let n = |i: usize| r.list().get(i).map_or(0, |v| v.int() as i32);
     Ok((n(1), n(2), n(3), n(4)))

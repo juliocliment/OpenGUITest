@@ -365,7 +365,7 @@ pub fn state_of_box(object: &str, checked: bool, language: Option<Language>) -> 
     let state = if checked { "cbChecked" } else { "cbUnchecked" };
     code(&match language {
         None => format!("{object}.wState := {state};"),
-        Some(Language::JavaScript | Language::JScript) => format!("{object}.wState = {state};"),
+        Some(Language::JavaScript | Language::JScript | Language::CSharpScript | Language::CppScript) => format!("{object}.wState = {state};"),
         // There a snippet is an expression: Python does not take an assignment, and in VBScript it only compares, without saying anything.
         Some(Language::VBScript | Language::Python) => format!("aqObject.SetPropertyValue({object}, \"wState\", {state})"),
     })

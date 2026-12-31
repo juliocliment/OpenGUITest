@@ -116,6 +116,8 @@ pub struct Source {
     pub test: String,
     /// `KeywordTests - Name`, or `Script\Unit - Routine`.
     pub label: String,
+    /// Its groups and itself, `Group / Test`, when any of them runs several times: `Group < Iteration 1 > / Test`.
+    pub turn: String,
 }
 
 /// Folder with the pictures.

@@ -156,7 +156,17 @@ pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Re
             let within: Vec<Element> = if from.is_some() { read.iter().flat_map(below).collect() } else { read.clone() };
             follow(&within, chain).or_else(|| if from.is_some() { follow(&read, chain) } else { None })
         };
-        let found = among(whole(s, from.as_ref()).unwrap_or_default());
+        // To read all of a window takes longer than anything that is done in it, and one step after another uses the same one.
+        let own: Vec<isize> = window.map_or_else(|| loose_windows(s.pid), |h| vec![h]).iter().map(|h| h.0 as isize).collect();
+        if let Some(n) = chain.last() {
+            let before = s.last.as_ref().filter(|l| l.0 == own).and_then(|l| among(l.1.clone()));
+            if let Some(e) = before.and_then(|e| still_there(s, &e, n)) {
+                return Ok(Some(e));
+            }
+        }
+        let all = whole(s, from.as_ref()).unwrap_or_default();
+        s.last = Some((own, all.clone()));
+        let found = among(all);
         // The panel of a dialog that Windows draws, that is of its `TaskDialog`, is only there when nothing is left out.
         if found.is_some() || from.is_none() || chain[0].get("FrameworkId") != Some("DirectUI") {
             return Ok(found);
@@ -165,6 +175,13 @@ pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Re
         Ok(among(all.unwrap_or_default()))
     })?;
     found.map(|e| place(rt, &e)).transpose()
+}
+
+/// A control as it is now, when it is still seen and is still the one of the map: a row, or an item of a list, may have become another one.
+fn still_there(s: &Seen, e: &Element, n: &MapNode) -> Option<Element> {
+    let now = unsafe { e.BuildUpdatedCache(&asked(s, TreeScope_Element).ok()?) }.ok()?;
+    let seen = unsafe { now.CachedIsOffscreen() }.is_ok_and(|b| !b.as_bool());
+    (seen && suits(&now, n)).then_some(now)
 }
 
 pub(super) fn of_window(rt: &Runtime, h: HWND) -> Option<Place> {
@@ -519,7 +536,9 @@ fn items_of(rt: &Runtime, e: &Element) -> Res<(Vec<Element>, bool)> {
         Ok(all.into_iter().filter(|x| kinds_inside(&sort).contains(&type_name(unsafe { x.CachedControlType() }.map_or(0, |t| t.0)).as_str())).collect::<Vec<_>>())
     });
     let there = look()?;
-    if !there.is_empty() || !["ComboBox", "MenuItem", "TreeItem"].contains(&sort.as_str()) {
+    // A list of WPF that has been unfolded once says its items also when it is folded, and the mouse does not reach them there.
+    let folded = || sort == "ComboBox" && hand::real(rt) && is_folded(e);
+    if !there.is_empty() && !folded() || !["ComboBox", "MenuItem", "TreeItem"].contains(&sort.as_str()) {
         return Ok((there, false));
     }
     let Some(x) = pattern::<IUIAutomationExpandCollapsePattern>(e, UIA_ExpandCollapsePatternId) else { return Ok((there, false)) };
@@ -527,7 +546,7 @@ fn items_of(rt: &Runtime, e: &Element) -> Res<(Vec<Element>, bool)> {
     let limit = Instant::now() + rt.config.patient(Duration::from_secs(2));
     loop {
         let there = look()?;
-        if !there.is_empty() || Instant::now() > limit {
+        if !there.is_empty() && !folded() || Instant::now() > limit {
             return Ok((there, true));
         }
         std::thread::sleep(Duration::from_millis(30));
@@ -551,6 +570,35 @@ fn unfold(rt: &Runtime, menu: &Element, entry: &Element) -> Res<()> {
         pause();
     }
     Ok(())
+}
+
+/// Waits until an item of a list or a menu that is unfolding is where it says. Those of WPF slide and appear little by little: before that, a click goes to another item
+/// or, through them, to the window that is below.
+fn comes_to_rest(rt: &Runtime, item: &Element) {
+    let there = || with(rt, |s| Ok(unsafe {
+        if unfolded(item, host(s, item)).is_none() {
+            return Ok(false);
+        }
+        let Ok(r) = item.CurrentBoundingRectangle() else { return Ok(false) };
+        let mut at = s.ui.ElementFromPoint(POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }).ok();
+        // What is there may be the text of the item.
+        for _ in 0..4 {
+            let Some(e) = at else { return Ok(false) };
+            if s.ui.CompareElements(&e, item).is_ok_and(|same| same.as_bool()) {
+                return Ok(true);
+            }
+            at = s.walker.GetParentElement(&e).ok();
+        }
+        false
+    })).unwrap_or(true);
+    let limit = Instant::now() + rt.config.patient(Duration::from_secs(2));
+    while !there() && Instant::now() < limit {
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+fn is_folded(e: &Element) -> bool {
+    pattern::<IUIAutomationExpandCollapsePattern>(e, UIA_ExpandCollapsePatternId).is_some_and(|x| unsafe { x.CurrentExpandCollapseState() } == Ok(ExpandCollapseState_Collapsed))
 }
 
 fn fold(e: &Element) {
@@ -663,6 +711,9 @@ fn choose_in(rt: &Runtime, n: u32, wanted: &Value, column: &Value, shift: i64, d
                 if double && cell.is_some() && !hand::real(rt) && with(rt, |s| Ok(framework(s, &at)))? == "WinForm" {
                     return over_the_item(rt, &at, m, || click(rt, m, None, LEFT, true, shift));
                 }
+                if opened && hand::real(rt) {
+                    comes_to_rest(rt, &item);
+                }
                 click(rt, m, None, LEFT, double, shift)?;
             } else if !used(rt, &item, &self::sort(&item))? {
                 let Place::Seen(m) = place(rt, &item)? else { unreachable!() };
@@ -670,6 +721,11 @@ fn choose_in(rt: &Runtime, n: u32, wanted: &Value, column: &Value, shift: i64, d
             }
             // Choosing does not always fold the list by itself.
             if sort == "ComboBox" && opened {
+                // A real click takes a moment to arrive: folding the list before would leave what was chosen.
+                let limit = Instant::now() + rt.config.patient(Duration::from_secs(1));
+                while hand::real(rt) && !is_folded(&at) && Instant::now() < limit {
+                    pause();
+                }
                 fold(&at);
             }
         }
