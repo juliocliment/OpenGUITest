@@ -1,0 +1,109 @@
+<!-- Download OpenGUITest | Downloads the latest version of OpenGUITest, that runs and edits TestComplete projects without TestComplete. -->
+    <section class="window busy" id="window" aria-live="polite">
+      <div class="bar"><i></i><i></i><i></i><span id="file">OpenGUITest</span></div>
+      <div class="hero">
+        <div>
+          <h1 id="title">Looking for the latest version</h1>
+          <p id="about">It takes a moment.</p>
+          <p id="again"><a href="{{root}}versions/">Choose a version yourself</a></p>
+          <p class="soft" id="facts"></p>
+          <details id="check" hidden><summary>Check the file</summary><p>Its SHA-256 has to be this one:</p><pre><code id="sum"></code></pre><p>To see that of yours, in PowerShell:</p><pre><code id="how"></code></pre></details>
+        </div>
+        <div class="ring" aria-hidden="true"><svg viewBox="0 0 210 210"><circle class="rail" cx="105" cy="105" r="92"/><circle class="run" cx="105" cy="105" r="92"/></svg><img src="{{root}}img/studio.png" alt=""></div>
+      </div>
+    </section>
+
+    <section class="next" id="next">
+      <h2>What to do now</h2>
+      <ol class="steps">
+        <li><div>
+          <h3>Open the file</h3>
+          <p>It installs OpenGUITest for your user, without an administrator. A version that is already installed is updated, and your settings stay.</p>
+        </div></li>
+        <li><div>
+          <h3>Windows may stop it the first time</h3>
+          <p>The programs are not signed, so Windows does not know who made them. To go on, choose <b>More info</b>, and then <b>Run anyway</b>.</p>
+          <div class="asks" aria-hidden="true">
+            <div class="ask"><b>Windows protected your PC</b><span>Microsoft Defender SmartScreen prevented an unrecognized app from starting.</span><u class="hit">More info</u><div class="end"><span class="key">Don't run</span></div></div>
+            <div class="ask"><b>Windows protected your PC</b><span>App: <span id="app">OpenGUITest-setup.exe</span><br>Publisher: Unknown publisher</span><div class="end"><span class="key hit">Run anyway</span><span class="key">Don't run</span></div></div>
+          </div>
+        </div></li>
+        <li><div>
+          <h3>Try it with a small coffee shop</h3>
+          <p>Open <b>OpenGUITest Studio</b> from the Start menu and choose <b>CoffeeShop</b> among the examples: two applications and their tests, ready to run. Or open your own <code>.pjs</code>.</p>
+        </div></li>
+      </ol>
+    </section>
+
+    <section class="more">
+      <div class="links">
+        <div><h3>Learn to use it</h3><ul>
+          <li><a href="{{root}}docs/coffeeshop/">A first suite, Coffee Shop</a></li>
+          <li><a href="{{root}}docs/studio/">Guide of Studio, the editor</a></li>
+          <li><a href="{{root}}docs/runner/">Guide of the runner, for CI</a></li>
+          <li><a href="{{root}}docs/mcp/">Use it with an AI agent</a></li>
+        </ul></div>
+        <div><h3>Other downloads</h3><ul>
+          <li id="ziprow" hidden><a id="zip" href="#">This version as a zip</a>, without installing</li>
+          <li><a id="other" href="?dev">The development version</a></li>
+          <li><a href="{{root}}versions/">All versions</a></li>
+          <li><a href="{{root}}changes/">What is new</a></li>
+        </ul></div>
+        <div><h3>The project</h3><ul>
+          <li><a href="{{root}}">Home</a></li>
+          <li><a href="https://github.com/juliocliment/OpenGUITest">The code, on GitHub</a></li>
+          <li><a href="https://github.com/juliocliment/OpenGUITest/issues">Report a problem</a></li>
+        </ul></div>
+      </div>
+    </section>
+<script>
+// ?dev, the last one of develop; without it, the latest release. #stay shows the page without downloading anything.
+const REPO = 'juliocliment/OpenGUITest', API = `https://api.github.com/repos/${REPO}/releases`;
+const dev = new URLSearchParams(location.search).has('dev');
+const $ = id => document.getElementById(id);
+
+async function latest() {
+  const ask = async url => { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); };
+  if (!dev) return ask(`${API}/latest`);
+  const all = (await ask(`${API}?per_page=30`)).filter(r => r.prerelease && /^v[\d.]+-dev\./.test(r.tag_name));
+  if (!all.length) throw new Error('none');
+  return all.sort((a, b) => b.published_at.localeCompare(a.published_at))[0];
+}
+
+function show(r) {
+  const setup = r.assets.find(a => a.name.endsWith('-setup.exe')), zip = r.assets.find(a => a.name.endsWith('.zip')), file = setup || zip;
+  if (!file) throw new Error('no file');
+  const version = r.tag_name.slice(1);
+  $('file').textContent = file.name;
+  $('title').textContent = dev ? 'Downloading the development version' : `Downloading OpenGUITest ${version}`;
+  document.title = `Downloading OpenGUITest ${version}`;
+  $('about').textContent = dev ? `It is ${version}: the latest changes, less tested than a release.` : 'The download begins by itself in a moment.';
+  $('again').innerHTML = 'Nothing yet? <a>Download it from here</a>.';
+  $('again').querySelector('a').href = file.browser_download_url;
+  const day = new Date(r.published_at).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' });
+  $('facts').textContent = `Published on ${day}. ${Math.round(file.size / 1048576)} MB, for Windows of 64 bits.`;
+  $('app').textContent = file.name;
+  if (setup && zip) { $('zip').href = zip.browser_download_url; $('ziprow').hidden = false; }
+  if (!setup) $('next').hidden = true;
+  if ((file.digest || '').startsWith('sha256:')) {
+    $('sum').textContent = file.digest.slice(7);
+    $('how').textContent = `(Get-FileHash "$HOME\\Downloads\\${file.name}").Hash`;
+    $('check').hidden = false;
+  }
+  $('window').className = 'window done';
+  // Coming back to this page, or loading it again, does not download it twice.
+  if (location.hash !== '#stay' && sessionStorage.begun !== file.name) {
+    sessionStorage.begun = file.name;
+    setTimeout(() => { location.href = file.browser_download_url; }, 900);
+  }
+}
+
+if (dev) { $('other').href = './'; $('other').textContent = 'The latest release'; }
+latest().then(show).catch(() => {
+  $('window').className = 'window';
+  $('title').textContent = 'Choose the version to download';
+  $('about').textContent = 'GitHub did not say which one is the latest. In the list, the first one is the newest: its file ends in -setup.exe.';
+  $('again').innerHTML = `<a href="https://github.com/${REPO}/releases">See all versions on GitHub</a>`;
+});
+</script>
+<noscript><p class="wrap"><a href="https://github.com/juliocliment/OpenGUITest/releases">Choose a version to download</a></p></noscript>

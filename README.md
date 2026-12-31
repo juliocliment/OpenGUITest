@@ -8,9 +8,26 @@ Windows desktop applications: Java, .NET, Win32 and Delphi.
 It works with the same files (`.pjs`, `.mds`): keyword tests, Gherkin scenarios, name mapping, tables, and scripts in JavaScript, Python, VBScript,
 JScript and DelphiScript. Neither TestComplete nor TestExecute has to be installed.
 
+## ⬇️ Download
+
+<table>
+<tr>
+<td align="center" width="50%">
+<h3><a href="https://juliocliment.github.io/OpenGUITest/download/">Download the latest release</a></h3>
+The usual one, for Windows of 64 bits
+</td>
+<td align="center" width="50%">
+<h3><a href="https://juliocliment.github.io/OpenGUITest/download/?dev">Download the development version</a></h3>
+With the latest changes, less tested
+</td>
+</tr>
+</table>
+
+Both are installers. Another version, or a zip that does not need to be installed: [**all the versions**](https://juliocliment.github.io/OpenGUITest/versions/).
+
 ![A project run from OpenGUITest Studio: the tests use a small application, one of them fails, and a click on its error goes to the step](images/demo.gif)
 
-*[The example that comes in the zip](examples/CoffeeShop/README.md), with a test that fails on purpose. The run is shown three times faster.*
+*[The example that comes in the zip](examples/CoffeeShop/README.md), with a test that fails on purpose. The tests are shown at their speed.*
 
 - **OpenGUITest Studio** (`OpenGUITestStudio.exe`) edits suites: tests, scripts, tables, name mapping and tested applications. It records and debugs
   tests, inspects the controls of a program and shows the logs. When it saves, only what you changed changes in the file.
@@ -18,8 +35,7 @@ JScript and DelphiScript. Neither TestComplete nor TestExecute has to be install
   understands the command line of TestExecute.
 - **OpenGUITest MCP** (`OpenGUITestMcp.exe`) is a bridge for agents of AI: they use Studio to run the tests, find out why one fails, and write and change them. [How to set it up](docs/mcp.md).
 
-> **Status:** a personal project, still in its 0.x versions, used with a large set of real suites. Not affiliated with, endorsed by or related to SmartBear
-> Software. TestComplete and TestExecute are trademarks of SmartBear Software.
+> Not affiliated with, endorsed by or related to SmartBear Software. TestComplete and TestExecute are trademarks of SmartBear Software.
 
 ## Screenshots
 
@@ -46,17 +62,10 @@ JScript and DelphiScript. Neither TestComplete nor TestExecute has to be install
 
 The windows of the editor are in **English** and **Spanish**: that of Windows, unless another one is chosen in its settings. Everything else is in English: the runner and its logs, the options, the settings files and the documentation.
 
-## Download
+## Install
 
-| Version | |
-|---|---|
-| [**Stable**](https://github.com/juliocliment/OpenGUITest/releases/latest) | The usual one |
-| [**Development**](https://github.com/juliocliment/OpenGUITest/releases?q=prerelease%3Atrue) | The last changes of `develop`, less tested. The first of the list is the newest |
-
-Each one has an installer and a zip:
-
-- **`-setup.exe`** installs it for your user, without an administrator, in `%LocalAppData%\Programs\OpenGUITest`, with Studio in the Start menu and, unless it is unchecked, on the desktop.
-- **`.zip`** is extracted anywhere: there is nothing to install.
+- **The installer** does it for your user, without an administrator, in `%LocalAppData%\Programs\OpenGUITest`, with Studio in the Start menu and, unless it is unchecked, on the desktop.
+- **The zip** is extracted anywhere.
 
 With both, a new version can go over the old one: your settings, in the `conf` folder, stay. [What is new in each one](CHANGELOG.md). The programs are not signed, so Windows may warn the first time.
 
@@ -84,20 +93,9 @@ cargo fetch
 cargo test --profile testing
 ```
 
-## Good to know
-
-- **Tests do what they say:** close programs, write files, change the default printer. There are [options](docs/runner.md) to keep them away from your computer.
-- **An antivirus may complain.** To see inside a Delphi or Java application, the runner loads a small agent in it, `agent.dll` or `agent.jar`, as other testing tools do.
-- **Logs** are kept in the `Log` folder of the suite, or of the project when only one runs, in the format of TestComplete.
-
-## Privacy
-
-The programs do not send anything about you, your computer or your suites, and they have no statistics.
-
-- **Studio asks GitHub once a day whether there is a later version**, and only downloads it when you say so. GitHub sees that request as that of any visitor of its page. **Settings** → **Editor** → **Say when there is a later version** turns it off.
-- **The runner does not ask anything.** What the tests do by themselves, such as opening pages or databases, is up to them; `--only-local` keeps them in this computer.
-
 ## Documentation
+
+Also [in the web site](https://juliocliment.github.io/OpenGUITest/docs/), with its screenshots.
 
 - [Coffee Shop](examples/CoffeeShop/README.md): a first suite, to try the programs.
 - [Comparison with TestComplete](docs/comparison.md): what is supported and what is not.

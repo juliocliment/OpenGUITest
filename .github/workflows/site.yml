@@ -1,0 +1,44 @@
+# The web site, https://juliocliment.github.io/OpenGUITest: tools/site.ps1 makes it from site and from the guides. What arrives to main is published; in develop
+# and in the pull requests it is only made, to know that no link is broken. The versions are not here: its pages ask GitHub for them.
+name: Site
+
+on:
+  push:
+    branches: [main, develop]
+    paths: &paths ['site/**', 'docs/**', 'images/**', 'examples/CoffeeShop/**', 'README.md', 'CHANGELOG.md', 'tools/site.ps1', '.github/workflows/site.yml']
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+
+jobs:
+  make:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make it
+        run: .\tools\site.ps1
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: target/site
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: make
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4

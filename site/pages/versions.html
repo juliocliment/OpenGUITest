@@ -1,0 +1,48 @@
+<!-- All versions of OpenGUITest | Every version of OpenGUITest, with its installer, its zip and what is new in it. -->
+    <div class="lead"><h1>All versions</h1><p id="state" role="status">Asking GitHub for them.</p></div>
+    <section class="group" id="releases" hidden><h2>Releases</h2><p>The usual ones. A new version can go over an old one: your settings stay.</p></section>
+    <section class="group" id="develop" hidden><h2>Development versions</h2><p>On their way to the next release, with the latest changes, less tested. Only the last ones are kept.</p></section>
+    <p class="soft">The programs are not signed, so <a href="{{root}}download/#next">Windows may warn the first time</a>. The same list, <a href="https://github.com/juliocliment/OpenGUITest/releases">on GitHub</a>.</p>
+<noscript><p class="wrap"><a href="https://github.com/juliocliment/OpenGUITest/releases">See the versions on GitHub</a></p></noscript>
+<script>
+const REPO = 'juliocliment/OpenGUITest', PAGE = `https://github.com/${REPO}/releases`;
+const $ = id => document.getElementById(id);
+
+function make(tag, about = {}, ...inside) {
+  const e = Object.assign(document.createElement(tag), about);
+  e.append(...inside);
+  return e;
+}
+
+function shown(r, last) {
+  const version = r.tag_name.slice(1), setup = r.assets.find(a => a.name.endsWith('-setup.exe')), zip = r.assets.find(a => a.name.endsWith('.zip'));
+  const size = a => `${Math.round(a.size / 1048576)} MB`, button = (a, text) => make('a', { className: 'get', href: a.browser_download_url, title: a.name }, `${text}, ${size(a)}`);
+  const day = new Date(r.published_at).toLocaleDateString('en', { day: 'numeric', month: 'long', year: 'numeric' });
+  const row = make('div', { className: 'row' }, make('div', { className: 'what' }, make('h3', {}, version), make('p', { className: 'soft' }, day)));
+  if (setup) row.append(button(setup, 'Installer'));
+  if (zip) row.append(button(zip, 'Zip'));
+  const box = make('article', { className: last ? 'version last' : 'version' });
+  if (last) box.append(make('div', { className: 'bar' }, make('i'), make('i'), make('i'), make('span', {}, 'The latest release')));
+  box.append(row);
+  if (r.body_html) {
+    // GitHub gives it as its own page has it, already clean.
+    const notes = make('div', { className: 'notes', innerHTML: r.body_html });
+    box.append(make('details', {}, make('summary', {}, 'What is new'), notes));
+  }
+  return box;
+}
+
+(async () => {
+  const answer = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers: { Accept: 'application/vnd.github.html+json' } });
+  if (!answer.ok) throw new Error(answer.status);
+  const all = (await answer.json()).filter(r => !r.draft && /^v\d/.test(r.tag_name) && r.assets.length).sort((a, b) => b.published_at.localeCompare(a.published_at));
+  if (!all.length) throw new Error('none');
+  for (const [id, some] of [['releases', all.filter(r => !r.prerelease)], ['develop', all.filter(r => r.prerelease)]]) {
+    some.forEach((r, i) => $(id).append(shown(r, id === 'releases' && i === 0)));
+    $(id).hidden = !some.length;
+  }
+  $('state').textContent = 'Each one with its installer, or a zip that is extracted anywhere.';
+})().catch(() => {
+  $('state').innerHTML = `GitHub does not answer now. Try again in a while, or <a href="${PAGE}">see them there</a>.`;
+});
+</script>

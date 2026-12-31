@@ -54,7 +54,7 @@ cargo test --profile testing -p openguitest-runner
 - Code, comments, options, settings files, messages, documentation and commits are in English. The texts of the editor go through `t!`, `tf!` or `n!` (`formats/src/lang.rs`), with their Spanish in `lang/es.tsv`: a test fails when one is missing.
 - Comments say why, or what cannot be seen in the code.
 - Commits: `Type - Description`, with `Feat`, `Fix`, `Doc`, `Test`, `Refactor` or `Chore`.
-- The work goes to `develop`; what arrives to `main` is published. Each change of `develop` that builds and passes its tests is a pre-release, and only the last 5 are kept (`KEEP`, in `build.yml`). Versions come from the tags of Git and from the commits (`tools/version.ps1`). The next one of `main` raises the third number when all its commits are `Fix`, `Doc`, `Test`, `Refactor` or `Chore`, and the second one when any is `Feat`: that is why their type matters. Those of the other branches are on their way to it, with the number of commits: `0.2.1-dev.3.1a2b3c4`.
+- The work goes to `develop`; what arrives to `main` is published. Each change of `develop` that builds and passes its tests is a pre-release, and only the last 5 are kept (`KEEP`, in `build.yml`). The web site, https://juliocliment.github.io/OpenGUITest, is made by `tools/site.ps1` in `target\site`, from `site` and from the `.md` files, and `site.yml` publishes that of `main`: a guide is written only once, and its pages ask GitHub for the versions. The downloads of the README go there. Versions come from the tags of Git and from the commits (`tools/version.ps1`). The next one of `main` raises the third number when all its commits are `Fix`, `Doc`, `Test`, `Refactor` or `Chore`, and the second one when any is `Feat`: that is why their type matters. Those of the other branches are on their way to it, with the number of commits: `0.2.1-dev.3.1a2b3c4`.
 - What somebody who uses the programs would notice goes in [CHANGELOG.md](CHANGELOG.md) with the change, below the number of the next version, that `tools/version.ps1 -Next` says. It may go up with a later commit. Before going to `main` it gets the date. `tools/notes.ps1` puts that part in the page of the version; in one of `develop`, first only what the one before it did not have, and the whole part folded.
 - Add a test with each change. The tests of the window (`studio/src/ui_tests.rs`) click and type without a screen.
 
@@ -86,7 +86,7 @@ works goes also in its document there.
 ## Good to know
 
 - Applications that are not 32-bit Delphi go through UI Automation (`runner/src/uia.rs` and `runner/src/app/seen.rs`). The runner decides by looking at the `.exe`.
-- By default, clicks and keys are sent as messages and the real mouse does not move. `--input physical` uses the real one, and nobody can touch the computer meanwhile.
+- By default, clicks and keys are sent as messages and the real mouse does not move, but for an instant in a double click on a list of WinForms. `--input physical` uses the real one, and nobody can touch the computer meanwhile.
 - `.ini` files are changed with `formats/src/ini.rs`, which respects their comments.
 - `formats/tests/fixture` must keep its line endings: the tests compare every byte.
 - When the session of Windows is locked, OpenGL does not draw. For pictures of the editor, open it with `--graphics=directx`.

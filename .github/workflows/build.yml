@@ -5,9 +5,9 @@ name: Build
 on:
   push:
     branches: [main, develop]
-    paths-ignore: ['**.md', 'images/**']
+    paths-ignore: ['**.md', 'images/**', 'site/**', 'tools/site.ps1', '.github/workflows/site.yml']
   pull_request:
-    paths-ignore: ['**.md', 'images/**']
+    paths-ignore: ['**.md', 'images/**', 'site/**', 'tools/site.ps1', '.github/workflows/site.yml']
   workflow_dispatch:
 
 permissions:
