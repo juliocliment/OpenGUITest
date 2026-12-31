@@ -213,7 +213,8 @@ Measured on 28 December 2026 with `runner/sample/Sample.cs`, and with a map made
 
 - **WinForms:** each control is `WinFormsObject("save")`, by its `Name`, that in the map is `WinFormsControlName`; the form too. A page of a tab without a name is `WinFormsObject("TabPage", "Lines")`, and it is also found by `WndClass` and `WndCaption`.
 - **WPF:** the window is an `HwndSource`, with `WndClass` and `WndCaption`, and inside it the `Window` and its panels. A control is `WPFObject("save")`, in the map `WPFControlName`; without a name, `ClrClassName` and `WPFControlText`. What is seen in a page of a tab is next to its `TabItem`, not inside.
-- **`ClrClassName` and `ClrFullClassName`** of a control of .NET are its type without its spaces and with them: `RadioButton` and `System.Windows.Forms.RadioButton`, `UpDownEdit` and `System.Windows.Forms.UpDownBase+UpDownEdit`. Capitals do not matter when they are looked for. What is not of .NET, as the process or the arrows of a `DateTimePicker`, does not have them. *Here a window of WinForms is asked for its type with the message `WM_GETCONTROLTYPE`, that its own tools use. WPF only says the last part of the name to the accessibility, and for a class that comes from a standard one, that of the standard one.*
+- **`ClrClassName` and `ClrFullClassName`** of a control of .NET are its type without its spaces and with them: `RadioButton` and `System.Windows.Forms.RadioButton`, `UpDownEdit` and `System.Windows.Forms.UpDownBase+UpDownEdit`. Capitals do not matter when they are looked for. What is not of .NET, as the process or the arrows of a `DateTimePicker`, does not have them. *Here a window of WinForms is asked for its type with the message `WM_GETCONTROLTYPE`, that its own tools use. WPF only says the last part of the name to the accessibility, and for a class that comes from a standard one, that of the standard one; its `ClrFullClassName` is asked from inside, and is the right one.*
+- **Its own members** are there with their names and give the same as `dotNET`: a text, an enumerated value and a colour are objects, with `OleValue`; numbers and booleans are themselves, and nothing is `null`. `Name` is that of TestComplete, `WinFormsObject("save")`. An indexed property is `Item(0)`. What is given to one is converted, also an enumerated value from its text. One that does not exist is an error, as any other object that is not found.
 - **By `FrameworkId` and `ObjectIdentifier` it finds none of them.** They are only for what it sees through UI Automation: the windows of its list, by default `DirectUIHWND` and `Windows.UI.Core.CoreWindow`.
 - **The cells, the items and the title bar are not objects** in WinForms. *Here they are, and they can be in the map; there they are not found.*
 - A label has no `wText`: it is `WndCaption`, or `Text`. `ClickButton` of a check box of WinForms takes no state (*here it does*): it is `wState`. That of WPF and of JavaFX does.
@@ -250,6 +251,15 @@ Measured on 28 December 2026 on a label of WinForms, from a script, with *Delay 
   `MessageType` is 0, nothing; 1, a message; 2, a warning, and 3, an error; `ReportDifference` only says whether the picture of the difference goes to the log. A picture that is not there is an error and `False`, and the test goes on. `Regions` is only there in a project that has it.
 - **`Utils.Picture`** is a new one each time. `LoadFromFile` gives `False` when it cannot read it, and says nothing. `Pixels(x, y)` has the red in its lowest byte.
 - **`Utils`** has nothing else than `Picture`, `Point`, `Rect`, `Size`, `Timers`, `Enumerator` and `CreateStubObject`: the functions of texts and numbers are not there.
+
+## Image repository
+
+- **`FindPosition`** gives a `Rect` relative to what is searched, in the measures of the control and not in pixels; without an area, in those of the screen. `null` when it is not there. A set or an image that does not exist is `undefined`.
+- `Click(x, y, shift, area)` counts from the corner of the image, and -1 is its middle. `HoverMouse(x, y, area)`; `Drag(x, y, dx, dy, shift, area)`; `Exists(area)`. More values than those are an exception.
+- It is waited for as long as the auto-wait timeout, also by `Exists` and `FindPosition`. Not finding it to click is an error, `Unable to simulate the Click action. No image was found.`, and the test goes on.
+- What is done is an event: `The image 'Pay' was clicked with the left mouse button.` All the screens are searched, and it takes long: 12 seconds for an image that is not there, and one minute with a tolerance, in two screens of 4K.
+- A program that adapts itself to the scale of a screen has another size in each one, and its picture is not found in the others. *Here, it is, by how alike they are.*
+- `CheckImage` and the ones that touch are for phones: `No "current" device has been set`.
 
 ## dotNET
 

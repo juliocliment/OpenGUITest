@@ -553,6 +553,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn add_data(&mut self, file: &Path, data: &Data) -> Result<String, String>`: A variable with the rows of a file or of a database, called as the file, the sheet or the table. Returns its name.
 - `fn set_data(&mut self, file: &Path, index: usize, data: &Data) -> Result<(), String>`: Another place for the rows of one of the variables.
 - `fn set_process_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: Something else for a step on a process: another method, or a property.
+- `fn set_image_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: The same for a step on a control that is found by its picture.
 - `fn set_call(&mut self, file: &Path, path: &[usize], object: Option<&str>, member: Option<&str>) -> Result<(), String>`: Another method for a `Call Object Method`, of its object or of another one. Without `member`, the same when that object has it.
 - `fn set_found_action(&mut self, file: &Path, path: &[usize], id: Option<&str>) -> Result<(), String>`: Something else for what a step looks for: what the step `id` does, or only whether it is there.
 - `fn remove_variable(&mut self, file: &Path, index: usize) -> Result<(), String>`: Only the variables that nobody uses can go.
@@ -610,6 +611,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn ignore_text(&mut self, file: &Path, index: usize, on: bool) -> Result<(), String>`: Whether one of its texts is not compared.
 - `fn xml_options(&self, checkpoint: &Path) -> Vec<Field>`: How an XML document is compared, as it is now, saved or not.
 - `fn set_xml_option(&mut self, checkpoint: &Path, option: usize, on: bool) -> Result<(), String>`
+- `fn uses_of_images(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`: Those of the controls of the image repository, `Set.Control`.
 - `fn uses_of_xmls(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`
 - `fn place_of_extra(&self, p: usize, kind: suite::ExtraKind) -> Result<PathBuf, String>`: Where a list of a project goes when nobody says another place: next to it or in its `Stores`, and where there is no other one.
 - `fn create_extra(&mut self, p: usize, kind: suite::ExtraKind, folder: Option<&Path>) -> Result<PathBuf, String>`: Gives a project one of its lists, with nothing yet: its programs, its events, its scenarios or one of `Stores`. In a folder or, without it, in its place. Returns it, also when it was there.
@@ -1478,6 +1480,26 @@ What would not work in the suite: a list to go through.
 - `fn toggle_health(&mut self)`
 - `fn health_panel(&mut self, ui: &mut Ui)`
 - `fn next_found(&mut self, by: isize)`: The next problem or result, of what is being seen.
+
+## ui_images.rs
+
+The image repository: the controls that are found by their picture, by sets, and the chosen one with the part that is looked for.
+
+- `struct Images`: What is known of the sets of a project, read again when something changes.
+
+**`Images`**
+
+- `fn see(&mut self, set: usize)`
+- `fn go(&mut self, (set, item): (usize, usize))`
+
+**In the file**
+
+- `fn sets_of(project: &Project) -> Vec<(String, Vec<Item>)>`: The controls of each set of a project.
+
+**`Studio`**
+
+- `fn image_sets(&mut self, p: usize) -> Vec<(String, Vec<Item>)>`
+- `fn images_view(&mut self, ui: &mut Ui, p: usize)`
 
 ## ui_inspect.rs
 

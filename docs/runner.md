@@ -4,7 +4,7 @@ OpenGUITest Runner (`OpenGUITestRunner.exe`) runs TestComplete suites as they ar
 
 ## Usage
 
-`OpenGUITestRunner.exe` does everything, with what it needs in `libs`: `agent.dll`, the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
+`OpenGUITestRunner.exe` does everything, with what it needs in `libs`: `agent.dll`, the library that it loads in the application to see it from the inside; `net.dll`, for `dotNET` in the scripts and to see the applications of .NET from the inside; and `library32.exe`, for the libraries of 32 bits that the scripts use. **The settings** come, in this order, from the command line, from `conf\runner.ini` and
 from the defaults. The file is not needed.
 
 ```powershell
@@ -245,6 +245,8 @@ Invoke-RestMethod "http://localhost:11437/log?level=error" | % messages      # w
   array of each.
 - **Post Screenshot** is `Log.Picture` as a step. **Log Attributes** gives the colours and the letters that the steps of the log take in `Attrib`, as `Log.CreateNewAttributes`.
 - **Catch** leaves as the last result what went wrong, its code or both, as the step says. The code is always -2147418113, that TestComplete gives to what fails in a script.
+- **`ImageRepository.Set.Image`** finds a control by its picture: `Click(x, y, shift, area)` and the others of the mouse, `Drag`, `HoverMouse`, `Exists(area)` and `FindPosition(area)`; the step is **Image Based Action**. `area` is a control or a window; without it, the windows of the application are looked at first, even with something over them, and then the screen. What is only on the screen, out of the application, can be found, but clicked only with `--input physical`.
+  When it is not in a window as it was taken, it is looked for **as it would be with another scale of Windows**, 100, 125, 150, 175 or 200 %, and the log says so. TestComplete does not do it: `--same-scale`, or `any_scale=no`, leaves it as there.
 - **`OCR.Recognize(control or picture)`** reads what is only drawn. `FullText` is all of it and `CheckText("*Total: 5*")` compares it; `BlockByText("Save")` is a text and where it is, `Bounds`, and with it `Click`, `DblClick`, `ClickNextTo(toRight, 10)` and `SendKeys("Ana", toRight, 10)`. With several texts alike, its second value says which one: `spLeftMost`, `spLargest`… Windows reads it, with the languages that it has installed and without sending anything out of the computer. As any reading of this kind, it can mistake a letter: `*` and `?` help. A control that is seen from the inside is better used by its name.
 - `PDF.ConvertToText(file)` returns the text of a PDF, each part of it in its own line, and `PDF.GetTextContent(file)` a JSON that says also where each one is. The steps "PDF to Text" and "PDF Checkpoint" are done here, without sending the file anywhere.
 - In `Keys`, `^` is Ctrl, `~` is Alt and `!` is Shift, with whatever follows: `^a`, `![End]`, `^![F4]`.
@@ -332,6 +334,7 @@ kinds. It has been tested with programs of Windows, WinForms and WPF; others wil
   and the others, by `FrameworkId`, `ClassName`, `LocalizedControlType` and `ObjectIdentifier`, which is their text or, if they have none, that name. The maps that Studio made before with these last ones for WinForms and WPF work as they are. `LocalizedControlType` is in the language of Windows, and is only used to choose
   among several.
 - **In scripts:** `Sys.Process('x').UIAObject('Save')`, `WinFormsObject`, `WPFObject` and `FindChild`; with `Wait` before (`WaitWinFormsObject('Save', 5000)`, `WaitWindow`), until it is there. What is used before it is there is waited for as long as the auto-wait says; `Exists` answers at once.
+- **What only its program knows of a control of WinForms or WPF** is reached by its own name, as in TestComplete: `Orders.BackColor.Name`, `Lines.Columns.Item(0).HeaderText := 'x'`, `Save.PerformClick()`. A text or an enumerated value is an object, whose value is `OleValue`. The first time that something so is asked for, the runner loads `net.dll` in the application, that is not changed on disk. A method that opens a window waiting for its answer does not stop the test. With .NET Framework 4 or later and the modern .NET, but not in one that carries its .NET inside of a single file.
 - **Menus:** `StripMainMenu.Click('File|New')` of a form of WinForms, `WPFMenu.Click` of a `Menu` of WPF, and `MainMenu.Click` of those that Windows draws.
 - **A double click in a list of WinForms with columns** takes the real mouse over the row for an instant, and back: the list looks at where it is, and not at what it is told. Nothing else moves it.
 - **What can be done:** `Click`, `DblClick`, `ClickR`, `Keys`, `SetText`, `wText`, `ClickButton`, `wState`, `wValue` of a counter, `wDate` and `wTime` of a calendar box, `ClickItem`, `wItemCount`, `wItemList`, `wSelectedItem`, `ClickTab`, `ClickCell`, `wValue`, `wRowCount`, `wColumnCount`,

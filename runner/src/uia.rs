@@ -2,6 +2,7 @@
 //! screen use. It says what each one is, its text, its place and what can be done with it, but nothing of the inside of the program.
 //! The questions and the answers are those of `inspect.rs`.
 
+use crate::agent::Val;
 use crate::inspect::real;
 use crate::record;
 use serde_json::{Value as Json, json};
@@ -37,6 +38,9 @@ const ACTIONS: [(&str, UIA_PROPERTY_ID); 7] = [
     ("ScrollIntoView", UIA_IsScrollItemPatternAvailablePropertyId),
 ];
 
+/// From here, the numbers are of things of .NET, and not of the accessibility.
+const OF_NET: u64 = 1 << 32;
+
 pub struct Seen {
     pub ui: IUIAutomation,
     pub walker: IUIAutomationTreeWalker,
@@ -51,6 +55,8 @@ pub struct Seen {
     pub last: Option<(Vec<isize>, Vec<IUIAutomationElement>)>,
     /// Windows that have been found inside others, while they are gathered.
     apart: Vec<Json>,
+    /// The way into a program of .NET, for the inspector, once it has been needed; `None` inside when it does not let it in. And how many of its objects have been shown.
+    inside: Option<Option<crate::clr::Link>>,
 }
 
 pub fn text(v: &VARIANT) -> String {
@@ -121,7 +127,7 @@ impl Seen {
                 let _ = newer.SetTransactionTimeout(10_000);
             }
             let walker = ui.ControlViewWalker()?;
-            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, unfolded: None, apart: vec![] })
+            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, unfolded: None, apart: vec![], inside: None })
         }
     }
 
@@ -155,8 +161,13 @@ impl Seen {
         }
     }
 
+    /// What the accessibility tells it apart by.
+    pub fn identity(&self, e: &IUIAutomationElement) -> Vec<i32> {
+        unsafe { e.GetRuntimeId() }.map(|a| self.ints(a)).unwrap_or_default()
+    }
+
     pub fn number(&mut self, e: &IUIAutomationElement) -> u64 {
-        let id = unsafe { e.GetRuntimeId() }.map(|a| self.ints(a)).unwrap_or_default();
+        let id = self.identity(e);
         if let Some(n) = self.known.get(&id).filter(|_| !id.is_empty()) {
             // The same one, as it is now.
             self.objects[*n as usize - 1] = e.clone();
@@ -253,6 +264,54 @@ impl Seen {
         Ok(json!({"object": self.number(e), "area": Self::area(e), "chain": chain, "twin": twin, "windowed": true}))
     }
 
+    /// The number that a control has inside of its program of .NET, for the inspector; or that of something of it, that has been shown before.
+    fn in_net(&mut self, q: &Json) -> Option<i64> {
+        use windows::Win32::System::Threading::{IsWow64Process, OpenProcess, PROCESS_ALL_ACCESS};
+        if let Some(n) = q["object"].as_u64().filter(|n| *n > OF_NET) {
+            return Some((n - OF_NET) as i64);
+        }
+        let e = self.object(q).ok()?.clone();
+        let kind = unsafe { e.CurrentFrameworkId() }.ok()?.to_string();
+        let mut window = unsafe { e.CurrentNativeWindowHandle() }.map_or(0, |h| h.0 as i64);
+        if kind == "WPF" {
+            let mut at = Some(e.clone());
+            while let Some(x) = at.filter(|_| window == 0) {
+                window = unsafe { x.CurrentNativeWindowHandle() }.map_or(0, |h| h.0 as i64);
+                at = unsafe { self.walker.GetParentElement(&x) }.ok();
+            }
+        }
+        if window == 0 || !["WPF", "WinForm"].contains(&kind.as_str()) {
+            return None;
+        }
+        let id = Val::List(self.identity(&e).into_iter().map(|i| Val::Int(i.into())).collect());
+        if self.inside.is_none() {
+            let open = || unsafe {
+                let process = OpenProcess(PROCESS_ALL_ACCESS, false, self.pid).ok()?;
+                let mut small = windows::core::BOOL(0);
+                let link = IsWow64Process(process, &mut small).ok().and_then(|()| crate::clr::Link::open(process, self.pid, small.as_bool()).ok());
+                let _ = windows::Win32::Foundation::CloseHandle(process);
+                link
+            };
+            self.inside = Some(open());
+        }
+        let found = self.inside.as_mut()?.as_mut()?.ask(vec![Val::Str("find".into()), Val::Int(window), id, Val::Str(kind)]).ok()?.int();
+        (found != 0).then_some(found)
+    }
+
+    /// What something of .NET has, as `members` gives it.
+    fn members_of_net(&mut self, n: i64) -> Vec<Json> {
+        let Some(link) = self.inside.as_mut().and_then(Option::as_mut) else { return vec![] };
+        let Ok(all) = link.ask(vec![Val::Str("look".into()), Val::Int(0), Val::Int(n)]) else { return vec![] };
+        all.list().iter().map(|m| {
+            let part = |i: usize| m.list().get(i).cloned().unwrap_or(Val::Nil);
+            let params: Vec<Json> = part(6).list().iter().map(|p| json!({"name": p.list().first().map_or("", Val::str), "type": p.list().get(1).map_or("", Val::str), "var": false})).collect();
+            json!({
+                "name": part(2).str(), "kind": part(0).str(), "class": part(1).str(), "type": part(3).str(), "writable": false, "value": if let Val::Str(t) = part(4) { json!(t) } else { Json::Null },
+                "object": if part(5).int() > 0 { json!(OF_NET + part(5).int() as u64) } else { Json::Null }, "params": params, "result": part(7).str(),
+            })
+        }).collect()
+    }
+
     fn object(&self, q: &Json) -> Result<&IUIAutomationElement, String> {
         let n = q["object"].as_u64().ok_or("the object is missing")?;
         self.objects.get((n as usize).wrapping_sub(1)).ok_or_else(|| "that object is no longer there".into())
@@ -339,6 +398,10 @@ impl Seen {
                 Ok(Json::Array(out))
             }
             "members" => {
+                let own = self.in_net(q).map(|n| self.members_of_net(n)).unwrap_or_default();
+                if q["object"].as_u64().is_some_and(|n| n > OF_NET) {
+                    return Ok(Json::Array(own));
+                }
                 let e = self.object(q)?;
                 let mut out: Vec<Json> = PROPERTIES.iter().filter_map(|(name, _, kind)| {
                     let v = Self::property(e, name).filter(|v| !v.is_empty())?;
@@ -358,6 +421,8 @@ impl Seen {
                 for name in crate::app::seen::usual_members(&Self::sort(e)) {
                     out.push(json!({"name": name, "kind": "testcomplete", "class": "TestComplete", "type": "", "writable": false, "value": null, "object": null, "params": [], "result": ""}));
                 }
+                // What is known by both is shown as the scripts take it.
+                own.into_iter().filter(|m| !out.iter().any(|o| o["name"].as_str().is_some_and(|n| m["name"].as_str().is_some_and(|x| x.eq_ignore_ascii_case(n))))).collect::<Vec<_>>().into_iter().for_each(|m| out.push(m));
                 Ok(Json::Array(out))
             }
             "get" => {

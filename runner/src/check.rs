@@ -180,6 +180,12 @@ impl Checker<'_> {
                     }
                     args.extend(a);
                 }
+                Kind::Image { set, item, args: a, .. } => {
+                    if !self.p.images.get(&set.to_lowercase()).is_some_and(|s| s.iter().any(|i| i.name.eq_ignore_ascii_case(item))) {
+                        self.problem(format!("{}: the image {set}.{item} is missing (used by {test})", self.p.name));
+                    }
+                    args.extend(a);
+                }
                 Kind::For { from, to, step, .. } => [from, to, step].iter().for_each(|a| self.arg(a, test, vars)),
                 Kind::SetVariable { value, .. } => self.arg(value, test, vars),
                 Kind::DataLoop { rows, .. } => self.arg(rows, test, vars),

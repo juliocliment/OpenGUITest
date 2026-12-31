@@ -1,6 +1,7 @@
 // What `dotNET` of the scripts reaches: the types of the libraries of .NET, with the names that TestComplete gives them. The runner loads it and calls Ask; each thing that it is given is a
 // number, that it gives back when it no longer needs it. It is compiled by build.rs, with the compiler that Windows has: that is why it is of C# 5.
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -22,7 +23,7 @@ namespace OpenGUITest
         const BindingFlags OfType = BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy;
 
         static readonly Asked asked = Ask;
-        static readonly Dictionary<int, object> things = new Dictionary<int, object>();
+        static readonly ConcurrentDictionary<int, object> things = new ConcurrentDictionary<int, object>();
         static readonly Dictionary<string, Space> spaces = new Dictionary<string, Space>(StringComparer.OrdinalIgnoreCase);
         static readonly Dictionary<Type, Shape>[] shapes = { new Dictionary<Type, Shape>(), new Dictionary<Type, Shape>() };
         static int last;
@@ -52,7 +53,7 @@ namespace OpenGUITest
             return 1;
         }
 
-        static int Ask(int what, int of, string name, string marks, ref object args, out object result, out object back)
+        internal static int Ask(int what, int of, string name, string marks, ref object args, out object result, out object back)
         {
             result = back = null;
             try
@@ -62,7 +63,7 @@ namespace OpenGUITest
                 switch (what)
                 {
                     case 0: return Open(given, out result);
-                    case 1: things.Remove(of); return Plain;
+                    case 1: object gone; things.TryRemove(of, out gone); return Plain;
                     case 2: result = Told(Find(of)); return Plain;
                     case 3: result = Members(Find(of)); return Plain;
                 }
@@ -90,7 +91,14 @@ namespace OpenGUITest
             return o;
         }
 
-        static object Kept(object o) { things[++last] = o; return last; }
+        static object Kept(object o) { return Keep(o); }
+
+        internal static int Keep(object o) { things[++last] = o; return last; }
+
+        // Whether a method has been called, that may have changed something.
+        internal static bool Acted;
+
+        internal static int Last { get { return last; } }
 
         // Letters, numbers and `_`: a name that would begin with it begins with `z`.
         static string Called(string name)
@@ -190,6 +198,30 @@ namespace OpenGUITest
             return ShapeOf(me).Names.Cast<object>().Concat(me is Static ? new object[0] : new object[] { "PClrClassName", "PClrFullClassName" }).Concat(HasValue(me) ? new object[] { "POleValue" } : new object[0]).ToArray();
         }
 
+        // What the inspector shows: the public ones, with the value of the properties, and another number for the objects.
+        internal static object[] Look(int of)
+        {
+            object me = Find(of);
+            List<object> all = new List<object>();
+            Func<ParameterInfo[], object> named = l => l.Select(p => (object)new object[] { p.Name, p.ParameterType.Name }).ToArray();
+            foreach (PropertyInfo p in me.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                ParameterInfo[] index = p.GetIndexParameters();
+                object text = null, number = null;
+                if (index.Length == 0 && p.CanRead && p.GetGetMethod() != null)
+                    try
+                    {
+                        object v = p.GetValue(me, null);
+                        if (v != null) { text = HasValue(v) && !(v is Array) ? Convert.ToString(v, CultureInfo.InvariantCulture) : v.ToString(); if (!HasValue(v)) number = Keep(v); }
+                    }
+                    catch (Exception) { }
+                all.Add(new object[] { index.Length > 0 ? "indexed" : "property", p.DeclaringType.Name, p.Name, p.PropertyType.Name, text, number, named(index), "" });
+            }
+            foreach (MethodInfo m in me.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                if (!m.IsSpecialName) all.Add(new object[] { "method", m.DeclaringType.Name, m.Name, "", null, null, named(m.GetParameters()), m.ReturnType == typeof(void) ? "" : m.ReturnType.Name });
+            return all.ToArray();
+        }
+
         static string Told(object me)
         {
             if (me == (object)spaces) return "dotNET";
@@ -251,6 +283,7 @@ namespace OpenGUITest
             {
                 method = Fitting(method, shape.Of[name], args.Length);
                 object[] now = Converted(method.GetParameters(), args);
+                Acted = true;
                 ConstructorInfo made = method as ConstructorInfo;
                 object done = made != null ? made.Invoke(now) : method.Invoke(self, now);
                 ParameterInfo[] all = method.GetParameters();

@@ -51,6 +51,18 @@ Starts the program, loads the agent in it and talks to it through a named pipe.
 - `fn terminate(&self)`
 - `fn ask(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`
 - `fn ask_java(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`: The same as `ask`, to the agent that a program of Java has inside.
+- `fn inside_net(&mut self) -> Result<Rc<RefCell<crate::clr::Link>>, Trouble>`: The way into a program of .NET. It is tried once: one that does not let anything in will not do it later.
+
+## alike.rs
+
+Finds a picture that was taken with the screen at another scale. A program that adapts itself to the scale draws its texts and its boxes again, and no pixel is as it was:
+they are compared by how alike they are, first whole and then in pieces, each of them in its place or very near it. A text that is another one fails in its piece, although
+all the rest is the same.
+
+What is asked for was measured with a window of WinForms at 100 and at 150 % (31/12/2026): all the controls that were tried are found, in both directions, and none of them where it is not.
+
+- `struct Place`: Where it is, how big it is there and by how much its size has been multiplied.
+- `fn find(all: &Picture, what: &Picture, dpi: u32) -> Option<Place>`: Where a picture is, in another one that was taken with a screen of `dpi`, when that of the picture had another scale. The most alike.
 
 ## api.rs
 
@@ -215,7 +227,9 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)>`: A grid or a list, to compare it with a stored table.
 - `fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`: Members of TestComplete and of the accessibility itself. `None`: the usual way of doing it is enough.
 - `fn identifier_of(name: &str, id: &str, sort: &str) -> String`
-- `fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str) -> Res<Value>`: Any other property that the accessibility knows, with its type.
+- `fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[Value]) -> Res<Value>`: Any other property that the accessibility knows, with its type.
+- `fn is_written(rt: &Runtime, n: u32) -> bool`: Whether something can be written in it from outside. The text of a label only changes from inside.
+- `fn of_net(rt: &Runtime, n: u32) -> Res<Option<Rc<dyn Object>>>`: The control as its program has it, when it is of .NET: all that it has, and not only what the accessibility tells. An entry of a menu of WinForms, that is not a control, has none.
 - `fn path(rt: &Runtime, n: u32) -> Option<Vec<String>>`: How it is reached from the window that contains it, for the log.
 - `struct Control(pub u32)`: A control reached from another one, outside the map.
 - `fn chord(window: HWND, code: usize, held: i64)`: Presses a key with others held (1 Shift, 2 Ctrl, 4 Alt), in a program without an agent. A key that is sent does not say which ones are held: the program asks its own keyboard, that here is shared with it for a moment. The real one is not touched.
@@ -275,6 +289,7 @@ and the own members of each control. What depends on Windows is in `win.rs`; wha
 program is made, in `vcl.rs` (Delphi). Another kind of program needs its own file like that one, another
 `Place` and, if it is not enough with what Windows tells, its own agent.
 
+- `fn trouble(t: Trouble) -> Flow`
 - `fn ask(rt: &Runtime, request: Vec<Val>) -> Res<Val>`: One request; while the program is busy it is repeated.
 - `fn to_value(v: Val) -> Value`
 - `fn get_value(rt: &Runtime, o: u32, name: &str) -> Res<Value>`: Property of an object, for who looks at it from outside of a test.
@@ -323,6 +338,10 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `const OF_PROCESS: [&str; 33]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
 - `fn what_is_at(rt: &Runtime, o: &Rc<dyn Object>, x: i32, y: i32) -> Res<Option<(Rc<dyn Object>, i32, i32)>>`: The control with a window of its own that is in a point of another one, and that point in it. The real mouse finds it by itself; a message only gets to the one it is sent to.
+- `fn windows_in_use(rt: &Runtime) -> Vec<Rc<dyn Object>>`: The windows of the program that can be used, the one in front first.
+- `fn scale_of(rt: &Runtime, o: &Rc<dyn Object>, (width, height): (usize, usize)) -> (f64, f64)`: What to multiply the pixels of the picture of a control by, to have its measures: a program that adapts itself to the scale of the screen has more pixels.
+- `fn dpi_of(rt: &Runtime, o: &Rc<dyn Object>) -> u32`: The dots per inch of the window of a control, that say its scale: 96, 100 %.
+- `fn act_on_screen(rt: &Runtime, low: &str, (x, y): (i32, i32)) -> Res<()>`: Something with the mouse in a point of the whole screen, in its pixels. There is no control to send it to: only the real mouse does it.
 - `fn keys_to_focus(rt: &Runtime, text: &str) -> Res<()>`: Writes in what has the keyboard of the window in use.
 - `fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
 - `fn release_held()`: What a test has left pressed of the real keyboard and mouse.
@@ -402,6 +421,19 @@ Static check: reads everything a suite uses and lists what this runner would not
 - `enum Content`
 - `fn read() -> Result<Content, String>`
 - `fn write(what: &Content) -> Result<(), String>`
+
+## clr.rs
+
+Gets into a program of .NET that is open, to see its controls from inside: their properties and methods, and not only what the accessibility tells. The machine of .NET can be
+asked to load a library and to call something of it, by who is inside of the program: it is called from a thread that is started there, and nothing else is put in it. What it
+loads is `net.dll`, that of `dotNET`, whose `Door` answers by a pipe. It works with the .NET Framework 4 and with the modern .NET, in 32 and in 64 bits.
+
+- `struct Link(File)`: A connection with what has been loaded. When it is dropped, who answers ends too.
+
+**`Link`**
+
+- `fn open(process: HANDLE, pid: u32, small: bool) -> Result<Link, Trouble>`: `Busy` when .NET is still starting.
+- `fn ask(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`
 
 ## com.rs
 
@@ -767,6 +799,14 @@ TestComplete's global objects and functions, limited to what the program suites 
 - `fn ole_object(rt: &Runtime, name: &str) -> Res<Value>`: `Sys.OleObject`: any that this computer has.
 - `enum Excel`: For when there is no Excel, what the scripts use of `Excel.Application`, to read files: `Workbooks.Open`, `Worksheets`, `UsedRange` and `Cells`. Nothing is written, and Excel does not take part.
 
+## images.rs
+
+`ImageRepository` and the step `Image Based Action`: controls that are found by their picture. What each thing gives, how long it is waited for and what is said were
+seen in TestComplete 15.86 (31/12/2026). Unlike there, the windows of the program are looked at also when something covers them, unless the real mouse is used.
+
+- `fn set(rt: &Runtime, name: &str) -> Option<Res<Value>>`: `ImageRepository.Set`.
+- `fn step(rt: &Runtime, set: &str, item: &str, action: &str, a: &[Value]) -> Res<Value>`: The step, with its values in their order.
+
 ## inspect.rs
 
 ```text
@@ -822,12 +862,21 @@ It gets in as the tools of Java itself do (`jcmd`, `jstack`): the machine of Jav
 the name of a pipe for the answer. It has to be called from inside, so a thread is started there that only does that. Nothing changes in how the
 program is opened, and the program does not have to be prepared.
 
+- `const ANSWER: Duration`: How long the machine of Java may take to attend, in a slow computer that is starting it.
 - `struct Link(File)`: A connection with the agent. When it is dropped, the agent ends too.
 
 **`Link`**
 
 - `fn open(process: HANDLE, pid: u32, small: bool) -> Result<Link, Trouble>`: Loads the agent in a program, that may be of 32 bits. `Busy` when Java is still starting.
 - `fn ask(&mut self, request: Vec<Val>) -> Result<Val, Trouble>`
+
+**In the file**
+
+- `fn own_name(start: &str) -> String`: One that no other has: neither another runner nor another connection of this one.
+- `fn pipe(name: &str) -> Result<OwnedHandle, String>`: The end of a pipe that waits for the program, only for this computer.
+- `fn connected(pipe: OwnedHandle, time: Duration) -> Option<File>`: The pipe, once the program is at the other end.
+- `fn module_of(process: HANDLE, small: bool, wanted: &str) -> Option<usize>`: Where a library is in the program, when it has loaded it.
+- `fn entry_of(process: HANDLE, small: bool, library: &str, wanted: &[u8]) -> Result<usize, Trouble>`: Where one of the functions that a library offers is, by its name, that ends in 0.
 
 ## keyword.rs
 
@@ -960,6 +1009,7 @@ first time that a script asks for it. Here is what is asked to it; each thing of
 
 - `fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `dotNET.Something`, with the libraries that the project has chosen in `CLR Bridge`.
 - `fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, String, Vec<String>)>>>`: What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
+- `fn control(link: &Rc<RefCell<crate::clr::Link>>, window: isize, id: &[i32], kind: &str) -> Res<Option<Rc<dyn Object>>>`: A control of the program that is tested, as .NET has it: by its window or, in WPF, also by what the accessibility calls it.
 
 ## ocr.rs
 
@@ -1024,6 +1074,7 @@ TestComplete 15.86 (28/12/2026).
 
 - `fn utils(name: &str) -> Option<Res<Value>>`: `Utils`: each time, a new one.
 - `fn given(rt: &Runtime, v: &Value) -> Res<Option<Rc<Picture>>>`: The picture that something is: one that has been taken, a control as it is seen now, the name of one of `Regions` or a file. Nothing when it is not there.
+- `fn rect(sides: [i64; 4]) -> Value`
 - `fn regions(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `Regions.…`, besides `Compare` and `CreateRegionInfo`.
 - `fn compare(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Compare Pictures`, and `Regions.Compare`: the two pictures, whether the first colour is transparent, whether the mouse is in them, whether the difference is shown, how many pixels may be different, and how it is said: not at all, or as a message, a warning or an error.
 - `fn configuration(a: &[Value], sure: bool) -> Res<Value>`: How a picture is kept, `CreatePictureConfiguration`: what a script says is checked and remembered. Here all of them are kept as PNG, that loses nothing.
@@ -1317,6 +1368,7 @@ for the rest, the log keeps the ones of this program.
 
 - `fn action(sort: &str, method: &str, a: &[Value], shown: &str) -> Option<String>`: What a method does on a control. `sort` is what it is: `button`, `check`, `radio`, `combo`, `edit`, `list`... `shown` is what is typed, or what is seen instead of a password.
 - `fn already(sort: &str, checked: bool) -> Option<String>`: A box that is already as it is asked for: it is not clicked.
+- `fn moved(title: &str) -> String`: A window that has been put in another place.
 - `fn closed(title: &str) -> String`
 - `fn activated(title: &str) -> String`
 - `fn process_closed(name: &str) -> String`
@@ -1606,6 +1658,7 @@ The questions and the answers are those of `inspect.rs`.
 
 - `fn new(pid: u32) -> Win<Seen>`
 - `fn windows(&self) -> Win<Vec<IUIAutomationElement>>`: The windows of the program that nobody owns: the others are inside of their owner. Windows knows them at once. The accessibility asks every program with a window which one it is, and that takes more than a second: only when there is none, as with those that are not usual windows.
+- `fn identity(&self, e: &IUIAutomationElement) -> Vec<i32>`: What the accessibility tells it apart by.
 - `fn number(&mut self, e: &IUIAutomationElement) -> u64`
 - `fn numbered(&self, n: u32) -> Option<IUIAutomationElement>`: One that has already been given a number.
 - `fn property(e: &IUIAutomationElement, name: &str) -> Option<String>`

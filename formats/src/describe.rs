@@ -26,7 +26,7 @@ pub enum Category {
 
 pub fn category(kind: &Kind) -> Category {
     match kind {
-        Kind::Action { .. } | Kind::Menu(_) | Kind::RunApp(_) | Kind::Process { .. } | Kind::FindObject { .. } => Category::Action,
+        Kind::Action { .. } | Kind::Menu(_) | Kind::RunApp(_) | Kind::Process { .. } | Kind::Image { .. } | Kind::FindObject { .. } => Category::Action,
         Kind::CheckProperty | Kind::CompareProperty | Kind::CheckTable(_) | Kind::CheckPicture(_) | Kind::CheckFile(_) | Kind::CheckXml(_) | Kind::CheckDb(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) | Kind::CompareFiles | Kind::ComparePictures | Kind::CounterCheck => Category::Check,
         Kind::Script { .. } | Kind::Keyword(_) | Kind::Tagged(_) | Kind::Code => Category::Call,
         Kind::If | Kind::IfObject(_) | Kind::Else | Kind::While | Kind::For | Kind::DataLoop(_) | Kind::Label(_) | Kind::GoTo(_) | Kind::GroupTime | Kind::Stop | Kind::Return | Kind::Try | Kind::Catch | Kind::Finally => Category::Flow,
@@ -469,6 +469,7 @@ pub fn step(s: &Step) -> Vec<Part> {
             "terminate" => vec![text(t!("Terminate the program ")), Part::Code(name.clone())],
             _ => vec![text(t!("Of the program ")), Part::Code(name.clone()), text(", "), Part::Code(action.clone())],
         },
+        Kind::Image { set, item, action } => vec![text(t!("On the image ")), Part::Code(format!("{set}.{item}")), text(", "), Part::Code(action.clone())],
         Kind::Stop => vec![
             text(if s.field("CurrentTestOnly").is_some_and(|f| f.value == "True") { t!("Stop the test: ") } else { t!("Stop everything: ") }),
             named(s, "ErrorMessage"),
@@ -647,6 +648,7 @@ pub fn columns(s: &Step) -> Columns {
             of(name(n), "Run TestedApp", coded_list(&given))
         }
         Kind::Process { name: n, action, .. } => of(name(n), if action.eq_ignore_ascii_case("Close") { "Close Process" } else { action }, vec![]),
+        Kind::Image { set, item, action } => of(name(&format!("{item} [{set}]")), action, coded_list(&given(s).into_iter().filter(|f| !["Object", "ImageSet", "Image"].contains(&f.name.as_str())).collect::<Vec<_>>())),
         Kind::Stop => of(word("Stop Execution"), if s.field("CurrentTestOnly").is_some_and(|f| f.value == "True") { "Current test" } else { "All" }, coded_field(s, "ErrorMessage")),
         Kind::Return => of(word("Return"), "", first()),
         Kind::PushIndicator => of(word("Push Indicator Text"), "", first()),
@@ -728,6 +730,9 @@ pub fn label(s: &Step, f: &Field) -> String {
         "xmlSource" => t!("Document"),
         "Checkpoint" => t!("Table"),
         "Process" => t!("Program"),
+        "ImageSet" => t!("Set of images"),
+        "Image" => t!("Image"),
+        "SearchArea" => t!("Only inside of"),
         "FileName" => t!("Compared with the file"),
         "AllowedDifference" => t!("Bytes that may be different"),
         "WaitTimeout" => t!("Longest wait (ms)"),

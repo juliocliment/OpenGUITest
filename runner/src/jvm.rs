@@ -21,7 +21,7 @@ use windows::Win32::System::Threading::{CreateRemoteThread, GetExitCodeThread, W
 use windows::core::HSTRING;
 
 /// How long the machine of Java may take to attend, in a slow computer that is starting it.
-const ANSWER: Duration = Duration::from_secs(20);
+pub const ANSWER: Duration = Duration::from_secs(20);
 
 /// A connection with the agent. When it is dropped, the agent ends too.
 pub struct Link(File);
@@ -56,13 +56,13 @@ fn library() -> Result<PathBuf, String> {
 }
 
 /// One that no other has: neither another runner nor another connection of this one.
-fn own_name(start: &str) -> String {
+pub fn own_name(start: &str) -> String {
     static LAST: AtomicU32 = AtomicU32::new(0);
     format!(r"\\.\pipe\{start}-{}-{}", std::process::id(), LAST.fetch_add(1, Ordering::Relaxed))
 }
 
 /// The end of a pipe that waits for the program, only for this computer.
-fn pipe(name: &str) -> Result<OwnedHandle, String> {
+pub fn pipe(name: &str) -> Result<OwnedHandle, String> {
     // In both ways also for what is only read: without it, Windows does not let it be told to wait.
     let ways = FILE_FLAGS_AND_ATTRIBUTES(PIPE_ACCESS_DUPLEX.0) | FILE_FLAG_FIRST_PIPE_INSTANCE;
     // Without waiting: who has to come may never do it.
@@ -71,7 +71,7 @@ fn pipe(name: &str) -> Result<OwnedHandle, String> {
 }
 
 /// The pipe, once the program is at the other end.
-fn connected(pipe: OwnedHandle, time: Duration) -> Option<File> {
+pub fn connected(pipe: OwnedHandle, time: Duration) -> Option<File> {
     use std::os::windows::io::AsRawHandle;
     use windows::Win32::Foundation::{ERROR_NO_DATA, ERROR_PIPE_CONNECTED};
     let handle = HANDLE(pipe.as_raw_handle());
@@ -107,15 +107,30 @@ fn order(process: HANDLE, small: bool, words: [&str; 4]) -> Result<String, Troub
 
 /// Where the program has the function of Java that takes orders.
 fn entry(process: HANDLE, small: bool) -> Result<usize, Trouble> {
+    if module_of(process, small, "jvm.dll").is_none() {
+        return Err(Trouble::Busy("the application has not started Java".into()));
+    }
+    // In 32 bits, with the bytes of its parameters, as Windows calls its functions there.
+    entry_of(process, small, "jvm.dll", if small { b"_JVM_EnqueueOperation@20\0" } else { b"JVM_EnqueueOperation\0" })
+        .map_err(|_| Trouble::Failed("this Java does not take orders from outside".into()))
+}
+
+/// Where a library is in the program, when it has loaded it.
+pub fn module_of(process: HANDLE, small: bool, wanted: &str) -> Option<usize> {
     let mut modules = vec![HMODULE::default(); 2048];
     let mut needed = 0;
     let read = unsafe { EnumProcessModulesEx(process, modules.as_mut_ptr(), size_of_val(&modules[..]) as u32, &mut needed, if small { LIST_MODULES_32BIT } else { LIST_MODULES_64BIT }) };
     modules.truncate(if read.is_ok() { needed as usize / size_of::<HMODULE>() } else { 0 });
-    let base = modules.iter().find(|m| {
+    modules.iter().find(|m| {
         let mut name = [0u16; 64];
         let n = unsafe { GetModuleBaseNameW(process, Some(**m), &mut name) } as usize;
-        String::from_utf16_lossy(&name[..n]).eq_ignore_ascii_case("jvm.dll")
-    }).ok_or_else(|| Trouble::Busy("the application has not started Java".into()))?.0 as usize;
+        String::from_utf16_lossy(&name[..n]).eq_ignore_ascii_case(wanted)
+    }).map(|m| m.0 as usize)
+}
+
+/// Where one of the functions that a library offers is, by its name, that ends in 0.
+pub fn entry_of(process: HANDLE, small: bool, library: &str, wanted: &[u8]) -> Result<usize, Trouble> {
+    let base = module_of(process, small, library).ok_or_else(|| Trouble::Busy(format!("the application has not loaded {library}")))?;
     let peek = |at: usize, len: usize| {
         let mut out = vec![0u8; len];
         unsafe { ReadProcessMemory(process, (base + at) as *const _, out.as_mut_ptr().cast(), len, None) }.ok().map(|()| out)
@@ -129,12 +144,10 @@ fn entry(process: HANDLE, small: bool) -> Result<usize, Trouble> {
         let addresses = peek(number(&table, 28)?, functions * 4)?;
         let list = peek(number(&table, 32)?, names * 4)?;
         let order = peek(number(&table, 36)?, names * 2)?;
-        // In 32 bits, with the bytes of its parameters, as Windows calls its functions there.
-        let wanted: &[u8] = if small { b"_JVM_EnqueueOperation@20\0" } else { b"JVM_EnqueueOperation\0" };
         (0..names).find(|i| number(&list, i * 4).and_then(|at| peek(at, wanted.len())).is_some_and(|n| n == wanted))
             .and_then(|i| number(&addresses, u16::from_le_bytes([order[i * 2], order[i * 2 + 1]]) as usize * 4))
     })();
-    found.map(|at| base + at).ok_or_else(|| Trouble::Failed("this Java does not take orders from outside".into()))
+    found.map(|at| base + at).ok_or_else(|| Trouble::Failed(format!("{library} does not have what is needed")))
 }
 
 /// Calls a function of the program with those texts, in a thread of its own.

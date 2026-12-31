@@ -322,7 +322,9 @@ pub(super) fn focus(rt: &Runtime, n: u32) -> Res<()> {
     let e = element(rt, n)?;
     if unsafe { e.CurrentIsKeyboardFocusable() }.is_ok_and(|b| b.as_bool()) {
         unsafe { e.SetFocus() }.map_err(windows_says)?;
-        settle(rt);
+        // What its program does with it is done when its windows answer. What comes now waits for the rest: waiting here too was half of the time of each step.
+        answer(rt);
+        rt.unsettled.set(true);
     }
     Ok(())
 }
@@ -1031,14 +1033,49 @@ pub fn identifier_of(name: &str, id: &str, sort: &str) -> String {
 }
 
 /// Any other property that the accessibility knows, with its type.
-pub(super) fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str) -> Res<Value> {
-    let v = Seen::property(&element(rt, n)?, usual_name(name)).ok_or_else(|| Flow::Error(format!("{} has no '{name}'", me.describe())))?;
+pub(super) fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[Value]) -> Res<Value> {
+    let known = if a.is_empty() { Seen::property(&element(rt, n)?, usual_name(name)) } else { None };
+    let Some(v) = known else {
+        let none = || format!("{} has no '{name}'", me.describe());
+        let own = match of_net(rt, n) {
+            Ok(Some(o)) => o,
+            Ok(None) => return fail(none()),
+            Err(Flow::Error(m)) => return fail(format!("{}: {m}", none())),
+            Err(e) => return Err(e),
+        };
+        return own.invoke(rt, name, a).map_err(|e| match e {
+            Flow::Error(m) if m.starts_with("Undeclared identifier") => Flow::Error(none()),
+            e => e,
+        });
+    };
     Ok(match v.as_str() {
         "True" => Value::Bool(true),
         "False" => Value::Bool(false),
         t if ["togglestate", "expandcollapsestate", "rowcount", "columncount", "processid", "nativewindowhandle"].contains(&name.to_ascii_lowercase().as_str()) => t.parse().map_or_else(|_| Value::str(t), Value::Int),
         t => Value::str(t),
     })
+}
+
+/// Whether something can be written in it from outside. The text of a label only changes from inside.
+pub(super) fn is_written(rt: &Runtime, n: u32) -> bool {
+    element(rt, n).is_ok_and(|e| pattern::<IUIAutomationValuePattern>(&e, UIA_ValuePatternId).is_some() || super::is(rt, Place::Seen(n), &[Kind::Edit]))
+}
+
+/// The control as its program has it, when it is of .NET: all that it has, and not only what the accessibility tells. An entry of a menu of WinForms, that is not a
+/// control, has none.
+pub(super) fn of_net(rt: &Runtime, n: u32) -> Res<Option<Rc<dyn Object>>> {
+    let e = element(rt, n)?;
+    let (kind, id) = with(rt, |s| Ok((framework(s, &e), s.identity(&e))))?;
+    let window = match kind.as_str() {
+        "WinForm" => unsafe { e.CurrentNativeWindowHandle() }.map_or(0, |h| h.0 as isize),
+        "WPF" => describe(rt, n)?.window.0 as isize,
+        _ => 0,
+    };
+    if window == 0 {
+        return Ok(None);
+    }
+    let link = rt.agent.borrow_mut().as_mut().ok_or(crate::agent::Trouble::Gone).and_then(crate::agent::Agent::inside_net).map_err(super::trouble)?;
+    crate::net::control(&link, window, &id, &kind)
 }
 
 /// How it is reached from the window that contains it, for the log.
@@ -1116,9 +1153,12 @@ pub(super) fn quiet(rt: &Runtime) {
     let mut quiet = 0;
     while quiet < 3 && Instant::now() < limit {
         std::thread::sleep(Duration::from_millis(25));
-        let all = windows_of(rt, None);
-        let hung = all.iter().any(|h| unsafe { SendMessageTimeoutW(*h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None) }.0 == 0 && unsafe { IsWindow(Some(*h)) }.as_bool());
-        quiet = if hung { 0 } else { quiet + 1 };
+        quiet = if answer(rt) { quiet + 1 } else { 0 };
     }
+}
+
+/// Whether all the windows of the program attend to what they are asked now.
+fn answer(rt: &Runtime) -> bool {
+    windows_of(rt, None).iter().all(|h| unsafe { SendMessageTimeoutW(*h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None) }.0 != 0 || !unsafe { IsWindow(Some(*h)) }.as_bool())
 }
 

@@ -109,6 +109,7 @@ pub enum Kind {
     /// A program of `TestedApps`: how many, and whether those that are open do not count.
     RunApp(String, Vec<Named>),
     Process { name: String, method: String, index: usize, args: Vec<Named> },
+    Image { set: String, item: String, action: String, args: Vec<Named> },
     Stop(Vec<Named>),
     Return(Vec<Named>),
     /// What is looked for inside an object, by the values of its properties, and what is done with it.
@@ -318,6 +319,8 @@ pub struct Project {
     /// `Regions`, the same.
     pub regions: Vec<(String, PathBuf)>,
     pub regions_list: Option<PathBuf>,
+    /// The controls of each set of the image repository, by its name in lower case.
+    pub images: HashMap<String, Rc<Vec<openguitest_formats::images::Item>>>,
     pub xmls_list: Option<PathBuf>,
     pub map: NameMap,
     /// The one where what is missing would go.
@@ -439,6 +442,7 @@ fn operation(s: &Step) -> P<Op> {
         }
         keyword::Kind::RunApp(name) => Kind::RunApp(name.clone(), args()?),
         keyword::Kind::Process { name, action, index } => Kind::Process { name: name.clone(), method: action.clone(), index: *index, args: args()? },
+        keyword::Kind::Image { set, item, action } => Kind::Image { set: set.clone(), item: item.clone(), action: action.clone(), args: args()? },
         keyword::Kind::Stop => Kind::Stop(args()?),
         keyword::Kind::Return => Kind::Return(args()?),
         keyword::Kind::Try => Kind::Try,
@@ -581,7 +585,7 @@ impl Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
             items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, images: HashMap::new(), xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -671,6 +675,11 @@ impl Project {
                     ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Db => p.databases.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Events => {}
+                    ExtraKind::Images => match e.file.as_deref().map(Doc::open) {
+                        Some(Ok(d)) => drop(p.images.insert(e.name.to_lowercase(), Rc::new(openguitest_formats::images::items(&d)))),
+                        Some(Err(why)) => p.problems.push(why),
+                        None => {}
+                    },
                     ExtraKind::Scenarios => p.features.extend(e.file.map(|f| (e.name.clone(), Feature::open(&f).map(Rc::new)))),
                 }
             }

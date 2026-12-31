@@ -143,6 +143,7 @@ impl Session {
                     suite::ExtraKind::Files => "files",
                     suite::ExtraKind::Xml => "xml",
                     suite::ExtraKind::Db => "dbtables",
+                    suite::ExtraKind::Images => "imagerepository",
                     suite::ExtraKind::Events => return vec![],
                     suite::ExtraKind::Scenarios => return planned(&|t| matches!(t, suite::Target::Scenarios(f, _) if f.eq_ignore_ascii_case(&name))).into_iter().collect(),
                 };
@@ -255,6 +256,8 @@ impl Session {
                     suite::ExtraKind::Apps => self.remove_program(&list, *i)?,
                     suite::ExtraKind::Events => self.remove_event(p, &name)?,
                     suite::ExtraKind::Scenarios => self.remove_feature(p, *i)?,
+                    // Its list is not as those of Stores.
+                    suite::ExtraKind::Images => return Err(t!("the pictures of the image repository are changed in TestComplete").into()),
                     _ => self.remove_region(&list, *i)?,
                 }
             }

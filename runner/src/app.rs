@@ -55,7 +55,7 @@ const SLOW: Duration = Duration::from_secs(20);
 /// How long the program may be idle without any button to press.
 const UNUSABLE: Duration = Duration::from_secs(15);
 
-fn trouble(t: Trouble) -> Flow {
+pub fn trouble(t: Trouble) -> Flow {
     Flow::Error(match t {
         Trouble::Gone => "the application is not running".into(),
         Trouble::Busy(m) | Trouble::Failed(m) => m,
@@ -2127,7 +2127,18 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         "settabindex" => return done(click_tab(rt, p, &Value::Int(int(0)?))),
         "settop" | "setleft" if a.len() == 1 => return assign(rt, me, &low[3..], &[], arg(0)).map(|_| Value::Empty),
         "position" if a.len() == 4 => {
-            let Place::Delphi(o) = p else { return fail("window of another kind of application, not implemented") };
+            let Place::Delphi(o) = p else {
+                let window = describe(rt, p)?.window;
+                // Only a whole window: a control is where its program puts it.
+                if window != unsafe { GetAncestor(window, GA_ROOT) } || matches!(p, Place::Seen(_)) && !is(rt, p, &[Kind::Form]) {
+                    return fail(format!("{}.Position: it is only for windows", me.describe()));
+                }
+                // In pixels of the screen, as TestComplete, also when the program has other measures.
+                let [x, y, width, height] = [int(0)?, int(1)?, int(2)?, int(3)?].map(|n| n as i32);
+                unsafe { MoveWindow(window, x, y, width, height, true) }.map_err(|e| Flow::Error(format!("{}.Position: {}", me.describe(), e.message())))?;
+                rt.log.as_testcomplete(|| Some(crate::said::moved(&window_text(window))));
+                return Ok(Value::Empty);
+            };
             return done(later(rt, o, "SetBounds", a));
         }
         "vscroll" => return Ok(Value::obj(VScroll(describe(rt, p)?.window.0 as isize))),
@@ -2199,7 +2210,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
             _ => s.height,
         }.into())),
         Place::Window(_) => fail(format!("{} has no '{name}'", me.describe())),
-        Place::Seen(n) => seen::property(rt, me, n, name),
+        Place::Seen(n) => seen::property(rt, me, n, name, a),
         Place::Java(n) => fx::property(rt, me, n, name, a),
     }
 }
@@ -2291,7 +2302,7 @@ fn assign(rt: &Runtime, me: &dyn Object, name: &str, a: &[Value], value: Value) 
                 return assign(rt, me, &low[1..], a, Value::Date(crate::host::date_of(&value)?));
             }
         }
-        "text" | "value" if matches!(p, Place::Seen(_)) => return set_text(rt, p, &value.text()),
+        "text" | "value" if matches!(p, Place::Seen(n) if seen::is_written(rt, n) || !matches!(seen::of_net(rt, n), Ok(Some(_)))) => return set_text(rt, p, &value.text()),
         "itemindex" | "wselecteditem" if matches!(p, Place::Seen(_)) => return select_item(rt, p, &value, 0),
         "checked" | "ischecked" | "wchecked" if matches!(p, Place::Seen(_)) => {
             if (checked(rt, p)? != 0) != value.truthy()? {
@@ -2303,6 +2314,10 @@ fn assign(rt: &Runtime, me: &dyn Object, name: &str, a: &[Value], value: Value) 
     }
     if let Place::Java(n) = p {
         return fx::assign(rt, me, n, name, &value);
+    }
+    if let Place::Seen(n) = p {
+        let own = seen::of_net(rt, n)?.ok_or_else(|| Flow::Error(format!("{}.{name} cannot be assigned", me.describe())))?;
+        return own.assign(rt, name, a, value);
     }
     let Place::Delphi(o) = p else { return fail(format!("{}.{name} cannot be assigned", me.describe())) };
     // The agent needs the type of the property: texts given for numbers or booleans are converted.
@@ -2770,6 +2785,43 @@ pub fn what_is_at(rt: &Runtime, o: &Rc<dyn Object>, x: i32, y: i32) -> Res<Optio
     let mut area = Default::default();
     unsafe { GetWindowRect(window, &mut area) }.map_err(|e| Flow::Error(e.message()))?;
     Ok(Some((Rc::new(Window(window.0 as isize)), at.x - area.left, at.y - area.top)))
+}
+
+/// The windows of the program that can be used, the one in front first.
+pub fn windows_in_use(rt: &Runtime) -> Vec<Rc<dyn Object>> {
+    windows_of(rt, None).into_iter().filter(|h| !blocked(*h)).map(|h| Rc::new(Window(h.0 as isize)) as Rc<dyn Object>).collect()
+}
+
+/// What to multiply the pixels of the picture of a control by, to have its measures: a program that adapts itself to the scale of the screen has more pixels.
+pub fn scale_of(rt: &Runtime, o: &Rc<dyn Object>, (width, height): (usize, usize)) -> (f64, f64) {
+    let one = |whole: usize, member: &str| match o.invoke(rt, member, &[]).ok().and_then(|v| v.to_int().ok()) {
+        Some(n) if n > 0 && whole > 0 => n as f64 / whole as f64,
+        _ => 1.0,
+    };
+    (one(width, "Width"), one(height, "Height"))
+}
+
+/// The dots per inch of the window of a control, that say its scale: 96, 100 %.
+pub fn dpi_of(rt: &Runtime, o: &Rc<dyn Object>) -> u32 {
+    let window = locate(rt, o).and_then(|p| describe(rt, p)).map(|s| s.window).unwrap_or_default();
+    unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(window) }.max(96)
+}
+
+/// Something with the mouse in a point of the whole screen, in its pixels. There is no control to send it to: only the real mouse does it.
+pub fn act_on_screen(rt: &Runtime, low: &str, (x, y): (i32, i32)) -> Res<()> {
+    if !hand::real(rt) {
+        return fail("what has been found is not of the application: only with the real mouse, --input physical, it can be used");
+    }
+    let button = match low {
+        "click" | "dblclick" => 1,
+        "clickr" | "dblclickr" => 2,
+        "clickm" | "dblclickm" => 4,
+        _ => return fail(format!("'{low}' is not implemented out of the application")),
+    };
+    (0..if low.starts_with("dbl") { 2 } else { 1 }).try_for_each(|_| {
+        hand::hold_button(rt, button, x, y, false)?;
+        hand::hold_button(rt, button, x, y, true)
+    })
 }
 
 /// Writes in what has the keyboard of the window in use.

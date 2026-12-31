@@ -280,6 +280,16 @@ As TestComplete reads them: `Rule` is only a line of the description, and what c
 - `fn add(list: &Doc, file: &Path) -> Result<Vec<Edit>, String>`: Puts a file in the list.
 - `fn remove(list: &Doc, index: usize) -> Result<Vec<Edit>, String>`: Takes one out of it, by its place.
 
+## images.rs
+
+`Image Repository`: sets of pictures of controls, to look for them on the screen. `ImageRepository.tcIR` lists the sets, `.tcIRIS`, and each one says its items: the
+file of each picture, which part of it is the control and how much it may change. As TestComplete 15.86 writes them.
+
+- `struct Look`: A picture of a control.
+- `struct Item`: A control, with all the looks that it may have.
+- `fn sets(doc: &Doc) -> Vec<(String, PathBuf)>`: The sets of a repository, with their names.
+- `fn items(doc: &Doc) -> Vec<Item>`: The controls of a set.
+
 ## ini.rs
 
 Settings of the two programs: `key=value` by sections, written by hand and by the programs. A change only touches the
@@ -772,7 +782,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 
 - `type Offer = (&'static str, &'static str, &'static str)`: Steps that can be created without anything else, by groups: identifier and name. Identifier, name in TestComplete and what it does.
 - `const MENU: [(&str, &[Offer]); 6]`
-- `const KINDS: [Offer; 56]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
+- `const KINDS: [Offer; 57]`: What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
 - `const GROUPS: [(&str, &[&str]); 8]`: The groups of `KINDS`, with the names and the order of TestComplete.
 - `fn groups() -> impl Iterator<Item = (&'static str, Vec<&'static Offer>)>`: Each group with its kinds of step.
 - `const FREQUENT: usize`: How many of the kinds of step that are offered first there are always.
@@ -785,6 +795,8 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 - `fn create(id: &str, near: &Near) -> Result<String, String>`: A new step as text, without indentation.
 - `const OF_PROCESS: [Offer; 15]`: What a step can ask to a process, as TestComplete offers it: its name, how TestComplete describes it and what it is here. Those that only say something end in `[Get]` there.
 - `fn of_process(name: &str, action: &str) -> Result<String, String>`: A new step on a process, that does something else than closing it.
+- `const OF_IMAGE: [Offer; 12]`: What a step can do with a control that is found by its picture.
+- `fn of_image(set: &str, item: &str, action: &str) -> Result<String, String>`: A new step on a control that is found by its picture.
 - `fn found(id: Option<&str>, object: &str) -> Result<String, String>`: A new step that looks for an object and does with it what the step `id`, of those of `methods`, does; without `id`, it asks whether it exists.
 - `enum Given`: Value for a parameter of a new step.
 - `fn code(code: &str) -> Result<String, String>`: A new step of code.

@@ -367,6 +367,8 @@ impl Studio {
                     (if item.is_enabled() { t!("Disable") } else { t!("Enable") }, Change::Toggle), (t!("Remove from the list"), Change::Remove),
                 ]);
             }
+            // The image repository is only read.
+            Node::Stored(p, e, _) if self.projects().get(*p).and_then(|x| x.extras.get(*e)).is_some_and(|x| x.kind == suite::ExtraKind::Images) => {}
             Node::Stored(..) => list.push((t!("Remove from the project…"), Change::AskRemove)),
             Node::Part(_, kind, _) => list.extend([
                 (t!("Rename…"), Change::Rename), (if *kind == ListKind::Tables { t!("New table like this one…") } else { t!("New script like this one…") }, Change::CopyPart), (t!("Remove from the project"), Change::Remove),

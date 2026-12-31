@@ -245,12 +245,8 @@ impl TextBlock {
     /// Does something with the control in a point of the picture, as `Click(x, y)` does.
     fn act(&self, rt: &Runtime, name: &str, (x, y): (f64, f64), more: &[Value]) -> Res<()> {
         let Some(o) = &self.of else { return fail(format!("{name}: a picture is only read, and its text cannot be used")) };
-        // A program that adapts itself to the scale of the screen has more pixels than measures.
-        let scale = |whole: usize, member: &str| match o.invoke(rt, member, &[]).ok().and_then(|v| v.to_int().ok()) {
-            Some(n) if n > 0 && whole > 0 => n as f64 / whole as f64,
-            _ => 1.0,
-        };
-        let (x, y) = ((x * scale(self.size.0, "Width")).round() as i64, (y * scale(self.size.1, "Height")).round() as i64);
+        let (across, down) = app::scale_of(rt, o, self.size);
+        let (x, y) = ((x * across).round() as i64, (y * down).round() as i64);
         let (o, x, y) = app::what_is_at(rt, o, x as i32, y as i32)?.map_or_else(|| (o.clone(), x, y), |(o, x, y)| (o, x.into(), y.into()));
         let given: Vec<Value> = [Value::Int(x), Value::Int(y)].into_iter().chain(more.iter().cloned()).collect();
         asked(rt, &o, name, &given).map(|_| ())

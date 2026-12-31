@@ -64,6 +64,8 @@ mod palette_ui;
 mod plan_ui;
 #[path = "ui_properties.rs"]
 mod properties_ui;
+#[path = "ui_images.rs"]
+mod images_ui;
 #[path = "ui_regions.rs"]
 mod regions_ui;
 #[path = "ui_offers.rs"]
@@ -316,6 +318,7 @@ pub struct Studio {
     app_uses: Option<apps_ui::Uses>,
     /// A program to be taken out, that is asked before: its project, its list and its name.
     regions: regions_ui::Regions,
+    images: images_ui::Images,
     stored: files_ui::StoredFiles,
     databases: databases_ui::Databases,
     scenarios: scenarios_ui::Scenarios,
@@ -462,6 +465,7 @@ fn step_icon(kind: &Kind) -> &'static str {
         Kind::Message(_) | Kind::LogAttributes | Kind::PushIndicator | Kind::PopIndicator => icon::INFO,
         Kind::Screenshot => icon::PICTURE,
         Kind::FindObject { .. } => icon::SEARCH,
+        Kind::Image { .. } => icon::PICTURE,
         Kind::Delay => icon::TIMER,
         Kind::RunApp(_) => icon::PLAY,
         Kind::Process { .. } | Kind::Stop | Kind::Return => icon::STOP,
@@ -555,7 +559,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], examples: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -1849,7 +1853,7 @@ impl Studio {
                         (r.mark, r.icon, r.right, r.tag) = (trouble_color(*level), icon::WARNING, match x.kind { suite::ExtraKind::Events => t!("answers are missing"), suite::ExtraKind::Scenarios => t!("something is missing"), _ => t!("files are missing") }.into(), Some(trouble_color(*level)));
                     }
                     // Each one below, as TestComplete does with those of XML.
-                    let all: Vec<usize> = (0..x.entries.len()).filter(|&i| (stores || x.kind == suite::ExtraKind::Scenarios) && (matches(name, wanted) || matches(&x.entries[i].name, wanted))).collect();
+                    let all: Vec<usize> = (0..x.entries.len()).filter(|&i| (stores || matches!(x.kind, suite::ExtraKind::Scenarios | suite::ExtraKind::Images)) && (matches(name, wanted) || matches(&x.entries[i].name, wanted))).collect();
                     let open = !all.is_empty() && is_open(&r.node);
                     r.fold = (!all.is_empty()).then_some(open);
                     out.push(r);
@@ -1994,6 +1998,7 @@ impl Studio {
                     match self.session.suite.as_ref().and_then(|s| s.projects.get(p)?.extras.get(e)).map(|x| x.kind) {
                         Some(suite::ExtraKind::Apps) => self.apps_view(ui, p, e),
                         Some(suite::ExtraKind::Regions) => self.regions_view(ui, p, e),
+                        Some(suite::ExtraKind::Images) => self.images_view(ui, p),
                         Some(suite::ExtraKind::Db) => self.databases_view(ui, p, e),
                         Some(suite::ExtraKind::Files | suite::ExtraKind::Xml) => self.files_view(ui, p, e),
                         Some(suite::ExtraKind::Events) => self.events_view(ui, p, e),
@@ -2521,6 +2526,14 @@ impl Studio {
                 same(all)
             }
             Format::Text if f.name == "Method" && test.step(path).is_some_and(|s| s.kind == Kind::Request) => same(vec!["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "TRACE", "PATCH"]),
+            Format::Text if (f.name == "ImageSet" || f.name == "Image") && test.step(path).is_some_and(|s| matches!(s.kind, Kind::Image { .. })) => {
+                let sets = self.session.suite.as_ref().and_then(|s| s.projects.get(self.test.as_ref()?.1)).map(images_ui::sets_of).unwrap_or_default();
+                let set = test.step(path).and_then(|s| s.field("ImageSet")).map(|f| f.value.clone()).unwrap_or_default();
+                match f.name.as_str() {
+                    "ImageSet" => same(sets.iter().map(|s| s.0.as_str()).collect()),
+                    _ => same(sets.iter().filter(|s| s.0.eq_ignore_ascii_case(&set)).flat_map(|s| &s.1).map(|i| i.name.as_str()).collect()),
+                }
+            }
             Format::Text if f.name == "TestedApp" => same(self.app_names().iter().map(String::as_str).collect()),
             Format::Text if f.name == "Checkpoint" && test.step(path).is_some_and(|s| matches!(s.kind, Kind::CheckPicture(_))) => same(self.picture_names().iter().map(String::as_str).collect()),
             Format::Text if f.name == "Checkpoint" && test.step(path).is_some_and(|s| matches!(s.kind, Kind::CheckFile(_) | Kind::CheckExcel(_))) => same(self.file_names().iter().map(String::as_str).collect()),

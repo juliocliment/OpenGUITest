@@ -26,6 +26,7 @@ pub(super) fn extra_name(kind: ExtraKind) -> (&'static str, &'static str) {
         ExtraKind::Xml => ("XML", icon::CODE),
         ExtraKind::Db => ("DBTables", icon::TABLE),
         ExtraKind::Scenarios => ("Scenarios", icon::LIST),
+        ExtraKind::Images => ("ImageRepository", icon::PICTURE),
     }
 }
 

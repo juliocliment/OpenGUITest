@@ -26,7 +26,7 @@ pub const MENU: [(&str, &[Offer]); 6] = [
         ("focus", "SetFocus", n!("Set the focus")), ("unfocus", "RemoveFocus", n!("Remove the focus")), ("clear", "Clear", n!("Empty it")), ("set-checked", "SetChecked", n!("Check or uncheck")),
         ("front", "BringToFront", n!("Bring to the front")), ("activate", "Activate", n!("Activate the window")), ("close", "Close", n!("Close the window")),
         ("wait-property", "WaitProperty", n!("Wait for a property")),
-        ("run-app", "Run TestedApp", n!("Open a program of the project")), ("close-process", "Close Process", n!("Close a program")),
+        ("run-app", "Run TestedApp", n!("Open a program of the project")), ("close-process", "Close Process", n!("Close a program")), ("image", "Image Based Action", n!("Click where a picture is")),
         ("find-object", "Find Object", n!("Look for an object by its properties")),
     ]),
     (n!("Check¦group"), &[("check-property", "Property Checkpoint", n!("Check a property")), ("check-table", "Table Checkpoint", n!("Compare with a table")), ("check-picture", "Region Checkpoint", n!("Compare with a picture")),
@@ -63,7 +63,7 @@ pub const MENU: [(&str, &[Offer]); 6] = [
 
 /// What a step is, before what it does in particular: identifier of one that is so, its name in TestComplete and what it is for. The operation on
 /// an object, or the kind of message, is chosen later in the step. `test` and `routine` ask first which one.
-pub const KINDS: [Offer; 56] = [
+pub const KINDS: [Offer; 57] = [
     ("click", "On-Screen Action", n!("Do something in a control: click, type, choose…")),
     ("call", "Call Object Method", n!("Call a method of any object, such as aqDateTime or Log")),
     ("menu", "Menu Action", n!("Choose in the popup menu")),
@@ -73,6 +73,7 @@ pub const KINDS: [Offer; 56] = [
     ("run-app", "Run TestedApp", n!("Open a program of the project")),
     ("close-process", "Process Action", n!("Close a program, or ask something about it")),
     ("code", "Run Code Snippet", n!("Run code")),
+    ("image", "Image Based Action", n!("Do something in a control that is found by its picture")),
     ("check-property", "Property Checkpoint", n!("Check a property")),
     ("check-table", "Table Checkpoint", n!("Compare with a table")),
     ("check-picture", "Region Checkpoint", n!("Compare with a picture")),
@@ -124,7 +125,7 @@ pub const KINDS: [Offer; 56] = [
 
 /// The groups of `KINDS`, with the names and the order of TestComplete.
 pub const GROUPS: [(&str, &[&str]); 8] = [
-    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "run-tags", "code", "call", "find-object", "if-object"]),
+    ("Test Actions", &["click", "run-app", "menu", "close-process", "test", "routine", "run-tags", "code", "call", "image", "find-object", "if-object"]),
     ("Logging", &["message", "open-folder", "close-folder", "screenshot", "log-attributes"]),
     ("Checkpoints", &["check-property", "check-table", "check-picture", "check-file", "check-xml", "check-db", "check-pdf", "compare", "compare-files", "compare-pictures"]),
     ("Statements", &["if", "else", "for", "while", "label", "go-to", "set-variable", "stop", "return", "try", "catch", "finally", "group"]),
@@ -178,6 +179,7 @@ pub fn kind_of(kind: &Kind) -> Option<&'static str> {
         Kind::CheckXml(_) => "check-xml",
         Kind::CheckDb(_) => "check-db",
         Kind::Process { .. } => "close-process",
+        Kind::Image { .. } => "image",
         Kind::FindObject { .. } => "find-object",
         Kind::Screenshot => "screenshot",
         Kind::LogAttributes => "log-attributes",
@@ -235,7 +237,7 @@ pub fn named(o: &Offer) -> &'static str {
 
 /// Operations that a step on an object can do, to change one for another: those of the first group that need only the object.
 pub fn methods() -> impl Iterator<Item = &'static Offer> {
-    MENU[0].1.iter().filter(|o| !["run-app", "menu", "close-process", "find-object"].contains(&o.0))
+    MENU[0].1.iter().filter(|o| !["run-app", "menu", "close-process", "image", "find-object"].contains(&o.0))
 }
 
 /// What a new step takes from the place where it is added.
@@ -263,6 +265,8 @@ pub struct Near {
     pub new_label: Option<String>,
     /// Name of the process of a program.
     pub process: Option<String>,
+    /// First control of the first set of pictures: the set, and itself.
+    pub image: Option<(String, String)>,
 }
 
 /// A new step as text, without indentation.
@@ -274,6 +278,7 @@ pub fn create(id: &str, near: &Near) -> Result<String, String> {
     let step = xml.descendants().find(|n| n.attribute("Id") == Some(id)).and_then(|n| n.first_element_child()).ok_or(t!("unknown step"))?;
     let start = TEMPLATES[..step.range().start].rfind('\n').map_or(0, |i| i + 1);
     let depth = step.range().start - start;
+    let (set, image) = near.image.clone().unzip();
     let mut text = TEMPLATES[start..step.range().end].lines().map(|l| &l[depth..]).collect::<Vec<_>>().join("\n");
     for (mark, value, missing) in [
         ("@object", &near.object, None),
@@ -289,6 +294,8 @@ pub fn create(id: &str, near: &Near) -> Result<String, String> {
         ("@xml", &near.xml, Some(t!("the project has no documents in XML"))),
         ("@database", &near.database, Some(t!("the project has no rows of databases in DBTables"))),
         ("@process", &near.process, Some(t!("the project has no programs in TestedApps"))),
+        ("@set", &set, Some(t!("the project has no pictures in its image repository"))),
+        ("@image", &image, None),
     ] {
         if text.contains(mark) {
             let value = match (value, missing) {
@@ -334,6 +341,41 @@ pub fn of_process(name: &str, action: &str) -> Result<String, String> {
     }
     let kind = if *own == "Terminate" { "" } else { " InvokeKind=\"1\"" };
     Ok(format!("<Operation Type=\"{{180A2D9C-07CF-406C-A3AD-F5F88281A719}}\">\n\t<Data Description=\"{}\" Action=\"{own}\"{kind} Process=\"{}\" Index=\"1\" />\n</Operation>", escape(does), escape(name)))
+}
+
+/// What a step can do with a control that is found by its picture.
+pub const OF_IMAGE: [Offer; 12] = [
+    ("Click", "Simulates a single click with the left mouse button on the UI element specified by this image within the search area.", n!("Click¦grid")),
+    ("ClickR", "Simulates a single click with the right mouse button on the UI element specified by this image within the search area.", n!("Click with the right button")),
+    ("ClickM", "Simulates a single click with the middle mouse button on the UI element specified by this image within the search area.", n!("Click with the middle button")),
+    ("DblClick", "Simulates a double click with the left mouse button on the UI element specified by this image within the search area.", n!("Double-click¦grid")),
+    ("DblClickR", "Simulates a double click with the right mouse button on the UI element specified by this image within the search area.", n!("Double-click with the right button")),
+    ("DblClickM", "Simulates a double click with the middle mouse button on the UI element specified by this image within the search area.", n!("Double-click with the middle button")),
+    ("HoverMouse", "Simulates hovering the mouse pointer over the UI element specified by this image within the search area.", n!("Put the mouse over it")),
+    ("Drag", "Simulates dragging with the left mouse button over the UI element specified by this image within the search area.", n!("Drag")),
+    ("DragR", "Simulates dragging with the right mouse button over the UI element specified by this image within the search area.", n!("Drag with the right button")),
+    ("DragM", "Simulates dragging with the middle mouse button over the UI element specified by this image within the search area.", n!("Drag with the middle button")),
+    ("Exists", "Returns whether the search area contains this image.", n!("Whether it is seen")),
+    ("FindPosition", "Returns the rectangular area of this image if it was found within the search area, or NULL if it was not found.", n!("Where it is")),
+];
+
+/// A new step on a control that is found by its picture.
+pub fn of_image(set: &str, item: &str, action: &str) -> Result<String, String> {
+    let (own, does, _) = OF_IMAGE.iter().find(|a| a.0.eq_ignore_ascii_case(action)).ok_or(t!("unknown step"))?;
+    let step = create("image", &Near { image: Some((set.into(), item.into())), ..Default::default() })?.replace(OF_IMAGE[0].1, does).replace("Action=\"Click\"", &format!("Action=\"{own}\""));
+    let only = |names: &[&str]| step.lines().filter(|l| !names.iter().any(|n| l.contains(&format!("Name=\"{n}\"")))).collect::<Vec<_>>().join("\n");
+    // The values of `Shift` are lines too.
+    let shift = step.find("\t\t\t<Parameter Name=\"Shift\"").zip(step.find("\t\t\t<Parameter Name=\"SearchArea\"")).ok_or(t!("malformed step"))?;
+    let keys = &step[shift.0..shift.1];
+    Ok(match *own {
+        "Exists" | "FindPosition" => only(&["X", "Y"]).replace(keys, ""),
+        "HoverMouse" => step.replace(keys, ""),
+        "Drag" | "DragR" | "DragM" => {
+            let number = |name: &str, value: &str| format!("\t\t\t<Parameter Name=\"{name}\" DefVarType=\"3\" DefValueType=\"1\" DefValueValue=\"{value}\" VarType=\"3\" ValueType=\"1\" ValueValue=\"{value}\" />\n");
+            step.replace(keys, &format!("{}{}{keys}", number("DragX", "0"), number("DragY", "0")))
+        }
+        _ => step,
+    })
 }
 
 /// A new step that looks for an object and does with it what the step `id`, of those of `methods`, does; without `id`, it asks whether it exists.
@@ -642,6 +684,20 @@ mod tests {
         let all = ids(&["try", "lost", "delay"], &[("delay", 9), ("click", 2), ("if", 5)], &[("click", 90), ("for", 3), ("code", 40)]);
         assert_eq!((all.len(), &all[..6]), (FREQUENT, &["try", "delay", "if", "click", "code", "for"][..]));
         assert_eq!(ids(&[], &[], &[]).len(), FREQUENT);
+    }
+
+    #[test]
+    fn each_thing_that_is_done_with_an_image_has_its_values() {
+        let names = |action: &str| {
+            let xml = of_image("Shop", "Pay & go", action).unwrap();
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            let data = doc.descendants().find(|n| n.has_tag_name("Data")).unwrap();
+            assert_eq!([data.attribute("Action"), data.attribute("Image")], [Some(action), Some("Pay & go")]);
+            doc.descendants().filter(|n| n.has_tag_name("Parameter")).map(|n| n.attribute("Name").unwrap().to_string()).collect::<Vec<_>>().join(" ")
+        };
+        assert!(OF_IMAGE.iter().all(|o| names(o.0).ends_with("SearchArea")));
+        assert_eq!(["DblClickR", "Drag", "HoverMouse", "Exists"].map(names), ["X Y Shift SearchArea", "X Y DragX DragY Shift SearchArea", "X Y SearchArea", "SearchArea"]);
+        assert!(of_image("Shop", "Pay", "Fly").is_err());
     }
 
     #[test]

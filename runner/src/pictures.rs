@@ -204,6 +204,10 @@ fn found(all: &Picture, what: &Picture, from: (i64, i64), transparent: bool, all
     Value::Null
 }
 
+pub fn rect(sides: [i64; 4]) -> Value {
+    numbers("rect", &["Left", "Top", "Right", "Bottom"], &sides)
+}
+
 /// `Regions.…`, besides `Compare` and `CreateRegionInfo`.
 pub fn regions(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     let low = name.to_lowercase();

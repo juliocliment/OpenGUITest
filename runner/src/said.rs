@@ -49,6 +49,11 @@ pub fn already(sort: &str, checked: bool) -> Option<String> {
     Some(format!("The {what} is already {}checked.", if checked { "" } else { "un" }))
 }
 
+/// A window that has been put in another place.
+pub fn moved(title: &str) -> String {
+    format!("The '{title}' window was moved/resized (see details).")
+}
+
 pub fn closed(title: &str) -> String {
     format!("The '{title}' window was closed.")
 }

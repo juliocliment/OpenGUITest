@@ -34,6 +34,14 @@ static class Sample {
         return button;
     }
 
+    // Apart: the modern .NET does not have this menu, and it looks for it when what uses it is called.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void Classic(WF.Form f, WF.Label status) {
+        var more = new WF.MenuItem("&More", new[] { new WF.MenuItem("&Deep", (s, e) => status.Text = "Deep chosen") });
+        var off = new WF.MenuItem("&Off") { Enabled = false };
+        f.Menu = new WF.MainMenu(new[] { new WF.MenuItem("&File", new[] { new WF.MenuItem("&New\tCtrl+N", (s, e) => status.Text = "New chosen"), more, off }), new WF.MenuItem("&Direct", (s, e) => status.Text = "Direct chosen") });
+    }
+
     static void Forms(bool classic) {
         WF.Application.EnableVisualStyles();
         var f = new WF.Form { Text = "Sample (Forms)", Name = "MainForm", Width = 520, Height = 420 };
@@ -71,9 +79,7 @@ static class Sample {
         f.Controls.AddRange(new WF.Control[] { name, secret, city, vip, list, one, two, tabs, save, ask, status, menu, count, day });
         if (classic) {
             f.Controls.Remove(menu);
-            var more = new WF.MenuItem("&More", new[] { new WF.MenuItem("&Deep", (s, e) => status.Text = "Deep chosen") });
-            var off = new WF.MenuItem("&Off") { Enabled = false };
-            f.Menu = new WF.MainMenu(new[] { new WF.MenuItem("&File", new[] { new WF.MenuItem("&New\tCtrl+N", (s, e) => status.Text = "New chosen"), more, off }), new WF.MenuItem("&Direct", (s, e) => status.Text = "Direct chosen") });
+            Classic(f, status);
         } else f.MainMenuStrip = menu;
         WF.Application.Run(f);
     }

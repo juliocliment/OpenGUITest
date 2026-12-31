@@ -679,6 +679,14 @@ impl Session {
         self.change_step(file, path, &crate::steps::of_process(&name, action)?)
     }
 
+    /// The same for a step on a control that is found by its picture.
+    pub fn set_image_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String> {
+        let step = self.test(file).and_then(|t| t.step(path));
+        let of = |name: &str| step.and_then(|s| s.field(name)).map(|f| f.value.clone()).unwrap_or_default();
+        let fresh = crate::steps::of_image(&of("ImageSet"), &of("Image"), action)?;
+        self.change_step(file, path, &fresh)
+    }
+
     /// Another method for a `Call Object Method`, of its object or of another one. Without `member`, the same when that object has it.
     pub fn set_call(&mut self, file: &Path, path: &[usize], object: Option<&str>, member: Option<&str>) -> Result<(), String> {
         let step = self.test(file).and_then(|t| t.step(path)).ok_or(t!("that step is no longer there"))?;
@@ -1404,7 +1412,7 @@ impl Session {
         if is("tcKDT") || is("tcScript") || is("tcTbls") {
             return self.list_now(part).into_iter().map(|l| l.path).collect();
         }
-        let kind = [("tcTestCases", suite::ExtraKind::Scenarios), ("tcRegions", suite::ExtraKind::Regions), ("tcFiles", suite::ExtraKind::Files), ("tcXmls", suite::ExtraKind::Xml), ("tcDB", suite::ExtraKind::Db)].into_iter().find(|k| is(k.0));
+        let kind = [("tcTestCases", suite::ExtraKind::Scenarios), ("tcRegions", suite::ExtraKind::Regions), ("tcFiles", suite::ExtraKind::Files), ("tcXmls", suite::ExtraKind::Xml), ("tcDB", suite::ExtraKind::Db), ("tcIR", suite::ExtraKind::Images)].into_iter().find(|k| is(k.0));
         let Some((_, kind)) = kind else { return vec![] };
         let entries = match self.files.get(&file_id(part)) {
             Some(open) if open.doc.is_empty() => vec![],
@@ -1414,6 +1422,8 @@ impl Session {
         entries.into_iter().filter_map(|e| e.file).flat_map(|f| match kind {
             suite::ExtraKind::Xml => vec![crate::xmls::document(&f), f],
             suite::ExtraKind::Db => vec![crate::dbtable::data(&f), f],
+            // The pictures of the set, too.
+            suite::ExtraKind::Images => Doc::open(&f).map(|d| openguitest_formats::images::items(&d)).unwrap_or_default().into_iter().flat_map(|i| i.looks).map(|l| l.file).chain([f]).collect(),
             _ => vec![f],
         }).collect()
     }
@@ -1449,6 +1459,7 @@ impl Session {
                 Some(suite::ExtraKind::Files) => "files",
                 Some(suite::ExtraKind::Xml) => "xml",
                 Some(suite::ExtraKind::Db) => "dbtables",
+                Some(suite::ExtraKind::Images) => "imagerepository",
                 Some(suite::ExtraKind::Events) => return vec![],
                 Some(suite::ExtraKind::Scenarios) => {
                     project.each_item(&mut |_, item, _| out.extend(matches!(project.target(item), Some(suite::Target::Scenarios(..))).then(|| item.name.clone())));
@@ -1595,6 +1606,11 @@ impl Session {
         self.apply(vec![(checkpoint.into(), edits)])
     }
 
+    /// Those of the controls of the image repository, `Set.Control`.
+    pub fn uses_of_images(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>> {
+        self.uses_in(p, "imagerepository", names)
+    }
+
     pub fn uses_of_xmls(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>> {
         self.uses_in(p, "xml", names)
     }
@@ -1607,6 +1623,7 @@ impl Session {
             suite::ExtraKind::Apps => own.with_file_name("TestedApps").join("TestedApps.tcTAs"),
             suite::ExtraKind::Events => own.with_file_name("Events").join("Events.tcAX"),
             suite::ExtraKind::Scenarios => own.with_file_name("Scenarios").join("Scenarios.tcTestCases"),
+            suite::ExtraKind::Images => own.with_file_name("ImageRepository").join("ImageRepository.tcIR"),
             suite::ExtraKind::Regions => stores.join("Regions.tcRegions"),
             suite::ExtraKind::Files => stores.join("Files.tcFiles"),
             suite::ExtraKind::Xml => stores.join("XML").join("XML.tcXmls"),
@@ -1840,6 +1857,8 @@ impl Session {
             Kind::CheckFile(n) | Kind::CheckExcel(n) | Kind::CheckPdf(n) if group == "files" => n.eq_ignore_ascii_case(name),
             Kind::CheckXml(n) if group == "xml" => n.eq_ignore_ascii_case(name),
             Kind::CheckDb(n) if group == "dbtables" => n.eq_ignore_ascii_case(name),
+            // A whole set, or one of its controls.
+            Kind::Image { set, item, .. } if group == "imagerepository" => set.eq_ignore_ascii_case(name) || format!("{set}.{item}").eq_ignore_ascii_case(name),
             Kind::Script { .. } => s.fields.iter().any(|f| f.format == Format::Text && f.value.eq_ignore_ascii_case(name) || has(&f.value)),
             _ => s.fields.iter().any(|f| matches!(f.format, Format::Code | Format::Snippet) && has(&f.value)),
         };

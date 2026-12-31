@@ -25,6 +25,7 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `.tcStores` | The stores, each one in its own list | `suite.rs` |
 | `.tcTbls`, `.tcTbl` | Tables, and one of them | `table.rs` |
 | `.tcRegions`, `.tcFiles` | Pictures and files, that are next to the list. The text of a PDF is one of these files, a `.json` | `regions.rs`, `pdf.rs` |
+| `.tcIR`, `.tcIRIS` | The image repository, and one of its sets: the pictures of each control, which part of them it is and how much it may change. They are only read | `images.rs` |
 | `.tcXmls`, `.tcXmlCheckpoint` | XML documents. Each one has its folder, with how it is compared and the document, with the same name and `.xml` | `xmls.rs` |
 | `.tcLogs`, `Log\<date>\` | The logs | `runner/src/tclog.rs`, `studio/src/tclog.rs` |
 
@@ -45,7 +46,7 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `206B0810` | Run Script Routine | `DCEB53DA` | Run Code Snippet |
 | `E8089E1C`, `16DC8186` | Run Keyword Test, Run Test | `BFB3C418` | Log Message, and its variants |
 | `66F32D5F` | Run TestedApp | `28D3E73B`, `56B7409E` | Append and Pop Log Folder |
-| `180A2D9C` | Process Action | `7A60DEB5`, `1CF89744` | Load from File, Save to File |
+| `180A2D9C`, `19D49D7D` | Process Action, Image Based Action | `7A60DEB5`, `1CF89744` | Load from File, Save to File |
 | `EEDC9229`, `A41774FA`, `92F2155F` | If, If Object, Else | `4D7C45F6` | Send Request |
 | `BE98E2BD`, `60B8EBE8`, `94838C49` | While, For, Data-Driven Loop | `23822434`, `51174C35`, `9D363D3E` | Excel: Read Value, Write Value, Add Row |
 | `F503A89E`, `6F092AB6` | Label, Go to Label | `1DAB76D5`, `7600E387` | Performance: Start, Check |

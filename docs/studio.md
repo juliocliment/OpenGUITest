@@ -243,6 +243,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
   (the file stays) and replaced by another one, which is written at once and cannot be undone. Changing the name changes it in the steps too. The step that compares with one is "Region Checkpoint". Those without their file are in amber
   here and in the problems: in red if a step that runs uses them. **Update** is the check box of TestComplete to take the picture again: the runner does not follow it and always compares. In a project without `Regions`, the
   first one is added with the **+** of the project, in **Region**.
+- **Controls found by their picture (`ImageRepository`):** the sets, with the part of each picture that is looked for, how much it may change and who uses it. The step is **Image Based Action**. The pictures are taken in TestComplete: here they are only read.
 - **Files (`Files`):** those that others are compared with, in the step "File Checkpoint" or with `Files.X.Check`. They are added, by copying them next to the others, named, also in the steps, and removed from the list when nobody uses them; the
   file stays. The **+** of the project adds them too, in **File**.
 - Each one is also in the tree, below `Files`, `Regions` or `XML`, inside of `Stores`, and leads to its own, with what it has inside. **All of them** goes back to the list.

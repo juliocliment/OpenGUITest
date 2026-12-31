@@ -91,6 +91,7 @@ pub(super) fn kind_look(id: &str) -> (&'static str, Color32) {
         "call" => (icon::CODE, color(Category::Action)),
         "close-process" => (icon::STOP, color(Category::Action)),
         "run-app" => (icon::PLAY, color(Category::Action)),
+        "image" => (icon::PICTURE, color(Category::Action)),
         "test" => (icon::TEST, color(Category::Call)),
         "run-tags" => (icon::TEST, color(Category::Call)),
         "routine" | "code" => (icon::CODE, color(Category::Call)),
@@ -681,7 +682,8 @@ impl Studio {
             rows = t.variables.iter().find(|v| v.data.is_some() || v.kind == "Table").map(|v| v.field.name.clone());
         }
         let new_label = (1..).map(|n| format!("Label{n}")).find(|n| !labels.iter().any(|l| l.eq_ignore_ascii_case(n)));
-        steps::Near { rows, new_label, label: labels.into_iter().next(), xml: self.xml_names().into_iter().next(), database: self.database_names().into_iter().next(), file: self.file_names().into_iter().next(), pdf: self.pdf_names().into_iter().next(), process, object, variable, table: self.catalog().and_then(|c| c.tables.first().cloned()), picture: self.picture_names().into_iter().next(), app: self.app_names().into_iter().next() }
+        let image = self.test.as_ref().map(|t| t.1).and_then(|p| self.image_sets(p).into_iter().find_map(|(set, items)| Some((set, items.into_iter().next()?.name))));
+        steps::Near { image, rows, new_label, label: labels.into_iter().next(), xml: self.xml_names().into_iter().next(), database: self.database_names().into_iter().next(), file: self.file_names().into_iter().next(), pdf: self.pdf_names().into_iter().next(), process, object, variable, table: self.catalog().and_then(|c| c.tables.first().cloned()), picture: self.picture_names().into_iter().next(), app: self.app_names().into_iter().next() }
     }
 
     /// Something that will not work when the test runs, or that may not.
@@ -845,7 +847,7 @@ impl Studio {
             Kind::SetVariable(_) | Kind::DataLoop(_) => first("Variable"),
             Kind::Label(_) | Kind::GoTo(_) => first(t!("Label")),
             Kind::CheckTable(_) | Kind::CheckDb(_) => first(t!("Table")),
-            Kind::CheckPicture(_) => first(t!("Picture")),
+            Kind::CheckPicture(_) | Kind::Image { .. } => first(t!("Picture")),
             Kind::RunApp(_) | Kind::Process { .. } => first(t!("Program")),
             Kind::CheckFile(_) | Kind::CheckExcel(_) | Kind::CheckPdf(_) => first(t!("File")),
             Kind::CheckXml(_) => first("XML"),
@@ -981,6 +983,7 @@ impl Studio {
                 Setting::Less(i) => self.session.remove_comparison(file, path, i),
                 Setting::Wait(ms) => self.session.set_wait(file, path, ms),
                 Setting::Method(id) => self.session.set_method(file, path, id),
+                Setting::OfImage(action) => self.session.set_image_action(file, path, action),
                 Setting::OfProcess(action) => self.session.set_process_action(file, path, action),
                 Setting::Found(id) => self.session.set_found_action(file, path, id),
                 Setting::Called(object, member) => self.session.set_call(file, path, object, member),
@@ -1080,6 +1083,17 @@ impl Studio {
             Kind::Process { action, .. } => {
                 section(ui, t!("Operation"));
                 list(ui, action, &mut steps::OF_PROCESS.iter().map(|o| (Setting::OfProcess(o.0), o.0, t!(o.2))), done);
+            }
+            Kind::Image { set, item, action } => {
+                section(ui, t!("Operation"));
+                list(ui, action, &mut steps::OF_IMAGE.iter().map(|o| (Setting::OfImage(o.0), o.0, t!(o.2).split('¦').next().unwrap_or(""))), done);
+                let extra = self.projects().get(project).and_then(|p| p.extras.iter().position(|x| x.kind == suite::ExtraKind::Images));
+                if let Some(e) = extra.filter(|_| ui.add(theme::button(icon::PICTURE, t!("See the picture"))).clicked()) {
+                    let at = self.image_sets(project).iter().enumerate().find_map(|(s, x)| Some((s, x.1.iter().position(|i| x.0.eq_ignore_ascii_case(set) && i.name.eq_ignore_ascii_case(item))?)));
+                    self.choose(Chosen::Extra(project, e));
+                    self.images.go(at.unwrap_or_default());
+                    return true;
+                }
             }
             Kind::FindObject { action, .. } => {
                 section(ui, t!("Operation"));
@@ -1338,6 +1352,7 @@ enum Setting {
     Kind(&'static str),
     /// What is asked to a process, and what is done with what has been found.
     OfProcess(&'static str),
+    OfImage(&'static str),
     Found(Option<&'static str>),
     /// The object and the method of a call.
     Called(Option<&'static str>, Option<&'static str>),

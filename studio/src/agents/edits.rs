@@ -351,6 +351,10 @@ fn fresh(s: &Session, p: usize, spec: &Value) -> P<String> {
         }
         "call" => steps::call_member(said("object").ok_or("object is missing in a step call, such as aqDateTime")?, needed("the method that it calls")?),
         "code" => steps::code(spec["values"]["CodeExpression"].as_str().or(said("code")).unwrap_or("")),
+        "image" => {
+            let (set, item) = said("object").and_then(|o| o.split_once('.')).ok_or("object is missing: Set.Image, of the image repository")?;
+            steps::of_image(set, item, name.unwrap_or("Click"))
+        }
         "find-object" => steps::found(name, said("object").ok_or("object is missing: inside of which one it is looked for")?),
         _ => {
             let n = name.map(String::from);
@@ -358,6 +362,7 @@ fn fresh(s: &Session, p: usize, spec: &Value) -> P<String> {
             let near = Near {
                 object: said("object").map(Into::into), variable: n.clone(), table: n.clone(), picture: n.clone(), app: n.clone().or_else(|| first(ExtraKind::Apps)), file: n.clone(), pdf: n.clone(), xml: n.clone(), database: n.clone(), rows: n.clone(), label: n.clone(),
                 new_label: n.clone(), process: n.or_else(|| s.program(p)),
+                image: None,
             };
             steps::create(kind, &near).map_err(|e| format!("{kind}: {e}. With name it is said which one"))
         }
@@ -456,7 +461,7 @@ fn change_step(desk: Desk, given: &Given) -> Answer {
             } else {
                 let text = fresh(s, p, &serde_json::json!({"kind": kind, "name": name, "object": object}))?;
                 // One that only names something has its value for it.
-                if ["test", "routine", "call", "find-object"].contains(&kind.as_str()) { s.change_step(&file, &path, &text)? } else { s.replace_step(&file, &path, &text)? }
+                if ["test", "routine", "call", "find-object", "image"].contains(&kind.as_str()) { s.change_step(&file, &path, &text)? } else { s.replace_step(&file, &path, &text)? }
             }
         } else if let Some(kind) = &kind {
             let same = s.set_method(&file, &path, kind);
@@ -520,7 +525,7 @@ fn kinds(desk: Desk, given: &Given) -> Answer {
         return text(out.join("\n"));
     };
     let n = || Some("Name".to_string());
-    let near = Near { object: Some("Aliases.App.Form.control".into()), variable: n(), table: n(), picture: n(), app: n(), file: n(), pdf: n(), xml: n(), database: n(), rows: n(), label: n(), new_label: n(), process: n() };
+    let near = Near { object: Some("Aliases.App.Form.control".into()), variable: n(), table: n(), picture: n(), app: n(), file: n(), pdf: n(), xml: n(), database: n(), rows: n(), label: n(), new_label: n(), process: n(), image: Some(("Set".into(), "Name".into())) };
     let (one, more) = match kind {
         "test" | "routine" | "call" if given.text("name").is_some() => {
             desk.has_suite()?;
@@ -540,6 +545,7 @@ fn kinds(desk: Desk, given: &Given) -> Answer {
         "test" => return text("test: name is the test. Its values are the parameters of that test, by their names."),
         "routine" => return text("routine: name is Unit.Routine. Its values are the parameters of that routine, by their names."),
         "call" => return text("call: object is any object, such as aqDateTime or Log, and name its method. Its values are the parameters of that method, by their names."),
+        "image" => (steps::of_image("Set", "Name", given.text("name").unwrap_or("Click"))?, "\nobject is Set.Image, of the image repository of the project, and name what is done: Click, ClickR, DblClick, HoverMouse, Drag, Exists, FindPosition… Click without it."),
         "find-object" => (steps::found(None, "Aliases.App.Form")?, "\nobject is where it is looked for, and name one of the kinds that act on an object: what is done with what is found. Without it, only whether it is there."),
         _ => (steps::create(kind, &near)?, ""),
     };

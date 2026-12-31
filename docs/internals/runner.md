@@ -68,6 +68,9 @@ A script like these can make objects of Windows that nobody watches, so it is no
 | `app/given.rs` | `wValue`, `wDate` and `wTime`. Windows does not tell a program about a date that comes in a message, so after putting it one part goes up and comes back, as with the arrows |
 | `data.rs` | `DDT`, and the variables that are a table: `DataVariable` reads its rows from a CSV, from a sheet or, with `com::rows`, from a database, when they are first needed and each time the loop begins |
 | `pictures.rs` | `Utils`, the pictures that a script has, and how two of them are compared: `Regions.Compare` and the step |
+| `images.rs` | `ImageRepository` and the step `Image Based Action`: where a picture is inside of another one, with its tolerance, and what is done there |
+| `clr.rs` | Gets into a program of .NET, for what the accessibility does not tell. The runtime is asked to load `net.dll` from a thread that is started in the program, as its hosts do: `GetCLRRuntimeHost` of `coreclr.dll`, or `CorBindToRuntimeEx` of `mscoree.dll`, and `ExecuteInDefaultAppDomain`. `Door.cs` answers by a pipe, does all in the thread of the window, and gives back the turn when a method has opened a dialog. A control of WPF is told by the number of its automation peer |
+| `alike.rs` | The same picture with the screen at another scale: how alike it is, whole and in pieces. Its limits come from the two captures of `scales\`, and its tests use them |
 | `machine.rs` | What `Sys` and `Sys.Desktop` say of the computer |
 | `com.rs` | COM objects |
 | `pdf.rs` | `PDF`, and the classes of PDFBox. The PDF itself is read by `formats/src/pdf.rs`, because Studio needs it too: `text()` gives the pages as PDFBox, and `content()` each text with its place, as TestComplete |

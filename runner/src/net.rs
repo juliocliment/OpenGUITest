@@ -1,6 +1,7 @@
 //! `dotNET`: the types of the libraries of .NET in the scripts. What reaches them is `net.dll`, made from `agent/net/Bridge.cs`, that is loaded in the runner with the .NET Framework of Windows the
 //! first time that a script asks for it. Here is what is asked to it; each thing of .NET is a number.
 
+use crate::agent::Val;
 use crate::runtime::Runtime;
 use crate::value::{Flow, Object, Res, Value, fail};
 use std::cell::{Cell, RefCell};
@@ -57,27 +58,53 @@ fn begin() -> Result<Asked, String> {
     }
 }
 
+/// Where the things are: in the runner, for `dotNET`, or in the program that is tested.
+type Where = Option<Rc<RefCell<crate::clr::Link>>>;
+
+thread_local! {
+    /// The last thing that was asked to a program has called a method: it may have changed something.
+    static ACTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// What is given to a program and what comes from it.
+fn sent(v: &Value) -> Val {
+    match v {
+        Value::Empty | Value::Null => Val::Nil,
+        Value::Bool(b) => Val::Bool(*b),
+        Value::Int(i) => Val::Int(*i),
+        Value::Float(f) => Val::Float(*f),
+        Value::Date(d) => Val::Date(*d),
+        Value::List(l) => Val::List(l.iter().map(sent).collect()),
+        v => Val::Str(v.text()),
+    }
+}
+
 /// What it says, and what goes out by the parameters.
-fn ask(what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value, Vec<(usize, Value)>)> {
-    let asked = begin().map_err(Flow::Error)?;
-    let number = |v: &Value| if let Value::Obj(o) = v { o.as_any().downcast_ref::<Net>().map_or(0, |n| n.0) } else { 0 };
+fn ask(at: &Where, what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value, Vec<(usize, Value)>)> {
+    // Something of another place is only its text there.
+    let same = |n: &Net| match (&n.at, at) { (None, None) => true, (Some(a), Some(b)) => Rc::ptr_eq(a, b), _ => false };
+    let number = |v: &Value| if let Value::Obj(o) = v { o.as_any().downcast_ref::<Net>().filter(|n| same(n)).map_or(0, |n| n.n) } else { 0 };
     let marks: String = args.iter().map(|a| number(a).to_string()).collect::<Vec<_>>().join(",");
     // Those of .NET go by their number.
     let plain: Vec<Value> = args.iter().map(|a| if number(a) != 0 { Value::Empty } else { a.clone() }).collect();
-    let ended = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (name, marks) = (ended(name), ended(&marks));
-    let (mut given, mut result, mut back) = (crate::com::of_list(&plain), VARIANT::default(), VARIANT::default());
-    let how = unsafe { asked(what, of, name.as_ptr(), marks.as_ptr(), &mut given, &mut result, &mut back) };
-    let read = |v: &VARIANT| crate::com::from_variant(v, crate::com::OF_SCRIPT);
+    let (how, result, back) = match at {
+        None => here(what, of, name, &marks, &plain)?,
+        Some(link) => {
+            let request = vec![Val::Str("ask".into()), Val::Int(what.into()), Val::Int(of.into()), Val::Str(name.into()), Val::Str(marks), Val::List(plain.iter().map(sent).collect())];
+            let said = link.borrow_mut().ask(request).map_err(crate::app::trouble)?;
+            let part = |i: usize| said.list().get(i).cloned().map_or(Value::Empty, crate::app::to_value);
+            ACTED.set(said.list().get(3) == Some(&Val::Bool(true)));
+            (part(0).to_int()? as i32, part(1), part(2))
+        }
+    };
     let value = |how: i32, v: Value| match how {
-        1 => Value::obj(Net(v.to_int().unwrap_or(0) as i32)),
-        2 => Value::obj(Net(0)),
+        1 => Value::obj(Net { at: at.clone(), n: v.to_int().unwrap_or(0) as i32 }),
+        2 => Value::obj(Net { at: None, n: 0 }),
         _ => v,
     };
-    let result = read(&result);
     Err(Flow::Error(match how {
         0..=2 => {
-            let back = if let Value::List(all) = read(&back) { all.iter().filter_map(|b| match b {
+            let back = if let Value::List(all) = back { all.iter().filter_map(|b| match b {
                 Value::List(b) if b.len() == 3 => Some((usize::try_from(b[0].to_int().ok()?).ok()?, value(b[1].to_int().ok()? as i32, b[2].clone()))),
                 _ => None,
             }).collect() } else { vec![] };
@@ -92,6 +119,17 @@ fn ask(what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value, Vec<(usize
     }))
 }
 
+/// The same, in the .NET that is loaded in the runner: how it ended, its value and what goes out.
+fn here(what: i32, of: i32, name: &str, marks: &str, plain: &[Value]) -> Res<(i32, Value, Value)> {
+    let asked = begin().map_err(Flow::Error)?;
+    let ended = |t: &str| t.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (name, marks) = (ended(name), ended(marks));
+    let (mut given, mut result, mut back) = (crate::com::of_list(plain), VARIANT::default(), VARIANT::default());
+    let how = unsafe { asked(what, of, name.as_ptr(), marks.as_ptr(), &mut given, &mut result, &mut back) };
+    let read = |v: &VARIANT| crate::com::from_variant(v, crate::com::OF_SCRIPT);
+    Ok((how, read(&result), read(&back)))
+}
+
 /// `dotNET.Something`, with the libraries that the project has chosen in `CLR Bridge`.
 pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
     let known = ROOT.with_borrow(|r| r.as_ref().filter(|r| r.0 == rt.project.libraries).map(|r| r.1));
@@ -102,7 +140,7 @@ pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
                 let near: PathBuf = rt.project.dir.join(l);
                 Value::str(if near.is_file() { near.to_string_lossy().into_owned() } else { l.clone() })
             };
-            let (Value::List(all), _) = ask(OPEN, 0, "", &rt.project.libraries.iter().map(place).collect::<Vec<_>>())? else { return fail(".NET did not answer") };
+            let (Value::List(all), _) = ask(&None, OPEN, 0, "", &rt.project.libraries.iter().map(place).collect::<Vec<_>>())? else { return fail(".NET did not answer") };
             if let Some(Value::List(wrong)) = all.get(1) {
                 for w in wrong.iter() {
                     rt.log.add(crate::report::Level::Warning, format!("a library of CLR Bridge cannot be read: {}", w.text()), "");
@@ -116,23 +154,23 @@ pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
     if !a.is_empty() {
         return fail("Wrong number of parameters or invalid property assignment");
     }
-    ask(GET, root, name, a).map(|r| r.0)
+    ask(&None, GET, root, name, a).map(|r| r.0)
 }
 
 /// What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
 pub fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, String, Vec<String>)>>> {
-    let of = match of.as_any().downcast_ref::<Net>() {
-        Some(n) => n.0,
+    let (at, of) = match of.as_any().downcast_ref::<Net>() {
+        Some(n) => (n.at.clone(), n.n),
         None if crate::host::is_global(&**of) && of.describe().eq_ignore_ascii_case("dotNET") => {
             // It is opened by asking for something that there always is.
             if let Err(e) = call(rt, "System", &[]) {
                 return Some(Err(e));
             }
-            ROOT.with_borrow(|r| r.as_ref().map_or(0, |r| r.1))
+            (None, ROOT.with_borrow(|r| r.as_ref().map_or(0, |r| r.1)))
         }
         None => return None,
     };
-    Some(ask(MEMBERS, of, "", &[]).map(|(all, _)| {
+    Some(ask(&at, MEMBERS, of, "", &[]).map(|(all, _)| {
         let Value::List(all) = all else { return vec![] };
         all.iter().map(|m| {
             let m = m.text();
@@ -143,12 +181,22 @@ pub fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, Strin
 }
 
 /// Something of .NET, by its number: a namespace, a type or an object. 0 is nothing.
-struct Net(i32);
+struct Net {
+    at: Where,
+    n: i32,
+}
+
+/// A control of the program that is tested, as .NET has it: by its window or, in WPF, also by what the accessibility calls it.
+pub fn control(link: &Rc<RefCell<crate::clr::Link>>, window: isize, id: &[i32], kind: &str) -> Res<Option<Rc<dyn Object>>> {
+    let id = Val::List(id.iter().map(|i| Val::Int(i64::from(*i))).collect());
+    let found = link.borrow_mut().ask(vec![Val::Str("find".into()), Val::Int(window as i64), id, Val::Str(kind.into())]).map_err(crate::app::trouble)?;
+    Ok(Some(found.int() as i32).filter(|n| *n != 0).map(|n| Rc::new(Net { at: Some(link.clone()), n }) as Rc<dyn Object>))
+}
 
 impl Drop for Net {
     fn drop(&mut self) {
-        if self.0 != 0 {
-            let _ = ask(FORGET, self.0, "", &[]);
+        if self.n != 0 {
+            let _ = ask(&self.at, FORGET, self.n, "", &[]);
         }
     }
 }
@@ -156,23 +204,33 @@ impl Drop for Net {
 impl Object for Net {
     /// A text is its text.
     fn describe(&self) -> String {
-        if self.0 == 0 { String::new() } else { ask(TEXT, self.0, "", &[]).map(|r| r.0.text()).unwrap_or_default() }
+        if self.n == 0 { String::new() } else { ask(&self.at, TEXT, self.n, "", &[]).map(|r| r.0.text()).unwrap_or_default() }
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
     fn is_absent(&self) -> bool {
-        self.0 == 0
+        self.n == 0
     }
     fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
-        if self.0 == 0 {
+        if self.n == 0 {
             return fail(format!("Undeclared identifier: {name}"));
         }
-        let (value, back) = ask(GET, self.0, name, a)?;
+        if self.at.is_some() {
+            crate::app::finish(rt);
+        }
+        let (value, back) = ask(&self.at, GET, self.n, name, a)?;
+        if self.at.is_some() && ACTED.get() {
+            rt.unsettled.set(true);
+        }
         rt.given_back.replace(back);
         Ok(value)
     }
-    fn assign(&self, _rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
-        ask(PUT, self.0, name, &[a, &[value]].concat()).map(drop)
+    fn assign(&self, rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
+        if self.at.is_some() {
+            crate::app::finish(rt);
+            rt.unsettled.set(true);
+        }
+        ask(&self.at, PUT, self.n, name, &[a, &[value]].concat()).map(drop)
     }
 }

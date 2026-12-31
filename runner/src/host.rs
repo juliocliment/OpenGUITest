@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "ocr", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker", "features",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "imagerepository", "ocr", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker", "features",
 ];
 
 /// `aqHttpStatusCode`.
@@ -581,6 +581,7 @@ impl Object for Global {
                 _ => None,
             },
             "javaclasses" => Some(crate::pdf::java(name)),
+            "imagerepository" => crate::images::set(rt, name),
             "ocr" => crate::ocr::call(rt, &low, a),
             "pdf" if low == "converttotext" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.text()))),
             "pdf" if low == "gettextcontent" => Some(crate::pdf::content(rt, &text(a, 0)).map(|c| Value::str(c.given()))),

@@ -11,8 +11,8 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 
 | Section | ✅ | 🟡 | ❌ | Total | Full | Full or partly | |
 |---|--:|--:|--:|--:|--:|--:|---|
-| Technologies | 3 | 7 | 6 | 16 | **19 %** | 63 % | ██▒▒▒▒░░░░ |
-| Project items | 5 | 3 | 10 | 18 | **28 %** | 44 % | ███▒░░░░░░ |
+| Technologies | 4 | 6 | 6 | 16 | **25 %** | 63 % | ███▒▒▒░░░░ |
+| Project items | 5 | 4 | 9 | 18 | **28 %** | 50 % | ███▒▒░░░░░ |
 | Steps: running them | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Steps: creating them in the editor | 53 | 2 | 27 | 82 | **65 %** | 67 % | ██████▒░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
@@ -40,7 +40,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 |---|---|---|
 | JavaFX | ✅ | From the inside, with an agent of its own: running tests, inspecting and recording, with the properties of TestComplete, its menus and the methods of Java. Tested with the JavaFX of Java 8, 11, 17 and 25, of 32 and 64 bits |
 | Java: AWT, SWT and Swing | 🟡 | Swing and AWT, from the inside: running tests, inspecting and recording, with the names, the properties and the menus of TestComplete and the methods of Java. Tested with Java 8, 11, 17 and 25, of 32 and 64 bits. SWT, only through UI Automation |
-| .NET: WinForms and WPF | 🟡 | Through UI Automation. Tested with sample applications. Of the internal properties, only `ClrClassName` and, in WinForms, `ClrFullClassName` |
+| .NET: WinForms and WPF | ✅ | Through UI Automation and, what only the program knows, from inside: any property or method of a control, with .NET Framework 4 and the modern .NET, of 32 and 64 bits |
 | Win32 and Visual C++ | 🟡 | The same. Tested with programs of Windows |
 | Dialogs of Windows | ✅ | Open, save, messages and classic menus |
 | Delphi (VCL), 32-bit | ✅ | From the inside: properties, fields and methods of the application, with an agent of its own |
@@ -67,7 +67,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 | Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML` and `DBTables`. The others, such as those of web services, are missing. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. The other ways of launching them, such as with another user, are not there |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
-| Image Repository | ❌ | |
+| Image Repository | 🟡 | Read, shown and used by the steps and the scripts. Its pictures are taken in TestComplete |
 | Scenarios (BDD, Gherkin) | ✅ | In JavaScript, JScript, VBScript and Python, as there. The words of 12 languages. They are not taken from CucumberStudio |
 | User Forms | ❌ | |
 | Low-Level Procedures Collection | ❌ | |
@@ -99,7 +99,7 @@ but it can be done with code.
 | Run TestedApp | ✅ | ✅ | |
 | Run Test | ✅ | ✅ | A test, a routine, a tag or an expression with tags. The first two are created with their own steps |
 | Find Object | ✅ | ✅ | With as many properties as are needed |
-| Image Based Action | ❌ | ❌ | |
+| Image Based Action | ✅ | ✅ | Without the ones of phones: `Touch`, `LongTouch`, `CheckImage` |
 | **Statements** | | | |
 | If... Then | ✅ | ✅ | |
 | Else | ✅ | ✅ | |

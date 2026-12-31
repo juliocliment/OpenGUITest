@@ -11,6 +11,7 @@ mod app;
 mod aq;
 mod binary;
 mod chakra;
+mod clr;
 mod clipboard;
 mod backtrack;
 mod check;
@@ -53,6 +54,8 @@ mod page;
 mod packer;
 mod parts;
 mod pictures;
+mod alike;
+mod images;
 mod ocr;
 mod pdf;
 mod plan;
@@ -145,6 +148,9 @@ How:
   --fill-map            At the end of each project, adds to its map of names the controls that the tests have used and were not
                         there (default)
   --keep-map            Does not change the maps of names
+  --any-scale           A picture of the image repository that is not on the screen is looked for as it would be with another
+                        scale of Windows, 100 to 200 % (default)
+  --same-scale          Only as it was taken, as TestComplete
   --max-test <minutes>  Longest time for a test; after it, it fails and the next one runs (0, without limit, default)
   --max-run <seconds>   Longest time for the whole run; after it, the test in progress fails and nothing else runs (0, without
                         limit, default)
@@ -189,7 +195,7 @@ What the command line says goes first; then, conf\\runner.ini, next to the progr
 ";
 
 /// Options without a value.
-pub const FLAGS: [&str; 12] = ["--debug", "--close-windows", "--keep-windows", "--quiet", "--no-wait", "--retry", "--no-retry", "--hold-documents", "--only-local", "--fill-map", "--keep-map", "--no-summary"];
+pub const FLAGS: [&str; 14] = ["--debug", "--close-windows", "--keep-windows", "--quiet", "--no-wait", "--retry", "--no-retry", "--hold-documents", "--only-local", "--fill-map", "--keep-map", "--no-summary", "--any-scale", "--same-scale"];
 
 #[derive(Default)]
 struct Options {
@@ -234,6 +240,8 @@ struct Options {
     keep_windows: bool,
     fill_map: bool,
     keep_map: bool,
+    any_scale: bool,
+    same_scale: bool,
     printers: Option<Vec<String>>,
     hold_documents: bool,
     work: Option<PathBuf>,
@@ -268,7 +276,7 @@ fn options(args: &[String]) -> Result<Options, String> {
             return Err(format!("unknown option {a}"));
         }
         if let Some(i) = FLAGS.iter().position(|f| f == a) {
-            *[&mut o.debug, &mut o.close_windows, &mut o.keep_windows, &mut o.quiet, &mut o.no_wait, &mut o.retry, &mut o.no_retry, &mut o.hold_documents, &mut o.only_local, &mut o.fill_map, &mut o.keep_map, &mut o.no_summary][i] = true;
+            *[&mut o.debug, &mut o.close_windows, &mut o.keep_windows, &mut o.quiet, &mut o.no_wait, &mut o.retry, &mut o.no_retry, &mut o.hold_documents, &mut o.only_local, &mut o.fill_map, &mut o.keep_map, &mut o.no_summary, &mut o.any_scale, &mut o.same_scale][i] = true;
             continue;
         }
         let v = it.next().ok_or(format!("the value of {a} is missing"))?;
@@ -353,6 +361,7 @@ fn settings_of(o: &Options) -> Result<settings::Settings, String> {
     s.processor = o.processor;
     s.close_windows = o.close_windows || s.close_windows && !o.keep_windows;
     s.fill_map = o.fill_map || s.fill_map && !o.keep_map;
+    s.any_scale = o.any_scale || s.any_scale && !o.same_scale;
     s.on_error = o.on_error.or(s.on_error);
     s.retry = o.retry || s.retry && !o.no_retry;
     s.physical = o.physical.unwrap_or(s.physical);

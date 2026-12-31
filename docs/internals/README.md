@@ -28,7 +28,7 @@ Technical documentation, for whoever changes the code. How the programs are used
 - **`mcp`** is `OpenGUITestMcp.exe`, a bridge from the agents of AI to Studio, that has their tools (`studio/src/agents`).
 - **`agent`** is a DLL of 32 bits without the standard library. It goes next to `OpenGUITestRunner.exe`. It is another workspace because it is built for another architecture.
 - **`library`** is `library32.exe`, also of 32 bits and without the standard library: the runner opens it to load the libraries of 32 bits that a script calls. The runner opens itself, with `--library`, for those of 64. `library/src/host.rs` is the same code in both.
-- **`agent/net`** is `net.dll`, in C#, for `dotNET` in the scripts. `runner/build.rs` compiles it with the compiler of the .NET Framework of Windows, and the runner loads it in itself the first time that a script asks for it (`runner/src/net.rs`).
+- **`agent/net`** is `net.dll`, in C#: `Bridge.cs`, for `dotNET` in the scripts, and `Door.cs`, that answers from inside of the programs of .NET. `runner/build.rs` compiles it with the compiler of the .NET Framework of Windows, and the runner loads it in itself the first time that a script asks for it (`runner/src/net.rs`).
 
 ## What goes from one to another
 

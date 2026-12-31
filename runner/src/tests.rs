@@ -13,7 +13,7 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, images: HashMap::new(), xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     // Those that open windows are also run with the real mouse, in a computer where nobody is working: OPENGUITEST_INPUT=physical.
     let physical = std::env::var("OPENGUITEST_INPUT").is_ok_and(|i| i == "physical");
@@ -1104,8 +1104,8 @@ fn programs_that_are_not_of_delphi() {
               w := Aliases.Sample.Main;
               Check('window', w.WaitProperty('Exists', true, 10000), true);
               Check('its type', w.City.ClrClassName, 'ComboBox'); Check('by its type', w.FindChild('ClrClassName', 'textbox', 20).Exists, true);
-              Check('its whole type', aqObject.IsSupported(w.City, 'ClrFullClassName'), FORMS);
-              if FORMS then Check('whole type', w.City.ClrFullClassName, 'System.Windows.Forms.ComboBox');
+              Check('its whole type', aqObject.IsSupported(w.City, 'ClrFullClassName'), true);
+              if FORMS then Check('whole type', w.City.ClrFullClassName, 'System.Windows.Forms.ComboBox') else Check('whole type', w.City.ClrFullClassName, 'System.Windows.Controls.ComboBox');
               w.Customer.SetText('Ana');           Check('text', w.Customer.wText, 'Ana');
               w.Customer.Keys('[End] Ruiz');            Check('keys', w.Customer.wText, 'Ana Ruiz');
               w.Customer.Keys('^a');               w.Customer.Keys('Eva');   Check('chord', w.Customer.wText, 'Eva');
@@ -3242,4 +3242,74 @@ fn messages_say_who_called_them() {
     rt.log.start("P", "three");
     rt.call(&rt.find_routine(Some("u"), "First").unwrap(), vec![]).unwrap();
     assert_eq!(of(&rt).into_iter().map(|s| s.1).collect::<Vec<_>>(), ["1 Third < 7 f < 8 First", "1 Third < 4 Do < 9 First", "1 Third < 10  < 10 First"]);
+}
+
+/// What only its program knows of a control, in the .NET Framework of 64 and of 32 bits and in the modern .NET, when it is installed.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
+fn a_program_of_net_is_seen_from_inside() {
+    let folder = std::env::current_exe().unwrap().ancestors().find(|f| f.join("openguitest-sample.exe").is_file()).expect("sample.ps1").to_path_buf();
+    let modern = std::path::Path::new(r"C:\Program Files\dotnet\dotnet.exe");
+    for (program, name) in [("openguitest-sample.exe", "openguitest-sample"), ("openguitest-sample32.exe", "openguitest-sample32"), ("modern", "dotnet")] {
+        if program == "modern" && !modern.is_file() {
+            println!("without the modern .NET");
+            continue;
+        }
+        for kind in ["forms", "wpf"] {
+            let own = if kind == "forms" { "
+                Check('colour', w.WinFormsObject('save').BackColor.Name, 'Control'); s := w.WinFormsObject('status'); Check('enumerated', s.TextAlign, 'TopLeft'); Check('its value', s.TextAlign.OleValue, 'TopLeft');
+                s.BackColor := w.WinFormsObject('customer').BackColor; Check('put', s.BackColor.Name, 'Window'); s.TextAlign := 'MiddleCenter'; Check('by its name', s.TextAlign, 'MiddleCenter');
+                Check('data', w.WinFormsObject('customer').Parent.Controls.Count > 5, true); Check('method', w.WinFormsObject('customer').FindForm().Text, 'Sample (Forms)');
+                c := w.WinFormsObject('city'); Check('indexed', c.Items.Item(1), 'Madrid'); c.SelectedIndex := 1; Check('its event', c.wText, 'Madrid');
+                Check('type', s.GetType().FullName, 'System.Windows.Forms.Label'); w.WinFormsObject('save').PerformClick(); Check('done', Pos('Saved', s.wText) = 1, true);
+                // It opens a window that waits for its answer: the test goes on.
+                w.WinFormsObject('ask').PerformClick();" } else { "
+                Check('colour', w.WPFObject('status').Foreground.Color.ToString(), '#FF000000'); s := w.WPFObject('status'); s.FontSize := 20; Check('put', s.FontSize, 20);
+                Check('type', w.WPFObject('save').GetType().FullName, 'System.Windows.Controls.Button'); Check('content', w.WPFObject('save').Content, 'Save');
+                c := w.WPFObject('city'); Check('indexed', c.Items.GetItemAt(1), 'Madrid'); c.SelectedIndex := 1; Check('its event', c.wText, 'Madrid'); s.Text := 'mine'; Check('its text', s.wText, 'mine');
+                Check('parent', w.WPFObject('customer').Parent.Children.Count, 12); w.WPFObject('ask').Command := nil;" };
+            let ended = if kind == "forms" { "dlg := Sys.Process('PROGRAM').WaitWindow('#32770', 'Question', 1, 5000); Check('dialog', dlg.Exists, true); dlg.UIAObject('6').Click; Check('answer', s.WaitProperty('wText', 'Yes', 3000), true);" } else { "" };
+            let mut rt = runtime(&[("U", &r"
+                procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
+                function f; var w, s, c, dlg, i;
+                begin
+                  Sys.WaitProcess('PROGRAM', 10000);
+                  w := Sys.Process('PROGRAM').WaitWindow('*', 'Sample (*', 1, 10000); w := Sys.Process('PROGRAM').WinFormsObject('Sample*');
+                  OWN
+                  ENDED
+                  Check('not there', aqObject.IsSupported(s, 'NoSuchThing'), false);
+                  for i := 1 to 100 do s.Tag;
+                  result := 'right';
+                end;".replace("OWN", own).replace("ENDED", ended).replace("PROGRAM", name))]);
+            rt.config.auto_wait = Duration::from_secs(5).into();
+            let mut order = if program == "modern" { std::process::Command::new(modern) } else { std::process::Command::new(folder.join(program)) };
+            if program == "modern" {
+                order.arg(folder.join("openguitest-sample.dll"));
+            }
+            let mut open = order.arg(kind).spawn().unwrap();
+            std::thread::sleep(Duration::from_millis(1500));
+            let begun = std::time::Instant::now();
+            let r = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+            // What the inspector shows: the same, with the objects to go on.
+            let shown = (|| {
+                let mut seen = crate::uia::Seen::new(open.id()).ok()?;
+                let tree = seen.answer(&serde_json::json!({"do": "tree"})).ok()?;
+                fn save(list: &serde_json::Value) -> Option<u64> {
+                    list.as_array()?.iter().find_map(|c| if c.to_string().contains("\"save\"") { save(&c["children"]).or(c["object"].as_u64()) } else { None })
+                }
+                let mut look = |o: &serde_json::Value| seen.answer(&serde_json::json!({"do": "members", "object": o})).ok();
+                let all = look(&save(&tree)?.into())?;
+                let one = |all: &serde_json::Value, name: &str| all.as_array().and_then(|a| a.iter().find(|m| m["name"] == name).cloned());
+                let colour = one(&all, if kind == "forms" { "BackColor" } else { "Background" })?;
+                let inside = look(&colour["object"])?;
+                Some((colour["value"].as_str()?.to_string(), one(&inside, if kind == "forms" { "Name" } else { "Opacity" })?["value"].as_str()?.to_string(), one(&all, "wText").is_some() || one(&all, "Click").is_some()))
+            })();
+            println!("inspector: {shown:?}");
+            println!("{program} {kind}: {:?} in {:.1} s", r.as_ref().map(|v| v.text()), begun.elapsed().as_secs_f32());
+            let _ = open.kill();
+            let _ = open.wait();
+            assert!(r.is_ok(), "{program} {kind}: {:?}", r.err());
+            assert!(shown.is_some_and(|s| s.2 && s.1 == if kind == "forms" { "Control" } else { "1" }));
+        }
+    }
 }

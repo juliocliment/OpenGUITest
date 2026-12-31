@@ -5,9 +5,13 @@ What is new for who uses OpenGUITest.
 ## 0.5.0
 
 - **Reading the text of the screen, `OCR.Recognize`**, in the scripts: what is only drawn is read, checked, clicked by its text and typed next to it. Windows reads it, in this computer: nothing is sent anywhere, as TestComplete does, and the words may not be the same. Its steps, "OCR Action" and "OCR Checkpoint", are still missing.
+- **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the sets are seen, with the part of each picture that is looked for and who uses it; the pictures are still taken in TestComplete.
+  - **They are found at any scale of the screen**: a picture taken at 150 % works in a computer at 100 %, and TestComplete does not find it. The log says when it happens, and `--same-scale` turns it off.
+- `Position(x, y, width, height)` moves the windows of .NET too, and not only those of Delphi.
 - **Scripts of C#Script and C++Script**, the two languages of TestComplete that were missing. Both are JScript with another name.
 - **JScript has what it has in TestComplete**: `JSON`, `"abc"[0]`, `Date.now`, and the kind of an error in its text, `TypeError: …`. Until now a script with `JSON` failed.
-- **Faster with .NET and any other program that is seen through UI Automation**: a window was read whole for each control that was used in it. A real project went from 181 seconds to 109.
+- **All that a control of WinForms or WPF has, from inside**: any of its properties and methods, by its own name, as in TestComplete, `Grid.Columns.Count` or `Save.BackColor.Name`, also in the inspector. With .NET Framework 4 and the modern .NET, of 32 and 64 bits.
+- **Faster with .NET and any other program that is seen through UI Automation**: a window was read whole for each control that was used in it, and each step waited twice for the program. A real project went from 181 seconds to 66.
 - **With the real mouse, `--input physical`:**
   - An item can be chosen in the lists of the programs of 64 bits, as those of WinForms: the step failed, and the list was left open over the next ones.
   - The lists and the menus that unfold are waited for, in WPF and in Swing: the click could arrive before they were there.

@@ -71,6 +71,8 @@ pub enum ExtraKind {
     Db,
     /// Files with scenarios, see `gherkin`.
     Scenarios,
+    /// Sets of pictures of controls, see `images`.
+    Images,
 }
 
 /// A part of a project that is shown as it is.
@@ -217,6 +219,9 @@ pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
         let all = crate::gherkin::listed(path, doc.text()).unwrap_or_default();
         return all.into_iter().map(|(name, file)| Entry { name, fields: vec![], whole: None, file: Some(file), launch: false }).collect();
     }
+    if kind == ExtraKind::Images {
+        return crate::images::sets(doc).into_iter().map(|(name, file)| Entry { name, fields: vec![], whole: None, file: Some(file), launch: false }).collect();
+    }
     if kind == ExtraKind::Events {
         return crate::events::names(&crate::events::of(doc)).into_iter().map(|name| Entry { name, fields: vec![], whole: None, file: None, launch: false }).collect();
     }
@@ -227,7 +232,7 @@ pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
                 Some(Entry { name: fields[crate::apps::NAME].value.clone(), whole: Some(crate::apps::whole(&fields)), fields, file: None, launch: crate::apps::launched(n) })
             }
             // They are read below.
-            ExtraKind::Events | ExtraKind::Scenarios => None,
+            ExtraKind::Events | ExtraKind::Scenarios | ExtraKind::Images => None,
             ExtraKind::Xml | ExtraKind::Db => {
                 let fields = crate::keyword::Field::attribute(n, offset, "name", "name", crate::keyword::Format::Text).into_iter().collect();
                 Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)), launch: false })
@@ -384,12 +389,13 @@ pub fn files_of(project: &Path) -> Vec<PathBuf> {
         let inside: Vec<PathBuf> = if is(&["mds", "tcKDT", "tcScript", "tcStores", "tcTbls"]) {
             listed(&f).unwrap_or_default().into_iter().map(|l| l.path).collect()
         } else {
-            let kind = [("tcRegions", ExtraKind::Regions), ("tcFiles", ExtraKind::Files), ("tcXmls", ExtraKind::Xml), ("tcDB", ExtraKind::Db), ("tcTestCases", ExtraKind::Scenarios)].into_iter().find(|k| has_extension(&f, k.0));
+            let kind = [("tcRegions", ExtraKind::Regions), ("tcFiles", ExtraKind::Files), ("tcXmls", ExtraKind::Xml), ("tcDB", ExtraKind::Db), ("tcTestCases", ExtraKind::Scenarios), ("tcIR", ExtraKind::Images)].into_iter().find(|k| has_extension(&f, k.0));
             let Some((_, kind)) = kind else { continue };
             let entries = Doc::open(&f).map(|d| extra_entries(kind, &d)).unwrap_or_default();
             entries.into_iter().filter_map(|e| e.file).flat_map(|f| match kind {
                 ExtraKind::Xml => vec![crate::xmls::document(&f), f],
                 ExtraKind::Db => vec![crate::dbtable::data(&f), f],
+                ExtraKind::Images => Doc::open(&f).map(|d| crate::images::items(&d)).unwrap_or_default().into_iter().flat_map(|i| i.looks).map(|l| l.file).chain([f]).collect(),
                 _ => vec![f],
             }).collect()
         };
@@ -566,6 +572,8 @@ impl Project {
                 p.add_extra(ExtraKind::Events, &part);
             } else if has_extension(&part, "tcTestCases") {
                 p.add_extra(ExtraKind::Scenarios, &part);
+            } else if has_extension(&part, "tcIR") {
+                p.add_extra(ExtraKind::Images, &part);
             } else if has_extension(&part, "tcStores") {
                 let stores = listed(&part).unwrap_or_default();
                 for l in &stores {

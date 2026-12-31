@@ -391,6 +391,7 @@ fn every_kind_of_step_is_told_and_can_be_added() {
             "routine" => json!({"kind": id, "name": "Tools.Wait"}),
             "call" => json!({"kind": id, "object": "aqDateTime", "name": "AddDays"}),
             "find-object" => json!({"kind": id, "object": "Aliases.App.Form", "name": "button"}),
+            "image" => json!({"kind": id, "object": "Shop.Pay", "name": "Drag"}),
             _ => json!({"kind": id, "object": "Aliases.App.Form.x", "name": "x"}),
         };
         a.says("add_steps", json!({"test": "First", "steps": [step]}));

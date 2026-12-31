@@ -28,6 +28,9 @@ impl Studio {
         if kind == suite::ExtraKind::Regions {
             self.regions.see(list, i);
         }
+        if kind == suite::ExtraKind::Images {
+            self.images.see(i);
+        }
     }
 
     pub(super) fn files_view(&mut self, ui: &mut Ui, p: usize, e: usize) {

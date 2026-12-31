@@ -16,6 +16,7 @@ pub mod describe;
 pub mod edit;
 pub mod events;
 pub mod gherkin;
+pub mod images;
 pub mod ini;
 pub mod keys;
 pub mod keyword;

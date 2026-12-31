@@ -2,9 +2,11 @@
 
 use crate::settings::Away;
 use openguitest_formats::NAME;
+use std::cell::RefCell;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
@@ -108,6 +110,8 @@ pub struct Agent {
     pub java: Option<crate::jvm::Link>,
     /// Its windows are of Swing or AWT, and not of JavaFX.
     pub swing: bool,
+    /// What is loaded inside of a program of .NET, once it has been needed, or why it is not.
+    net: Option<Result<Rc<RefCell<crate::clr::Link>>, String>>,
     /// It is not the first one with its name: it was asked for in particular, and its name alone is of the other.
     pub picked: bool,
     /// What it has to keep away, while it has not been told.
@@ -143,7 +147,7 @@ impl Agent {
     }
 
     fn of(process: HANDLE, pid: u32) -> Agent {
-        let mut out = Agent { pipe: None, process, pid, name: String::new(), closed: false, foreign: false, java: None, swing: false, picked: false, away: None };
+        let mut out = Agent { pipe: None, process, pid, name: String::new(), closed: false, foreign: false, java: None, swing: false, net: None, picked: false, away: None };
         out.name = out.exe().map(|e| crate::process::name_of(&e.to_string_lossy()).to_string()).unwrap_or_default();
         let mut small = windows::core::BOOL(0);
         out.closed = unsafe { IsWow64Process(process, &mut small) }.is_ok() && !small.as_bool();
@@ -267,6 +271,21 @@ impl Agent {
             }
         }
         answer
+    }
+
+    /// The way into a program of .NET. It is tried once: one that does not let anything in will not do it later.
+    pub fn inside_net(&mut self) -> Result<Rc<RefCell<crate::clr::Link>>, Trouble> {
+        if !self.alive() {
+            return Err(Trouble::Gone);
+        }
+        if self.net.is_none() {
+            self.net = match crate::clr::Link::open(self.process, self.pid, !self.closed) {
+                Ok(l) => Some(Ok(Rc::new(RefCell::new(l)))),
+                Err(Trouble::Failed(m)) => Some(Err(m)),
+                Err(e) => return Err(e),
+            };
+        }
+        self.net.clone().unwrap().map_err(Trouble::Failed)
     }
 
     fn open_pipe(&mut self) -> bool {

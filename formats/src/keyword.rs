@@ -575,6 +575,8 @@ pub enum Kind {
     LogAttributes,
     /// A method of a process, or one of its properties; `index` tells apart those of the same program, from 1.
     Process { name: String, action: String, index: usize },
+    /// Something done with a control that is looked for by its picture.
+    Image { set: String, item: String, action: String },
     Stop,
     Return,
     Try,
@@ -965,6 +967,7 @@ fn step(n: Node, offset: usize) -> Step {
         "75CEBD0F" => Kind::CheckExcel(attr("Checkpoint")),
         "68CC7043" => Kind::PdfText,
         "B7781ED9" => Kind::ComparePictures,
+        "19D49D7D" => Kind::Image { set: attr("ImageSet"), item: attr("Image"), action: attr("Action") },
         "05071558" => Kind::CheckPdf(attr("Checkpoint")),
         "FDA9DF5F" => Kind::CheckXml(attr("Checkpoint")),
         "AE794690" => Kind::CheckDb(attr("Checkpoint")),
@@ -1017,6 +1020,12 @@ fn step(n: Node, offset: usize) -> Step {
             fields.extend(app);
         }
         Kind::Process { .. } => fields.extend(own("Process", "Process", Format::Text)),
+        Kind::Image { .. } => {
+            // It always comes, and empty: what it works with is the picture.
+            fields.retain(|f| f.name != "Object" || !f.value.is_empty());
+            fields.extend(own("ImageSet", "ImageSet", Format::Text));
+            fields.extend(own("Image", "Image", Format::Text));
+        }
         Kind::Catch => {
             let there = data.attribute_node("CatchLastResultType");
             let at = data.range().start + "<Data".len();

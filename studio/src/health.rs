@@ -149,6 +149,12 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
         Kind::CheckTable(name) if !project.tables.iter().any(|t| t.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the table {name}"; name = name)),
         Kind::CheckPicture(name) if !entries(ExtraKind::Regions).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the picture {name}"; name = name)),
         Kind::CheckFile(name) | Kind::CheckExcel(name) | Kind::CheckPdf(name) if !entries(ExtraKind::Files).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the file {name}"; name = name)),
+        Kind::Image { set, item, .. } => {
+            let found = entries(ExtraKind::Images).find(|e| e.name.eq_ignore_ascii_case(set)).and_then(|e| openguitest_formats::xml::Doc::open(e.file.as_deref()?).ok());
+            if !found.is_some_and(|d| openguitest_formats::images::items(&d).iter().any(|i| i.name.eq_ignore_ascii_case(item))) {
+                wrong(tf!("The image repository does not have {name}"; name = format!("{set}.{item}")));
+            }
+        }
         Kind::CheckXml(name) if !entries(ExtraKind::Xml).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the XML document {name}"; name = name)),
         Kind::CheckDb(name) if !entries(ExtraKind::Db).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the rows of a database {name}"; name = name)),
         Kind::RunApp(name) if !entries(ExtraKind::Apps).any(|e| e.name.eq_ignore_ascii_case(name)) => wrong(tf!("The project does not have the program {name}"; name = name)),

@@ -365,6 +365,7 @@ fn whole(p: &Project, out: &mut Vec<String>) {
             ExtraKind::Xml => "XML",
             ExtraKind::Db => "Database tables",
             ExtraKind::Scenarios => "Scenarios",
+            ExtraKind::Images => "Sets of the image repository (ImageRepository)",
         };
         list(title, e.entries.iter().map(|x| if e.kind == ExtraKind::Apps { tell_app(x) } else { x.name.clone() }).collect());
     }

@@ -87,6 +87,7 @@ const PAGES: [Page; 8] = [
         run("Run", "pace", n!("The least that each action lasts"), n!("So that it can be seen. What the program takes counts: a slow one does not wait more. With 0 it goes as fast as it can. It does not count with the real mouse."), "400", How::Number { unit: "ms", from: 0.0, to: 60000.0, whole: true }),
         run("Run", "python", n!("Python for the scripts"), n!("The python.exe that runs the scripts of Python: 3.8 or later, better the last 3.x. TestComplete brings 3.13, in case a script needs to be the same."), "", How::Python(n!("The last one that is installed"))),
         run("Run", "fill_map", n!("Add to the name mapping the controls that are missing"), n!("When each project ends, those that its tests have used and were not there."), "yes", How::Yes),
+        run("Run", "any_scale", n!("Find the images at any scale of the screen"), n!("Those of the image repository that are not seen as they were taken are looked for as they would be from 100 to 200 %. TestComplete does not do it."), "yes", How::Yes),
         Opt { runner: false, section: "", key: "physical", name: n!("With the real mouse and keyboard"), about: n!("The computer cannot be touched meanwhile: moving the mouse, or the Pause key, stops the run. It is turned off by itself when Studio is closed."), usual: "", how: How::RealInput },
     ] },
     Page { icon: icon::TIMER, name: n!("Waits"), about: n!("A test that goes well does not take longer with higher values."), list: &[

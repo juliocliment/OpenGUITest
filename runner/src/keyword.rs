@@ -616,6 +616,11 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
             Err(e) => return Err(e),
         },
+        Kind::Image { set, item, action, args } => match crate::images::step(rt, set, item, action, &values(rt, args)?) {
+            Ok(v) => frame(rt, |f| f.last = v),
+            Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
+            Err(e) => return Err(e),
+        },
         Kind::Stop(args) => {
             let message = named(rt, args, "ErrorMessage")?.text();
             if !message.is_empty() {

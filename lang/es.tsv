@@ -2509,3 +2509,28 @@ Read a file	Leer un archivo
 Go on step by step	Seguir paso a paso
 An agent is looking at the application. Connect again to go on	Un agente está mirando la aplicación. Vuelve a conectar para seguir
 Use the application	Usar la aplicación
+Click where a picture is	Pulsar donde está una imagen
+Click with the middle button	Pulsar con el botón central
+Controls that are found by their picture. They are added in TestComplete	Controles que se encuentran por su imagen. Se añaden en TestComplete
+Difference of colour	Diferencia de color
+Different pixels	Píxeles distintos
+Do something in a control that is found by its picture	Hacer algo en un control que se encuentra por su imagen
+Double-click with the middle button	Pulsar dos veces con el botón central
+Double-click with the right button	Pulsar dos veces con el botón derecho
+Drag with the middle button	Arrastrar con el botón central
+Drag with the right button	Arrastrar con el botón derecho
+How many may be different, at most	Cuántos pueden ser distintos, como mucho
+How much each colour of a pixel may change, from 0 to 255	Cuánto puede cambiar cada color de un píxel, de 0 a 255
+It has no pictures	No tiene imágenes
+Of the part that is looked for	De la parte que se busca
+On the image 	En la imagen 
+The image repository does not have {name}	El repositorio de imágenes no tiene {name}
+Where it is	Dónde está
+Whether it is seen	Si se ve
+the pictures of the image repository are changed in TestComplete	las imágenes del repositorio se cambian en TestComplete
+the project has no pictures in its image repository	el proyecto no tiene imágenes en su repositorio
+Find the images at any scale of the screen	Encontrar las imágenes con cualquier escala de pantalla
+Those of the image repository that are not seen as they were taken are looked for as they would be from 100 to 200 %. TestComplete does not do it.	Las del repositorio de imágenes que no se ven como se tomaron se buscan como serían del 100 al 200 %. TestComplete no lo hace.
+Set of images	Conjunto de imágenes
+Image	Imagen
+Only inside of	Solo dentro de

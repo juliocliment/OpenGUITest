@@ -54,7 +54,7 @@ Both are installers. Another version, or a zip that does not need to be installe
 |---|---|
 | Java: JavaFX, Swing and AWT | Yes, of 32 and 64 bits, from the inside, with the properties and methods of Java |
 | Delphi (VCL), 32-bit | Yes, from the inside, with their internal properties and methods |
-| .NET (WinForms and WPF), Win32 and other Windows applications | Through UI Automation: controls, texts and values, without what is internal |
+| .NET (WinForms and WPF), Win32 and other Windows applications | Through UI Automation: controls, texts and values. Those of .NET, also from inside: any of their properties and methods |
 | Dialogs of Windows | Yes |
 | Web and mobile | No |
 
