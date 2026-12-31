@@ -92,6 +92,20 @@ What is asked for was measured with a window of WinForms at 100 and at 150 % (31
 - `fn find(all: &Picture, what: &Picture, dpi: u32) -> Option<Place>`: Where a picture is, in another one that was taken with a screen of `dpi`, when that of the picture had another scale. The most alike.
 - `fn likeness(a: &Picture, b: &Picture) -> Option<f64>`: How alike two pictures of a control are, each one whole, from 0 to 1. They may have been taken at another scale, but not have another shape. Nothing when one of them is flat, as an empty box: it says nothing.
 
+## apart.rs
+
+`Runner.CallObjectMethodAsync` and `SetObjectPropertyAsync`: what is asked to the program goes on there while the script does other things, as closing the window that it has opened.
+
+Only what is of the program itself is left behind. What TestComplete adds to its controls, as a click, does not wait for what it opens, and the other objects of the
+scripts live in the runner: those have ended when the call is given back.
+
+- `enum Inside`: Who is doing it, with the number that it gave.
+- `struct Calls`: Those of a run.
+- `fn wanted(rt: &Runtime, name: &str) -> bool`: Whether a member that goes now to the program is the one that nobody waits for: then it has to be begun there, and told with `begun`.
+- `fn begun(rt: &Runtime, inside: Inside, number: &Val)`: The program has begun it.
+- `fn call(rt: &Runtime, of: &Rc<dyn Object>, name: &str, args: &[Value], value: Option<Value>) -> Res<Value>`: Calls a method or, with a value, gives it to a property, without waiting for it.
+- `fn forget(rt: &Runtime)`: At the end of a test: what went wrong in a call that the script did not ask about. One that is still running is left there.
+
 ## api.rs
 
 ```text
@@ -373,6 +387,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `struct Placed(Place)`: Where an object is, for the log.
 - `fn shown(rt: &Runtime, me: &dyn Object) -> String`: How an object is called in the log: by its alias or, without one, by how it is reached. Never by its number, that changes in each run.
 - `fn find_object(rt: &Runtime, parent: &Rc<dyn Object>, wanted: &[(String, String)]) -> Res<Rc<dyn Object>>`: What the step "Find Object" looks for, waiting for it as for any other object.
+- `fn is_nowhere(o: &dyn Object) -> bool`: Whether it is an object of a program that was looked for and is not there.
 - `fn process_missing(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool>`: Whether an object is a process that does not come, after waiting for it as for any other object.
 - `struct Process`: A process of this session: the first one with that name or, when it was looked for, that very one.
 - `const OF_PROCESS: [&str; 33]`: What a process can do here.
@@ -503,6 +518,13 @@ COM automation objects (ADO), called by name like scripts do.
 - `fn from_variant(v: &VARIANT, name: &str) -> Value`
 - `fn of_list(all: &[Value]) -> VARIANT`: A list for a script or for an object of Windows.
 - `struct Table(pub VARIANT)`: A list of several dimensions, as the one of `GetRows`: it only goes from one side to the other, or gives one of its values.
+
+**`Table`**
+
+- `fn new(sides: &[(i64, i64)]) -> Res<Table>`: An empty one, with the first and the last place of each side.
+- `fn side(&self, which: i64) -> Res<(i64, i64)>`: The first and the last place of a side, that begin at 1.
+- `fn with(&self, args: &[Value], v: &Value) -> Res<Table>`: Another one with that value: whoever had the same one keeps its own, as with a list.
+- `fn put(&self, args: &[Value], v: &Value) -> Res<()>`: Writes a value in it: for a table that nobody else has. A copy for each one would take minutes to fill a big one.
 
 **`ComObject`**
 
@@ -696,6 +718,7 @@ These engines do not say where they are while they run. With `--debug`, their co
 
 **In the file**
 
+- `fn here(rt: &Runtime)`: Where a script of VBScript is now, when it is what runs: it does not say it until somebody asks.
 - `fn running<T: Default>(ask: impl FnOnce(&Runtime) -> T) -> T`
 - `struct OtherUnit(pub String)`: A unit that a script uses, on its way to the engine.
 - `fn give(v: &Value) -> VARIANT`: A value of ours for the engine.
@@ -1081,6 +1104,8 @@ they give. Those of Windows are called from here, because many of them are about
 first time that a script asks for it. Here is what is asked to it; each thing of .NET is a number. Those of Java are asked the same: see `classes.rs`.
 
 - `const OPEN: i32`
+- `type Link = Rc<RefCell<crate::clr::Link>>`: With a program that is open.
+- `fn ended(at: &Link, said: &Val) -> Result<Value, String>`: What the answer to `begin` says, once it has ended.
 - `fn call(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `dotNET.Something`, with the libraries that the project has chosen in `CLR Bridge`.
 - `fn of_java(rt: &Runtime, link: Rc<RefCell<crate::classes::Link>>, root: i32, name: &str, a: &[Value]) -> Res<Value>`: `JavaClasses.some_package`, once its Java is open.
 - `fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, String, Vec<String>)>>>`: What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
@@ -1152,8 +1177,18 @@ TestComplete 15.86 (28/12/2026).
 - `fn rect(sides: [i64; 4]) -> Value`
 - `fn regions(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `Regions.…`, besides `Compare` and `CreateRegionInfo`.
 - `fn compare(rt: &Runtime, args: &[Value]) -> Res<Value>`: `Compare Pictures`, and `Regions.Compare`: the two pictures, whether the first colour is transparent, whether the mouse is in them, whether the difference is shown, how many pixels may be different, and how it is said: not at all, or as a message, a warning or an error.
-- `fn configuration(a: &[Value], sure: bool) -> Res<Value>`: How a picture is kept, `CreatePictureConfiguration`: what a script says is checked and remembered. Here all of them are kept as PNG, that loses nothing.
+- `fn configuration(a: &[Value], sure: bool) -> Res<Value>`: How a picture is kept, `CreatePictureConfiguration`: `SaveToFile` uses it. Those of the log are always of PNG, that loses nothing.
+- `fn for_the_log(rt: &Runtime, a: &[Value]) -> Res<Value>`: `Log.SetDefaultPictureConfiguration`. How TestComplete leaves the other formats in its log is not known.
 - `fn configured(of: &dyn Object) -> Option<Vec<&'static str>>`: The names of what one of them has.
+
+## pixels.rs
+
+Pictures in the other formats that TestComplete reads and writes: BMP, JPEG, TIFF, GIF and ICO. Windows does it. Those of PNG are in `screen.rs`.
+
+- `enum Format`
+- `fn of_file(file: &Path) -> Option<Format>`: That of a file, by its ending.
+- `fn encoded(p: &Picture, format: Format) -> Result<Vec<u8>, String>`
+- `fn decoded(data: Vec<u8>) -> Result<Picture, String>`: A picture of any of them, without its transparency.
 
 ## plan.rs
 
@@ -1591,7 +1626,7 @@ The cells of the Excel files, that `openguitest_formats` reads, with the values 
 ## stack.rs
 
 Who called whom when a message is written: the routines, with what they were given, and the keyword tests, as TestComplete says them. The scripts of JavaScript and of Python
-say theirs without what they were given, also as there. Those of JScript say nothing in TestComplete either; of VBScript it is not known here.
+say theirs without what they were given, also as there. Those of VBScript, only the names too, and it is measured (`engine::here`); those of JScript say nothing in TestComplete either.
 
 - `fn of(rt: &Runtime, event: &str) -> (Vec<Called>, bool)`: Where a message that is told with an event comes from, the last one first, and whether it says it: `Log.CallStackSettings`.
 

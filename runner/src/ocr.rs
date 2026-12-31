@@ -62,7 +62,12 @@ fn blocks_of(words: Vec<Block>) -> Vec<Block> {
 }
 
 /// From top to bottom and, those that are at the same height, from left to right.
-fn in_order(mut all: Vec<Block>) -> Vec<Block> {
+fn in_order(all: Vec<Block>) -> Vec<Block> {
+    rows_of(all).into_iter().flatten().collect()
+}
+
+/// The same, each height apart.
+fn rows_of(mut all: Vec<Block>) -> Vec<Vec<Block>> {
     all.sort_by(|a, b| a.top.total_cmp(&b.top));
     let mut out: Vec<Vec<Block>> = Vec::new();
     for b in all {
@@ -71,7 +76,7 @@ fn in_order(mut all: Vec<Block>) -> Vec<Block> {
             _ => out.push(vec![b]),
         }
     }
-    out.into_iter().flat_map(|mut row| {
+    out.into_iter().map(|mut row| {
         row.sort_by(|a, b| a.left.total_cmp(&b.left));
         row
     }).collect()
@@ -163,6 +168,94 @@ fn chosen(all: &[Block], how: i64, (width, height): (usize, usize)) -> Option<&B
     }
 }
 
+/// Texts in rows and columns.
+#[derive(Clone, Default, Debug)]
+struct Table {
+    /// Each row has all the columns: one that is empty has no text, and its place.
+    rows: Vec<Vec<Block>>,
+}
+
+impl Table {
+    fn bounds(&self) -> Block {
+        let nothing = Block { text: String::new(), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 };
+        self.rows.iter().flatten().cloned().reduce(Block::with).map_or(nothing, |b| Block { text: String::new(), ..b })
+    }
+
+    /// Whether the first row has the names of the columns, when nobody says it: words over numbers.
+    fn seems_headed(&self) -> bool {
+        let digits = |t: &str| t.contains(|c: char| c.is_ascii_digit());
+        let Some((first, rest)) = self.rows.split_first() else { return false };
+        first.iter().all(|c| !digits(&c.text)) && (0..first.len()).any(|i| !first[i].text.is_empty() && rest.iter().any(|r| !r[i].text.is_empty()) && rest.iter().all(|r| r[i].text.is_empty() || digits(&r[i].text)))
+    }
+}
+
+/// The tables that some texts make, from top to bottom: two rows or more, with two columns or more. The lines that may be drawn between them are not looked at: only where each text
+/// is. Two of them side by side are one.
+fn tables(blocks: &[Block]) -> Vec<Table> {
+    let mut out = Vec::new();
+    let mut run: Vec<Vec<Block>> = Vec::new();
+    let height = |r: &[Block]| r.iter().map(|b| b.bottom - b.top).fold(0.0, f64::max);
+    let (top, bottom) = (|r: &[Block]| r.iter().map(|b| b.top).fold(f64::MAX, f64::min), |r: &[Block]| r.iter().map(|b| b.bottom).fold(f64::MIN, f64::max));
+    for row in rows_of(blocks.to_vec()) {
+        if let Some(last) = run.last() {
+            let gap = top(&row) - bottom(last);
+            // As far apart as the others are, it is of the same one.
+            let usual = run.len() > 1 && gap <= (top(last) - bottom(&run[run.len() - 2])) * 1.5;
+            if gap > 3.0 * height(&row).max(height(last)) && !usual {
+                out.extend(table(std::mem::take(&mut run)));
+            }
+        }
+        // A title goes over several columns.
+        let title = row.len() == 1 && run.iter().any(|r| r.iter().filter(|b| b.left < row[0].right && row[0].left < b.right).count() > 1);
+        if title {
+            out.extend(table(std::mem::take(&mut run)));
+        } else {
+            run.push(row);
+        }
+    }
+    out.extend(table(run));
+    out
+}
+
+fn table(mut rows: Vec<Vec<Block>>) -> Option<Table> {
+    // What is alone before the first row, or after the last one, is not of it.
+    let first = rows.iter().position(|r| r.len() > 1)?;
+    let last = rows.iter().rposition(|r| r.len() > 1)?;
+    rows = rows.drain(first..=last).collect();
+    // The columns: the texts that are one over the other.
+    let mut columns: Vec<(f64, f64)> = Vec::new();
+    let mut all: Vec<&Block> = rows.iter().flatten().collect();
+    all.sort_by(|a, b| a.left.total_cmp(&b.left));
+    for b in all {
+        match columns.last_mut().filter(|c| b.left < c.1) {
+            Some(c) => c.1 = c.1.max(b.right),
+            None => columns.push((b.left, b.right)),
+        }
+    }
+    // The name of a column may be at one side and its numbers at the other one: two that no row has at once are the same.
+    let mut i = 1;
+    while i < columns.len() {
+        let has = |r: &[Block], c: (f64, f64)| r.iter().any(|b| b.left >= c.0 && b.right <= c.1);
+        if rows.iter().any(|r| has(r, columns[i - 1]) && has(r, columns[i])) {
+            i += 1;
+        } else {
+            columns[i - 1].1 = columns[i].1;
+            columns.remove(i);
+        }
+    }
+    if rows.len() < 2 || columns.len() < 2 {
+        return None;
+    }
+    let rows = rows.into_iter().map(|row| {
+        let (top, bottom) = (row.iter().map(|b| b.top).fold(f64::MAX, f64::min), row.iter().map(|b| b.bottom).fold(f64::MIN, f64::max));
+        columns.iter().map(|(left, right)| {
+            let inside = row.iter().filter(|b| b.left >= *left && b.right <= *right).cloned().reduce(Block::with);
+            inside.unwrap_or(Block { text: String::new(), left: *left, top, right: *right, bottom })
+        }).collect()
+    }).collect();
+    Some(Table { rows })
+}
+
 /// `OCR.Recognize`: a control, or a picture.
 pub fn call(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
     (low == "recognize").then(|| {
@@ -192,6 +285,18 @@ impl Document {
 
     fn give(&self, block: &Block) -> Value {
         Value::obj(TextBlock { of: self.of.clone(), block: block.clone(), size: self.size })
+    }
+
+    /// With or without a header, as the script says or as it seems.
+    fn as_table(&self, table: Table, headed: Option<&Value>) -> Res<Value> {
+        let headed = match headed.filter(|v| !v.is_empty()) {
+            Some(v) => v.truthy()?,
+            None => table.seems_headed(),
+        };
+        let bounds = table.bounds();
+        let mut rows = table.rows;
+        let header = (headed && !rows.is_empty()).then(|| rows.remove(0));
+        Ok(Value::obj(Grid { of: Document { of: self.of.clone(), blocks: vec![], size: self.size }, rows, header, bounds }))
     }
 }
 
@@ -223,6 +328,18 @@ impl Object for Document {
                 }
                 Ok(self.give(b))
             }
+            // Without a table, an empty one.
+            "astable" => self.as_table(tables(&self.blocks).into_iter().next().unwrap_or_default(), a.first()),
+            "detecttable" => {
+                let how = a.first().filter(|v| !v.is_empty()).map_or(Ok(constant("spNone")), Value::to_int)?;
+                let all = tables(&self.blocks);
+                let places: Vec<Block> = all.iter().map(Table::bounds).collect();
+                let one = chosen(&places, how, self.size).and_then(|b| places.iter().position(|p| p == b));
+                if one.is_none() {
+                    rt.note(Level::Error, "no table has been recognized", format!("What has been read:\n{}", self.text()));
+                }
+                self.as_table(one.map(|i| all[i].clone()).unwrap_or_default(), a.get(1))
+            }
             "checktext" => {
                 let (wanted, text) = (arg(a, 0).text(), self.text());
                 let right = matches_pattern(&wanted, &text);
@@ -230,6 +347,46 @@ impl Object for Document {
                 Ok(Value::Empty)
             }
             _ => fail(format!("'{name}' is not implemented for a recognized text")),
+        }
+    }
+}
+
+/// `OCRTable`. Its rows do not count the header.
+struct Grid {
+    of: Document,
+    rows: Vec<Vec<Block>>,
+    header: Option<Vec<Block>>,
+    bounds: Block,
+}
+
+impl Object for Grid {
+    fn describe(&self) -> String {
+        "OCRTable".into()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        let columns = self.rows.first().or(self.header.as_ref()).map_or(0, Vec::len);
+        let at = |i: usize| arg(a, i).to_int();
+        match name.to_ascii_lowercase().as_str() {
+            "rowcount" => Ok(Value::Int(self.rows.len() as i64)),
+            "columncount" => Ok(Value::Int(columns as i64)),
+            "bounds" => Ok(Value::obj(Bounds(self.bounds.clone()))),
+            "cell" => {
+                let (row, column) = (at(0)?, at(1)?);
+                let found = usize::try_from(row).ok().and_then(|r| self.rows.get(r)).zip(usize::try_from(column).ok()).and_then(|(r, c)| r.get(c));
+                found.map(|b| self.of.give(b)).ok_or_else(|| Flow::Error(format!("there is no cell {row}, {column} in the table: it has {} rows and {columns} columns", self.rows.len())))
+            }
+            "column" => {
+                let i = at(0)?;
+                let Some(header) = &self.header else {
+                    rt.note(Level::Error, "the table has no header", "It is asked for with the last value of AsTable or DetectTable.");
+                    return Ok(Value::obj(Absent(written("Column", &a[..1.min(a.len())]))));
+                };
+                usize::try_from(i).ok().and_then(|i| header.get(i)).map(|b| self.of.give(b)).ok_or_else(|| Flow::Error(format!("there is no column {i} in the table: it has {columns}")))
+            }
+            _ => fail(format!("'{name}' is not implemented for a recognized table")),
         }
     }
 }
@@ -278,6 +435,7 @@ impl Object for TextBlock {
             "exists" => Ok(Value::Bool(true)),
             "bounds" => Ok(Value::obj(Bounds(b.clone()))),
             // With a point, it is one of the block.
+            "hover" => self.invoke(rt, "HoverMouse", a),
             "click" | "clickr" | "clickm" | "dblclick" | "dblclickr" | "hovermouse" => {
                 let at = match (a.first().filter(|v| !v.is_empty()), a.get(1).filter(|v| !v.is_empty())) {
                     (Some(x), Some(y)) if x.to_int()? >= 0 && y.to_int()? >= 0 => (b.left + x.to_int()? as f64, b.top + y.to_int()? as f64),
@@ -335,6 +493,33 @@ mod tests {
         // Two at nearly the same height go from left to right.
         let texts = |all: Vec<Block>| in_order(all).into_iter().map(|b| b.text).collect::<Vec<_>>();
         assert_eq!(texts(vec![block("c", 0.0, 30.0, 9.0), block("b", 50.0, 0.0, 9.0), block("a", 0.0, 2.0, 9.0)]), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_table_is_made_of_where_each_text_is() {
+        let texts = |t: &Table| t.rows.iter().map(|r| r.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("|")).collect::<Vec<_>>();
+        // A title, the names at the left with their numbers at the right, an empty cell, and a line below.
+        let all = [
+            block("Orders of today", 0.0, 0.0, 160.0), block("Item", 0.0, 24.0, 30.0), block("Units", 100.0, 24.0, 30.0), block("Price", 160.0, 24.0, 30.0),
+            block("Coffee", 0.0, 44.0, 40.0), block("12", 138.0, 44.0, 12.0), block("3.50", 200.0, 45.0, 20.0), block("Green tea", 0.0, 64.0, 60.0), block("4.00", 200.0, 64.0, 20.0),
+            block("Milk", 0.0, 84.0, 25.0), block("7", 144.0, 84.0, 6.0), block("1.10", 200.0, 84.0, 20.0), block("Closed", 0.0, 160.0, 40.0),
+        ];
+        let found = tables(&all);
+        assert_eq!(found.len(), 1);
+        assert_eq!(texts(&found[0]), ["Item|Units|Price", "Coffee|12|3.50", "Green tea||4.00", "Milk|7|1.10"]);
+        let b = found[0].bounds();
+        assert!(found[0].seems_headed() && (b.left, b.top, b.right, b.bottom) == (0.0, 24.0, 220.0, 94.0));
+        // An empty one has its place.
+        assert_eq!((found[0].rows[2][1].left, found[0].rows[2][1].top, found[0].rows[2][1].right), (100.0, 64.0, 150.0));
+        // Two of them, one far below; and what is not one.
+        let row = |a: &str, b: &str, top: f64| [block(a, 0.0, top, 40.0), block(b, 90.0, top, 40.0)];
+        let two = [row("a", "b", 0.0), row("c", "d", 20.0), row("e", "f", 120.0), row("g", "h", 140.0)].concat();
+        assert_eq!(tables(&two).iter().map(texts).collect::<Vec<_>>(), [["a|b", "c|d"], ["e|f", "g|h"]]);
+        assert!(!tables(&two)[0].seems_headed());
+        assert!(tables(&[block("a", 0.0, 0.0, 30.0), block("b", 0.0, 20.0, 30.0)]).is_empty() && tables(&row("a", "b", 0.0)).is_empty() && tables(&[]).is_empty());
+        // Rows with much room between them.
+        let far = [row("a", "b", 0.0), row("c", "d", 38.0), row("e", "f", 76.0)].concat();
+        assert_eq!(tables(&far).len(), 1);
     }
 
     #[test]

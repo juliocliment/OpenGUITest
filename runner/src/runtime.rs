@@ -68,6 +68,8 @@ pub struct Runtime {
     pub submenu: Cell<Option<u32>>,
     /// `Files.LastError`.
     pub files_error: RefCell<String>,
+    /// What has been read of a file as binary: nothing else can be saved in that way.
+    pub binaries: RefCell<Vec<Rc<str>>>,
     /// What the scripts have added to the project, or taken away.
     pub stores: crate::stores::Stores,
     /// `Utils.Timers`.
@@ -78,6 +80,8 @@ pub struct Runtime {
     pub hand: Cell<Option<(i32, i32)>>,
     pub clicked: Cell<Option<((i32, i32), u32, std::time::Instant)>>,
     pub unsettled: Cell<bool>,
+    /// What has been called without waiting for it.
+    pub apart: crate::apart::Calls,
     /// A program has just been opened, and it may not have shown any window yet.
     pub opening: Cell<bool>,
     /// What is being done has already been written in the log, and it is done again with the control that has taken the place of the one that was found.
@@ -206,7 +210,7 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), given_back: Default::default(), keyword_frames: Default::default(),
-            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), healed: Default::default(), asking: Cell::new(false), trying: Cell::new(0), told: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), opening: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
+            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), healed: Default::default(), asking: Cell::new(false), trying: Cell::new(0), told: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), apart: Default::default(), opening: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), binaries: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
         }
     }
 
@@ -283,6 +287,7 @@ impl Runtime {
             f.vars.insert(d.name.to_lowercase(), value);
         }
         self.depth.set(self.depth.get() + 1);
+        crate::engine::here(self);
         let calls = self.calls.borrow().len();
         self.calls.borrow_mut().push((format!("{}.{}", routine.unit, routine.name), 0, said));
         let done = self.within(false, || match foreign.as_ref().and_then(|u| u.foreign.as_ref()) {
@@ -462,7 +467,12 @@ impl Runtime {
                         other => fail(format!("{other:?} is not an object (assigning '{name}')")),
                     },
                     e => match self.expr(e, f)? {
-                        Value::Obj(o) => o.assign(self, "Item", &args, v),
+                        Value::Obj(o) => match o.as_any().downcast_ref::<crate::com::Table>().map(|t| if Rc::strong_count(&o) <= 2 { t.put(&args, &v).map(|()| None) } else { t.with(&args, &v).map(Some) }) {
+                            // Only this variable has it.
+                            Some(Ok(None)) => Ok(()),
+                            Some(new) => self.assign(e, new?.map_or(Value::Empty, Value::obj), f),
+                            None => o.assign(self, "Item", &args, v),
+                        },
                         // The variable gets another list, or another text: whoever had the same one keeps its own.
                         Value::List(l) if args.len() == 1 => {
                             let (at, mut l) = (args[0].to_int()?, l.to_vec());
@@ -732,7 +742,7 @@ pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
                 _ => Value::str(a.text() + &b.text()),
             },
             (Value::Date(d), n) | (n, Value::Date(d)) => Value::Date(d + n.to_float()?),
-            _ => ints.map_or_else(|| Ok(Value::Float(a.to_float()? + b.to_float()?)), |(x, y)| Ok(Value::Int(x + y)))?,
+            _ => ints.map_or_else(|| Ok(Value::Float(a.to_float()? + b.to_float()?)), |(x, y)| Ok(whole(x, y, x + y)))?,
         },
         "-" => match (a, b, ints) {
             (_, _, Some((x, y))) => Value::Int(x - y),
@@ -740,7 +750,7 @@ pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
             (Value::Date(x), n, _) => Value::Date(x - n.to_float()?),
             _ => number(a.to_float()? - b.to_float()?),
         },
-        "*" => ints.map_or_else(|| Ok(number(a.to_float()? * b.to_float()?)), |(x, y)| Ok(Value::Int(x * y)))?,
+        "*" => ints.map_or_else(|| Ok(number(a.to_float()? * b.to_float()?)), |(x, y)| Ok(Value::Int(x.saturating_mul(y))))?,
         "/" => match b.to_float()? {
             0.0 => return fail("Division by zero"),
             // What is exact is a whole number.
@@ -757,6 +767,12 @@ pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
         "shr" => Value::Int(a.to_int()? >> (b.to_int()? & 63)),
         _ => return fail(format!("operador '{op}' desconocido")),
     })
+}
+
+/// The sum of whole numbers goes round in 32 bits, as in TestComplete, unless one of them already had more. What the other operations do there has not been measured: they are as they
+/// would be with more room.
+fn whole(x: i64, y: i64, n: i64) -> Value {
+    Value::Int(if i32::try_from(x).is_ok() && i32::try_from(y).is_ok() { i64::from(n as i32) } else { n })
 }
 
 fn number(f: f64) -> Value {

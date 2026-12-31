@@ -47,6 +47,12 @@ their variables as at the beginning.
 **Pauses.** Those engines do not say where they are either. With `--debug`, `stops.rs` of `formats` puts a call before each statement, in the same line so that the errors say theirs. In JavaScript and JScript the call carries a function that calculates something there. VBScript cannot give that: while the call says so, the script itself executes what the
 runner leaves in `$code` and asks again (`basic_at`). If the changed code cannot be read, the script runs as it is, without pauses. Python has its own way, `sys.settrace`. `debug::Pause` is what they share with DelphiScript.
 
+**Where a script of VBScript is.** Its engine does not say it either, and the messages of the log need it, with who called whom. Without `--debug`, `stops::traced` puts `[$l]=12:` before the statements that may call something: only a variable of the script gets a value, that costs some 30 ns in each line. `$in` and `$out` ask the runner for something when a
+procedure begins and ends, some 5 µs each time. The runner reads `$l` when somebody has to know it, when a message is written or another routine is called (`engine::here`); a procedure that ended with an error that the script caught did not say that it was over, and it goes away when the line is of another one.
+
+**What nobody waits for.** `Runner.CallObjectMethodAsync` goes through the object as any other call, with a mark (`apart.rs`). When it gets to where the program itself is asked, `begin` goes in the place of `get` or `set`: the agent of Delphi, that of Java or `Door.cs` begin it in the thread of the window, give a number and go on attending. `ended`, with that number, says whether it is
+over and what came out of it. What does not get there, as a click or an object of the runner, has already ended. What goes wrong is an error where the script asks for the result, and at the end of the test when it does not ask.
+
 **Objects that do not exist.** In a script, using one is not an exception, in any language: it is an error in the log, and the script goes on (`absent.rs`).
 
 - Whoever looks for an object says that it is not there with `lost`, that is an error like the others with a mark (`Runtime::lost`). It goes up to where the script asked for something, `asked` or `assigned`, in the interpreter of DelphiScript, in the `Bridge` of the engines and in the answers to Python. There it is written, *The object "…" does not exist.*, with what was
@@ -68,6 +74,8 @@ A script like these can make objects of Windows that nobody watches, so it is no
 | `app/given.rs` | `wValue`, `wDate` and `wTime`. Windows does not tell a program about a date that comes in a message, so after putting it one part goes up and comes back, as with the arrows |
 | `data.rs` | `DDT`, and the variables that are a table: `DataVariable` reads its rows from a CSV, from a sheet or, with `com::rows`, from a database, when they are first needed and each time the loop begins |
 | `pictures.rs` | `Utils`, the pictures that a script has, and how two of them are compared: `Regions.Compare` and the step |
+| `pixels.rs` | The pictures in BMP, JPEG, TIFF, GIF and ICO, that Windows reads and writes |
+| `ocr.rs` | `OCR`: the texts that Windows reads in a picture, in blocks, and the tables that are deduced from where each block is |
 | `images.rs` | `ImageRepository` and the step `Image Based Action`: where a picture is inside of another one, with its tolerance, and what is done there |
 | `native.rs` | `Win32API`, with `win32.txt`, and `DLL`: the types, the structures and what is given to each function. Those of Windows are called from the runner itself |
 | `library.rs` | The libraries of `DLL`, each kind in its program. A call may stop half way: a function that calls a routine of the script says `CALLS`, with what the routine takes and how the structures are at that moment; the runner runs it, answers whatever else it asks for in between, and says `RETURN`. What the library is given as a function is a `Hook` (`library/src/host.rs`), a few bytes of code made for it, that knows who has to be told; those of `Win32API` are the same, without another program |

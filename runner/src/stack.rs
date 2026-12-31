@@ -1,5 +1,5 @@
 //! Who called whom when a message is written: the routines, with what they were given, and the keyword tests, as TestComplete says them. The scripts of JavaScript and of Python
-//! say theirs without what they were given, also as there. Those of JScript say nothing in TestComplete either; of VBScript it is not known here.
+//! say theirs without what they were given, also as there. Those of VBScript, only the names too, and it is measured (`engine::here`); those of JScript say nothing in TestComplete either.
 
 use crate::project::Op;
 use crate::report::Called;
@@ -15,6 +15,7 @@ pub fn of(rt: &Runtime, event: &str) -> (Vec<Called>, bool) {
     };
     let option = format!("enablestackon{}", kind.to_ascii_lowercase());
     let says = rt.options.borrow().get(&option).map_or(option == "enablestackonerror", |v| matches!(v, Value::Bool(true)));
+    crate::engine::here(rt);
     let mut from = now(rt);
     // Without the line of the last one nothing can be said.
     let known = from.first().is_some_and(|c| c.line != u32::MAX);

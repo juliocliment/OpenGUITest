@@ -283,7 +283,8 @@ pub unsafe fn say_variant(p: *const Variant, w: &mut Writer) {
         k if k & LIST != 0 => {
             let (list, mut of, mut from, mut to) = (v.value[0] as *const c_void, 0, 0, -1);
             let known = !list.is_null() && unsafe { SafeArrayGetDim(list) == 1 && SafeArrayGetVartype(list, &mut of) >= 0 && SafeArrayGetLBound(list, 1, &mut from) >= 0 && SafeArrayGetUBound(list, 1, &mut to) >= 0 };
-            if !known {
+            // An element of another kind may be bigger than a variant.
+            if !known || !PLAIN.contains(&of) && ![8, 9, SOME, 13, DECIMAL, 23].contains(&of) {
                 w.u32(REFUSED.into());
                 w.u32(k.into());
                 return;

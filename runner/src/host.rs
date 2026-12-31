@@ -113,12 +113,13 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         // What `EncodeDate` gives is a number.
         "datetimetostr" if matches!(arg(a, 0), Value::Float(_) | Value::Int(_)) => date_of(&arg(a, 0)).map(|d| Value::str(dates::format_default(d))),
         "inttostr" if matches!(arg(a, 0), Value::Float(_)) => arg(a, 0).to_float().map(|n| Value::str(format!("{}", n.round_ties_even() as i64))),
-        "vararrayhighbound" | "vararraylowbound" => match arg(a, 0) {
+        "vararrayhighbound" | "vararraylowbound" => match &arg(a, 0) {
             Value::List(l) => Ok(Value::Int(if key == "vararrayhighbound" { l.len() as i64 - 1 } else { 0 })),
+            Value::Obj(o) if let Some(t) = o.as_any().downcast_ref::<crate::com::Table>() => a.get(1).map_or(Ok(1), Value::to_int).and_then(|n| t.side(n)).map(|s| Value::Int(if key == "vararrayhighbound" { s.1 } else { s.0 })),
             _ => fail("it is not a list of values"),
         },
         "inttostr" | "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&arg(a, 0)))),
-        "vartype" => Ok(Value::Int(match arg(a, 0) { Value::Empty => 0, Value::Null => 1, Value::Int(_) => 3, Value::Float(_) => 5, Value::Date(_) => 7, Value::Str(_) => 8, Value::Obj(_) => 9, Value::Bool(_) => 11, Value::List(_) => 0x200c })),
+        "vartype" => Ok(Value::Int(match arg(a, 0) { Value::Empty => 0, Value::Null => 1, Value::Int(_) => 3, Value::Float(_) => 5, Value::Date(_) => 7, Value::Str(_) => 8, Value::Obj(o) if o.as_any().is::<crate::com::Table>() => 0x200c, Value::Obj(_) => 9, Value::Bool(_) => 11, Value::List(_) => 0x200c })),
         "strtoint" | "vartoint" => match arg(a, 0) {
             Value::Str(s) if s.trim().is_empty() => fail("'' is not a whole number"),
             Value::Str(s) if hexadecimal(&s).is_some() => Ok(Value::Int(hexadecimal(&s).unwrap())),
@@ -194,6 +195,15 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         "inttohex" => arg(a, 0).to_int().map(|n| if (i64::from(i32::MIN)..0).contains(&n) { i64::from(n as u32) } else { n }).map(|n| Value::str(format!("{n:0width$X}", width = arg(a, 1).to_int().unwrap_or(1).clamp(1, 64) as usize))),
         "chr" => arg(a, 0).to_int().map(|n| Value::str(char::from_u32(n as u32).unwrap_or(' ').to_string())),
         "fileexists" => Ok(Value::Bool(Path::new(&text(a, 0)).is_file())),
+        // Each side, with its first and its last place.
+        "createvariantarray2" | "createvariantarray3" => (|| {
+            let sides = if key.ends_with('2') { 2 } else { 3 };
+            if a.len() != sides * 2 {
+                return fail("Wrong number of parameters or invalid property assignment");
+            }
+            let sides = (0..sides).map(|i| Ok((arg(a, i * 2).to_int()?, arg(a, i * 2 + 1).to_int()?))).collect::<Res<Vec<_>>>()?;
+            crate::com::Table::new(&sides).map(Value::obj)
+        })(),
         "createvariantarray" => arg(a, 0).to_int().and_then(|from| Ok(Value::List(Rc::new(vec![Value::Empty; (arg(a, 1).to_int()? - from + 1).clamp(0, 10_000_000) as usize])))),
         "trim" => Ok(Value::str(text(a, 0).trim())),
         "lowercase" => Ok(Value::str(text(a, 0).to_ascii_lowercase())),
@@ -468,6 +478,7 @@ impl Object for Global {
         let known = match self.0 {
             "log" if low == "callstacksettings" => Some(Ok(Value::obj(CallStack))),
             "log" if low == "createpictureconfiguration" => Some(crate::pictures::configuration(a, false)),
+            "log" if low == "setdefaultpictureconfiguration" => Some(crate::pictures::for_the_log(rt, a)),
             "log" => log(rt, &low, a),
             "aqstring" => string(rt, &low, a),
             "aqconvert" => convert(&low, a),
@@ -571,11 +582,11 @@ impl Object for Global {
                 // Somebody would have to be looking at it: with a run that nobody watches, as when it is launched from the command line, it does nothing there either.
                 "pause" => Some(Ok(Value::Empty)),
                 "callobjectmethodasync" => Some(match (arg(a, 0), a.get(1)) {
-                    (Value::Obj(o), Some(name)) => o.invoke(rt, &name.text(), &a[2..]).map(|v| Value::obj(Done(if matches!(v, Value::Obj(_)) { Value::Empty } else { v }))),
+                    (Value::Obj(o), Some(name)) => crate::apart::call(rt, &o, &name.text(), &a[2..], None),
                     _ => fail("CallObjectMethodAsync needs an object and the name of a method"),
                 }),
                 "setobjectpropertyasync" => Some(match (arg(a, 0), a.len()) {
-                    (Value::Obj(o), 3..) => o.assign(rt, &a[1].text(), &a[2..a.len() - 1], a[a.len() - 1].clone()).map(|()| Value::obj(Done(Value::Empty))),
+                    (Value::Obj(o), 3..) => crate::apart::call(rt, &o, &a[1].text(), &a[2..a.len() - 1], a.last().cloned()),
                     _ => fail("SetObjectPropertyAsync needs an object, the name of a property and a value"),
                 }),
                 _ => None,
@@ -1241,26 +1252,6 @@ impl Object for StopWatch {
 /// `Options.Run`. `Timeout` is the longest wait for a control, and `Delay`, the pause after each action, in milliseconds. The others are kept, and
 /// change nothing.
 struct Options;
-
-/// What was called without waiting for it. Here it is over when it is given back: a click does not wait for what it opens, so what comes after can use it.
-struct Done(Value);
-
-impl Object for Done {
-    fn describe(&self) -> String {
-        "CallObjectMethodAsyncResult".into()
-    }
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-    fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
-        match name.to_ascii_lowercase().as_str() {
-            "completed" => Ok(Value::Bool(true)),
-            "returnvalue" => Ok(self.0.clone()),
-            "waitforcompletion" => Ok(Value::Empty),
-            _ => fail(format!("{} has no '{name}'", self.describe())),
-        }
-    }
-}
 
 /// `Log.CallStackSettings`: which messages keep who called whom. What a test changes is only for it.
 struct CallStack;

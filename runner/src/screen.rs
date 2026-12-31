@@ -76,8 +76,11 @@ impl Picture {
 /// A stored picture, without its transparency.
 pub fn load(path: &std::path::Path) -> Result<Picture, String> {
     let fail = |e: String| format!("{}: {e}", path.display());
-    let file = std::fs::File::open(path).map_err(|e| fail(e.to_string()))?;
-    let mut decoder = png::Decoder::new(std::io::BufReader::new(file));
+    let file = std::fs::read(path).map_err(|e| fail(e.to_string()))?;
+    if !file.starts_with(b"\x89PNG") {
+        return crate::pixels::decoded(file).map_err(fail);
+    }
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(file));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().map_err(|e| fail(e.to_string()))?;
     let mut data = vec![0; reader.output_buffer_size().ok_or_else(|| fail("too big".into()))?];

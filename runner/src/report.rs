@@ -693,7 +693,10 @@ pub fn save_as(log: &Log, title: &str, to: &Path, format: i64, only_this: bool) 
     let folder = log.folder.borrow().clone().unwrap_or_default();
     let page = || page(&results, &[], title, &folder, true);
     let above = to.parent().unwrap_or(to);
-    std::fs::create_dir_all(above)?;
+    // As in TestComplete, it is not made.
+    if !above.as_os_str().is_empty() && !above.is_dir() {
+        return Err(std::io::Error::other(format!("the folder {} does not exist", above.display())));
+    }
     match format {
         0 => {
             // A folder does too: then the file has the name of always.
@@ -714,10 +717,12 @@ pub fn save_as(log: &Log, title: &str, to: &Path, format: i64, only_this: bool) 
     }
 }
 
+const CUT_SHORT: &str = "the run went over its longest time";
+
 /// Why the others did not run: the last one that did says it.
 pub fn why_not_run(results: &[TestResult]) -> &'static str {
     let aborted = results.last().is_some_and(|r| r.entries.iter().any(|e| e.level == Level::Error && e.text.contains(crate::hold::ABORTED)));
-    if aborted { "the run was aborted by the user" } else { "another test failed before" }
+    if aborted { "the run was aborted by the user" } else if crate::CUT.load(std::sync::atomic::Ordering::Relaxed) { CUT_SHORT } else { "another test failed before" }
 }
 
 /// The same as on the console. `total`: how many were going to run, when it is known; one that is cut has fewer.

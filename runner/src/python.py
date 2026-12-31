@@ -148,6 +148,9 @@ class _Object:
     def __hash__(self):
         return 1
 
+    def __bool__(self):
+        return _ask("there", object=self._number)
+
     def __str__(self):
         return _ask("text", object=self._number)
 

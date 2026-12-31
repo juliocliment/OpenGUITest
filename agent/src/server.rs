@@ -99,6 +99,8 @@ struct Job {
     answer: Option<Result<Val, String>>,
     /// How far the main thread is with it.
     done: AtomicU32,
+    /// Nobody waits for it, but its answer will be asked for.
+    kept: bool,
 }
 
 /// Nobody has begun it.
@@ -132,6 +134,19 @@ unsafe fn attend(request: Val) -> Val {
             Some("idle") => return Val::List(vec![Val::Str("ok".into()), Val::Bool(idle())]),
             // The same, by its name, to explain why the program is busy.
             Some("waiting") => return Val::List(vec![Val::Str("ok".into()), Val::Str(waiting().unwrap_or("").into())]),
+            // ended, what `begin` gave: whether it has ended and, then only once, its value and what went wrong.
+            Some("ended") => {
+                let job = request.list().get(1).map_or(0, Val::int) as usize as *mut Job;
+                let mut said = vec![Val::Bool((*job).done.load(SeqCst) == DONE)];
+                if said[0].int() != 0 {
+                    said.extend(match Box::from_raw(job).answer {
+                        Some(Ok(v)) => [v, Val::Str(String::new())],
+                        Some(Err(e)) => [Val::Nil, Val::Str(e)],
+                        None => [Val::Nil, Val::Str("without answer".into())],
+                    });
+                }
+                return Val::List(vec![Val::Str("ok".into()), Val::List(said)]);
+            }
             _ => {}
         }
         let pending = PENDING.load(SeqCst) as *mut Job;
@@ -153,8 +168,24 @@ unsafe fn attend(request: Val) -> Val {
             }
         }
         let window = WINDOW.load(SeqCst);
+        // begin, another request: it is done without waiting for its end, that `ended` tells.
+        if let (Some("begin"), Some(what)) = (request.list().first().map(Val::str), request.list().get(1)) {
+            let job = Box::into_raw(Box::new(Job { request: what.clone(), answer: None, done: AtomicU32::new(WAITING), kept: true }));
+            if win::PostMessageW(window, RUN_LATER, 0, job as isize) == 0 {
+                drop(Box::from_raw(job));
+                return error("busy", "the application does not answer".into());
+            }
+            // Until it has begun, the program still looks as if it had nothing to do.
+            for _ in 0..500 {
+                if (*job).done.load(SeqCst) != WAITING || win::IsWindow(window) == 0 {
+                    break;
+                }
+                win::Sleep(10);
+            }
+            return Val::List(vec![Val::Str("ok".into()), Val::Int(job as usize as i64)]);
+        }
         let later = matches!(request.list().first().map(Val::str), Some("later" | "press" | "chord" | "focus"));
-        let job = Box::into_raw(Box::new(Job { request, answer: None, done: AtomicU32::new(WAITING) }));
+        let job = Box::into_raw(Box::new(Job { request, answer: None, done: AtomicU32::new(WAITING), kept: false }));
         if later {
             // Calls that may open a modal window: nobody waits for them.
             win::PostMessageW(window, RUN_LATER, 0, job as isize);
@@ -196,7 +227,7 @@ unsafe extern "system" fn window_proc(h: Hwnd, msg: u32, w: usize, l: isize) -> 
         Ok(()) => answer.unwrap_or_else(|| Err("without answer".into())),
         Err((code, _)) => Err(format!("failure {code:#010X} when reading the application")),
     });
-    if msg == RUN_LATER {
+    if msg == RUN_LATER && !job.kept {
         drop(unsafe { Box::from_raw(job) });
     } else {
         // From here on it may not exist: whoever asked can take it.

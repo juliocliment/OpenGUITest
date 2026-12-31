@@ -309,7 +309,10 @@ impl Python {
         match of("ask") {
             "get" => asked(rt, &object()?, of("name"), &args),
             "set" => assigned(rt, &object()?, of("name"), &args, self.read(&m["value"])).map(|_| Value::Empty),
+            // One that was looked for and is not there cannot be used as a text or in a condition: only asked whether it exists.
+            "text" | "there" if crate::app::is_nowhere(&*object()?) => fail(format!("the object {} does not exist: it is neither a text nor true or false", object()?.describe())),
             "text" => Ok(Value::str(Value::Obj(object()?).text())),
+            "there" => Ok(Value::Bool(true)),
             "same" => Ok(Value::Bool(args.len() == 2 && args[0].same(&args[1]))),
             "method" => {
                 let o = object()?;

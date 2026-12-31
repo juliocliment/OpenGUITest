@@ -17,6 +17,14 @@ namespace OpenGUITest
         // How to do something in the thread of the window that each thing comes from.
         static readonly Dictionary<int, Action<Action>> homes = new Dictionary<int, Action<Action>>();
 
+        // What was begun without waiting for its end, by its number. Only the thread that attends uses it.
+        static readonly Dictionary<int, Begun> begun = new Dictionary<int, Begun>();
+        static int calls;
+        // What nobody needs any more, but may be of a call that has just begun: the runner forgets the control at once.
+        static readonly List<int> unneeded = new List<int>();
+
+        sealed class Begun { public object[] Answer; public readonly ManualResetEvent Done = new ManualResetEvent(false); }
+
         sealed class Away : Exception { public Away(string why) : base(why) { } }
 
         // Called by the runner. It ends at once: who answers is another thread, that does not prevent the program from ending.
@@ -69,7 +77,27 @@ namespace OpenGUITest
                 else found = InForms(window, out home);
                 return found == null ? 0 : Known(found, home);
             }
+            if ((string)asked[0] == "ended")
+            {
+                // Whether it has ended and, then only once, what it gave.
+                int which = Convert.ToInt32(asked[1]);
+                Begun call = begun[which];
+                if (!call.Done.WaitOne(0)) return new object[] { false };
+                begun.Remove(which);
+                return new object[] { true, call.Answer };
+            }
             int what = Convert.ToInt32(asked[1]), of = Convert.ToInt32(asked[2]);
+            bool busy = begun.Values.Any(c => !c.Done.WaitOne(0));
+            if (!busy && unneeded.Count > 0)
+            {
+                foreach (int n in unneeded) Forget(n);
+                unneeded.Clear();
+            }
+            if (what == 1 && busy)
+            {
+                unneeded.Add(of);
+                return new object[] { 0, null, null, false };
+            }
             Action<Action> own;
             lock (homes) homes.TryGetValue(of, out own);
             if (what == 1) lock (homes) homes.Remove(of);
@@ -87,11 +115,44 @@ namespace OpenGUITest
                 after = Bridge.Last;
                 result = new object[] { how, value, back, Bridge.Acted };
             };
+            if ((string)asked[0] == "begin" && own != null)
+            {
+                Begun call = new Begun();
+                ManualResetEvent started = new ManualResetEvent(false);
+                own(() =>
+                {
+                    started.Set();
+                    try { act(); lock (homes) for (int i = before + 1; i <= after; i++) homes[i] = own; call.Answer = result; }
+                    catch (Exception e) { call.Answer = new object[] { -1, e.Message, null, true }; }
+                    call.Done.Set();
+                });
+                // Until it has begun, the program still looks as if it had nothing to do.
+                started.WaitOne(5000);
+                begun[++calls] = call;
+                return calls;
+            }
+            if ((string)asked[0] == "begin")
+            {
+                // Without a thread of its own it is done here, and it has already ended.
+                Begun call = new Begun();
+                try { act(); call.Answer = result; }
+                catch (Exception e) { call.Answer = new object[] { -1, e.Message, null, true }; }
+                call.Done.Set();
+                begun[++calls] = call;
+                return calls;
+            }
             if (own == null || what == 1) act();
             else if (!Within(own, act)) return look ? new object[0] : new object[] { 0, null, null, true };
             // What it gives is of the same window.
             lock (homes) for (int i = before + 1; i <= after; i++) homes[i] = own;
             return result;
+        }
+
+        static void Forget(int n)
+        {
+            object args = new object[0], value, back;
+            lock (homes) homes.Remove(n);
+            Bridge.Ask(1, n, "", "", ref args, out value, out back);
         }
 
         static int Known(object o, Action<Action> home)

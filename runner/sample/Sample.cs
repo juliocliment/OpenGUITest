@@ -1,11 +1,21 @@
 // A program that is not of Delphi, for the tests of the runner: the same window made with WinForms or with WPF. sample.ps1 compiles it.
-//   openguitest-sample.exe forms|wpf|classic|task      classic: as forms, with a menu of those that Windows draws; task: only a dialog of Windows, that ends with 1 with its OK
+//   openguitest-sample.exe forms|wpf|classic|task|columns|drawn      classic: as forms, with a menu of those that Windows draws; task: only a dialog of Windows, that ends with 1 with its OK
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
 using WF = System.Windows.Forms;
 using WC = System.Windows.Controls;
+
+// A button with a method that does not end until its window is closed, and a property too.
+public class FormsAsker : WF.Button {
+    public string Question(string text) { return "said " + WF.MessageBox.Show(this, text, "Question", WF.MessageBoxButtons.YesNo); }
+    public object Broken() { throw new InvalidOperationException("broken"); }
+    public string Slow { get { return ""; } set { Text = Question(value); } }
+}
+public class WpfAsker : WC.Button {
+    public string Question(string text) { return "said " + MessageBox.Show(text, "Question", MessageBoxButton.YesNo); }
+}
 
 static class Sample {
     static readonly string[] Cities = { "Alicante", "Madrid", "Málaga" };
@@ -14,6 +24,7 @@ static class Sample {
     static void Main(string[] args) {
         if (args.Length > 0 && args[0] == "task") { Environment.ExitCode = Task(); return; }
         if (args.Length > 0 && args[0] == "columns") { Columns(); return; }
+        if (args.Length > 0 && args[0] == "drawn") { Drawn(); return; }
         if (args.Length > 0 && args[0] == "wpf") Wpf(); else Forms(args.Length > 0 && args[0] == "classic");
     }
 
@@ -24,6 +35,25 @@ static class Sample {
     [DllImport("kernel32.dll")] static extern bool ActivateActCtx(IntPtr context, out IntPtr cookie);
     [DllImport("comctl32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
     static extern void TaskDialog(IntPtr owner, IntPtr module, string title, string main, string content, int buttons, IntPtr icon, out int button);
+
+    // A table that no program sees but in its picture, and that says which row is clicked.
+    static void Drawn() {
+        var rows = new[] { new[] { "Product", "Units", "City" }, new[] { "Coffee", "250", "Seville" }, new[] { "Sugar", "480", "Bilbao" }, new[] { "Milk", "175", "Madrid" } };
+        var f = new WF.Form { Text = "Sample (Drawn)", Name = "MainForm", Width = 520, Height = 320 };
+        var drawn = new WF.PictureBox { Name = "drawn", Left = 10, Top = 10, Width = 480, Height = 200, BackColor = System.Drawing.Color.White };
+        var where = new WF.Label { Name = "where", Left = 10, Top = 230, Width = 300 };
+        drawn.Paint += (s, e) => {
+            var letters = new System.Drawing.Font("Segoe UI", 14);
+            for (int i = 0; i < rows.Length; i++) for (int j = 0; j < 3; j++) {
+                var cell = new System.Drawing.RectangleF(10 + j * 150, 10 + i * 40, 150, 40);
+                e.Graphics.DrawRectangle(System.Drawing.Pens.Gray, cell.X, cell.Y, cell.Width, cell.Height);
+                e.Graphics.DrawString(rows[i][j], letters, System.Drawing.Brushes.Black, cell.X + 8, cell.Y + 6);
+            }
+        };
+        drawn.MouseClick += (s, e) => where.Text = "row " + (e.Y - 10) / 40;
+        f.Controls.Add(drawn); f.Controls.Add(where);
+        WF.Application.Run(f);
+    }
 
     static int Task() {
         IntPtr cookie; int button;
@@ -69,7 +99,7 @@ static class Sample {
         tabs.TabPages.Add(first); tabs.TabPages.Add(second);
         var save = new WF.Button { Name = "save", Text = "Save", Left = 10, Top = 308 };
         save.Click += (s, e) => status.Text = "Saved: " + name.Text + ", " + city.Text + ", " + vip.Checked + ", " + (one.Checked ? "cash" : two.Checked ? "card" : "?") + ", " + list.Text;
-        var ask = new WF.Button { Name = "ask", Text = "Ask", Left = 100, Top = 308 };
+        var ask = new FormsAsker { Name = "ask", Text = "Ask", Left = 100, Top = 308 };
         ask.Click += (s, e) => status.Text = WF.MessageBox.Show(f, "Continue?", "Question", WF.MessageBoxButtons.YesNo).ToString();
         // What they say comes from the program: a value that only its window knows does not change it.
         var count = new WF.NumericUpDown { Name = "count", AccessibleName = "Count", Left = 200, Top = 308, Width = 70, Value = 1 };
@@ -125,7 +155,7 @@ static class Sample {
         tabs.Items.Add(new WC.TabItem { Header = "Notes", Content = Named(new WC.TextBox { AcceptsReturn = true }, "notes", "Notes text") });
         var save = Named(new WC.Button { Content = "Save" }, "save", null);
         save.Click += (s, e) => status.Text = "Saved: " + name.Text + ", " + city.Text + ", " + (vip.IsChecked == true) + ", " + (one.IsChecked == true ? "cash" : two.IsChecked == true ? "card" : "?") + ", " + list.SelectedItem;
-        var ask = Named(new WC.Button { Content = "Ask" }, "ask", null);
+        var ask = Named(new WpfAsker { Content = "Ask" }, "ask", null);
         ask.Click += (s, e) => status.Text = MessageBox.Show(w, "Continue?", "Question", MessageBoxButton.YesNo).ToString();
         foreach (var c in new UIElement[] { menu, name, secret, city, vip, list, one, two, tabs, save, ask, status }) p.Children.Add(c);
         w.Content = p;

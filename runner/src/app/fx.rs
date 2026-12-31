@@ -598,9 +598,20 @@ pub(super) fn depth(a: &[Value]) -> i64 {
     a.get(2).and_then(|v| v.to_int().ok()).unwrap_or(1)
 }
 
+/// Without waiting for its end.
+fn begin(rt: &Runtime, request: Vec<Val>) -> Res<()> {
+    let number = tell(rt, vec![s("begin"), Val::List(request)])?;
+    crate::apart::begun(rt, crate::apart::Inside::Java(pid(rt)), &number);
+    Ok(())
+}
+
 /// Any other member of the object of Java: a method, or a property by its name.
 pub(super) fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[Value]) -> Res<Value> {
-    match tell(rt, vec![s("get"), Val::Obj(n), s(name), Val::List(a.iter().map(given).collect())]) {
+    let request = vec![s("get"), Val::Obj(n), s(name), Val::List(a.iter().map(given).collect())];
+    if crate::apart::wanted(rt, name) {
+        return begin(rt, request).map(|()| Value::Empty);
+    }
+    match tell(rt, request) {
         Ok(v) => Ok(value(v)),
         Err(Flow::Error(m)) if m == format!("has no '{name}'") => fail(format!("{} {m}", me.describe())),
         Err(e) => Err(e),
@@ -625,9 +636,14 @@ pub(super) fn assign(rt: &Runtime, me: &dyn Object, n: u32, name: &str, new: &Va
         }
         _ => {}
     }
+    let apart = crate::apart::wanted(rt, name);
     // As a slider or a counter has them.
     let name = if swing(rt) && ["wposition", "wvalue"].contains(&name.to_ascii_lowercase().as_str()) { "value" } else { name };
-    match tell(rt, vec![s("set"), Val::Obj(n), s(name), given(new)]) {
+    let request = vec![s("set"), Val::Obj(n), s(name), given(new)];
+    if apart {
+        return begin(rt, request);
+    }
+    match tell(rt, request) {
         Ok(_) => settle(rt),
         Err(Flow::Error(m)) => return fail(format!("{}: {m}", me.describe())),
         Err(e) => return Err(e),

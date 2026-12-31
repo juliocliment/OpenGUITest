@@ -224,6 +224,17 @@ fn later(rt: &Runtime, o: u32, name: &str, args: &[Value]) -> Res<()> {
     Ok(())
 }
 
+/// The same, for who will ask later how it ended.
+fn begin(rt: &Runtime, request: Vec<Val>) -> Res<()> {
+    let number = ask(rt, vec![s("begin"), Val::List(request)])?;
+    crate::apart::begun(rt, crate::apart::Inside::Delphi(pid(rt)), &number);
+    Ok(())
+}
+
+fn pid(rt: &Runtime) -> u32 {
+    rt.agent.borrow().as_ref().map_or(0, |a| a.pid)
+}
+
 /// Property of an object, for who looks at it from outside of a test.
 pub fn get_value(rt: &Runtime, o: u32, name: &str) -> Res<Value> {
     get(rt, o, name, &[])
@@ -2211,6 +2222,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         _ => {}
     }
     match p {
+        Place::Delphi(o) if crate::apart::wanted(rt, name) => begin(rt, vec![s("get"), Val::Obj(o), s(name), Val::List(a.iter().map(to_val).collect())]).map(|()| Value::Empty),
         Place::Delphi(o) => match get(rt, o, name, a) {
             // Index over an object without parentheses: Items(3).
             Err(Flow::Error(m)) if low == "item" => ask(rt, vec![s("item"), Val::Obj(o), Val::List(a.iter().map(to_val).collect())])
@@ -2343,7 +2355,11 @@ fn assign(rt: &Runtime, me: &dyn Object, name: &str, a: &[Value], value: Value) 
         _ => value,
     };
     let args = a.iter().map(to_val).collect();
-    ask(rt, vec![s("set"), Val::Obj(o), s(name), Val::List(args), assigned(&value)])?;
+    let request = vec![s("set"), Val::Obj(o), s(name), Val::List(args), assigned(&value)];
+    if crate::apart::wanted(rt, name) {
+        return begin(rt, request);
+    }
+    ask(rt, request)?;
     settle(rt);
     Ok(())
 }
@@ -2503,6 +2519,11 @@ impl Object for Window {
         }
         member(rt, self, plain(rt, hwnd(self.0)), name, a)
     }
+}
+
+/// Whether it is an object of a program that was looked for and is not there.
+pub fn is_nowhere(o: &dyn Object) -> bool {
+    o.as_any().is::<Missing>() || o.as_any().is::<crate::absent::Absent>()
 }
 
 impl Object for Missing {

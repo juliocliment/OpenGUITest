@@ -502,6 +502,17 @@ impl Member {
     }
 }
 
+/// How many parameters a method of one of those objects takes at most. Nothing when it is not known, or when it takes as many as it is given.
+pub fn most_parameters(object: &str, method: &str) -> Option<usize> {
+    const ANY: [(&str, &str); 9] =
+        [("runner", "callmethod"), ("runner", "callobjectmethodasync"), ("runner", "setobjectpropertyasync"), ("aqstring", "format"), ("aqobject", "callmethod"), ("aqobject", "raiseevent"), ("dll", "definetype"), ("dll", "definetypewithalignment"), ("dll", "callback")];
+    static ALL: std::sync::LazyLock<std::collections::HashMap<(String, String), usize>> = std::sync::LazyLock::new(|| {
+        callable().into_iter().flat_map(|o| members_of(o).into_iter().filter(|m| !m.property).map(move |m| ((o.to_lowercase(), m.name.to_lowercase()), m.parameters.len())))
+            .filter(|(k, _)| !ANY.contains(&(k.0.as_str(), k.1.as_str()))).collect()
+    });
+    ALL.get(&(object.to_lowercase(), method.to_lowercase())).copied()
+}
+
 /// The objects whose methods are known.
 pub fn callable() -> Vec<&'static str> {
     let mut out: Vec<&str> = CALLS.lines().filter_map(|l| l.split('\t').next()).filter(|o| !["*", "Sys.Process"].contains(o)).collect();

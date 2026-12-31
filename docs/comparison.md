@@ -228,23 +228,23 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | aqPerformance ◦ | ✅ | |
 | aqTestCase ◦ | ✅ | |
 | Sys | ✅ | Processes and windows of any program, looking for them, keys, highlighting, OLE objects, the clipboard, and all that it says of the computer, of its Windows and of the desktop. Its mouse and its keys are always the real ones. `Browser` finds none, and `Restart` and `Shutdown` are errors, on purpose |
-| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, `CustomMessage` and `SaveResultsAs`. `CallStackSettings` does not say who called whom in VBScript. The pictures are always PNG, whatever `CreatePictureConfiguration` says. Without sending it to a bug tracker |
+| Log | 🟡 | Messages, events, warnings, errors, checkpoints, folders, pictures, files and links, with their colours, letters and priority, how many there are, who called whom, `CustomMessage` and `SaveResultsAs`. The pictures are always PNG, whatever `SetDefaultPictureConfiguration` says. Without sending it to a bug tracker |
 | Aliases | ✅ | |
 | NameMapping | ✅ | |
 | Project | ✅ | `Logs` is always empty, as in TestComplete when it is launched from the command line |
 | ProjectSuite | ✅ | |
-| Runner | 🟡 | `Stop`, `Halt`, `CallMethod`, `Start` and `Pause`, that does nothing. `CallObjectMethodAsync` and `SetObjectPropertyAsync` wait for what they call, except for what a click opens |
+| Runner | 🟡 | `Stop`, `Halt`, `CallMethod`, `Start` and `Pause`, that does nothing. `CallObjectMethodAsync` and `SetObjectPropertyAsync` go on while the program does it. With Delphi and JavaFX, this last has not been tested |
 | Options | ✅ | `Run`: `Timeout` and `Delay` can be changed during the test. The others are only remembered |
-| ADO | ✅ | Connection, command, query, set of data, table and stored procedure, also to change their rows, and the objects of Windows. Without `Lookup`, `FindFirst` or `FindNext` |
+| ADO | ✅ | Connection, command, query, set of data, table and stored procedure, also to change their rows, and the objects of Windows |
 | DDT | ✅ | Excel, CSV and ADO |
 | Files | ✅ | What a script adds goes to the list of the project, if it has one |
-| Regions | ✅ | With its list, that a script changes, and looking for a picture inside of another one. Without masks |
+| Regions | ✅ | With its list, that a script changes, looking for a picture inside of another one, and masks |
 | BuiltIn | 🟡 | What is used most. TestComplete calls it obsolete |
 | HISUtils | ✅ | `StopWatch` and `RegExpr`, with all their members |
 | JavaClasses | 🟡 | The classes and the .jar files of Java Bridge, with Java 8 or later installed. Without Java, only the text of a PDF with PDFBox. The numbers of the methods that have the same name have not been compared with TestComplete |
 | WshShell | ✅ | The one of Windows |
 | XML | ✅ | The same |
-| OCR | 🟡 | `Recognize`, with its blocks: reading, checking, clicking and typing. Windows reads the text, in this computer, instead of a service of SmartBear: the words may not be the same. Without `AsTable`, `DetectTable` or the old `CreateObject` |
+| OCR | 🟡 | `Recognize`, with its blocks and its tables: reading, checking, clicking and typing. Windows reads the text, in this computer, instead of a service of SmartBear: the words may not be the same. Without the old `CreateObject` |
 | Objects | ❌ | |
 | Indicator | ✅ | Its text is seen in the status window |
 | UserForms | ❌ | |

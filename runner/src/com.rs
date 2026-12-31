@@ -118,6 +118,58 @@ pub fn of_list(all: &[Value]) -> VARIANT {
 /// A list of several dimensions, as the one of `GetRows`: it only goes from one side to the other, or gives one of its values.
 pub struct Table(pub VARIANT);
 
+impl Table {
+    /// An empty one, with the first and the last place of each side.
+    pub fn new(sides: &[(i64, i64)]) -> Res<Table> {
+        let wrong = || Flow::Error("Variant or safe array index out of bounds".into());
+        let bounds = sides.iter().map(|(from, to)| {
+            let (first, count) = (i32::try_from(*from).ok()?, u32::try_from(to - from + 1).ok().filter(|n| *n > 0)?);
+            Some(SAFEARRAYBOUND { cElements: count, lLbound: first })
+        }).collect::<Option<Vec<_>>>().filter(|b| b.iter().try_fold(1u64, |n, b| n.checked_mul(b.cElements.into())).is_some_and(|n| n <= 10_000_000)).ok_or_else(wrong)?;
+        unsafe {
+            let array = SafeArrayCreate(VT_VARIANT, bounds.len() as u32, bounds.as_ptr());
+            if array.is_null() {
+                return Err(wrong());
+            }
+            let mut out = VARIANT::default();
+            let inner = &mut *out.Anonymous.Anonymous;
+            inner.vt = VARENUM(VT_ARRAY.0 | VT_VARIANT.0);
+            inner.Anonymous.parray = array;
+            Ok(Table(out))
+        }
+    }
+
+    /// The first and the last place of a side, that begin at 1.
+    pub fn side(&self, which: i64) -> Res<(i64, i64)> {
+        unsafe {
+            let all = (*self.0.Anonymous.Anonymous).Anonymous.parray;
+            let n = u32::try_from(which).ok().filter(|n| (1..=SafeArrayGetDim(all)).contains(n)).ok_or_else(|| Flow::Error("Variant or safe array index out of bounds".into()))?;
+            let read = || Ok::<_, windows::core::Error>((SafeArrayGetLBound(all, n)?.into(), SafeArrayGetUBound(all, n)?.into()));
+            read().map_err(|e| Flow::Error(e.message()))
+        }
+    }
+
+    /// Another one with that value: whoever had the same one keeps its own, as with a list.
+    pub fn with(&self, args: &[Value], v: &Value) -> Res<Table> {
+        let out = Table(self.0.clone());
+        out.put(args, v)?;
+        Ok(out)
+    }
+
+    /// Writes a value in it: for a table that nobody else has. A copy for each one would take minutes to fill a big one.
+    pub fn put(&self, args: &[Value], v: &Value) -> Res<()> {
+        let at = args.iter().map(|a| a.to_int().map(|i| i as i32)).collect::<Res<Vec<_>>>()?;
+        unsafe {
+            let all = (*self.0.Anonymous.Anonymous).Anonymous.parray;
+            if SafeArrayGetDim(all) as usize != at.len() || !SafeArrayGetVartype(all).is_ok_and(|k| k == VT_VARIANT) {
+                return fail("a value of a table is given with its place in each of its dimensions");
+            }
+            let given = crate::engine::give(v);
+            SafeArrayPutElement(all, at.as_ptr(), (&raw const given).cast()).map_err(|_| Flow::Error("Variant or safe array index out of bounds".into()))
+        }
+    }
+}
+
 impl Object for Table {
     fn describe(&self) -> String {
         "table".into()

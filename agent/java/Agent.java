@@ -68,13 +68,17 @@ public class Agent {
     private static List<?> attend(List<?> request) throws Exception {
         boolean swing = window == null && !opened();
         if (swing && !loaded("java.awt.Window")) return Arrays.asList("busy", "the application is loading");
+        if ("ended".equals(request.get(0))) return ended((Long) request.get(1));
+        // begin, another question: it is done without waiting for its end, that `ended` tells.
+        boolean apart = "begin".equals(request.get(0));
+        List<?> asked = apart ? (List<?>) request.get(1) : request;
         // 0: waiting for its turn; 1: being done; 2: given up.
         AtomicInteger state = new AtomicInteger();
         CompletableFuture<Object> done = new CompletableFuture<>();
         Runnable work = () -> {
             if (!state.compareAndSet(0, 1)) return;
             try {
-                done.complete(swing ? Swing.answer(request) : answer(request));
+                done.complete(swing ? Swing.answer(asked) : answer(asked));
             } catch (Throwable e) {
                 done.completeExceptionally(e);
             }
@@ -84,6 +88,13 @@ public class Agent {
         } catch (InvocationTargetException e) {
             return Arrays.asList("busy", "JavaFX has not started");
         }
+        if (apart) {
+            // Until it has begun, the program still looks as if it had nothing to do.
+            for (long end = System.nanoTime() + BUSY * 1000000; state.get() == 0 && System.nanoTime() < end; ) Thread.sleep(5);
+            if (state.compareAndSet(0, 2)) return Arrays.asList("busy", "the application does not attend");
+            begun.put(++calls, done);
+            return Arrays.asList("ok", calls);
+        }
         try {
             return Arrays.asList("ok", done.get(BUSY, TimeUnit.MILLISECONDS));
         } catch (TimeoutException e) {
@@ -92,6 +103,22 @@ public class Agent {
             return Arrays.asList("ok", done.get());
         } catch (ExecutionException e) {
             return Arrays.asList("error", said(e.getCause()));
+        }
+    }
+
+    /** What was begun and has not been collected. Only the thread that attends uses it. */
+    private static final Map<Long, CompletableFuture<Object>> begun = new HashMap<>();
+    private static long calls;
+
+    /** Whether it has ended and, then only once, its value and what went wrong. */
+    private static List<?> ended(long which) throws InterruptedException {
+        CompletableFuture<Object> done = begun.get(which);
+        if (!done.isDone()) return Arrays.asList("ok", Arrays.asList(false));
+        begun.remove(which);
+        try {
+            return Arrays.asList("ok", Arrays.asList(true, done.get(), ""));
+        } catch (ExecutionException e) {
+            return Arrays.asList("ok", Arrays.asList(true, null, said(e.getCause())));
         }
     }
 

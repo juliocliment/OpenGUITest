@@ -49,7 +49,7 @@ fn counter(rt: &Runtime, what: &str, a: &[Value]) -> Res<Value> {
 fn load(rt: &Runtime, path: &str, encoding: i64) -> Res<Value> {
     let file = readable(rt, path);
     let bytes = || io(std::fs::read(&file), path);
-    Ok(Value::str(match encoding {
+    let read: Rc<str> = match encoding {
         // Each byte is a character.
         3 => bytes()?.into_iter().map(char::from).collect::<String>(),
         1 => {
@@ -60,7 +60,11 @@ fn load(rt: &Runtime, path: &str, encoding: i64) -> Res<Value> {
         // One of UTF-8 read as ANSI comes out broken, there too.
         0 => aq::from_ansi(&bytes()?),
         _ => String::from_utf8_lossy(&bytes()?).trim_start_matches('\u{feff}').to_string(),
-    }))
+    }.into();
+    if encoding == 3 && !rt.binaries.borrow().contains(&read) {
+        rt.binaries.borrow_mut().push(read.clone());
+    }
+    Ok(Value::Str(read))
 }
 
 fn save(rt: &Runtime, path: &str, content: &Value, encoding: i64) -> Res<Value> {
@@ -72,6 +76,9 @@ fn save(rt: &Runtime, path: &str, content: &Value, encoding: i64) -> Res<Value> 
         },
         v => v.text(),
     };
+    if encoding == 3 && !matches!(content, Value::Obj(_)) && !rt.binaries.borrow().iter().any(|b| **b == *text) {
+        return fail(format!("{path}: as binary, only what was read as binary can be saved"));
+    }
     let bytes = match encoding {
         3 => text.chars().map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?')).collect(),
         n => aq::encoded(&text, match n { 1 => aq::UNICODE, 2 => aq::UTF8, _ => aq::ANSI }),
@@ -133,6 +140,8 @@ fn plain(v: Value) -> Value {
 
 fn write_cell(rt: &Runtime, path: &str, cell: &str, v: Value) -> Res<Value> {
     let (sheet, row, column) = workbook::place(cell).map_err(Flow::Error)?;
+    // As TestComplete leaves it.
+    let v = if let Value::Bool(true) = v { Value::Int(-1) } else { v };
     workbook::write(&readable(rt, path), &writable(rt, path)?, Some(&sheet), &[(row, column, plain(v))], true).map_err(Flow::Error)?;
     Ok(Value::Bool(true))
 }

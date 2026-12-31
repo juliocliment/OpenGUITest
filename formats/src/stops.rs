@@ -244,9 +244,9 @@ fn procedure(line: &str) -> (Option<String>, bool) {
 /// In JavaScript and JScript the call also has how to calculate something there and, in JScript, the function that it is in. VBScript cannot give that: while the call
 /// says so, the code that `$code` gives is executed there; and it tells which procedures it goes into and out of, with `$in` and `$out`.
 pub fn marked(language: Language, unit: &str, text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 2);
-    let mut from = 0;
     if language != Language::VBScript {
+        let mut out = String::with_capacity(text.len() * 2);
+        let mut from = 0;
         for (at, line, function) in statements(&tokens(language, text)) {
             out += &text[from..at];
             out += &match (language, function) {
@@ -258,7 +258,35 @@ pub fn marked(language: Language, unit: &str, text: &str) -> String {
         }
         return out + &text[from..];
     }
-    let code = bare(language, text);
+    with_marks(text, |line, _| format!("Do While [$at](\"{unit}\",{line}): Execute [$code]: Loop: "), |n| format!("[$in] \"{n}\": "), "[$out]: ")
+}
+
+/// A script of VBScript that knows by itself where it is, without stopping: it leaves the line in `$l`, a variable of its own, before each statement that may call something, and
+/// only asks for something when it goes into a procedure, with `$in`, that also has the line of who called it, and out of it, with `$out`, that gives it back. `calls` says which
+/// names are of routines. With it, its procedures: the lines where each one begins and ends, and its name.
+pub fn traced(text: &str, calls: impl Fn(&str) -> bool) -> (String, Vec<(u32, u32, String)>) {
+    let at = |line: u32, plain: &str| {
+        let w = words(plain);
+        // `a = b + 1`
+        let assigned = plain.trim_start().split_once('=').is_some_and(|(to, _)| words(to).len() == 1 && to.trim().chars().all(is_name));
+        if assigned && !plain.contains(['.', '(', ':']) && !w.iter().any(|w| calls(w)) { String::new() } else { format!("[$l]={line}: ") }
+    };
+    let mut procedures: Vec<(u32, u32, String)> = Vec::new();
+    for (_, line, plain) in lines(&bare(Language::VBScript, text)) {
+        match procedure(&plain) {
+            (Some(name), _) => procedures.push((line, u32::MAX, name)),
+            (None, true) => procedures.iter_mut().filter(|p| p.1 == u32::MAX).for_each(|p| p.1 = line),
+            _ => {}
+        }
+    }
+    (with_marks(text, at, |n| format!("[$in] \"{n}\",[$l]: "), "[$l]=[$out]: "), procedures)
+}
+
+/// The code of VBScript with something before its statements, by their line and their code, after each procedure begins and before it ends.
+fn with_marks(text: &str, at_line: impl Fn(u32, &str) -> String, enter: impl Fn(&str) -> String, leave: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 2);
+    let mut from = 0;
+    let code = bare(Language::VBScript, text);
     let mut enters: Option<String> = None;
     for (at, line, plain) in lines(&code) {
         let w = words(&plain);
@@ -273,21 +301,21 @@ pub fn marked(language: Language, unit: &str, text: &str) -> String {
             continue;
         }
         if let Some(n) = enters.take() {
-            out += &format!("[$in] \"{n}\": ");
+            out += &enter(&n);
         }
         if ends {
             if !plain.contains(':') {
-                out += "[$out]: ";
+                out += leave;
             }
             continue;
         }
         let second = w.get(1).map_or("", String::as_str);
         let silent = ["else", "elseif", "case", "next", "loop", "wend", "option", "class", "dim", "const", "public", "private", "rem", "end"].contains(&first.as_str());
         if !silent {
-            out += &format!("Do While [$at](\"{unit}\",{line}): Execute [$code]: Loop: ");
+            out += &at_line(line, &plain);
         }
         if first == "exit" && ["sub", "function", "property"].contains(&second) {
-            out += "[$out]: ";
+            out += leave;
         } else if first == "if" || first == "elseif" || first == "else" {
             // `If x Then Exit Sub`
             let low = plain.to_ascii_lowercase();
@@ -296,7 +324,7 @@ pub fn marked(language: Language, unit: &str, text: &str) -> String {
                 let next = words(&low[i + 5..]);
                 if low[..i].ends_with([' ', '\t', ':']) && next.first().is_some_and(|n| ["sub", "function", "property"].contains(&n.as_str())) && !plain.contains(" _ ") {
                     out += &text[from..at + i];
-                    out += "[$out]: ";
+                    out += leave;
                     from = at + i;
                 }
                 last = i + 5;
@@ -525,6 +553,14 @@ mod tests {
         let out = marked(Language::VBScript, "U", "Option Explicit\r\nDim a\r\na = 1 ' b\r\nSub One(x)\r\n\r\n  If x Then Exit Sub\r\n  a = x + _\r\n    2\r\n  If a Then\r\n    a = 3\r\n  Else\r\n    Exit Sub\r\n  End If\r\nEnd Sub\r\nFunction Two\r\nEnd Function\r\nSub Three : a = 1 : End Sub");
         let out = (1..20).fold(out, |o, n| o.replace(&format!("Do While [$at](\"U\",{n}): Execute [$code]: Loop: "), "¶")).replace("\r\n", "\n");
         assert_eq!(out, "Option Explicit\nDim a\n¶a = 1 ' b\nSub One(x)\n\n  [$in] \"One\": ¶If x Then [$out]: Exit Sub\n  ¶a = x + _\n    2\n  ¶If a Then\n    ¶a = 3\n  Else\n    ¶[$out]: Exit Sub\n  End If\n[$out]: End Sub\nFunction Two\n[$in] \"Two\": [$out]: End Function\nSub Three : a = 1 : End Sub");
+    }
+
+    #[test]
+    fn vbscript_says_where_it_is() {
+        let code = "Dim n\r\nn = 1\r\nSub One(x)\r\n  a = x + 1\r\n  a = Two\r\n  b(1) = 2\r\n  If x Then Exit Sub\r\n  Log.Message \"a\"\r\nEnd Sub\r\nFunction Two\r\nEnd Function";
+        let (out, all) = traced(code, |w| w == "two");
+        assert_eq!(out, "Dim n\r\nn = 1\r\nSub One(x)\r\n  [$in] \"One\",[$l]: a = x + 1\r\n  [$l]=5: a = Two\r\n  [$l]=6: b(1) = 2\r\n  [$l]=7: If x Then [$l]=[$out]: Exit Sub\r\n  [$l]=8: Log.Message \"a\"\r\n[$l]=[$out]: End Sub\r\nFunction Two\r\n[$in] \"Two\",[$l]: [$l]=[$out]: End Function");
+        assert_eq!(all, [(3, 9, "One".into()), (10, 11, "Two".into())]);
     }
 
     #[test]

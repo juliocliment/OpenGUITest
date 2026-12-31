@@ -169,7 +169,7 @@ fn alike(a: &str, b: &str) -> f64 {
     }
     // `Name1` and `Name2` are two, and not one that has changed.
     let begins = |a: &str, b: &str| if a.starts_with(char::is_numeric) { a == b } else { a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count() >= a.chars().count().min(b.chars().count()).min(3) };
-    if a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| begins(a, b)) { shared(&pairs(&a), pairs(&b)) } else { 0.0 }
+    if a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| begins(a, b)) { Some(shared(&pairs(&a), pairs(&b))).filter(|p| *p >= ALIKE.1).unwrap_or(0.0) } else { 0.0 }
 }
 
 #[cfg(test)]
@@ -181,7 +181,7 @@ mod tests {
         for (a, b) in [("btnSave", "saveButton"), ("customerName", "customer_name"), ("Customer", "Customers"), ("*Total*", "TotalLabel")] {
             assert!(alike(a, b) >= ALIKE.0, "{a} {b}: {}", alike(a, b));
         }
-        for (a, b) in [("btnSave", "btnCancel"), ("btnSave", "btnDelete"), ("Name1", "Name2"), ("Yes", "No"), ("Ok", ""), ("City", "Card"), ("Connect", "Disconnect"), ("Lock", "Unlock"), ("Enable", "Disable"), ("btnDelete", "btnDeleteAll"), ("btnSaveAs", "saveButton"), ("Save", "Save order")] {
+        for (a, b) in [("btnSave", "btnCancel"), ("btnSave", "btnDelete"), ("Name1", "Name2"), ("Yes", "No"), ("Ok", ""), ("City", "Card"), ("Connect", "Disconnect"), ("btnRestore", "btnRestart"), ("Reset", "Resend"), ("Previous", "Preview"), ("Lock", "Unlock"), ("Enable", "Disable"), ("btnDelete", "btnDeleteAll"), ("btnSaveAs", "saveButton"), ("Save", "Save order")] {
             assert!(alike(a, b) < ALIKE.0, "{a} {b}: {}", alike(a, b));
         }
     }

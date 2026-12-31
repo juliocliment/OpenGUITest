@@ -16,6 +16,7 @@ What the runner loads inside of a program with JavaFX, to see its controls and u
 **In the thread of JavaFX**
 
 - `List<?> attend(List<?> request) throws Exception`
+- `List<?> ended(long which) throws InterruptedException`: Whether it has ended and, then only once, its value and what went wrong.
 - `boolean loaded(String name)`
 - `boolean opened() throws Exception`: Looks for JavaFX among what the program has loaded: asking for it by its name would start what it does not use.
 - `void open(Class<?> of, String... names) throws Exception`: From Java 9, what says the window of Windows of each control is closed to others: these packages of the module of a class are opened to this one.

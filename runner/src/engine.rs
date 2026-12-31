@@ -20,13 +20,13 @@ use windows::Win32::Foundation::{DISP_E_EXCEPTION, DISP_E_MEMBERNOTFOUND, DISP_E
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Diagnostics::Debug::ActiveScript::*;
 use windows::Win32::System::Variant::*;
-use windows::core::{BSTR, GUID, HSTRING, IUnknown, Interface, OutRef, PCWSTR, Ref, Result as Win, implement};
+use windows::core::{BSTR, GUID, HSTRING, IUnknown, Interface, OutRef, PCWSTR, Ref, Result as Win, implement, w};
 
 /// The functions that go without an object. Those that both languages already have, as `Trim` or `Date`, are theirs.
 pub const FUNCTIONS: &[&str] = &[
     "Delay", "MkSet", "IntToStr", "FloatToStr", "VarToStr", "DateTimeToStr", "DateToStr", "TimeToStr", "StrToInt", "VarToInt", "StrToFloat", "VarToFloat", "VarToBool",
     "StrToDateTime", "StrToDate", "StrToTime", "SameText", "CompareText", "QuotedStr", "Trim", "UpperCase", "LowerCase", "Chr", "IntToHex", "Now", "Time", "VarType",
-    "FileExists", "CreateVariantArray", "GetEnvironmentVariable",
+    "FileExists", "CreateVariantArray", "CreateVariantArray2", "CreateVariantArray3", "GetEnvironmentVariable",
 ];
 /// What our own code asks for, besides: where it is, with `--debug`; whether two objects are the same one; and one of Windows by its name.
 const OWN: &[&str] = &["$at", "$stops", "$in", "$out", "$code", "$put", "$bad", "$same", "$com"];
@@ -113,9 +113,16 @@ pub struct Engine {
     script: IActiveScript,
     own: ComObject,
     said: Rc<RefCell<Option<(u32, String)>>>,
+    /// The procedures of a script of VBScript that says where it is: the lines where each one begins and ends.
+    procedures: Vec<(u32, u32, String)>,
 }
 
 impl Engine {
+    /// The line that a script of VBScript has left.
+    fn line(&self) -> Option<u32> {
+        if self.procedures.is_empty() { None } else { self.own.get("$l", &[]).ok()?.to_int().ok()?.try_into().ok() }
+    }
+
     fn target(&self) -> Target {
         Target::Script(self.script.as_raw() as usize)
     }
@@ -195,7 +202,12 @@ fn named(rt: &Runtime, unit: &str, code: &Foreign, name: &str, args: &[Value], b
     let _inside = Inside::new(rt, false);
     let engine = of_unit(rt, unit, code)?;
     let running = Running::new(rt, engine.target());
+    // It may be in the middle of something else.
+    let line = engine.line();
     let done = engine.own.run(name, args, by_ref);
+    if let Some(l) = line {
+        let _ = engine.own.put("$l", &[], &Value::Int(l.into()));
+    }
     drop(running);
     let done = engine.after(rt, done);
     let said = engine.said.take();
@@ -425,7 +437,16 @@ fn start(unit: &str, code: &Foreign, marked: bool) -> Res<Engine> {
 fn begin(unit: &str, code: &Foreign, marked: bool) -> Res<Engine> {
     let name = code.language.name();
     let said = Rc::new(RefCell::new(None));
-    let marked = marked.then(|| stops::marked(code.language, unit, &code.text)).filter(|t| syntax(code.language, t).is_none());
+    let known = |name: &str| code.names.iter().any(|n| n.eq_ignore_ascii_case(name)) || running(|rt| Some(rt.project.units.values().any(|u| u.routines.iter().any(|r| r.name.eq_ignore_ascii_case(name))))).unwrap_or(false);
+    let (marked, procedures) = match code.language {
+        Language::VBScript if !marked && !unit.is_empty() => {
+            let (text, all) = stops::traced(&code.text, known);
+            (Some(text), all)
+        }
+        _ => (marked.then(|| stops::marked(code.language, unit, &code.text)), vec![]),
+    };
+    let marked = marked.filter(|t| syntax(code.language, t).is_none());
+    let procedures = if marked.is_some() { procedures } else { vec![] };
     let made = || -> Win<Engine> {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -447,6 +468,10 @@ fn begin(unit: &str, code: &Foreign, marked: bool) -> Res<Engine> {
             if code.language == Language::JScript && declares(code) {
                 parse.ParseScriptText(&HSTRING::from(ANSWERING), PCWSTR::null(), None, PCWSTR::null(), 0, 1, SCRIPTTEXT_ISVISIBLE, std::ptr::null_mut(), std::ptr::null_mut())?;
             }
+            if !procedures.is_empty() {
+                // Apart, for one that has `Option Explicit`.
+                parse.ParseScriptText(w!("Dim [$l]"), PCWSTR::null(), None, PCWSTR::null(), 0, 1, SCRIPTTEXT_ISVISIBLE, std::ptr::null_mut(), std::ptr::null_mut())?;
+            }
             let text = HSTRING::from(marked.as_deref().unwrap_or(&code.text));
             parse.ParseScriptText(PCWSTR(text.as_ptr()), PCWSTR::null(), None, PCWSTR::null(), 0, 1, SCRIPTTEXT_ISVISIBLE, std::ptr::null_mut(), std::ptr::null_mut())?;
             if marked.is_some() && code.language == Language::JScript {
@@ -458,7 +483,7 @@ fn begin(unit: &str, code: &Foreign, marked: bool) -> Res<Engine> {
             drop(runs);
             started?;
             let own = ComObject::new(script.GetScriptDispatch(PCWSTR::null())?, unit);
-            Ok(Engine { script, own, said: said.clone() })
+            Ok(Engine { script, own, said: said.clone(), procedures: procedures.clone() })
         }
     };
     let made = made();
@@ -770,6 +795,15 @@ fn own(rt: &Runtime, name: &str, args: &[Value]) -> Res<Value> {
             arrives(rt, &unit, line);
             Ok(Value::Bool(debug::may_stop(rt, &Place::Line(unit.to_lowercase(), line))))
         }
+        ("$in", [name, line]) => {
+            // Who calls it, that has not said where it was; the first one has been called from out of the script.
+            let entry = |c: &(String, u32, Vec<Value>)| c.1 == 0 && c.0.split_once('.').is_some_and(|c| c.1.eq_ignore_ascii_case(&name.text()));
+            let first = { let calls = rt.calls.borrow(); calls.len() == base() && calls.last().is_some_and(entry) };
+            if !first {
+                here_at(rt, u32::try_from(line.to_int()?).unwrap_or(0));
+            }
+            own(rt, "$in", &args[..1])
+        }
         ("$in", [name]) => {
             let base = base();
             let mut calls = rt.calls.borrow_mut();
@@ -787,7 +821,8 @@ fn own(rt: &Runtime, name: &str, args: &[Value]) -> Res<Value> {
             if calls.len() > base {
                 calls.pop();
             }
-            Ok(Value::Empty)
+            // Where who called it was.
+            Ok(Value::Int(calls.last().map_or(0, |c| c.1.into())))
         }
         ("$code", _) => Ok(Value::str(STILL.with_borrow(|s| s.as_ref().map_or_else(String::new, |s| s.code.clone())))),
         ("$put" | "$bad", [i, v]) => {
@@ -803,6 +838,31 @@ fn own(rt: &Runtime, name: &str, args: &[Value]) -> Res<Value> {
 fn arrives(rt: &Runtime, unit: &str, line: u32) {
     if let Some(last) = rt.calls.borrow_mut().last_mut().filter(|c| c.0.eq_ignore_ascii_case(&routine_at(rt, unit, line))) {
         last.1 = line;
+    }
+}
+
+/// Where a script of VBScript is now, when it is what runs: it does not say it until somebody asks.
+pub fn here(rt: &Runtime) {
+    let line = in_progress(rt).and_then(|e| e.line());
+    here_at(rt, line.unwrap_or(0));
+}
+
+/// The engine of the last routine.
+fn in_progress(rt: &Runtime) -> Option<Rc<Engine>> {
+    let unit = rt.calls.borrow().last()?.0.split('.').next()?.to_lowercase();
+    rt.engines.borrow().get(&unit).filter(|e| !e.procedures.is_empty()).cloned()
+}
+
+fn here_at(rt: &Runtime, line: u32) {
+    let Some(engine) = in_progress(rt) else { return };
+    let Some((.., name)) = engine.procedures.iter().find(|p| (p.0..=p.1).contains(&line)) else { return };
+    let from = base().saturating_sub(1);
+    let mut calls = rt.calls.borrow_mut();
+    // One that ended with an error that somebody caught did not say that it was over.
+    let own = |c: &(String, u32, Vec<Value>)| c.0.split_once('.').is_some_and(|c| c.1.eq_ignore_ascii_case(name));
+    if let Some(i) = calls.iter().rposition(own).filter(|i| *i >= from) {
+        calls.truncate(i + 1);
+        calls[i].1 = line;
     }
 }
 

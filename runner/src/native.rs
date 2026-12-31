@@ -617,8 +617,10 @@ fn call_there(rt: &Runtime, library: &Loaded, name: &str, at: u64, of: &Function
     if args.len() != of.takes.len() {
         return fail(" Wrong number of parameters or invalid property assignment");
     }
-    if of.takes.len() > MOST {
-        return fail(format!("a function with more than {MOST} parameters is not implemented"));
+    // The variant that a function gives takes the place of one.
+    let most = MOST - usize::from(matches!(of.gives, Kind::Variant));
+    if of.takes.len() > most {
+        return fail(format!("a function with more than {most} parameters is not implemented"));
     }
     let number = |v: &Value| if v.is_empty() { Ok(0.0) } else { v.to_float() };
     let mut given = vec![];

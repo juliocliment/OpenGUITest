@@ -7,6 +7,12 @@ import javax.swing.tree.DefaultMutableTreeNode;
 
 /** A window with the usual controls of Swing and, with `awt`, another one with those of AWT. What is done is said in the label `status`. */
 public class SwingSample {
+    /** A button of the program, with a method that does not end until its window is closed. */
+    public static class Own extends JButton {
+        public Own() { super("Own"); }
+        public String question(String text) { return "said " + JOptionPane.showConfirmDialog(this, text, "Question", JOptionPane.YES_NO_OPTION); }
+    }
+
     static JLabel status = named(new JLabel("Ready"), "status");
 
     static <T extends Component> T named(T c, String name) { c.setName(name); return c; }
@@ -72,7 +78,7 @@ public class SwingSample {
         f.setJMenuBar(bar);
         JPanel all = named(new JPanel(new FlowLayout(FlowLayout.LEFT)), "all");
         // For TestComplete, one that extends another is not a button.
-        JButton own = named(new JButton("Own") { }, "own");
+        JButton own = named(new Own(), "own");
         own.addActionListener(e -> status.setText("Own pressed"));
         for (Component c : new Component[] { new JLabel("Customer"), customer, secret, own, city, vip, cash, card, new JScrollPane(extras), tabs, count, level, hold, save, ask, add1, add2, off, status }) all.add(c);
         f.setContentPane(all);

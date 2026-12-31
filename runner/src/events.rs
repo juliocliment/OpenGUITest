@@ -566,6 +566,7 @@ impl Runtime {
     /// After its last one, whatever has happened. Whether nothing else has to run.
     pub fn end_test(&self) -> bool {
         crate::app::release_held();
+        crate::apart::forget(self);
         // Those of `aqTestCase` that were left open too.
         self.end_cases(0);
         self.tell("OnStopTest", &[]);

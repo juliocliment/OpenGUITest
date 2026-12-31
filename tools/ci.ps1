@@ -78,7 +78,8 @@ if ($env:GITHUB_STEP_SUMMARY -and $said) {
     }
     $page + '' | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 }
-# The runner says 1 too when nothing has run, or when the run has been cut: that is not a test that fails.
+# The runner says 1 too when nothing has run, or when the run has been cut or stopped by somebody: that is not a test that fails.
 $failed = if ($said) { @($said.SelectNodes('//testcase[failure or error]')).Count } else { 0 }
-if ($code -eq 1 -and $Fail -eq 'no' -and $failed) { $code = 0 }
+$cut = if ($said) { @($said.SelectNodes("//skipped[contains(@message, 'longest time') or contains(@message, 'aborted')]")).Count } else { 0 }
+if ($code -eq 1 -and $Fail -eq 'no' -and $failed -and -not $cut) { $code = 0 }
 exit $code

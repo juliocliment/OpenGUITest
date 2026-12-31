@@ -77,10 +77,81 @@ fn delphiscript_is_as_in_testcomplete() {
     assert_eq!(of("i, n, r", "r := ''; n := 3; for i := 1 to n do begin n := 5; r := r + IntToStr(i); end; result := r;"), "123");
     assert_eq!(of("a, b", "a := CreateVariantArray(0, 1); a[0] := 1; b := a; b[0] := 2; result := VarToStr(a[0]) + VarToStr(b[0]) + VarToStr(VarArrayHighBound(a, 1));"), "121");
     assert_eq!(of("s", "s := 'abcd'; s[2] := 'x'; Delete(s, 3, 1); Insert('yz', s, 2); result := s;"), "ayzxd");
+    assert_eq!(of("n", "n := 2147483647; result := VarToStr(n + 1) + VarToStr(-n - 2) + VarToStr(n * 2) + VarToStr(n + 0) + VarToStr(65536 * 65536);"), "-2147483648-2147483649429496729421474836474294967296");
     assert_eq!(of("s", "with aqString do result := ToUpper('a') + ListSeparator;"), "A|");
     assert_eq!(of("s", "result := VarToStr(true = 1) + VarToStr(true = -1) + VarToStr(false = 0) + VarToStr(VarType(Now)) + VarToStr(VarType(4 / 2)) + IntToStr(2.6) + VarToStr(StrToInt('$1F'));"), "falsetruetrue53331");
     assert_eq!(of("s", "result := VarToStr(aqConvert.DateTimeToStr(Now) = DateTimeToStr(Now)) + VarToStr(DateToStr(Date) = aqConvert.DateTimeToStr(aqDateTime.Today));"), "truetrue");
     assert!(error("function f; var a; begin a := CreateVariantArray(0, 1); a[5] := 1; end;").contains("index out of bounds"));
+}
+
+/// Lists of two and three sides, that begin where they are told; each variable has its own, and VBScript has them as its own ones.
+#[test]
+fn lists_have_several_sides() {
+    let code = "a := CreateVariantArray2(0, 1, 5, 7); a[1, 7] := 'x'; b := a; b[1, 7] := 'y'; c := CreateVariantArray3(1, 2, 1, 2, 0, 0); c[2, 2, 0] := 4;
+        result := VarToStr(a[1, 7]) + VarToStr(b[1, 7]) + VarToStr(a[0, 5]) + VarToStr(c[2, 2, 0]) + VarToStr(VarArrayLowBound(a, 2)) + VarToStr(VarArrayHighBound(a, 2)) + VarToStr(VarArrayHighBound(c, 1)) + VarToStr(VarType(a));";
+    assert_eq!(ok(&format!("function f; var a, b, c; begin {code} end;")), "xy45728204");
+    for wrong in ["a[2, 5] := 1", "a[0, 4] := 1", "a[0] := 1", "b := a[0, 8]", "a := CreateVariantArray2(0, 1)", "a := CreateVariantArray2(1, 0, 1, 1)", "b := VarArrayHighBound(a, 3)"] {
+        assert!(!error(&format!("function f; var a, b; begin a := CreateVariantArray2(0, 1, 5, 7); {wrong}; end;")).is_empty(), "{wrong}");
+    }
+}
+
+/// Only what was read as binary is saved as binary, and what a script says as true is -1 in Excel.
+#[test]
+fn some_steps_are_as_strict_as_there() {
+    use openguitest_formats::keyword::Kind;
+    let home = std::env::temp_dir().join(format!("openguitest-strict-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let (from, to, book) = (home.join("a.bin"), home.join("b.bin"), home.join("c.xlsx"));
+    std::fs::write(&from, [0u8, 200, 13, 10, 255]).unwrap();
+    let rt = runtime(&[("U", "function f; begin end;")]);
+    rt.log.start("P", "T");
+    let run = |kind: Kind, args: &[(&'static str, Value)]| crate::steps::run(&rt, &kind, args.to_vec()).unwrap();
+    let name = |p: &std::path::Path| ("FileName", Value::str(p.to_string_lossy()));
+    let errors = || rt.log.results.borrow()[0].count(Level::Error);
+    assert!(run(Kind::Save, &[name(&to), ("Content", Value::str("text")), ("Encoding", Value::Int(3))]).same(&Value::Bool(false)) && errors() == 1 && !to.exists());
+    let read = run(Kind::Load, &[name(&from), ("Encoding", Value::Int(3))]);
+    assert!(run(Kind::Save, &[name(&to), ("Content", read), ("Encoding", Value::Int(3))]).same(&Value::Bool(true)) && errors() == 1);
+    assert_eq!(std::fs::read(&to).unwrap(), [0, 200, 13, 10, 255]);
+    run(Kind::ExcelWrite, &[name(&book), ("Cell", Value::str("Sheet1!A1")), ("Value", Value::Bool(true))]);
+    assert_eq!(run(Kind::ExcelRead, &[name(&book), ("Cell", Value::str("Sheet1!A1"))]).text(), "-1");
+    // The log, in a folder that is not there.
+    let code = |file: &str| format!("function f; begin result := Log.SaveResultsAs('{}', 5); end;", home.join(file).display());
+    assert_eq!((ok(&code(r"none\log.xml")), home.join("none").exists()), ("False".into(), false));
+    assert_eq!((ok(&code("log.xml")), home.join("log.xml").is_file()), ("True".into(), true));
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// Without going to the row, or going from one to the next among those of a filter that is not in use.
+#[test]
+#[ignore = "needs ADO"]
+fn rows_are_looked_for() {
+    let home = std::env::temp_dir().join(format!("openguitest-look-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let file = home.join("rows.xml");
+    let code = format!("function f; var r, d, v, all; begin r := Sys.OleObject('ADODB.Recordset'); r.CursorLocation := 3; r.Fields.Append('Id', 3); r.Fields.Append('Name', 200, 20); r.Open;
+        r.AddNew; r.Fields.Item('Id').Value := 1; r.Fields.Item('Name').Value := 'one'; r.AddNew; r.Fields.Item('Id').Value := 2; r.Fields.Item('Name').Value := 'two'; r.AddNew; r.Fields.Item('Id').Value := 3; r.Fields.Item('Name').Value := 'two'; r.Update; r.Save('{0}', 1);
+        d := ADO.CreateADODataSet; d.LoadFromFile('{0}'); d.First;
+        v := d.Lookup('Name', 'two', 'Id;Name'); all := VarToStr(v[0]) + VarToStr(v[1]) + VarToStr(d.Lookup('Id', 3, 'Name')) + VarToStr(VarType(d.Lookup('Id', 9, 'Name'))) + VarToStr(d.RecNo) + '|';
+        all := all + VarToStr(d.FindNext) + VarToStr(d.RecNo) + '|'; d.Filter := 'Name=' + QuotedStr('two'); d.First;
+        all := all + VarToStr(d.FindFirst) + VarToStr(d.RecNo) + VarToStr(d.FindNext) + VarToStr(d.RecNo) + VarToStr(d.FindNext) + VarToStr(d.Found) + VarToStr(d.RecNo) + VarToStr(d.FindPrior) + VarToStr(d.RecNo) + VarToStr(d.FindLast) + VarToStr(d.RecNo) + '|';
+        d.Filter := 'Id=7'; all := all + VarToStr(d.FindFirst) + VarToStr(d.RecNo) + VarToStr(d.RecordCount); d.Close; result := all; end;", file.display());
+    let said = ok(&code);
+    let _ = std::fs::remove_dir_all(&home);
+    assert_eq!(said, "2twotwo11|true2|true2true3falsefalse3true2true3|false33");
+}
+
+/// The format of a file is that of its ending, or what the script says.
+#[test]
+fn a_picture_is_saved_in_its_format() {
+    let home = std::env::temp_dir().join(format!("openguitest-formats-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("a.png"), crate::screen::Picture { left: 0, top: 0, width: 4, height: 2, rgb: vec![90; 24] }.png().unwrap()).unwrap();
+    let code = format!("function f; var p, q, c; begin p := Utils.Picture; p.LoadFromFile('{0}a.png'); p.SaveToFile('{0}b.bmp'); q := Utils.Picture; result := VarToStr(q.LoadFromFile('{0}b.bmp')) + VarToStr(p.Compare(q)) + VarToStr(p.Difference(q) = nil);
+        c := p.CreatePictureConfiguration('jpeg'); c.Quality := 50; p.SaveToFile('{0}c.png', c); q.LoadFromFile('{0}c.png'); result := result + VarToStr(p.Compare(q, false, 0, true, 40)); end;", format!("{}\\", home.display()));
+    let said = ok(&code);
+    let begins = |f: &str| std::fs::read(home.join(f)).unwrap()[..2].to_vec();
+    assert_eq!((said.as_str(), begins("b.bmp"), begins("c.png")), ("truetruetruetrue", b"BM".to_vec(), vec![0xff, 0xd8]));
+    std::fs::remove_dir_all(&home).unwrap();
 }
 
 #[test]
@@ -1134,6 +1205,9 @@ fn a_program_with_swing() {
           status.SwingPopupMenu.Click('Copy it'); Check('popup', status.AWTComponentAccessibleName, 'Copy it chosen'); status.ClickR; status.SwingPopupMenu.Click('Copy it'); Check('open', status.AWTComponentAccessibleName, 'Copy it chosen');
           s.SwingObject('ask').ClickButton; o := p.FindChild('JavaClassName', 'JDialog'); Check('dialog', o.Exists, True); Check('waits', s.SwingObject('save').Enabled, False);
           o.FindChild('AWTComponentAccessibleName', 'No', 20).ClickButton; Check('answer', status.AWTComponentAccessibleName, 'No');
+          a := Runner.CallObjectMethodAsync(s.SwingObject('own'), 'question', 'Really?'); Check('goes on', a.Completed, False); o := p.FindChild('JavaClassName', 'JDialog'); Check('its window', o.Exists, True);
+          o.FindChild('AWTComponentAccessibleName', 'No', 20).ClickButton; a.WaitForCompletion(10000); Check('ended', a.Completed, True); Check('what it gives', a.ReturnValue, 'said 1');
+          a := Runner.CallObjectMethodAsync(s.SwingObject('own'), 'nothing'); i := ''; try a.WaitForCompletion(10000); except i := ExceptionMessage; end; Check('goes wrong', Pos('has no ''nothing''', i) > 0, True);
           a := p.AWTObject('AwtFrame'); Check('of AWT', a.AWTObject('send').Name, 'AWTObject(''send'')'); a.AWTObject('who').SetText('Bo'); a.AWTObject('agree').ClickButton; a.AWTObject('day').ClickItem('Tuesday'); a.AWTObject('pets').ClickItem('Dog');
           a.AWTObject('send').ClickButton; Check('all of AWT', a.AWTObject('said').AWTComponentAccessibleName, 'Sent Bo true Tuesday Dog'); a.MainMenu.Click('[0]|[0]'); Check('its menu', a.AWTObject('said').AWTComponentAccessibleName, 'New chosen');
           i := aqObject.GetProperties(a); o := aqObject.GetMethods(a); Check('members', (i.Count > 20) and (o.Count > 20), True);
@@ -1385,6 +1459,23 @@ fn the_text_of_the_screen_is_read_and_used() {
         let _ = open.wait();
         assert_eq!(said.unwrap(), "Save|Saved: , , False, ?, |Eva|truetruetrue|true|0");
     }
+}
+
+/// A table that is only drawn, read by Windows.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_drawn_table_is_read() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let mut rt = runtime(&[("U", "function f; var w, d, t, i, j; begin w := Sys.Process('openguitest-sample').WinFormsObject('MainForm'); d := OCR.Recognize(w.WinFormsObject('drawn')); t := d.AsTable; result := VarToStr(t.RowCount) + 'x' + VarToStr(t.ColumnCount) + ' ';
+        for i := 0 to t.RowCount - 1 do for j := 0 to t.ColumnCount - 1 do result := result + t.Cell(i, j).Text + ';'; result := result + ' ' + t.Column(2).Text + ' ' + VarToStr(d.DetectTable(spLargest, false).RowCount) + ' ' + VarToStr(t.Bounds.Width > 200);
+        t.Cell(1, 0).Click; w.WinFormsObject('where').WaitProperty('wText', 'row*', 60000); result := result + ' ' + w.WinFormsObject('where').wText; OCR.Recognize(w.WinFormsObject('where')).DetectTable; result := result + ' ' + VarToStr(Log.ErrCount); end;")]);
+    rt.config.auto_wait = Duration::from_secs(60).into();
+    rt.log.start("P", "T");
+    let mut open = std::process::Command::new(&exe).arg("drawn").spawn().unwrap();
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    let _ = open.kill();
+    let _ = open.wait();
+    assert_eq!(said.unwrap(), "3x3 Coffee;250;Seville;Sugar;480;Bilbao;Milk;175;Madrid; City 4 true row 2 1");
 }
 
 /// The button of a dialog that Windows draws, with the panel that TestComplete puts in the map between it and the dialog. From the 28th to the 29th of December
@@ -2094,6 +2185,42 @@ fn what_is_called_without_waiting_is_done() {
     assert_eq!((call("f"), call("g")), ("truetrue8".into(), "truefalsetrue".into()));
     crate::host::forget_stacks(&rt);
     assert_eq!(call("g"), "truefalsetrue");
+}
+
+/// Methods that do not end until the window that they open is closed: the script goes on and closes it, and then has what they give.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
+fn a_method_that_opens_a_modal_window_does_not_stop_the_script() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    // A dialog of Windows answers to its buttons by their numbers: 6 is Yes, and 7, No.
+    const SCRIPT: &str = r"
+        function Answer(p, id); var d; begin d := p.WaitWindow('#32770', 'Question', -1, 60000); if not d.Exists then raise 'without its window'; d.Window('Button', '*', id).ClickButton; end;
+        function f; var p, a, r;
+        begin
+          p := Sys.Process('openguitest-sample'); a := p.KINDObject('ask');
+          r := Runner.CallObjectMethodAsync(a, 'Question', 'Really?');
+          result := VarToStr(r.Completed) + '|' + VarToStr(r.ReturnValue); r.WaitForCompletion(50); result := result + '|' + VarToStr(r.Completed);
+          Answer(p, 1); r.WaitForCompletion(60000); result := result + '|' + VarToStr(r.Completed) + '|' + VarToStr(r.ReturnValue); PLUS
+        end;";
+    const PLUS: &str = r"
+          r := Runner.SetObjectPropertyAsync(a, 'Slow', 'Now?'); result := result + '|' + VarToStr(r.Completed); Answer(p, 2); r.WaitForCompletion(-1); result := result + '|' + a.Text;
+          r := Runner.CallObjectMethodAsync(a, 'Broken'); try r.WaitForCompletion(60000); except result := result + '|' + VarToStr(Pos('broken', ExceptionMessage) > 0); end;
+          Runner.CallObjectMethodAsync(a, 'Broken');";
+    for (kind, name, plus, wanted) in [("forms", "WinForms", PLUS, "false||false|true|said Yes|false|said No|true"), ("wpf", "WPF", "", "false||false|true|said Yes")] {
+        let mut rt = runtime(&[("U", &SCRIPT.replace("KIND", name).replace("PLUS", plus))]);
+        rt.config.auto_wait = Duration::from_secs(60).into();
+        rt.log.start("P", "T");
+        let mut open = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
+        rt.begin_test("t", false).unwrap();
+        let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+        rt.end_test();
+        let _ = open.kill();
+        let _ = open.wait();
+        assert_eq!(said.unwrap(), wanted, "{kind}");
+        // The last one, that the script did not ask about.
+        let errors = rt.log.results.borrow().iter().flat_map(|r| &r.entries).filter(|e| e.level == Level::Error).map(|e| e.text.clone()).collect::<Vec<_>>();
+        assert_eq!(errors.iter().filter(|e| e.contains("Broken") && e.contains("broken")).count(), usize::from(!plus.is_empty()), "{errors:?}");
+    }
 }
 
 /// While something is waited for: the computer of the tests may be a slow one, with many other things to do. Whoever asks goes on as soon as it comes.
@@ -2879,8 +3006,11 @@ fn files_and_workbooks_have_their_steps() {
     let at = |n: &str| Value::str(folder.join(n).to_string_lossy());
     let mut rt = runtime(&[]);
     let s = |t: &str| Value::str(t);
+    // As binary, only what has been read in that way.
+    std::fs::write(folder.join("t.bin"), [0, 0xf1, 98, 0xff, 99, 97]).unwrap();
+    plain_step(&rt, "load-file", &[("FileName", at("t.bin")), ("Encoding", Value::Int(3))]);
     for (encoding, size) in [(0, 6), (1, 14), (2, 12), (3, 6)] {
-        let text = if encoding == 3 { "\u{0}añb\u{ff}c" } else { "año €1" };
+        let text = if encoding == 3 { "\u{0}ñb\u{ff}ca" } else { "año €1" };
         let (done, said) = plain_step(&rt, "save-file", &[("FileName", at("t.txt")), ("Content", s(text)), ("Encoding", Value::Int(encoding))]);
         assert!(matches!(done, Value::Bool(true)) && said.is_empty() && std::fs::metadata(folder.join("t.txt")).unwrap().len() == size, "{encoding}");
         assert_eq!(plain_step(&rt, "load-file", &[("FileName", at("t.txt")), ("Encoding", Value::Int(encoding))]).0.text(), text);
@@ -3675,6 +3805,18 @@ fn messages_say_who_called_them() {
     crate::keyword::run(&rt, "Alpha", vec![]).unwrap();
     let said: Vec<_> = of(&rt).into_iter().filter(|s| !s.1.is_empty() && s.0).collect();
     assert_eq!(said, [(true, "2 Third(1) < 3 Alpha()".into()), (true, "2 Third(1) < 4 Alpha()".into())]);
+    // VBScript says only the names. Written by TestComplete 15.86 for this script.
+    let script = "Sub Third(t)\r\n  Log.Error \"error \" & t\r\nEnd Sub\r\n\r\nFunction Second(a, b)\r\n  Third a\r\nEnd Function\r\n\r\nSub First\r\n  Second \"one\", 2.5\r\n  Third True\r\n  Log.CallStackSettings.EnableStackOnMessage = True\r\n  Log.Message \"last\"\r\nEnd Sub\r\n";
+    let rt = runtime_of(&[("U.svb", script)]);
+    rt.log.start("P", "three");
+    rt.call(&rt.find_routine(Some("u"), "First").unwrap(), vec![]).unwrap();
+    assert_eq!(of(&rt), [(true, "1 Third < 5 Second < 9 First".into()), (true, "1 Third < 10 First".into()), (true, "12 First".into())]);
+    // One that ends with an error that is caught; one of another unit, that comes back; and a function without parentheses.
+    let own = "Option Explicit\r\nFunction Bad\r\n  Bad = 1 / 0\r\nEnd Function\r\nFunction Good(n)\r\n  Dim i\r\n  i = n\r\n  If n > 0 Then\r\n    i = Good(n - 1)\r\n    Exit Function\r\n  End If\r\n  Log.Error \"deep\"\r\nEnd Function\r\nSub Main\r\n  On Error Resume Next\r\n  Bad\r\n  Log.Error \"caught\"\r\n  Good 2\r\n  W.Away\r\n  Log.Error \"back\"\r\nEnd Sub\r\nSub Near\r\n  Log.Error \"near\"\r\nEnd Sub\r\n";
+    let rt = runtime_of(&[("U.svb", &format!("'USEUNIT W\r\n{own}")), ("W.svb", "'USEUNIT U\r\nSub Away\r\n  U.Near\r\nEnd Sub\r\n")]);
+    rt.log.start("P", "three");
+    rt.call(&rt.find_routine(Some("u"), "Main").unwrap(), vec![]).unwrap();
+    assert_eq!(of(&rt).into_iter().map(|s| s.1).collect::<Vec<_>>(), ["17 Main", "12 Good < 9 Good < 9 Good < 18 Main", "23 Near < 2 Away < 19 Main", "20 Main"]);
     // JavaScript says only the names, and those without one.
     let script = "function Third(t) {\n  Log.Error(t);\n}\nclass Box {\n  Do(n) { Third(n); }\n}\nfunction First() {\n  let f = (x) => { Third(x); };\n  f(1);\n  new Box().Do(2);\n  [3].forEach(function (n) { Third(n); });\n}\n";
     let rt = runtime_of(&[("U.js", script)]);

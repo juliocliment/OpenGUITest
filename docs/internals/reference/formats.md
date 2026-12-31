@@ -888,6 +888,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 
 **In the file**
 
+- `fn most_parameters(object: &str, method: &str) -> Option<usize>`: How many parameters a method of one of those objects takes at most. Nothing when it is not known, or when it takes as many as it is given.
 - `fn callable() -> Vec<&'static str>`: The objects whose methods are known.
 - `fn members_of(object: &str) -> Vec<Member>`: What can be called of an object. Of a control, what all of them have.
 - `fn call_member(object: &str, member: &str) -> Result<String, String>`: A new step that calls a method of an object. Its parameters begin without a value: of which type they are is not known.
@@ -921,6 +922,7 @@ Scripts of other languages as a run with pauses needs them: with a call before e
 themselves where they are. And the names that can be seen at a line.
 
 - `fn marked(language: Language, unit: &str, text: &str) -> String`: The code with a call to `$at(unit, line, …)` before each statement, at most one in each line, that does not change.  In JavaScript and JScript the call also has how to calculate something there and, in JScript, the function that it is in. VBScript cannot give that: while the call says so, the code that `$code` gives is executed there; and it tells which procedures it goes into and out of, with `$in` and `$out`.
+- `fn traced(text: &str, calls: impl Fn(&str) -> bool) -> (String, Vec<(u32, u32, String)>)`: A script of VBScript that knows by itself where it is, without stopping: it leaves the line in `$l`, a variable of its own, before each statement that may call something, and only asks for something when it goes into a procedure, with `$in`, that also has the line of who called it, and out of it, with `$out`, that gives it back. `calls` says which names are of routines. With it, its procedures: the lines where each one begins and ends, and its name.
 - `fn own_names(language: Language, text: &str) -> Vec<String>`: The variables of a script that are not of any of its functions, for the other units.
 - `fn names_at(language: Language, text: &str, line: u32) -> Vec<String>`: The names that can be seen at a line, counted from 1: those of its routine or, out of them, those of the script.
 

@@ -16,7 +16,12 @@ pub fn call(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
         }
         // The log as it is until now. 3 is `lsZip`.
         "packcurrenttest" if a.len() == 1 => match crate::host::global("log") {
-            Some(Value::Obj(log)) => log.invoke(rt, "SaveResultsAs", &[a[0].clone(), Value::Int(3)]),
+            Some(Value::Obj(log)) => crate::host::writable(rt, &text(a, 0)).and_then(|to| {
+                if let Some(folder) = to.parent() {
+                    let _ = std::fs::create_dir_all(folder);
+                }
+                log.invoke(rt, "SaveResultsAs", &[a[0].clone(), Value::Int(3)])
+            }),
             _ => return None,
         },
         "pack" | "getfilelistfromfolder" | "packcurrenttest" => Err(Flow::Error("Wrong number of parameters or invalid property assignment".into())),

@@ -58,11 +58,14 @@ fn begin() -> Result<Asked, String> {
     }
 }
 
+/// With a program that is open.
+pub type Link = Rc<RefCell<crate::clr::Link>>;
+
 /// Where the things are: in the runner, for `dotNET`, in the program that is tested, or in the Java of `JavaClasses`.
 #[derive(Clone)]
 enum Where {
     Here,
-    Program(Rc<RefCell<crate::clr::Link>>),
+    Program(Link),
     Java(Rc<RefCell<crate::classes::Link>>),
 }
 
@@ -90,8 +93,8 @@ fn sent(v: &Value) -> Val {
     }
 }
 
-/// What it says, and what goes out by the parameters.
-fn ask(rt: Option<&Runtime>, at: &Where, what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value, Vec<(usize, Value)>)> {
+/// The things of .NET or of Java that are given, by their number, and the rest as it is.
+fn numbered(at: &Where, args: &[Value]) -> Res<(String, Vec<Value>)> {
     // Something of another place is only its text there.
     let same = |n: &Net| match (&n.at, at) { (Where::Here, Where::Here) => true, (Where::Program(a), Where::Program(b)) => Rc::ptr_eq(a, b), (Where::Java(a), Where::Java(b)) => Rc::ptr_eq(a, b), _ => false };
     let number = |v: &Value| if let Value::Obj(o) = v { o.as_any().downcast_ref::<Net>().filter(|n| same(n)).map_or(0, |n| n.n) } else { 0 };
@@ -101,24 +104,58 @@ fn ask(rt: Option<&Runtime>, at: &Where, what: i32, of: i32, name: &str, args: &
     if matches!(at, Where::Java(_)) && args.iter().any(ours) {
         return fail("Parameter type mismatch");
     }
-    // Those of .NET go by their number.
-    let plain: Vec<Value> = args.iter().map(|a| if number(a) != 0 { Value::Empty } else { a.clone() }).collect();
+    Ok((marks, args.iter().map(|a| if number(a) != 0 { Value::Empty } else { a.clone() }).collect()))
+}
+
+/// What a program is asked: `ask` waits for its end, and `begin` does not.
+fn request(at: &Where, order: &str, what: i32, of: i32, name: &str, args: &[Value]) -> Res<Vec<Val>> {
+    let (marks, plain) = numbered(at, args)?;
+    Ok(vec![Val::Str(order.into()), Val::Int(what.into()), Val::Int(of.into()), Val::Str(name.into()), Val::Str(marks), Val::List(plain.iter().map(sent).collect())])
+}
+
+/// What it says, and what goes out by the parameters.
+fn ask(rt: Option<&Runtime>, at: &Where, what: i32, of: i32, name: &str, args: &[Value]) -> Res<(Value, Vec<(usize, Value)>)> {
     let (how, result, back) = match at {
-        Where::Here => here(what, of, name, &marks, &plain)?,
+        Where::Here => {
+            let (marks, plain) = numbered(at, args)?;
+            here(what, of, name, &marks, &plain)?
+        }
         Where::Java(link) => {
+            let (marks, plain) = numbered(at, args)?;
             let request = Val::List(vec![Val::Int(what.into()), Val::Int(of.into()), Val::Str(name.into()), Val::Str(marks), Val::List(plain.iter().map(sent).collect())]);
             let said = link.borrow_mut().ask(rt, &request)?;
             let part = |i: usize| said.list().get(i).cloned().map_or(Value::Empty, crate::app::to_value);
             (part(0).to_int()? as i32, part(1), Value::Empty)
         }
         Where::Program(link) => {
-            let request = vec![Val::Str("ask".into()), Val::Int(what.into()), Val::Int(of.into()), Val::Str(name.into()), Val::Str(marks), Val::List(plain.iter().map(sent).collect())];
+            let request = request(at, "ask", what, of, name, args)?;
             let said = link.borrow_mut().ask(request).map_err(crate::app::trouble)?;
-            let part = |i: usize| said.list().get(i).cloned().map_or(Value::Empty, crate::app::to_value);
             ACTED.set(said.list().get(3) == Some(&Val::Bool(true)));
-            (part(0).to_int()? as i32, part(1), part(2))
+            parts(&said)
         }
     };
+    read(at, how, result, back)
+}
+
+/// How something ended in a program, its value and what goes out.
+fn parts(said: &Val) -> (i32, Value, Value) {
+    let part = |i: usize| said.list().get(i).cloned().map_or(Value::Empty, crate::app::to_value);
+    (said.list().first().map_or(0, Val::int) as i32, part(1), part(2))
+}
+
+/// What the answer to `begin` says, once it has ended.
+pub fn ended(at: &Link, said: &Val) -> Result<Value, String> {
+    let (how, result, back) = parts(said);
+    match read(&Where::Program(at.clone()), how, result, back) {
+        // A text and a date are objects there, with their value.
+        Ok((Value::Obj(o), _)) => Ok(o.as_any().downcast_ref::<Net>().and_then(|n| ask(None, &n.at, GET, n.n, "OleValue", &[]).ok()).map_or(Value::Empty, |v| v.0)),
+        Ok((v, _)) => Ok(v),
+        Err(Flow::Error(why)) => Err(why),
+        Err(e) => Err(format!("{e:?}")),
+    }
+}
+
+fn read(at: &Where, how: i32, result: Value, back: Value) -> Res<(Value, Vec<(usize, Value)>)> {
     let value = |how: i32, v: Value| match how {
         1 => Value::obj(Net { at: at.clone(), n: v.to_int().unwrap_or(0) as i32 }),
         2 => Value::obj(Net { at: Where::Here, n: 0 }),
@@ -232,6 +269,20 @@ impl Drop for Net {
     }
 }
 
+impl Net {
+    /// Begins it in its program, when nobody waits for it.
+    fn begin(&self, rt: &Runtime, what: i32, name: &str, args: &[Value]) -> Res<bool> {
+        let Where::Program(link) = &self.at else { return Ok(false) };
+        if !crate::apart::wanted(rt, name) {
+            return Ok(false);
+        }
+        let request = request(&self.at, "begin", what, self.n, name, args)?;
+        let number = link.borrow_mut().ask(request).map_err(crate::app::trouble)?;
+        crate::apart::begun(rt, crate::apart::Inside::Net(link.clone()), &number);
+        Ok(true)
+    }
+}
+
 impl Object for Net {
     /// A text is its text.
     fn describe(&self) -> String {
@@ -250,6 +301,9 @@ impl Object for Net {
         if self.at.is_program() {
             crate::app::finish(rt);
         }
+        if self.begin(rt, GET, name, a)? {
+            return Ok(Value::Empty);
+        }
         let (value, back) = ask(Some(rt), &self.at, GET, self.n, name, a)?;
         if self.at.is_program() && ACTED.get() {
             rt.unsettled.set(true);
@@ -262,6 +316,10 @@ impl Object for Net {
             crate::app::finish(rt);
             rt.unsettled.set(true);
         }
-        ask(Some(rt), &self.at, PUT, self.n, name, &[a, &[value]].concat()).map(drop)
+        let args = [a, &[value]].concat();
+        if self.begin(rt, PUT, name, &args)? {
+            return Ok(());
+        }
+        ask(Some(rt), &self.at, PUT, self.n, name, &args).map(drop)
     }
 }

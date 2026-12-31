@@ -3,6 +3,7 @@
 
 use crate::app;
 use crate::host::{arg, readable, writable};
+use crate::pixels::{self, Format};
 use crate::report::Level;
 use crate::runtime::Runtime;
 use crate::screen::{self, Picture};
@@ -47,7 +48,16 @@ impl Object for Taken {
             "createpictureconfiguration" => configuration(a, true),
             "savetofile" => {
                 let file = writable(rt, &arg(a, 0).text())?;
-                Ok(Value::Bool(own.png().is_some_and(|p| std::fs::write(file, p).is_ok())))
+                let format = match a.get(1).filter(|v| !v.is_empty()) {
+                    None => pixels::of_file(&file).unwrap_or(Format::Png),
+                    Some(Value::Obj(c)) if let Some(c) = c.as_any().downcast_ref::<Configuration>() => c.format()?,
+                    Some(_) => return fail("SaveToFile needs what CreatePictureConfiguration gives"),
+                };
+                if own.width == 0 || own.height == 0 {
+                    return Ok(Value::Bool(false));
+                }
+                let data = pixels::encoded(&own, format).map_err(Flow::Error)?;
+                Ok(Value::Bool(std::fs::write(file, data).is_ok()))
             }
             // Red is the lowest byte, as in Windows.
             "pixels" => {
@@ -60,16 +70,22 @@ impl Object for Taken {
             }
             "compare" => {
                 let other = given(rt, &arg(a, 0))?.ok_or_else(|| Flow::Error("Compare needs a picture".into()))?;
-                Ok(Value::Bool(different(&own, &other, yes(1)?).is_some_and(|n| n as i64 <= a.get(2).map_or(0, |v| v.to_int().unwrap_or(0)))))
+                let look = Look { transparent: yes(1)?, tolerance: number(a, 4)?, mask: mask(rt, a, 5)? };
+                Ok(Value::Bool(different(&own, &other, &look)?.is_some_and(|n| n as i64 <= number(a, 2).unwrap_or(0))))
             }
             "difference" => {
                 let other = given(rt, &arg(a, 0))?.ok_or_else(|| Flow::Error("Difference needs a picture".into()))?;
-                Ok(marked(&own, &other).map_or(Value::Null, Taken::new))
+                // Transparent, how many pixels, the mouse, how much each one, and which part.
+                let look = Look { transparent: yes(1)?, tolerance: number(a, 4)?, mask: mask(rt, a, 5)? };
+                Ok(match different(&own, &other, &look)? {
+                    Some(n) if n as i64 <= number(a, 2)? => Value::Null,
+                    _ => marked(&own, &other, &look)?.map_or(Value::Null, Taken::new),
+                })
             }
             "find" => {
                 let other = given(rt, &arg(a, 0))?.ok_or_else(|| Flow::Error("Find needs a picture".into()))?;
-                let n = |i: usize| a.get(i).filter(|v| !v.is_empty()).map_or(Ok(0), Value::to_int);
-                Ok(found(&own, &other, (n(1)?, n(2)?), yes(3)?, n(4)?, n(6)?))
+                let look = Look { transparent: yes(3)?, tolerance: number(a, 6)?, mask: mask(rt, a, 7)? };
+                found(&own, &other, (number(a, 1)?, number(a, 2)?), number(a, 4)?, &look)
             }
             "getrect" => {
                 let n = |i: usize| arg(a, i).to_int();
@@ -165,22 +181,58 @@ pub fn given(rt: &Runtime, v: &Value) -> Res<Option<Rc<Picture>>> {
     screen::load(&file).map(|p| Some(Rc::new(p))).map_err(Flow::Error)
 }
 
-/// How many pixels are not the same, or nothing if the sizes are not. With `transparent`, the colour of the first pixel of the first one can be anything.
-fn different(one: &Picture, other: &Picture, transparent: bool) -> Option<usize> {
-    if (one.width, one.height) != (other.width, other.height) {
-        return None;
-    }
-    let clear = one.rgb.get(..3).filter(|_| transparent);
-    Some(one.rgb.chunks_exact(3).zip(other.rgb.chunks_exact(3)).filter(|(a, b)| a != b && Some(*a) != clear).count())
+/// What is not looked at when two pictures are compared.
+#[derive(Default)]
+struct Look {
+    /// The colour of the first pixel of the first one can be anything.
+    transparent: bool,
+    /// How much each of the three colours may change.
+    tolerance: i64,
+    /// What is black in it is not looked at.
+    mask: Option<Rc<Picture>>,
 }
 
-/// Where a picture is inside of another one, from a point on, line by line; nothing when it is not. With so many pixels that may be different, and so much each one.
-fn found(all: &Picture, what: &Picture, from: (i64, i64), transparent: bool, allowed: i64, tolerance: i64) -> Value {
-    if what.width == 0 || what.height == 0 || what.width > all.width || what.height > all.height {
-        return Value::Null;
+impl Look {
+    fn near(&self, a: &[u8], b: &[u8]) -> bool {
+        a.iter().zip(b).all(|(a, b)| i64::from(a.abs_diff(*b)) <= self.tolerance)
     }
-    let clear = what.rgb.get(..3).filter(|_| transparent);
-    let near = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| i64::from(a.abs_diff(*b)) <= tolerance);
+
+    /// Which pixels count, of a picture that measures the same. Without a mask, all of them.
+    fn part(&self, of: &Picture) -> Res<Option<Vec<bool>>> {
+        let Some(m) = &self.mask else { return Ok(None) };
+        if (m.width, m.height) != (of.width, of.height) {
+            return fail(format!("the mask measures {}×{} and the picture {}×{}", m.width, m.height, of.width, of.height));
+        }
+        Ok(Some(m.rgb.chunks_exact(3).map(|c| c != [0, 0, 0]).collect()))
+    }
+}
+
+fn number(a: &[Value], i: usize) -> Res<i64> {
+    a.get(i).filter(|v| !v.is_empty()).map_or(Ok(0), Value::to_int)
+}
+
+fn mask(rt: &Runtime, a: &[Value], i: usize) -> Res<Option<Rc<Picture>>> {
+    let Some(v) = a.get(i).filter(|v| !v.is_empty() && !(v.is_text() && v.text().is_empty())) else { return Ok(None) };
+    given(rt, v)?.map(Some).ok_or_else(|| Flow::Error(format!("the mask '{}' is neither in Regions nor a file", v.text())))
+}
+
+/// How many pixels are not the same, or nothing if the sizes are not.
+fn different(one: &Picture, other: &Picture, look: &Look) -> Res<Option<usize>> {
+    if (one.width, one.height) != (other.width, other.height) {
+        return Ok(None);
+    }
+    let (clear, part) = (one.rgb.get(..3).filter(|_| look.transparent), look.part(one)?);
+    let counts = |i: usize| part.as_ref().is_none_or(|p| p[i]);
+    Ok(Some(one.rgb.chunks_exact(3).zip(other.rgb.chunks_exact(3)).enumerate().filter(|(i, (a, b))| !look.near(a, b) && Some(*a) != clear && counts(*i)).count()))
+}
+
+/// Where a picture is inside of another one, from a point on, line by line; nothing when it is not. With so many pixels that may be different.
+fn found(all: &Picture, what: &Picture, from: (i64, i64), allowed: i64, look: &Look) -> Res<Value> {
+    let part = look.part(what)?;
+    if what.width == 0 || what.height == 0 || what.width > all.width || what.height > all.height {
+        return Ok(Value::Null);
+    }
+    let clear = what.rgb.get(..3).filter(|_| look.transparent);
     let line = |p: &'_ Picture, x: usize, y: usize| (y * p.width + x) * 3;
     let fits = |left: usize, top: usize| {
         let mut wrong = 0;
@@ -188,7 +240,8 @@ fn found(all: &Picture, what: &Picture, from: (i64, i64), transparent: bool, all
             let (own, other) = (line(what, 0, y), line(all, left, top + y));
             let (own, other) = (&what.rgb[own..own + what.width * 3], &all.rgb[other..other + what.width * 3]);
             if own != other {
-                wrong += own.chunks_exact(3).zip(other.chunks_exact(3)).filter(|(a, b)| Some(*a) != clear && !near(a, b)).count() as i64;
+                let counts = |x: usize| part.as_ref().is_none_or(|p| p[y * what.width + x]);
+                wrong += own.chunks_exact(3).zip(other.chunks_exact(3)).enumerate().filter(|(x, (a, b))| Some(*a) != clear && !look.near(a, b) && counts(*x)).count() as i64;
             }
             wrong <= allowed
         })
@@ -197,11 +250,11 @@ fn found(all: &Picture, what: &Picture, from: (i64, i64), transparent: bool, all
     for top in y..=all.height - what.height {
         for left in x..=all.width - what.width {
             if fits(left, top) {
-                return numbers("rect", &["Left", "Top", "Right", "Bottom"], &[left as i64, top as i64, (left + what.width) as i64, (top + what.height) as i64]);
+                return Ok(rect([left as i64, top as i64, (left + what.width) as i64, (top + what.height) as i64]));
             }
         }
     }
-    Value::Null
+    Ok(Value::Null)
 }
 
 pub fn rect(sides: [i64; 4]) -> Value {
@@ -226,8 +279,8 @@ pub fn regions(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             }
             let [all, what] = both;
             let (Some(all), Some(what)) = (all?, what?) else { return fail("Cannot get a picture object from the input parameter.") };
-            let n = |i: usize| a.get(i).filter(|v| !v.is_empty()).map_or(Ok(0), Value::to_int);
-            Ok(found(&all, &what, (n(2)?, n(3)?), a.get(4).filter(|v| !v.is_empty()).map_or(Ok(false), Value::truthy)?, n(6)?, 0))
+            let look = Look { transparent: a.get(4).filter(|v| !v.is_empty()).map_or(Ok(false), Value::truthy)?, ..Default::default() };
+            found(&all, &what, (number(a, 2)?, number(a, 3)?), number(a, 6)?, &look)
         })());
     }
     crate::stores::files(rt, true, &low, a).or_else(|| rt.kept(name).map(|_| Ok(Value::obj(Stored(name.into())))))
@@ -247,11 +300,11 @@ impl Object for Stored {
         if !name.eq_ignore_ascii_case("check") {
             return fail(format!("Undeclared identifier: {name}"));
         }
-        let n = |i: usize| a.get(i).filter(|v| !v.is_empty()).map_or(Ok(0), Value::to_int);
         let (Some(own), Some(shown)) = (given(rt, &Value::str(&self.0))?, given(rt, &arg(a, 0))?) else { return fail("Cannot get a picture object from the input parameter.") };
         let transparent = a.get(1).filter(|v| !v.is_empty()).map_or(Ok(false), Value::truthy)?;
-        let count = if transparent { different(&own, &shown, true) } else { own.different(&shown, n(4)?.clamp(0, 255) as u8) };
-        let right = count.is_some_and(|c| c as i64 <= n(3).unwrap_or(0));
+        let look = Look { transparent, tolerance: number(a, 4)?, mask: mask(rt, a, 5)? };
+        let count = different(&own, &shown, &look)?;
+        let right = count.is_some_and(|c| c as i64 <= number(a, 3).unwrap_or(0));
         rt.log.as_testcomplete(|| Some(crate::said::stored("region", &self.0, right)));
         if right {
             rt.note(Level::Checkpoint, format!("picture {}: right", self.0), "");
@@ -267,10 +320,15 @@ impl Object for Stored {
 }
 
 /// Where two pictures are not the same, in red over the first one, that is lighter. Nothing when their sizes are not.
-fn marked(one: &Picture, other: &Picture) -> Option<Picture> {
-    different(one, other, false)?;
-    let rgb = one.rgb.chunks_exact(3).zip(other.rgb.chunks_exact(3)).flat_map(|(a, b)| if a == b { [a[0] / 4 + 190, a[1] / 4 + 190, a[2] / 4 + 190] } else { [220, 0, 0] }).collect();
-    Some(Picture { rgb, ..*one })
+fn marked(one: &Picture, other: &Picture, look: &Look) -> Res<Option<Picture>> {
+    if (one.width, one.height) != (other.width, other.height) {
+        return Ok(None);
+    }
+    let (clear, part) = (one.rgb.get(..3).filter(|_| look.transparent), look.part(one)?);
+    let counts = |i: usize| part.as_ref().is_none_or(|p| p[i]);
+    let rgb = one.rgb.chunks_exact(3).zip(other.rgb.chunks_exact(3)).enumerate()
+        .flat_map(|(i, (a, b))| if look.near(a, b) || Some(a) == clear || !counts(i) { [a[0] / 4 + 190, a[1] / 4 + 190, a[2] / 4 + 190] } else { [220, 0, 0] }).collect();
+    Ok(Some(Picture { rgb, ..*one }))
 }
 
 /// Several, one next to the other, to see them at once.
@@ -310,7 +368,8 @@ pub fn compare(rt: &Runtime, args: &[Value]) -> Res<Value> {
     let (one, other) = (&both[0], &both[1]);
     let (transparent, shown) = (given_at(2).map_or(Ok(false), Value::truthy)?, given_at(4).map_or(Ok(true), Value::truthy)?);
     let (allowed, how) = (given_at(5).map_or(Ok(0), Value::to_int)?, given_at(6).map_or(Ok(2), Value::to_int)?);
-    let said = match different(one, other, transparent) {
+    let look = Look { transparent, ..Default::default() };
+    let said = match different(one, other, &look)? {
         Some(n) if n as i64 <= allowed => {
             rt.log.as_testcomplete(|| Some("The regions are the same.".into()));
             rt.note(Level::Message, "pictures: they are the same", "");
@@ -322,29 +381,56 @@ pub fn compare(rt: &Runtime, args: &[Value]) -> Res<Value> {
     if let Some(level) = [None, Some(Level::Message), Some(Level::Warning), Some(Level::Error)].get(how.max(0) as usize).copied().flatten() {
         let same_size = (one.width, one.height) == (other.width, other.height);
         rt.log.as_testcomplete(|| Some(if same_size { "The images are not equal.".into() } else { "The images are not equal. The size of the images is different.".into() }));
-        let marks = marked(one, other).filter(|_| shown);
+        let marks = marked(one, other, &look)?.filter(|_| shown);
         let all: Vec<&Picture> = [&**one, &**other].into_iter().chain(marks.as_ref()).collect();
         rt.log.add_picture_as(level, said, String::new(), &together(&all));
     }
     Ok(Value::Bool(false))
 }
 
-/// How a picture is kept, `CreatePictureConfiguration`: what a script says is checked and remembered. Here all of them are kept as PNG, that loses nothing.
+/// How a picture is kept, `CreatePictureConfiguration`: `SaveToFile` uses it. Those of the log are always of PNG, that loses nothing.
 pub fn configuration(a: &[Value], sure: bool) -> Res<Value> {
     let format = arg(a, 0).text();
-    let all: &[(&str, Value)] = match format.to_ascii_lowercase().as_str() {
+    let low = format.to_ascii_lowercase();
+    let all: &[(&str, Value)] = match low.as_str() {
         "png" => &[("CompressionLevel", Value::Int(4)), ("Interlaced", Value::Bool(false))],
         "jpeg" => &[("Quality", Value::Int(100)), ("GrayScale", Value::Bool(false))],
         "bmp" => &[("ColorDepth", Value::Int(0))],
+        "tiff" | "gif" | "ico" => &[],
         _ if a.is_empty() => return fail("Wrong number of parameters or invalid property assignment"),
         // A picture says so, and the log does not.
         _ if sure => return fail(format!("Unknown image format: \"{format}\"")),
         _ => &[],
     };
-    Ok(Value::obj(Configuration(RefCell::new(all.to_vec()))))
+    Ok(Value::obj(Configuration(RefCell::new(all.to_vec()), low)))
 }
 
-struct Configuration(RefCell<Vec<(&'static str, Value)>>);
+struct Configuration(RefCell<Vec<(&'static str, Value)>>, String);
+
+impl Configuration {
+    fn format(&self) -> Res<Format> {
+        let of = |name: &str| self.0.borrow().iter().find(|p| p.0 == name).map_or(Value::Empty, |p| p.1.clone());
+        Ok(match self.1.as_str() {
+            "png" => Format::Png,
+            "jpeg" => Format::Jpeg(of("Quality").to_int()?, of("GrayScale").truthy()?),
+            "bmp" => Format::Bmp(of("ColorDepth").to_int()?),
+            "tiff" => Format::Tiff,
+            "gif" => Format::Gif,
+            "ico" => Format::Ico,
+            _ => return fail(format!("Unknown image format: \"{}\"", self.1)),
+        })
+    }
+}
+
+/// `Log.SetDefaultPictureConfiguration`. How TestComplete leaves the other formats in its log is not known.
+pub fn for_the_log(rt: &Runtime, a: &[Value]) -> Res<Value> {
+    let Value::Obj(c) = arg(a, 0) else { return fail("SetDefaultPictureConfiguration needs what CreatePictureConfiguration gives") };
+    let Some(c) = c.as_any().downcast_ref::<Configuration>() else { return fail("SetDefaultPictureConfiguration needs what CreatePictureConfiguration gives") };
+    if c.format()? != Format::Png {
+        rt.log.add(Level::Message, format!("the pictures of the log are kept as PNG, and not as {}", c.1.to_uppercase()), "");
+    }
+    Ok(Value::Empty)
+}
 
 /// The names of what one of them has.
 pub fn configured(of: &dyn Object) -> Option<Vec<&'static str>> {
@@ -386,10 +472,26 @@ mod tests {
     #[test]
     fn two_pictures_are_compared() {
         let (one, other) = (picture(2, &[1, 2, 3, 4]), picture(2, &[9, 2, 3, 5]));
-        assert_eq!((different(&one, &other, false), different(&one, &other, true), different(&one, &picture(4, &[1, 2, 3, 4]), false)), (Some(2), Some(1), None));
-        let marks = marked(&one, &other).unwrap();
+        let count = |one: &Picture, other: &Picture, look: Look| different(one, other, &look).unwrap();
+        let clear = || Look { transparent: true, ..Default::default() };
+        assert_eq!((count(&one, &other, Look::default()), count(&one, &other, clear()), count(&one, &picture(4, &[1, 2, 3, 4]), Look::default())), (Some(2), Some(1), None));
+        let marks = marked(&one, &other, &Look::default()).unwrap().unwrap();
         assert_eq!((&marks.rgb[..3], &marks.rgb[9..]), (&[220, 0, 0][..], &[220, 0, 0][..]));
         let all = together(&[&one, &picture(1, &[7])]);
         assert_eq!((all.width, all.height, all.rgb[(2 + 8) * 3], all.rgb[(11 + 10) * 3]), (11, 2, 7, 255));
+    }
+
+    /// What is black in the mask is not looked at.
+    #[test]
+    fn only_a_part_is_compared() {
+        let (one, other) = (picture(2, &[1, 2, 3, 4]), picture(2, &[9, 2, 3, 5]));
+        let with = |dots: &[u8], tolerance: i64| Look { mask: Some(Rc::new(picture(2, dots))), tolerance, ..Default::default() };
+        let count = |look: Look| different(&one, &other, &look).unwrap();
+        assert_eq!((count(with(&[0, 255, 255, 255], 0)), count(with(&[255, 255, 255, 0], 0)), count(with(&[0, 255, 255, 0], 0)), count(with(&[0, 255, 255, 255], 1))), (Some(1), Some(1), Some(0), Some(0)));
+        assert!(matches!(different(&one, &other, &with(&[255, 255], 0)), Err(Flow::Error(m)) if m.contains("mask")));
+        let all = picture(3, &[7, 7, 7, 7, 9, 2, 7, 3, 5]);
+        let place = |look: Look| found(&all, &one, (0, 0), 0, &look).unwrap();
+        assert!(matches!(place(Look::default()), Value::Null) && matches!(place(with(&[0, 255, 255, 255], 0)), Value::Null));
+        assert!(matches!(place(with(&[0, 255, 255, 0], 0)), Value::Obj(_)));
     }
 }

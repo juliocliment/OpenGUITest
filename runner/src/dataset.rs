@@ -48,6 +48,8 @@ struct Data {
     last: Cell<bool>,
     filter: RefCell<String>,
     filtered: Cell<bool>,
+    /// What the last `FindFirst` or one of its kind said.
+    found: Cell<bool>,
     order: RefCell<String>,
     lock: Cell<i64>,
     /// What only has to be said back: `CommandTimeout`, `CacheSize`…
@@ -292,6 +294,65 @@ impl Data {
 
     /// The first row whose fields have those values: 1, it does not matter how it is written, as ADO always does; 2, it may be only the beginning.
     fn locate(&self, names: &str, wanted: &Value, options: i64) -> Res<bool> {
+        let found = self.search(names, wanted, options)?;
+        if let Some(at) = found {
+            self.go(at)?;
+        }
+        Ok(found.is_some())
+    }
+
+    fn go(&self, at: i64) -> Res<()> {
+        self.rows()?.put("AbsolutePosition", &[], &Value::Int(at))?;
+        self.first.set(false);
+        self.last.set(false);
+        Ok(())
+    }
+
+    /// The same row, without going to it: what it has in other fields, a list when they are several. Null without it.
+    fn lookup(&self, names: &str, wanted: &Value, results: &str) -> Res<Value> {
+        let results = results.split(';').map(|n| self.needed(n.trim())).collect::<Res<Vec<_>>>()?;
+        let Some(at) = self.search(names, wanted, 0)? else { return Ok(Value::Null) };
+        let (rows, before) = (self.rows()?, self.at()?);
+        rows.put("AbsolutePosition", &[], &Value::Int(at))?;
+        let all = results.iter().map(|i| self.value(*i)).collect::<Res<Vec<_>>>();
+        rows.put("AbsolutePosition", &[], &Value::Int(before))?;
+        let mut all = all?;
+        Ok(if all.len() == 1 { all.remove(0) } else { Value::List(Rc::new(all)) })
+    }
+
+    /// `FindFirst`, `FindNext`, `FindPrior` and `FindLast`: among the rows of the filter, also when it is not in use. It stays where it was when there is none.
+    fn find(&self, restart: bool, forward: bool) -> Res<bool> {
+        self.settle()?;
+        self.found.set(false);
+        let (rows, count, before) = (self.rows()?, self.count()?, self.at()?);
+        if count == 0 {
+            return Ok(false);
+        }
+        // Another look at the same rows: a filter in this one would move it.
+        let clone = inside(rows.get("Clone", &[])?)?;
+        let other = of(&clone);
+        let filter = self.filter.borrow().clone();
+        other.put("Filter", &[], &if filter.is_empty() { Value::Int(0) } else { Value::str(filter) })?;
+        let mut places = vec![];
+        while !other.get("EOF", &[])?.truthy()? {
+            rows.put("Bookmark", &[], &other.get("Bookmark", &[])?)?;
+            places.push(self.at()?);
+            other.get("MoveNext", &[])?;
+        }
+        let _ = other.get("Close", &[]);
+        // With another filter in use, a row that it leaves out has no place.
+        let places = places.into_iter().filter(|p| *p > 0 && (restart || if forward { *p > before } else { *p < before }));
+        match if forward { places.min() } else { places.max() } {
+            Some(at) => {
+                self.go(at)?;
+                self.found.set(true);
+            }
+            None => rows.put("AbsolutePosition", &[], &Value::Int(before))?,
+        }
+        Ok(self.found.get())
+    }
+
+    fn search(&self, names: &str, wanted: &Value, options: i64) -> Res<Option<i64>> {
         self.settle()?;
         let places = names.split(';').map(|n| self.needed(n.trim())).collect::<Res<Vec<_>>>()?;
         let wanted: Vec<Value> = match wanted { Value::List(l) => l.to_vec(), v => vec![v.clone()] };
@@ -299,6 +360,7 @@ impl Data {
             return fail(format!("Locate: {} fields and {} values", places.len(), wanted.len()));
         }
         let (rows, count, before) = (self.rows()?, self.count()?, self.at()?);
+        let mut found = None;
         for at in 1..=count {
             rows.put("AbsolutePosition", &[], &Value::Int(at))?;
             let mut all = true;
@@ -308,15 +370,14 @@ impl Data {
                 all &= has.is_empty() == w.is_empty() && (a == b || !has.is_text() && has.same(w) || options & 2 != 0 && has.is_text() && a.starts_with(&b));
             }
             if all {
-                self.first.set(false);
-                self.last.set(false);
-                return Ok(true);
+                found = Some(at);
+                break;
             }
         }
         if count > 0 {
             rows.put("AbsolutePosition", &[], &Value::Int(before))?;
         }
-        Ok(false)
+        Ok(found)
     }
 
     fn execute(&self, rt: &Runtime) -> Res<Value> {
@@ -342,7 +403,7 @@ impl Dataset {
         let sort_of = Cell::new(match kind { Kind::Table => TABLE, Kind::Procedure => PROCEDURE, _ => TEXT });
         // A query is only read, unless it is said.
         let lock = Cell::new(if matches!(kind, Kind::Query | Kind::Command) { 1 } else { 3 });
-        Dataset(Rc::new(Data { kind, sort_of, lock, connection: Default::default(), command: Default::default(), params: Default::default(), rows: Default::default(), from: Default::default(), state: Cell::new(CLOSED), pending: Default::default(), first: Cell::new(true), last: Cell::new(true), filter: Default::default(), filtered: Default::default(), order: Default::default(), others: Default::default() }))
+        Dataset(Rc::new(Data { kind, sort_of, lock, connection: Default::default(), command: Default::default(), params: Default::default(), rows: Default::default(), from: Default::default(), state: Cell::new(CLOSED), pending: Default::default(), first: Cell::new(true), last: Cell::new(true), filter: Default::default(), filtered: Default::default(), found: Default::default(), order: Default::default(), others: Default::default() }))
     }
 
     /// What its text is called in each one.
@@ -351,7 +412,7 @@ impl Dataset {
     }
 }
 
-const MEMBERS: &str = "open close active first next prior last moveby eof bof isempty recordcount recno fieldcount field fieldbyname findfield fieldvalues edit insert append post cancel delete modified state canmodify locate filter filtered sort \
+const MEMBERS: &str = "open close active first next prior last moveby eof bof isempty recordcount recno fieldcount field fieldbyname findfield fieldvalues edit insert append post cancel delete modified state canmodify locate lookup findfirst findlast findnext findprior found filter filtered sort \
     parameters connectionstring loadfromfile savetofile requery refresh getbookmark gotobookmark bookmark recordset recordsetstate supports updatebatch cancelbatch cancelupdates disablecontrols enablecontrols checkbrowsemode execsql execute execproc sql commandtext tablename procedurename";
 
 impl Object for Dataset {
@@ -438,6 +499,9 @@ impl Object for Dataset {
                 nothing(d.browse())
             }
             "locate" => d.locate(&text(a, 0), &arg(a, 1), a.get(2).map_or(Ok(0), Value::to_int)?).map(Value::Bool),
+            "lookup" => d.lookup(&text(a, 0), &arg(a, 1), &text(a, 2)),
+            "findfirst" | "findlast" | "findnext" | "findprior" => d.find(low.ends_with('t') && low != "findnext", low == "findfirst" || low == "findnext").map(Value::Bool),
+            "found" => Ok(Value::Bool(d.found.get())),
             "filter" => Ok(Value::str(&*d.filter.borrow())),
             "filtered" => Ok(Value::Bool(d.filtered.get())),
             "sort" => Ok(Value::str(&*d.order.borrow())),

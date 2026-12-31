@@ -138,6 +138,10 @@ fn instead(name: &str, args: &[Value]) -> Value {
 
 /// What a script gets when it asks an object for something.
 pub fn asked(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value]) -> Res<Value> {
+    // Those that are missing are not known to be needed.
+    if !args.is_empty() && crate::host::is_global(&**o) && openguitest_formats::steps::most_parameters(&o.describe(), name).is_some_and(|most| args.len() > most) {
+        return fail("Wrong number of parameters or invalid property assignment");
+    }
     let done = o.invoke(rt, name, args);
     match done {
         // `Sys.Process` looks for it at once, and says that it is not there.
@@ -179,6 +183,16 @@ mod tests {
     use crate::tests::runtime_of;
     use std::time::Duration;
 
+    /// As TestComplete 15.86 says it. Those that take as many as they are given go on taking them.
+    #[test]
+    fn a_method_does_not_take_more_than_it_has() {
+        for (code, wrong) in [("aqString.ToUpper('a', 1)", true), ("Log.Message('a', 'b', 300, 0, nil, -1, 1)", true), ("aqString.ToUpper('a')", false), ("aqString.Format('%d%d%d', 1, 2, 3)", false)] {
+            let (done, _) = run("U.sd", &format!("function f; begin result := {code}; end;"));
+            assert_eq!(done.is_err_and(|e| e.contains("Wrong number of parameters")), wrong, "{code}");
+        }
+        assert!(run("U.js", "function f() { return aqString.ToUpper('a', 1); }").0.unwrap_err().contains("Wrong number of parameters"));
+    }
+
     /// What a script leaves in the log, and what it gives.
     fn run(file: &str, code: &str) -> (Result<String, String>, Vec<String>) {
         let rt = runtime_of(&[(file, code)]);
@@ -211,8 +225,10 @@ mod tests {
     #[test]
     #[ignore = "needs Python"]
     fn a_script_of_python_goes_on_without_the_object() {
-        let (done, said) = run("U.py", "def f():\n    p = Sys.Process('NoSuch')\n    try:\n        p.Close()\n    except Exception:\n        return 'caught'\n    return str(p.Exists) + str(p.Window('X').Caption)\n");
-        assert_eq!((done, said.len()), (Ok("False".into()), 3), "{said:?}");
+        let (done, said) = run("U.py", "def f():\n    p = Sys.Process('NoSuch')\n    try:\n        p.Close()\n    except Exception:\n        return 'caught'\n    w = p.Window('X').Caption\n    if p.Exists:\n        return 'there'\n    try:\n        return 'yes' if p else 'no'\n    except Exception as e:\n        pass\n    try:\n        return str(w)\n    except Exception as e:\n        return str(e)\n");
+        assert_eq!(said.len(), 3, "{said:?}");
+        // In a condition or as a text it is an exception.
+        assert!(done.as_ref().is_ok_and(|d| d.contains("does not exist")), "{done:?}");
     }
 
     #[test]

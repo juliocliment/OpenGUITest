@@ -33,6 +33,12 @@ What is new for who uses OpenGUITest.
 - **`Win32API` and `DLL` call routines of the script**: `Win32API.EnumWindows('Unit1.EachWindow', 0)` and, for any library, `DLL.Callback`. TestComplete does not have it.
 - **`DLL`** takes and gives texts of OLE, variants, currency and values by reference (`vt_bstr`, `vt_variant`, `vt_cy`, `vt_byref`), `DefineType` gives the number of the type, and `DefineEnvironment`, an object with its own libraries. Without a parameter it is now the one of 32 bits, as in TestComplete.
 - What a method of `dotNET` or a library gives by reference comes back to the variable also in VBScript.
+- **`Runner.CallObjectMethodAsync` and `SetObjectPropertyAsync` do not wait any more**: the script goes on, closes the window that a method has opened, and `WaitForCompletion` and `ReturnValue` give the result.
+- **Tables in what is only drawn**: `OCR.Recognize(…).AsTable` and `DetectTable` give the texts in rows and columns, to read a cell or click it.
+- **The messages of a script of VBScript say their line and who called whom**, as in the other languages.
+- Pictures are compared and looked for with a mask, and are read and saved in BMP, JPEG, TIFF, GIF and ICO too. `SaveToFile` always wrote PNG, whatever the ending of the file.
+- `Lookup`, `FindFirst` and `FindNext` in the data of `ADO`, and `CreateVariantArray2` and `CreateVariantArray3`.
+- **Some things that TestComplete does not accept went well here**: more parameters than a method has, a text saved as binary, `Log.SaveResultsAs` in a folder that does not exist and, in Python, an object that is not there in a condition. "Excel - Write Value" writes -1 for True, and the sum of two whole numbers of DelphiScript goes round in 32 bits.
 - The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
 
 ## 0.4.1 - 2026-12-31
