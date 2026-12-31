@@ -65,8 +65,8 @@ pub const GIVES: &[(&str, &str)] = &[
 /// The objects that others give, with what they have, written as in `GIVES`. `<Dataset` is all that another one has. The controls are apart: see `Control` in `given`.
 pub const MADE: &[(&str, &str)] = &[
     ("Any", "<Process <Control"),
-    ("Process", "AWTObject>Control Child>Control ChildCount Close CommandLine CPUUsage Exists FileVersionInfo Find>Control FindAll FindAllChildren FindChild>Control FindChildEx>Control FindEx>Control FullName HandleCount Id Index JavaFXObject>Control \
-        MemUsage Name Path Priority ProcessName ProcessType Refresh SaveDumpToFile SwingObject>Control Terminate ThreadCount UIAObject>Control UserName VCLObject>Control WaitAWTObject>Control WaitChild>Control \
+    ("Process", "AWTObject>Control Child>Control ChildCount Close CommandLine CPUUsage Exists FileVersionInfo Find>Control FindAll FindAllChildren FindChild>Control FindChildEx>Control FindEx>Control FindId>Control FullName HandleCount Id Index IsOpen JavaFXObject>Control \
+        MappedName MemUsage Name Parent Path Priority ProcessName ProcessType Refresh SaveDumpToFile SaveDumpToLog SessionId SwingObject>Control System Terminate ThreadCount UIAObject>Control UserName Validate VCLObject>Control VMSize WaitAWTObject>Control WaitChild>Control \
         WaitJavaFXObject>Control WaitProperty WaitSwingObject>Control WaitUIAObject>Control WaitVCLObject>Control WaitWindow>Control WaitWinFormsObject>Control WaitWPFObject>Control Window>Control WinFormsObject>Control WPFObject>Control"),
     // What any of them has besides `CONTROLS` and `OF_CONTROLS`.
     ("Control", "AWTObject>Control Child>Control ChildCount Find>Control FindAll FindAllChildren FindChild>Control FindChildEx>Control FindEx>Control FullName Handle JavaFXObject>Control MappedName Parent>Control Picture>Picture Refresh \

@@ -13,7 +13,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 |---|--:|--:|--:|--:|--:|--:|---|
 | Technologies | 4 | 6 | 6 | 16 | **25 %** | 63 % | ███▒▒▒░░░░ |
 | Project items | 5 | 4 | 9 | 18 | **28 %** | 50 % | ███▒▒░░░░░ |
-| Steps: running them | 55 | 2 | 25 | 82 | **67 %** | 70 % | ███████░░░ |
+| Steps: running them | 57 | 0 | 25 | 82 | **70 %** | 70 % | ███████░░░ |
 | Steps: creating them in the editor | 57 | 0 | 25 | 82 | **70 %** | 70 % | ███████░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
 | Script objects | 29 | 8 | 8 | 45 | **64 %** | 82 % | ██████▒▒░░ |
@@ -25,7 +25,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 
 In the bars, █ is full support, ▒ is partial and ░ is missing.
 
-The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 86 % of the operations, and the editor creates 89 %.**
+The numbers and percentages count rows, not importance: of the 82 operations, 18 are in the Web and Mobile categories, which are out of scope. **Without those 18, the runner fully supports 89 % of the operations, and the editor creates 89 %.**
 
 OpenGUITest is intended for TestComplete suites of **Windows desktop applications**, made with keyword tests, Gherkin scenarios and scripts.
 It sees Java (JavaFX, Swing and AWT) and 32-bit Delphi (VCL) applications from the inside, with their own properties and methods. Those of .NET are tested through UI Automation and, for what only the program knows, from the inside too. The others, such as those of Win32, only through UI Automation: their controls, texts and values.
@@ -66,8 +66,8 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 | Script | ✅ | A project has units of one language, chosen when it is created. The languages and the objects are below |
 | Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML` and `DBTables`. Without `Objects`, nor `WebTesting`, that is for web pages. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. One that has to be launched as another user is an error, and with the debugger or AQtime, a warning |
-| Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. Without `OnValidate` or events of COM objects |
-| Image Repository | 🟡 | Read, used by the steps and the scripts, and made in Studio: pictures are captured from the application or added from a file. A second picture for the same control is only added in TestComplete |
+| Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. The 18 of TestComplete. Without those of COM objects, nor those of web tests |
+| Image Repository | 🟡 | Used by the steps and the scripts, and made in Studio: pictures are captured from the application or added from a file, several for a control if it is not always seen in the same way. TestComplete has not opened one made here yet. Without what is only for mobile applications |
 | Scenarios (BDD, Gherkin) | ✅ | In JavaScript, JScript, VBScript and Python, as there. The words of 12 languages. They are not taken from CucumberStudio |
 | User Forms | ❌ | |
 | Low-Level Procedures Collection | ❌ | |
@@ -91,8 +91,8 @@ but it can be done with code.
 | On-Screen Action | ✅ | ✅ | The actions that there are, in the next section |
 | Call Object Method | ✅ | ✅ | Of an object that is not known, only what all the controls have is offered |
 | Menu Action | ✅ | ✅ | Popup menus and main menu. That of Delphi, not tested |
-| If Object | 🟡 | ✅ | Exists, visible, not visible and enabled |
-| Process Action | 🟡 | ✅ | Closing, terminating, waiting, searching in it, saving its memory and what it says of itself: path, command line, version… |
+| If Object | ✅ | ✅ | Its six conditions: exists or not, visible or not, enabled or disabled |
+| Process Action | ✅ | ✅ | Closing, terminating, waiting, searching in it, saving its memory, and all that it says of itself. Without `AppDomain`, `JavaRuntime` and `MSAAObject`, nor the objects of the technologies that are not here |
 | Run Keyword Test | ✅ | ✅ | |
 | Run Script Routine | ✅ | ✅ | |
 | Run Code Snippet | ✅ | ✅ | In the language of the project |

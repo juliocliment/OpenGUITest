@@ -362,9 +362,11 @@ fn condition(s: &Step, c: &Cond, nested: bool) -> Vec<Part> {
 fn asked(check: ObjectCheck) -> &'static str {
     match check {
         ObjectCheck::Exists => "Exists",
+        ObjectCheck::NotExists => "not Exists",
         ObjectCheck::Visible => "VisibleOnScreen",
         ObjectCheck::NotVisible => "not VisibleOnScreen",
         ObjectCheck::Enabled => "Enabled",
+        ObjectCheck::Disabled => "not Enabled",
         ObjectCheck::Unknown => "…",
     }
 }

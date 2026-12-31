@@ -78,6 +78,37 @@ impl Session {
         Ok((at, sets.get(at).map_or(0, |x| x.1.len().saturating_sub(1))))
     }
 
+    /// Another picture of a control that is already there: any of them is it. Its place among them.
+    pub fn add_look(&mut self, p: usize, set: &str, index: usize, png: &[u8], area: [usize; 4]) -> Result<usize, String> {
+        let (width, height, _) = crate::runner::decode(png).ok_or(t!("it is not a .png picture that can be read"))?;
+        let [x, y, w, h] = area;
+        if w == 0 || h == 0 || x + w > width || y + h > height {
+            return Err(t!("choose which part of the picture is looked for").into());
+        }
+        let file = self.known_set(p, set)?;
+        if self.read_only(&file) {
+            return Err(tf!("{} is read-only", file.display()));
+        }
+        let item = self.image_items(&file).into_iter().nth(index).ok_or(t!("it is no longer there"))?;
+        let data = file.with_file_name("Data");
+        let picture = (1..).map(|n| data.join(format!("{}{n}.png", item.name))).find(|f| !f.exists()).unwrap();
+        self.as_one(|s| {
+            s.edit_set(&file, |d| images::add_look(d, index, &picture, area))?;
+            std::fs::create_dir_all(&data).and_then(|()| std::fs::write(&picture, png)).map_err(|e| tf!("the picture could not be written: {e}"; e = e))
+        })?;
+        Ok(item.looks.len())
+    }
+
+    /// Takes one of the pictures of a control out. It stays in the disk.
+    pub fn remove_look(&mut self, p: usize, set: &str, index: usize, look: usize) -> Result<(), String> {
+        let file = self.known_set(p, set)?;
+        let item = self.image_items(&file).into_iter().nth(index).ok_or(t!("it is no longer there"))?;
+        // The first one of those that stay.
+        let first = item.looks.get(usize::from(look == 0));
+        let composite = first.is_some_and(|l| std::fs::read(&l.file).ok().and_then(|png| crate::runner::decode(&png)).is_none_or(|(w, h, _)| l.area != [0, 0, w, h]));
+        self.edit_set(&file, |d| images::remove_look(d, index, look, composite))
+    }
+
     /// Takes a control out of its set. Its picture stays in the disk.
     pub fn remove_image(&mut self, p: usize, set: &str, index: usize) -> Result<(), String> {
         let file = self.known_set(p, set)?;

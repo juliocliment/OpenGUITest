@@ -16,6 +16,7 @@ Only in the code of the scripts. What a step of a keyword test looks at is an an
 - `struct Lost`: An object that is not there, as an error keeps it: what the error says, and which one it is.
 - `fn lost<T>(rt: &Runtime, object: &str, why: String) -> Res<T>`: That an object does not exist: whoever uses it from a script goes on.
 - `fn goes_on(rt: &Runtime) -> bool`: Whether the code that runs is that of a script, and not something that a step or a pause asks for.
+- `fn says_lost(rt: &Runtime, why: &str) -> bool`: Whether an error is that of an object that is not there, and not another one.
 - `fn checked(rt: &Runtime, o: &Rc<dyn Object>, property: &str) -> Res<Option<Value>>`: A property of an object for a check of a script. Without the object, or without the property, it is said and there is nothing to check.
 - `fn asked(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value]) -> Res<Value>`: What a script gets when it asks an object for something.
 - `fn assigned(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value], value: Value) -> Res<()>`: When a script gives a value to something of an object.
@@ -395,7 +396,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn is_nowhere(o: &dyn Object) -> bool`: Whether it is an object of a program that was looked for and is not there.
 - `fn process_missing(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool>`: Whether an object is a process that does not come, after waiting for it as for any other object.
 - `struct Process`: A process of this session: the first one with that name or, when it was looked for, that very one.
-- `const OF_PROCESS: [&str; 33]`: What a process can do here.
+- `const OF_PROCESS: [&str; 55]`: What a process can do here.
 - `fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Value]) -> Res<Value>`: A step on a process: the one of that number, from 1, among those of the same program.
 - `fn what_is_at(rt: &Runtime, o: &Rc<dyn Object>, x: i32, y: i32) -> Res<Option<(Rc<dyn Object>, i32, i32)>>`: The control with a window of its own that is in a point of another one, and that point in it. The real mouse finds it by itself; a message only gets to the one it is sent to.
 - `fn windows_in_use(rt: &Runtime) -> Vec<Rc<dyn Object>>`: The windows of the program that can be used, the one in front first.
@@ -1218,9 +1219,10 @@ The programs that are open in this session of Windows.
 - `fn position(pid: u32) -> usize`: Which one it is among those with its name, from 1.
 - `fn with_java(name: &str) -> Option<u32>`: The first one of that name that has windows of Java that can be seen from the inside.
 - `fn ends(pid: u32, time: Duration) -> bool`: Whether it ends in that time. One that cannot be opened is no longer there, unless the list says so.
-- `const KNOWN: [&str; 11]`: What can be asked to a program that is open, in lower case.
+- `const KNOWN: [&str; 14]`: What can be asked to a program that is open, in lower case.
 - `enum Said`
 - `fn said(pid: u32, what: &str) -> Result<Said, String>`: One of `KNOWN`, of a program that is open.
+- `fn has_loaded(pid: u32, names: &[&str]) -> bool`: Whether a program has loaded one of those libraries.
 - `fn create(command: &str, folder: &Path, flags: u32) -> Result<(HANDLE, u32), String>`: Opens a program, and gives it and its number. It receives nothing of this one, not even where this one writes: whoever waits for the end of what this one says would wait for that program too.
 - `struct One`
 - `fn open(all: &[One])`

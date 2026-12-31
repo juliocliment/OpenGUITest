@@ -393,10 +393,12 @@ pub fn set_wait(doc: &Doc, path: &[usize], ms: &str) -> P<Vec<Edit>> {
     read(doc, |root, lines| set_common(find(root, path)?, lines, doc.new_line(), "WaitTimeout", Some(ms).filter(|m| !m.is_empty())))
 }
 
-const CHECKS: [(ObjectCheck, &str); 3] = [
+const CHECKS: [(ObjectCheck, &str); 5] = [
+    (ObjectCheck::NotExists, "{73E6B7BF-A94B-4A3F-A056-5E3B503110A3}"),
     (ObjectCheck::Visible, "{C0FB15D7-53C7-4B48-9884-40E3E994D35A}"),
     (ObjectCheck::NotVisible, "{0C953BA0-B91B-4B81-B2F6-EE31B739D012}"),
     (ObjectCheck::Enabled, "{D20EFEF6-B77B-4962-BF81-84D14C649B05}"),
+    (ObjectCheck::Disabled, "{6AAAB843-3858-4728-9DC8-2583CD04C667}"),
 ];
 
 /// What "if the object…" looks at. Without the attribute, whether it exists.
@@ -850,4 +852,32 @@ pub fn swap_item_parameters(project: &Doc, key: &str, first: &str, second: &str)
         let together = all.get(i + 1).filter(|b| b.attribute("name").is_some_and(|n| n.eq_ignore_ascii_case(second)));
         Ok(together.map_or(vec![], |b| swapped(lines, all[i], *b, true)))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keyword::{KeywordTest, Kind};
+
+    /// The six conditions of an "If Object", with the text that TestComplete gives to each one; that of existing is nothing, or its own.
+    #[test]
+    fn an_if_object_changes_what_it_asks() {
+        let step = |mode: &str| format!("<Root><TestData><Children>\n\t<Operation Type=\"{{A41774FA-ACCE-483C-B514-F3AA3A8769B3}}\"><Data{mode}><ObjectSyntax Code=\"Aliases.App\" /></Data></Operation>\n</Children></TestData></Root>");
+        let of = |text: String| {
+            let mut doc = Doc::create(std::path::Path::new("x.tcKDTest"));
+            doc.apply(vec![Edit { range: 0..0, text }]).unwrap();
+            doc
+        };
+        let read = |doc: &Doc| match &KeywordTest::read(doc).unwrap().steps[0].kind { Kind::IfObject(c) => *c, other => panic!("{other:?}") };
+        assert_eq!(read(&of(step(" CheckMode=\"{7E8BDC68-1DD7-464E-9085-890DFF8DE1AE}\""))), ObjectCheck::Exists);
+        assert_eq!(read(&of(step(" CheckMode=\"{00000000-1DD7-464E-9085-890DFF8DE1AE}\""))), ObjectCheck::Unknown);
+        let mut doc = of(step(""));
+        for check in [ObjectCheck::NotExists, ObjectCheck::Visible, ObjectCheck::NotVisible, ObjectCheck::Enabled, ObjectCheck::Disabled, ObjectCheck::Exists] {
+            let edits = set_check(&doc, &[0], check).unwrap();
+            doc.apply(edits).unwrap();
+            assert_eq!(read(&doc), check);
+        }
+        assert_eq!(doc.text(), step(""));
+        assert!(set_check(&doc, &[0], ObjectCheck::Unknown).is_err());
+    }
 }

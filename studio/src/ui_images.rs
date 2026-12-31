@@ -51,6 +51,8 @@ struct Part {
     from: Option<egui::Vec2>,
     /// Of a control that is already there: its place in its set and which of its pictures.
     of: Option<(usize, usize)>,
+    /// The control that was chosen, of which it may be another picture: its set, its place, its name and whether it is so.
+    more: Option<(String, usize, String, bool)>,
     fresh: bool,
     error: Option<String>,
 }
@@ -59,6 +61,7 @@ enum Do {
     File,
     Part,
     Remove,
+    RemoveLook,
     Name(String),
     Tolerate(i64, i64),
     Go(Use),
@@ -129,6 +132,11 @@ impl Studio {
         let (s, i, _) = self.images.at;
         if sets.get(s).is_none_or(|x| i >= x.1.len()) {
             self.images.at = (sets.iter().position(|x| !x.1.is_empty()).unwrap_or(0), 0, 0);
+        }
+        // Undoing may have taken out the one that was seen.
+        let (s, i, which) = self.images.at;
+        if sets.get(s).and_then(|x| x.1.get(i)).is_none_or(|x| which >= x.looks.len()) {
+            self.images.at.2 = 0;
         }
         let mut done = None;
         if !locked {
@@ -235,10 +243,13 @@ impl Studio {
         if item.looks.len() > 1 {
             ui.horizontal_wrapped(|ui| {
                 for (n, l) in item.looks.iter().enumerate() {
-                    let name = if l.about.is_empty() { (n + 1).to_string() } else { l.about.clone() };
+                    let name = if l.about.is_empty() { tf!("Picture {}", n + 1) } else { l.about.clone() };
                     if ui.selectable_label(self.images.at.2 == n, name).clicked() && self.commit_images() {
                         self.images.at.2 = n;
                     }
+                }
+                if !locked && ui.link(t!("Remove this one")).on_hover_text(t!("The control goes on being found by the others. The file stays on the disk")).clicked() && self.commit_images() {
+                    done = Some(Do::RemoveLook);
                 }
             });
         }
@@ -279,7 +290,7 @@ impl Studio {
                 let head = |ui: &mut Ui, name: &str, hint: &str| drop(ui.label(RichText::new(name).color(look().dim)).on_hover_text(hint));
                 head(ui, t!("Name"), t!("What the steps call it. Changing it changes it in them too. The file keeps its name"));
                 let [name, pixels, colour] = keys;
-                done = self.image_box(ui, name, &item.name, locked).map(Do::Name);
+                done = self.image_box(ui, name, &item.name, locked).map(Do::Name).or(done.take());
                 ui.end_row();
                 for (name, hint, value) in [(t!("File"), "", l.file.display().to_string()), (t!("Size"), t!("Of the part that is looked for"), format!("{} × {}", l.area[2], l.area[3]))] {
                     head(ui, name, hint);
@@ -341,6 +352,7 @@ impl Studio {
                 self.images.asking = Some(Asking::Remove(p, set, i, item.name.clone(), uses));
                 Ok(())
             }
+            (Do::RemoveLook, Some(_)) => self.session.remove_look(p, &set, i, look).inspect(|()| self.images.at.2 = 0),
             (Do::Name(new), Some(_)) => self.session.rename_image(p, &set, i, &new),
             (Do::Tolerate(pixels, colour), Some(_)) => self.session.tolerate_image(p, &set, (i, look), pixels, colour),
             (Do::Go(u), _) => {
@@ -358,8 +370,10 @@ impl Studio {
     pub(super) fn ask_which_part(&mut self, ctx: &egui::Context, p: usize, set: &str, name: &str, png: Vec<u8>) -> Result<(), String> {
         let (width, height, pixels) = runner::decode(&png).ok_or(t!("it is not a .png picture that can be read"))?;
         let texture = ctx.load_texture("part", egui::ColorImage::from_rgba_unmultiplied([width, height], &pixels), egui::TextureOptions::LINEAR);
+        let (s, i, _) = self.images.at;
+        let more = self.image_sets(p).get(s).filter(|x| x.0 == set).and_then(|x| Some((x.0.clone(), i, x.1.get(i)?.name.clone(), false)));
         self.images.asking = Some(Asking::Part(Part {
-            p, set: set.into(), name: name_for(name), png, size: (width, height), texture, area: [0, 0, width, height], from: None, of: None, fresh: true, error: None,
+            more, p, set: set.into(), name: name_for(name), png, size: (width, height), texture, area: [0, 0, width, height], from: None, of: None, fresh: true, error: None,
         }));
         Ok(())
     }
@@ -404,7 +418,14 @@ impl Studio {
         let title = if part.of.is_some() { tf!("The part of {} that is looked for", part.name) } else { t!("A new picture").to_string() };
         let head = dialog_ui::Head { icon: icon::PICTURE, shade: look().accent, title: &title, about: t!("Drag over the picture to choose only a part: what does not change, without what is around it") };
         let (_, leave) = dialog_ui::dialog(ctx, "part of a picture", 900.0, head, |ui| {
-            if part.of.is_none() {
+            if let Some((_, _, name, so)) = part.more.as_mut().filter(|_| part.of.is_none()) {
+                ui.horizontal(|ui| {
+                    ui.radio_value(so, false, t!("Of a new control"));
+                    ui.radio_value(so, true, tf!("Another picture of {name}"; name = name)).on_hover_text(t!("For a control that is not always seen in the same way: any of its pictures is it"));
+                });
+                ui.add_space(6.0);
+            }
+            if part.of.is_none() && !part.more.as_ref().is_some_and(|m| m.3) {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(t!("Name")).color(look().dim));
                     let r = ui.add(TextEdit::singleline(&mut part.name).id(egui::Id::unique("part name")).desired_width(260.0));
@@ -470,6 +491,10 @@ impl Studio {
         if accept {
             let done = match part.of {
                 Some(at) => self.session.choose_part(part.p, &part.set, at, part.size, part.area).map(|()| None),
+                None if let Some((set, index, _, true)) = &part.more => self.session.add_look(part.p, set, *index, &part.png, part.area).map(|look| {
+                    self.images.at.2 = look;
+                    None
+                }),
                 None => {
                     let (p, set, name, png, area) = (part.p, part.set.trim().to_string(), part.name.trim().to_string(), part.png.clone(), part.area);
                     self.rearrange(|s| s.session.add_image(p, &set, &name, &png, area)).map(Some)

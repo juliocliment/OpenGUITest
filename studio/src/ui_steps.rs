@@ -1108,7 +1108,7 @@ impl Studio {
             }
             Kind::IfObject(check) => {
                 section(ui, t!("It is met if the object"));
-                const CHECKS: [(ObjectCheck, &str); 4] = [(ObjectCheck::Visible, n!("is visible¦option")), (ObjectCheck::NotVisible, n!("is not visible¦option")), (ObjectCheck::Exists, n!("exists")), (ObjectCheck::Enabled, n!("is enabled¦option"))];
+                const CHECKS: [(ObjectCheck, &str); 6] = [(ObjectCheck::Visible, n!("is visible¦option")), (ObjectCheck::NotVisible, n!("is not visible¦option")), (ObjectCheck::Exists, n!("exists")), (ObjectCheck::NotExists, n!("does not exist")), (ObjectCheck::Enabled, n!("is enabled¦option")), (ObjectCheck::Disabled, n!("is disabled¦option"))];
                 let now = CHECKS.iter().find(|(c, _)| c == check).map_or(t!("something else"), |(_, t)| t!(t));
                 list(ui, now, &mut CHECKS.iter().map(|(c, t)| (Setting::Check(*c), t!(t), "")), done);
             }

@@ -1961,6 +1961,15 @@ fn member(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) -> R
     done
 }
 
+/// `Validate`, that does nothing by itself: whoever answers `OnValidate` looks at the object. When nobody does, nothing has been looked at.
+fn validate(rt: &Runtime, name: &str, o: Value, a: &[Value]) {
+    if rt.answers("OnValidate") {
+        rt.tell("OnValidate", &[("Obj", o), ("VParams", a.first().cloned().unwrap_or(Value::Empty))]);
+    } else {
+        rt.log.add(Level::Warning, format!("{name}.Validate: nothing answers the event OnValidate in the project, and nothing has been validated"), "");
+    }
+}
+
 fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) -> Res<Value> {
     let arg = |i: usize| a.get(i).cloned().unwrap_or(Value::Empty);
     let int = |i: usize| a.get(i).map_or(Ok(0), |v| v.to_int());
@@ -1982,6 +1991,11 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
     };
     show_action(me, name);
     let low = name.to_ascii_lowercase();
+    // One of the program that is called so is only its own when the project does not follow the event.
+    if low == "validate" && (rt.answers("OnValidate") || !matches!(p, Place::Delphi(_) | Place::Java(_))) {
+        validate(rt, &me.describe(), made(p), a);
+        return Ok(Value::Empty);
+    }
     if !name.eq_ignore_ascii_case("waitproperty") {
         finish(rt);
         if !rt.again.get() {
@@ -2730,6 +2744,13 @@ impl Object for Process {
         let low = name.to_ascii_lowercase();
         match low.as_str() {
             "exists" => return Ok(Value::Bool(self.open().is_some())),
+            // In TestComplete it is said too of one that is not running.
+            "mappedname" => return Ok(Value::str(rt.project.map.process(&self.name).map_or(String::new(), |n| rt.project.map.written(n)))),
+            "parent" => return Ok(crate::host::global("sys").unwrap_or(Value::Null)),
+            "validate" => {
+                validate(rt, &self.name, Value::obj(Process { name: self.name.clone(), pid: self.own(), index: 1 }), a);
+                return Ok(Value::Empty);
+            }
             "processname" => return Ok(Value::str(&self.name)),
             "name" => return Ok(Value::str(self.written())),
             "fullname" => return Ok(Value::str(format!("Sys.{}", self.written()))),
@@ -2756,6 +2777,39 @@ impl Object for Process {
                     rt.note(crate::report::Level::Error, format!("the memory of {} could not be saved in '{}': {e}", self.name, file.display()), "");
                 }
                 return Ok(Value::Empty);
+            }
+            // With a link to it in the log, that is the one that keeps it.
+            "savedumptolog" => {
+                let file = std::env::temp_dir().join(format!("{}-{}.dmp", self.name, self.open().unwrap_or(0)));
+                let full = a.first().map_or(Ok(false), Value::truthy)?;
+                let done = self.open().ok_or_else(String::new).and_then(|pid| process::dump(pid, &file, full))
+                    .and_then(|()| rt.note_file(&file.to_string_lossy(), format!("The memory of {}", self.name), String::new()).map_err(|e| e.to_string()));
+                if matches!(&done, Ok(kept) if kept.is_empty()) && rt.log.enabled.get() {
+                    rt.log.add(Level::Warning, format!("the memory of {} has not been kept: this run leaves no results", self.name), "");
+                }
+                let _ = std::fs::remove_file(&file);
+                if let Err(e) = done {
+                    rt.note(crate::report::Level::Error, format!("the memory of {} could not be saved in the log: {e}", self.name), "");
+                }
+                return Ok(Value::Empty);
+            }
+            // Whether what it has inside is seen, and not only what the accessibility says of it.
+            "isopen" => {
+                let pid = self.open().unwrap_or(0);
+                return Ok(Value::Bool(process::said(pid, "path").is_ok() && (crate::java::seen_inside(pid) || !crate::uia::suits(pid) || process::has_loaded(pid, &["clr.dll", "coreclr.dll"]))));
+            }
+            "findid" => {
+                let id = arg(0).to_int()?;
+                if self.open().is_some_and(|p| i64::from(p) == id) {
+                    return Ok(Value::obj(Process { name: self.name.clone(), pid: self.open(), index: 1 }));
+                }
+                // A window of another program is not one of this.
+                let mut owner = 0;
+                unsafe { GetWindowThreadProcessId(hwnd(id as isize), Some(&mut owner)) };
+                if self.open() != Some(owner) {
+                    return Ok(missing(format!("{}.FindId({id})", self.name)));
+                }
+                return looking::window_numbered(&Value::Int(id)).or_else(|_| Ok(missing(format!("{}.FindId({id})", self.name))));
             }
             low if AWAITED.contains(&low) => return awaited(rt, self, low, a),
             "uiaobject" | "winformsobject" | "wpfobject" => {
@@ -2828,6 +2882,7 @@ impl Object for Process {
                 return process::said(pid, &low).map(|s| match s {
                     process::Said::Text(t) => Value::str(t),
                     process::Said::Number(n) => Value::Int(n),
+                    process::Said::Truth(b) => Value::Bool(b),
                 }).map_err(|e| Flow::Error(format!("{}.{name}: {e}", self.name)));
             }
             _ => return fail(format!("the process {} has no '{name}'", self.name)),
@@ -2840,9 +2895,12 @@ impl Object for Process {
 const CLOSING: Duration = Duration::from_secs(5);
 
 /// What a process can do here.
-pub const OF_PROCESS: [&str; 33] = [
-    "path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "index", "memusage", "priority", "processtype", "threadcount", "username",
-    "close", "terminate", "exists", "waitproperty", "name", "fullname", "processname", "window", "find", "findchild", "vclobject", "uiaobject", "winformsobject", "wpfobject", "javafxobject", "swingobject", "awtobject", "childcount", "child", "refresh", "savedumptofile",
+pub const OF_PROCESS: [&str; 55] = [
+    "path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "index", "memusage", "vmsize", "priority", "processtype", "sessionid", "system", "threadcount", "username", "isopen", "mappedname", "parent",
+    "close", "terminate", "exists", "waitproperty", "name", "fullname", "processname", "childcount", "child", "waitchild", "refresh", "validate", "savedumptofile", "savedumptolog",
+    "find", "findchild", "findall", "findallchildren", "findex", "findchildex", "findid",
+    "window", "vclobject", "uiaobject", "winformsobject", "wpfobject", "javafxobject", "swingobject", "awtobject",
+    "waitwindow", "waitvclobject", "waituiaobject", "waitwinformsobject", "waitwpfobject", "waitjavafxobject", "waitswingobject", "waitawtobject",
 ];
 
 /// A step on a process: the one of that number, from 1, among those of the same program.

@@ -319,7 +319,14 @@ fn in_order(rt: &Runtime, ops: &[Op], part: Part) -> Res<()> {
                 taken = begins || waiting(rt, op.wait, || {
                     // An object that cannot be reached is one that does not exist: it is what is asked.
                     let object = match rt.eval(o) {
-                        Err(Flow::Error(why)) => crate::app::missing(why),
+                        // Only that it is not there: a name that is not in the map, or a sum that goes wrong, says nothing of the object, and would be taken for it.
+                        Err(Flow::Error(why)) if *check == ObjectCheck::NotExists && !crate::absent::says_lost(rt, &why) => return fail(why),
+                        Err(Flow::Error(why)) => {
+                            if *check == ObjectCheck::NotVisible && !crate::absent::says_lost(rt, &why) {
+                                rt.note(Level::Warning, format!("If Object takes as not visible something that could not be looked for: {why}"), "");
+                            }
+                            crate::app::missing(why)
+                        }
                         r => r?,
                     };
                     object_is(rt, &object, *check)
@@ -405,16 +412,19 @@ fn waiting<T>(rt: &Runtime, wait: Option<Duration>, f: impl FnOnce() -> Res<T>) 
 }
 
 fn object_is(rt: &Runtime, o: &Value, check: ObjectCheck) -> Res<bool> {
-    let Value::Obj(o) = o else { return Ok(false) };
+    let Value::Obj(o) = o else { return Ok(matches!(check, ObjectCheck::NotVisible | ObjectCheck::NotExists)) };
     let read = |p: &str| o.invoke(rt, p, &[]).and_then(|v| v.truthy());
     if !read("Exists")? {
-        return Ok(matches!(check, ObjectCheck::NotVisible));
+        // It is not disabled either: nobody knows.
+        return Ok(matches!(check, ObjectCheck::NotVisible | ObjectCheck::NotExists));
     }
     match check {
         ObjectCheck::Exists => Ok(true),
+        ObjectCheck::NotExists => Ok(false),
         ObjectCheck::Visible => read("VisibleOnScreen"),
         ObjectCheck::NotVisible => read("VisibleOnScreen").map(|v| !v),
         ObjectCheck::Enabled => read("Enabled"),
+        ObjectCheck::Disabled => read("Enabled").map(|v| !v),
         ObjectCheck::Unknown => fail("unknown check of an object"),
     }
 }
@@ -1139,6 +1149,37 @@ mod tests {
         assert_eq!((all.len(), all[0].clone(), all[1].clone(), kept.len()), (3, Some(("txt".into(), 3)), None, 2), "{said}");
         assert!(read(0) == b"abX" && read(1) == b"<b/>", "{kept:?}");
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The six conditions of an "If Object", on one that is there and on one that is not.
+    #[test]
+    fn what_an_if_object_asks() {
+        struct Control { there: bool, visible: bool, enabled: bool }
+        impl Object for Control {
+            fn describe(&self) -> String {
+                "control".into()
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn invoke(&self, _rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+                match name {
+                    "Exists" => Ok(Value::Bool(self.there)),
+                    "VisibleOnScreen" if self.there => Ok(Value::Bool(self.visible)),
+                    "Enabled" if self.there => Ok(Value::Bool(self.enabled)),
+                    _ => fail(name),
+                }
+            }
+        }
+        let rt = crate::tests::runtime_of(&[]);
+        let all = |there, visible, enabled| {
+            [ObjectCheck::Exists, ObjectCheck::NotExists, ObjectCheck::Visible, ObjectCheck::NotVisible, ObjectCheck::Enabled, ObjectCheck::Disabled]
+                .map(|c| object_is(&rt, &Value::obj(Control { there, visible, enabled }), c).unwrap())
+        };
+        assert_eq!(all(true, true, false), [true, false, true, false, false, true]);
+        assert_eq!(all(true, false, true), [true, false, false, true, true, false]);
+        // Nobody can say that something that is not there is disabled.
+        assert_eq!(all(false, true, true), [false, true, false, true, false, false]);
     }
 
     #[test]

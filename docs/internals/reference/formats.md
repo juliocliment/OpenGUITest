@@ -219,7 +219,7 @@ without steps inside has no `Children`.
 Events of a project (`.tcAX`): what happens while it runs, and the test or the routine that answers it.
 
 - `struct Known`: An event of TestComplete, as its type library says it.
-- `const EVENTS: [Known; 17]`
+- `const EVENTS: [Known; 18]`
 - `fn find(name: &str) -> Option<&'static Known>`
 - `struct Handler`: What answers an event.
 - `struct Control`: A group of events: each one has a name, that its handlers receive in `Sender`.
@@ -320,6 +320,8 @@ file of each picture, which part of it is the control and how much it may change
 - `fn new_set(key: &str, name: &str) -> String`: A set without controls. Its key is that of its place in the repository.
 - `fn add_set(repository: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`
 - `fn remove_set(repository: &Doc, index: usize) -> P<Vec<Edit>>`
+- `fn add_look(set: &Doc, index: usize, file: &Path, area: [usize; 4]) -> P<Vec<Edit>>`: Another picture of a control, after those that it has: any of them is it.
+- `fn remove_look(set: &Doc, index: usize, look: usize, composite: bool) -> P<Vec<Edit>>`: Takes one of the pictures of a control out. The last one goes with it: a control without any is not found. `composite` says whether the first one that stays is only a part of its picture: it is said of all of them.
 - `fn add(set: &Doc, name: &str, id: &str, file: &Path, size: (usize, usize), area: [usize; 4]) -> P<Vec<Edit>>`: A control at the end of a set. `file` is its picture, of a size, and the area the part that is looked for.
 - `fn remove(set: &Doc, index: usize) -> P<Vec<Edit>>`
 - `fn rename(set: &Doc, index: usize, name: &str) -> P<Vec<Edit>>`
@@ -686,6 +688,7 @@ mapped name from the alias of its parent.
 - `fn chain(&self, node: usize) -> Vec<&MapNode>`: Real objects from the process down to the node.
 - `fn path(&self, node: usize) -> Vec<usize>`: The same, by their position in `nodes`.
 - `fn process(&self, name: &str) -> Option<usize>`: The process of that name, if the map has it.
+- `fn written(&self, node: usize) -> String`: How a script names one of the real objects right below `Sys`: by its alias, when it has one.
 - `fn processes(&self) -> impl Iterator<Item = &str>`: Names of the processes it has.
 - `fn is_process(&self, node: usize) -> bool`
 

@@ -502,9 +502,11 @@ fn moved(r: Range<usize>, offset: usize) -> Range<usize> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ObjectCheck {
     Exists,
+    NotExists,
     Visible,
     NotVisible,
     Enabled,
+    Disabled,
     Unknown,
 }
 
@@ -936,10 +938,12 @@ fn step(n: Node, offset: usize) -> Step {
         "EEDC9229" => Kind::If,
         "BE98E2BD" => Kind::While,
         "A41774FA" => Kind::IfObject(match attr("CheckMode").get(1..9) {
-            None => ObjectCheck::Exists,
+            None | Some("7E8BDC68") => ObjectCheck::Exists,
+            Some("73E6B7BF") => ObjectCheck::NotExists,
             Some("C0FB15D7") => ObjectCheck::Visible,
             Some("0C953BA0") => ObjectCheck::NotVisible,
             Some("D20EFEF6") => ObjectCheck::Enabled,
+            Some("6AAAB843") => ObjectCheck::Disabled,
             Some(_) => ObjectCheck::Unknown,
         }),
         "92F2155F" => Kind::Else,

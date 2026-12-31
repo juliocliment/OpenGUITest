@@ -747,6 +747,8 @@ The image repository of a project, see `images`: its sets, the controls of each 
 - `fn image_items(&self, set: &Path) -> Vec<Item>`: The controls of a set, as they are now, saved or not.
 - `fn image_sets(&self, project: &suite::Project) -> Vec<(String, Vec<Item>)>`: The sets of a project, with their controls.
 - `fn add_image(&mut self, p: usize, set: &str, name: &str, png: &[u8], area: [usize; 4]) -> Result<(usize, usize), String>`: Puts a control in a set by its picture, a `.png`, of which only an area is looked for. The repository and the set are made when they are not there. The picture is in its folder at once, and the lists when they are saved. Returns the places of the set and of the control.
+- `fn add_look(&mut self, p: usize, set: &str, index: usize, png: &[u8], area: [usize; 4]) -> Result<usize, String>`: Another picture of a control that is already there: any of them is it. Its place among them.
+- `fn remove_look(&mut self, p: usize, set: &str, index: usize, look: usize) -> Result<(), String>`: Takes one of the pictures of a control out. It stays in the disk.
 - `fn remove_image(&mut self, p: usize, set: &str, index: usize) -> Result<(), String>`: Takes a control out of its set. Its picture stays in the disk.
 - `fn remove_image_set(&mut self, repository: &Path, index: usize) -> Result<(), String>`: Takes a set out of the repository.
 - `fn tolerate_image(&mut self, p: usize, set: &str, (index, look): (usize, usize), pixels: i64, colour: i64) -> Result<(), String>`

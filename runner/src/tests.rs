@@ -2571,6 +2571,22 @@ fn what_is_checked_in_a_program_of_delphi() {
     }
 }
 
+/// `Validate` only does what answers it, with the object and what it is given; and without anybody, it says so.
+#[test]
+fn an_object_is_validated_by_whoever_answers() {
+    use crate::process::pretended::{self, One};
+    pretended::open(&[One { pid: 11, name: "waiting", path: r"C:\w\waiting.exe" }]);
+    let mut rt = runtime(&[("U", "procedure Look(Sender, Obj, VParams); begin Log.Message(Sender.Name + ' ' + Obj.ProcessName + ' ' + VarToStr(VParams)); end; procedure f; begin Sys.Process('waiting').Validate(7); end;")]);
+    rt.log.start("p", "t");
+    let said = |rt: &Runtime| rt.log.results.borrow()[0].entries.iter().map(|e| (e.level, e.text.clone())).collect::<Vec<_>>();
+    rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap();
+    assert!(matches!(&said(&rt)[..], [(Level::Warning, m)] if m.contains("nothing has been validated")), "{:?}", said(&rt));
+    rt.project.unit_keys.insert("{K}".into(), "u".into());
+    rt.project.handlers = vec![("G".into(), openguitest_formats::events::Handler { event: "OnValidate".into(), name: "Look".into(), moniker: "{K}Look".into() })];
+    rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap();
+    assert_eq!(said(&rt)[1..], [(Level::Message, "G waiting 7".to_string())]);
+}
+
 /// A step on a process does what it says, on the one that it says, and nothing when that is not done here.
 #[test]
 fn a_step_on_a_process_does_only_what_it_says() {
@@ -2589,6 +2605,12 @@ fn a_step_on_a_process_does_only_what_it_says() {
     act_process(&rt, name, 1, "SaveDumpToFile", &[Value::str(dump.display().to_string()), Value::Bool(false)]).unwrap();
     assert_eq!(std::fs::read_to_string(&dump).unwrap(), "11 false");
     std::fs::remove_file(&dump).unwrap();
+    // The one of the log goes with the run, and not in the folder of the temporary files.
+    act_process(&rt, name, 2, "SaveDumpToLog", &[Value::Bool(true)]).unwrap();
+    assert!(rt.log.results.borrow()[0].entries.iter().any(|e| e.level == Level::Message && e.text == "The memory of waiting") && !std::env::temp_dir().join("waiting-12.dmp").exists());
+    let text = |what: &str, a: &[Value]| act_process(&rt, name, 1, what, a).unwrap().text();
+    assert_eq!((text("SessionId", &[]).as_str(), text("VMSize", &[]).as_str(), text("System", &[]).as_str(), text("MappedName", &[]).as_str()), ("7", "7", "False", ""));
+    assert!(matches!(act_process(&rt, name, 1, "FindId", &[Value::Int(11)]).unwrap(), Value::Obj(o) if o.invoke(&rt, "Id", &[]).unwrap().same(&Value::Int(11))));
     assert!(why(act_process(&rt, name, 3, "Terminate", &[])).contains("there are not 3"));
     assert_eq!(there(), [11, 12, 13]);
     act_process(&rt, name, 2, "Terminate", &[]).unwrap();
@@ -2897,6 +2919,27 @@ fn keyword_test(folder: &std::path::Path, variables: &str, ops: &str) -> (Vec<(L
 }
 
 const SAY_LAST: &str = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" /></Parameters></Data></Operation>"#;
+
+/// That something does not exist is only met when it has been looked for: a name that is wrong, or an expression that fails, is an error of the test.
+#[test]
+fn a_wrong_name_is_not_something_that_does_not_exist() {
+    let folder = std::env::temp_dir().join(format!("openguitest-missing-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let say = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ValueType="6" ValueValue="done" /></Parameters></Data></Operation>"#;
+    let run = |mode: &str, code: &str| keyword_test(&folder, "", &format!(r#"<Operation Type="{{A41774FA-0}}"><Data CheckMode="{{{mode}-0}}"><ObjectSyntax Code="{code}" /></Data><Children>{say}</Children></Operation>"#));
+    let (not_exists, not_visible) = ("73E6B7BF", "0C953BA0");
+    // A program that nobody has opened is not there.
+    let there = run(not_exists, "Sys.Process('openguitest-nothing').Window('A')");
+    assert!(there.1.is_none() && there.0.len() == 1 && there.0[0].1 == "done", "{there:?}");
+    for wrong in ["Aliases.Mispelled.Main", "Sys.Process(aqConvert.StrToInt('x'))"] {
+        let r = run(not_exists, wrong);
+        assert!(r.1.is_some() && r.0.iter().all(|e| e.1 != "done"), "{wrong}: {r:?}");
+    }
+    // As it always was, but it is said.
+    let r = run(not_visible, "Aliases.Mispelled.Main");
+    assert!(r.1.is_none() && matches!(&r.0[..], [(Level::Warning, m), (Level::Message, _)] if m.contains("not in the name mapping")), "{r:?}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
 
 /// The others run, and the test is never right.
 #[test]

@@ -5,7 +5,7 @@ What is new for who uses OpenGUITest.
 ## 0.5.0
 
 - **Reading the text of the screen, `OCR.Recognize`**, in the scripts: what is only drawn is read, checked, clicked by its text and typed next to it. Windows reads it, in this computer: nothing is sent anywhere, as TestComplete does, and the words may not be the same. Its steps, "OCR Action" and "OCR Checkpoint", are still missing. Tables too: `AsTable` and `DetectTable` give the texts in rows and columns.
-- **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the pictures are taken too: a target is dragged to a control of the open application, or a `.png` is added, and the part that is looked for is chosen over it. Their name, that changes in the steps too, and their tolerance are changed there.
+- **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the pictures are taken too: a target is dragged to a control of the open application, or a `.png` is added, and the part that is looked for is chosen over it; a control may have several. Their name, that changes in the steps too, and their tolerance are changed there.
   - **They are found at any scale of the screen**: a picture taken at 150 % works in a computer at 100 %, and TestComplete does not find it. The log says when it happens, and `--same-scale` turns it off.
 - `Position(x, y, width, height)` moves the windows of .NET too, and not only those of Delphi.
 - **Scripts of C#Script and C++Script**, the two languages of TestComplete that were missing. Both are JScript with another name.
@@ -44,6 +44,9 @@ What is new for who uses OpenGUITest.
 - `wItem(row, column)` gives that column in the tables of Java too, and in a list without columns any other than the first one is an error: until now the column was ignored.
 - **With the session locked, WinForms goes as fast as without it**: each text took 4 seconds and each menu 5. In WPF, a button is waited for until it has been pressed.
 - When recording, a program that is slow to answer is waited for, and a menu item that could not be recorded is said.
+- **The step Process Action, and the scripts, reach more of a process**: `VMSize`, `SessionId`, `System`, `IsOpen`, `Parent`, `MappedName`, `FindId` and `SaveDumpToLog` are new, and the step also takes `FindAll`, `WaitChild`, `WaitWindow` and the others that only the scripts could use.
+- The event `OnValidate`, and the method `Validate` of any object, that makes it happen.
+- **The step If Object has its six conditions**: *does not exist* and *is disabled* were missing.
 - The roastery of the example opens in a Windows without the libraries of Visual C++: it said that there was no Java, although there was.
 
 ## 0.4.1 - 2026-12-31

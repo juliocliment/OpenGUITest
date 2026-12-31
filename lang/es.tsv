@@ -2607,3 +2607,12 @@ the column {}: it ends before it begins	la columna {}: termina antes de empezar
 a column has no name	hay una columna sin nombre
 there are two columns called {}	hay dos columnas que se llaman {}
 {said}. Not recorded: {}	{said}. Sin grabar: {}
+does not exist	no existe
+is disabled¦option	está deshabilitado
+it is its only picture	es su única imagen
+Picture {}	Imagen {}
+Remove this one	Quitar esta
+The control goes on being found by the others. The file stays on the disk	El control se sigue encontrando por las demás. El archivo se queda en el disco
+Of a new control	De un control nuevo
+Another picture of {name}	Otra imagen de {name}
+For a control that is not always seen in the same way: any of its pictures is it	Para un control que no siempre se ve igual: cualquiera de sus imágenes es él

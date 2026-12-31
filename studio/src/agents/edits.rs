@@ -45,7 +45,7 @@ pub const TOOLS: &[Tool] = &[
         takes: &[
             TEST, ("step", "string", "As 4/1"), ("values", "object", "{name: value}, as in add_steps. The names are those of read_test with details"),
             ("kind", "string", "Another operation on the same object, or another kind of message, of step_kinds"), ("name", "string", "Another test, Unit.Routine or method for a step that calls one"),
-            ("check", "string", "Of an if-object: exists, visible, not visible or enabled"), ("comparisons", "integer", "How many an if or a while has. The values of the second one are Left#2, Operator#2 and Right#2; Joint is all or any"), ("description", "string", "What a comment or a group says"), ("disabled", "boolean", "Whether it is left out"),
+            ("check", "string", "Of an if-object: exists, not exists, visible, not visible, enabled or disabled"), ("comparisons", "integer", "How many an if or a while has. The values of the second one are Left#2, Operator#2 and Right#2; Joint is all or any"), ("description", "string", "What a comment or a group says"), ("disabled", "boolean", "Whether it is left out"),
             ("wait", "integer", "Milliseconds to wait for its object, when they are not those of the project"), PROJECT,
         ],
         about: "Changes a step of a keyword test.",
@@ -417,10 +417,12 @@ fn described(s: &mut Session, file: &Path, path: &[usize], said: Option<&str>) -
 fn object_check(text: &str) -> P<ObjectCheck> {
     Ok(match text.to_lowercase().as_str() {
         "exists" => ObjectCheck::Exists,
+        "not exists" => ObjectCheck::NotExists,
         "visible" => ObjectCheck::Visible,
         "not visible" => ObjectCheck::NotVisible,
         "enabled" => ObjectCheck::Enabled,
-        _ => return Err(format!("{text} is not one of exists, visible, not visible or enabled")),
+        "disabled" => ObjectCheck::Disabled,
+        _ => return Err(format!("{text} is not one of exists, not exists, visible, not visible, enabled or disabled")),
     })
 }
 

@@ -7324,11 +7324,13 @@ fn pictures_of_controls_are_taken_and_changed() {
     let ctx = s.ctx.clone();
     s.app.ask_which_part(&ctx, 0, "ImageSet1", "Accept", plain_png(30, 30)).unwrap();
     s.frame(vec![]);
+    s.frame(vec![]);
     s.click("Añadir");
     s.frame(vec![]);
     assert!(s.sees("ya hay una imagen que se llama Accept") && items(&s)[0].1.len() == 1, "{:?}", s.texts);
     s.click("Cancelar");
     s.app.ask_which_part(&ctx, 0, "Other", "Pay", plain_png(30, 30)).unwrap();
+    s.frame(vec![]);
     s.frame(vec![]);
     s.click("Añadir");
     s.frame(vec![]);
@@ -7354,6 +7356,23 @@ fn pictures_of_controls_are_taken_and_changed() {
     let read = suite::Project::load(&project, true);
     let found: Vec<_> = read.extras.iter().filter(|x| x.kind == suite::ExtraKind::Images).flat_map(|x| &x.entries).map(|e| (e.name.as_str(), e.inside.join(" "))).collect();
     assert!(read.problems.is_empty() && found == [("ImageSet1", "Accept".to_string()), ("Other", "Pay".into())], "{found:?} {:?}", read.problems);
+    // Another picture of the one that is chosen, and out again.
+    s.app.images.go((0, 0));
+    s.frame(vec![]);
+    s.app.ask_which_part(&ctx, 0, "ImageSet1", "other", plain_png(30, 30)).unwrap();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Otra imagen de Accept");
+    s.frame(vec![]);
+    s.click("Añadir");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let looks = |s: &Screen| items(s)[0].1.iter().map(|i| i.looks.len()).collect::<Vec<_>>();
+    assert!(looks(&s) == [2] && s.sees("Imagen 2") && s.sees("30 × 30"), "{:?} {:?}", s.app.message, s.texts);
+    assert_eq!(std::fs::read(&items(&s)[0].1[0].looks[1].file).unwrap(), plain_png(30, 30));
+    s.click("Quitar esta");
+    s.frame(vec![]);
+    assert!(looks(&s) == [1] && !s.sees("Imagen 2") && items(&s)[0].1[0].looks[0].area == [10, 5, 21, 11], "{:?}", s.app.message);
     // Out: it says who uses it. The set goes as anything else of the project.
     s.app.images.go((0, 0));
     s.frame(vec![]);

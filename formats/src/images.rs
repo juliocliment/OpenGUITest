@@ -102,12 +102,42 @@ fn composite(area: [usize; 4], size: (usize, usize)) -> &'static str {
     if area == [0, 0, size.0, size.1] { "False" } else { "True" }
 }
 
+fn picture(set: &Doc, file: &Path, area: [usize; 4]) -> String {
+    let values: String = part(area).iter().map(|(n, v)| format!(" {n}=\"{v}\"")).collect();
+    format!("<image imageFileName=\"{}\"{values} pixelTolerance=\"0\" colorTolerance=\"0\" deviceName=\"\" />", escape(&relative(&set.path, file)))
+}
+
+/// Another picture of a control, after those that it has: any of them is it.
+pub fn add_look(set: &Doc, index: usize, file: &Path, area: [usize; 4]) -> P<Vec<Edit>> {
+    read(set, |root, lines| Ok(put(set, lines, item_at(root, index)?, usize::MAX, &picture(set, file, area))))
+}
+
+/// Takes one of the pictures of a control out. The last one goes with it: a control without any is not found.
+/// `composite` says whether the first one that stays is only a part of its picture: it is said of all of them.
+pub fn remove_look(set: &Doc, index: usize, look: usize, composite: bool) -> P<Vec<Edit>> {
+    read(set, |root, lines| {
+        let item = item_at(root, index)?;
+        if elements(item).count() < 2 {
+            return Err(t!("it is its only picture").into());
+        }
+        let mut out = take(set, lines, item, look..look + 1)?;
+        let current = item.attribute("currentImageIndex").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+        if current > 0 && current >= look {
+            out.push(value(lines, item, "currentImageIndex", &(current - 1).to_string())?);
+        }
+        let said = if composite { "True" } else { "False" };
+        if item.attribute("isComposite").is_some_and(|c| c != said) {
+            out.push(value(lines, item, "isComposite", said)?);
+        }
+        Ok(out)
+    })
+}
+
 /// A control at the end of a set. `file` is its picture, of a size, and the area the part that is looked for.
 pub fn add(set: &Doc, name: &str, id: &str, file: &Path, size: (usize, usize), area: [usize; 4]) -> P<Vec<Edit>> {
-    let values: String = part(area).iter().map(|(n, v)| format!(" {n}=\"{v}\"")).collect();
     let text = format!(
-        "<item caption=\"{}\" moniker=\"{id}\" isComposite=\"{}\" simpleMode=\"True\" currentImageIndex=\"0\">\n\t<image imageFileName=\"{}\"{values} pixelTolerance=\"0\" colorTolerance=\"0\" deviceName=\"\" />\n</item>",
-        escape(name), composite(area, size), escape(&relative(&set.path, file))
+        "<item caption=\"{}\" moniker=\"{id}\" isComposite=\"{}\" simpleMode=\"True\" currentImageIndex=\"0\">\n\t{}\n</item>",
+        escape(name), composite(area, size), picture(set, file, area)
     );
     read(set, |root, lines| Ok(put(set, lines, items_in(root)?, usize::MAX, &text)))
 }
@@ -237,6 +267,31 @@ mod tests {
         let edits = remove_set(&all, 0).unwrap();
         all.apply(edits).unwrap();
         assert_eq!(all.text(), new_repository("{A}"));
+    }
+
+    /// Another picture goes after the ones that there are, and taking it out leaves the file as it was.
+    #[test]
+    fn a_control_has_several_pictures() {
+        let mut set = doc(r"C:\x\ImageRepository\Shop.tcIRIS", &new_set("{B}", "Shop"));
+        let edits = add(&set, "Pay", "{C}", Path::new(r"C:\x\ImageRepository\Data\Pay.png"), (30, 20), [0, 0, 30, 20]).unwrap();
+        set.apply(edits).unwrap();
+        let was = set.text().to_string();
+        let edits = add_look(&set, 0, Path::new(r"C:\x\ImageRepository\Data\Pay1.png"), [1, 2, 3, 4]).unwrap();
+        set.apply(edits).unwrap();
+        let now = items(&set);
+        assert!(now.len() == 1 && now[0].looks.len() == 2 && now[0].looks[1].file.ends_with(r"Data\Pay1.png") && now[0].looks[1].area == [1, 2, 3, 4], "{}", set.text());
+        assert!(set.text().contains("deviceName=\"\" />\r\n\t\t\t<image imageFileName=\"Data\\Pay1.png\""), "{}", set.text());
+        let edits = remove_look(&set, 0, 1, false).unwrap();
+        set.apply(edits).unwrap();
+        assert_eq!(set.text(), was);
+        assert!(remove_look(&set, 0, 0, false).is_err());
+        // What is said of all of them follows the first one, and the one that is in use, its place.
+        let edits = add_look(&set, 0, Path::new(r"C:\x\ImageRepository\Data\Pay1.png"), [1, 2, 3, 4]).unwrap();
+        set.apply(edits).unwrap();
+        let mut set = doc(r"C:\x\ImageRepository\Shop.tcIRIS", &set.text().replace("currentImageIndex=\"0\"", "currentImageIndex=\"1\""));
+        let edits = remove_look(&set, 0, 0, true).unwrap();
+        set.apply(edits).unwrap();
+        assert!(set.text().contains("isComposite=\"True\" simpleMode=\"True\" currentImageIndex=\"0\"") && set.text().matches("<image ").count() == 1, "{}", set.text());
     }
 
     #[test]

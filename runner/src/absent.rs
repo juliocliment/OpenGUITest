@@ -90,6 +90,11 @@ pub fn goes_on(rt: &Runtime) -> bool {
     !rt.asking.get() && !rt.debug.as_ref().is_some_and(|d| d.is_asking())
 }
 
+/// Whether an error is that of an object that is not there, and not another one.
+pub fn says_lost(rt: &Runtime, why: &str) -> bool {
+    rt.lost.borrow().as_ref().is_some_and(|l| l.why == why)
+}
+
 /// The object that an error says that does not exist, once.
 fn taken(rt: &Runtime, e: &Flow) -> Option<Lost> {
     let Flow::Error(why) = e else { return None };

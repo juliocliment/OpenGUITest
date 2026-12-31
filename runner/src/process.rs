@@ -5,7 +5,9 @@ use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::Security::{GetTokenInformation, LookupAccountSidW, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER, TokenUser};
+use windows::Win32::Security::{
+    GetTokenInformation, IsWellKnownSid, LookupAccountSidW, SID_NAME_USE, TOKEN_QUERY, TOKEN_USER, TokenUser, WinLocalServiceSid, WinLocalSystemSid, WinNetworkServiceSid,
+};
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows::Win32::System::Threading::{
@@ -108,12 +110,13 @@ pub fn ends(pid: u32, time: Duration) -> bool {
 }
 
 /// What can be asked to a program that is open, in lower case.
-pub const KNOWN: [&str; 11] = ["path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "memusage", "priority", "processtype", "threadcount", "username"];
+pub const KNOWN: [&str; 14] = ["sessionid", "system", "vmsize", "path", "commandline", "cpuusage", "fileversioninfo", "handlecount", "id", "memusage", "priority", "processtype", "threadcount", "username"];
 
 #[derive(Debug, PartialEq)]
 pub enum Said {
     Text(String),
     Number(i64),
+    Truth(bool),
 }
 
 /// One of `KNOWN`, of a program that is open.
@@ -125,7 +128,21 @@ pub fn said(pid: u32, what: &str) -> Result<Said, String> {
     if pretended::all().is_some() {
         return pretended::said(pid, what);
     }
-    let h = Handle(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.map_err(|e| e.message())?);
+    if what == "sessionid" {
+        let mut n = 0;
+        unsafe { ProcessIdToSessionId(pid, &mut n) }.map_err(|e| e.message())?;
+        return Ok(Said::Number(n.into()));
+    }
+    let open = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) };
+    if what == "system" {
+        // Some of its own ones cannot be looked at. Those that are not in the session of a person are certain; of the others, as `winlogon`, nobody says it.
+        return match open.ok().and_then(|h| of_system(&Handle(h)).ok()) {
+            Some(own) => Ok(Said::Truth(own)),
+            None if matches!(said(pid, "sessionid"), Ok(Said::Number(n)) if n != 0) => Err("Windows does not let its account be seen".into()),
+            None => Ok(Said::Truth(true)),
+        };
+    }
+    let h = Handle(open.map_err(|e| e.message())?);
     let bad = |e: windows::core::Error| e.message();
     unsafe {
         Ok(match what {
@@ -155,6 +172,12 @@ pub fn said(pid: u32, what: &str) -> Result<Said, String> {
                 let mut m = PROCESS_MEMORY_COUNTERS::default();
                 GetProcessMemoryInfo(h.0, &mut m, size_of::<PROCESS_MEMORY_COUNTERS>() as u32).map_err(bad)?;
                 Said::Number((m.WorkingSetSize / 1024) as i64)
+            }
+            // What the Task Manager calls the commit size.
+            "vmsize" => {
+                let mut m = PROCESS_MEMORY_COUNTERS::default();
+                GetProcessMemoryInfo(h.0, &mut m, size_of::<PROCESS_MEMORY_COUNTERS>() as u32).map_err(bad)?;
+                Said::Number((m.PagefileUsage / 1024) as i64)
             }
             "priority" => Said::Number(GetPriorityClass(h.0).into()),
             "processtype" => {
@@ -233,6 +256,38 @@ fn version_of(file: &str) -> Result<String, String> {
     }
 }
 
+/// Whether it is run by Windows itself, and not by a person: the accounts have another name in each language.
+fn of_system(h: &Handle) -> Result<bool, String> {
+    let bad = |e: windows::core::Error| e.message();
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(h.0, TOKEN_QUERY, &mut token).map_err(bad)?;
+        let token = Handle(token);
+        let mut room = vec![0u64; 64];
+        let mut needed = 0;
+        GetTokenInformation(token.0, TokenUser, Some(room.as_mut_ptr().cast()), 512, &mut needed).map_err(bad)?;
+        let user = &*room.as_ptr().cast::<TOKEN_USER>();
+        Ok([WinLocalSystemSid, WinLocalServiceSid, WinNetworkServiceSid].into_iter().any(|k| IsWellKnownSid(user.User.Sid, k).as_bool()))
+    }
+}
+
+/// Whether a program has loaded one of those libraries.
+pub fn has_loaded(pid: u32, names: &[&str]) -> bool {
+    unsafe {
+        let Ok(list) = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid).map(Handle) else { return false };
+        let mut m = MODULEENTRY32W { dwSize: size_of::<MODULEENTRY32W>() as u32, ..Default::default() };
+        let mut more = Module32FirstW(list.0, &mut m).is_ok();
+        while more {
+            let name = String::from_utf16_lossy(&m.szModule[..m.szModule.iter().position(|c| *c == 0).unwrap_or(m.szModule.len())]);
+            if names.iter().any(|n| name.eq_ignore_ascii_case(n)) {
+                return true;
+            }
+            more = Module32NextW(list.0, &mut m).is_ok();
+        }
+        false
+    }
+}
+
 /// The account that opened it, without its domain.
 fn owner_of(h: &Handle) -> Result<String, String> {
     let bad = |e: windows::core::Error| e.message();
@@ -302,6 +357,7 @@ pub mod pretended {
             "processtype" => Said::Text("x64".into()),
             "commandline" => Said::Text(format!("\"{}\" -n", one.path)),
             "username" | "fileversioninfo" => Said::Text("1.2.3.4".into()),
+            "system" => Said::Truth(false),
             _ => Said::Number(7),
         })
     }
@@ -416,6 +472,9 @@ mod tests {
     #[test]
     fn what_windows_says_of_a_program() {
         let own = std::process::id();
+        // The program of Windows that is always there, that nobody may look at.
+        assert_eq!((said(4, "system"), said(own, "system")), (Ok(Said::Truth(true)), Ok(Said::Truth(false))));
+        assert!(matches!(said(own, "vmsize"), Ok(Said::Number(n)) if n > 100) && matches!(said(own, "sessionid"), Ok(Said::Number(_))) && has_loaded(own, &["KERNEL32.DLL"]) && !has_loaded(own, &["clr.dll"]));
         // Its memory is not saved: Windows stops the rest of the program meanwhile, and one of its parts may have what is needed to end.
         assert!(dump(0, Path::new(""), false).is_err() && terminate(0).is_err());
         assert_eq!(["C:\\x\\A b.EXE", "a.bat", "x", "ñ.exe"].map(name_of), ["A b", "a.bat", "x", "ñ"]);

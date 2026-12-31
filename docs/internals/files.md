@@ -64,6 +64,8 @@ of the repository, that of its place in the project.
 | `68CC7043`, `05071558` | PDF to Text, PDF Checkpoint | `B7781ED9` | Compare Pictures |
 | `B4307B61`, `ACACF149` | Push and Pop Indicator Text | `2ED75FE4`, `FDA9DF5F`, `75CEBD0F` | Compare Files, XML and Excel Checkpoint |
 
+**If Object** says its condition in `CheckMode`, and nothing when it is only whether the object exists: `73E6B7BF` does not exist, `C0FB15D7` visible, `0C953BA0` not visible, `D20EFEF6` enabled and `6AAAB843` disabled. `7E8BDC68` is that of existing, that is understood too.
+
 "Log Attributes" has no `Type`: it is of a plug-in, and says it in its `Moniker`. Its values are elements of another `Data`, inside of the first one, with the colours as Windows numbers them. "Find Object" has what it looks for in a `PropertyList`, with an `Item` for each property, after its `ObjectSyntax`, and
 `CatchLastResultType`, in a Catch, is 0 for the code, 1 for the description and 2 for both. An `InvokeKind="1"` says that a property is read, and not a method called.
 

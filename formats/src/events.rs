@@ -26,7 +26,7 @@ const fn known(name: &'static str, parameters: &'static str, source: &'static st
     Known { name, parameters, about, source, id: 1_610_743_808 + id, told }
 }
 
-pub const EVENTS: [Known; 17] = [
+pub const EVENTS: [Known; 18] = [
     known("OnStartTest", "", ENGINE, 0, true, "Occurs when TestComplete starts running a test (whether it is run from the UI or command line, or as a project test item)."),
     known("OnStopTest", "", ENGINE, 1, true, "Occurs when TestComplete stops running a test or when the execution of a test item is over."),
     known("OnStartTestCase", "StartTestCaseParams", ENGINE, 2, true, "Occurs when TestComplete starts running a test case."),
@@ -44,6 +44,7 @@ pub const EVENTS: [Known; 17] = [
     known("OnUnexpectedWindow", "Window; LogParams", GENERAL, 10, true, "Occurs when an unexpected window appears."),
     known("OnOverlappingWindow", "Window; OverlappingWindow; LogParams", GENERAL, 11, true, "Occurs when an overlapping window appears."),
     known("OnTimeout", "Params", GENERAL, 12, true, "Occurs when a timeout expires in a project or in a project suite."),
+    known("OnValidate", "Obj; VParams", GENERAL, 0, true, "Occurs when an object's Validate method is called."),
 ];
 
 pub fn find(name: &str) -> Option<&'static Known> {

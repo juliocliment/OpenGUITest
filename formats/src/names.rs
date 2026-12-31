@@ -147,6 +147,14 @@ impl NameMap {
         self.nodes.iter().position(|n| n.get("ProcessName").is_some_and(|p| p.eq_ignore_ascii_case(name)))
     }
 
+    /// How a script names one of the real objects right below `Sys`: by its alias, when it has one.
+    pub fn written(&self, node: usize) -> String {
+        match self.roots.iter().find(|r| self.nodes[**r].target == Some(node)) {
+            Some(r) => format!("Aliases.{}", self.nodes[*r].name),
+            None => format!("NameMapping.Sys.{}", self.nodes[node].name),
+        }
+    }
+
     /// Names of the processes it has.
     pub fn processes(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|n| n.get("ProcessName"))
