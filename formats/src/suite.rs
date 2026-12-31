@@ -69,6 +69,8 @@ pub enum ExtraKind {
     Xml,
     /// Rows of databases, see `dbtable`.
     Db,
+    /// Controls with their properties, see `objects`.
+    Objects,
     /// Files with scenarios, see `gherkin`.
     Scenarios,
     /// Sets of pictures of controls, see `images`.
@@ -244,7 +246,7 @@ pub fn extra_entries(kind: ExtraKind, doc: &Doc) -> Vec<Entry> {
                 let fields = crate::keyword::Field::attribute(n, offset, "name", "name", crate::keyword::Format::Text).into_iter().collect();
                 Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file: Some(resolve(path, n.attribute("path")?)), launch: false, inside: vec![], mode: String::new() })
             }
-            ExtraKind::Regions | ExtraKind::Files => {
+            ExtraKind::Regions | ExtraKind::Files | ExtraKind::Objects => {
                 let file = child(n, "data").and_then(|d| d.attribute("FileName")).map(|f| resolve(path, f));
                 let fields = crate::regions::fields(n, offset).unwrap_or_default();
                 Some(Entry { name: n.attribute("name")?.into(), fields, whole: None, file, launch: false, inside: vec![], mode: String::new() })
@@ -396,7 +398,7 @@ pub fn files_of(project: &Path) -> Vec<PathBuf> {
         let inside: Vec<PathBuf> = if is(&["mds", "tcKDT", "tcScript", "tcStores", "tcTbls"]) {
             listed(&f).unwrap_or_default().into_iter().map(|l| l.path).collect()
         } else {
-            let kind = [("tcRegions", ExtraKind::Regions), ("tcFiles", ExtraKind::Files), ("tcXmls", ExtraKind::Xml), ("tcDB", ExtraKind::Db), ("tcTestCases", ExtraKind::Scenarios), ("tcIR", ExtraKind::Images)].into_iter().find(|k| has_extension(&f, k.0));
+            let kind = [("tcRegions", ExtraKind::Regions), ("tcFiles", ExtraKind::Files), ("tcXmls", ExtraKind::Xml), ("tcDB", ExtraKind::Db), ("tcObjects", ExtraKind::Objects), ("tcTestCases", ExtraKind::Scenarios), ("tcIR", ExtraKind::Images)].into_iter().find(|k| has_extension(&f, k.0));
             let Some((_, kind)) = kind else { continue };
             let entries = Doc::open(&f).map(|d| extra_entries(kind, &d)).unwrap_or_default();
             entries.into_iter().filter_map(|e| e.file).flat_map(|f| match kind {
@@ -592,6 +594,8 @@ impl Project {
                         p.add_extra(ExtraKind::Xml, &l.path);
                     } else if has_extension(&l.path, "tcDB") {
                         p.add_extra(ExtraKind::Db, &l.path);
+                    } else if has_extension(&l.path, "tcObjects") {
+                        p.add_extra(ExtraKind::Objects, &l.path);
                     }
                 }
                 p.lists.extend(stores.into_iter().filter(|l| has_extension(&l.path, "tcTbls")).map(|l| (ListKind::Tables, l.path)));

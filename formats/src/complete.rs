@@ -46,6 +46,7 @@ pub struct Names {
     pub files: Vec<String>,
     pub xmls: Vec<String>,
     pub databases: Vec<String>,
+    pub objects: Vec<String>,
     pub regions: Vec<String>,
     /// The sets of the image repository, with the controls of each one.
     pub images: Vec<(String, Vec<String>)>,
@@ -366,6 +367,7 @@ fn members_of(names: &Names, chain: &[String], asked: bool) -> Vec<Offer> {
         ("project", 2, Some("variables")) => return variables(&names.variables),
         ("projectsuite", 2, Some("variables")) => return variables(&names.suite_variables),
         ("keywordtests", 2, _) => return words("Parameters Run Variables", Kind::Member).collect(),
+        ("objects", 2, Some(one)) if members::given(first, one).is_none() => return words("Check ChildByName ChildCount Children Name Properties PropertyByName PropertyCount", Kind::Member).collect(),
         ("tables" | "files" | "regions" | "xml", 2, Some(one)) if members::given(first, one).is_none() => return words("Check", Kind::Member).collect(),
         ("imagerepository", 2, Some(set)) => return names.images.iter().find(|s| s.0.eq_ignore_ascii_case(set)).map_or(vec![], |s| own(&s.1)),
         ("imagerepository", 3, _) => return crate::steps::OF_IMAGE.iter().map(|o| offer(o.0, Kind::Member)).collect(),
@@ -385,6 +387,7 @@ fn members_of(names: &Names, chain: &[String], asked: bool) -> Vec<Offer> {
         "xml" => own(&names.xmls),
         "dbtables" => own(&names.databases),
         "regions" => own(&names.regions),
+        "objects" => own(&names.objects),
         "imagerepository" => names.images.iter().map(|s| offer(&s.0, Kind::Own)).collect(),
         "testedapps" => own(&names.apps),
         "win32api" => members::of_windows().map(|n| offer(n, Kind::Member)).collect(),

@@ -296,6 +296,10 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[Value]) -> Res<Value>`: Any other property that the accessibility knows, with its type.
 - `fn is_written(rt: &Runtime, n: u32) -> bool`: Whether something can be written in it from outside. The text of a label only changes from inside.
 - `fn of_net(rt: &Runtime, n: u32) -> Res<Option<Rc<dyn Object>>>`: The control as its program has it, when it is of .NET: all that it has, and not only what the accessibility tells. An entry of a menu of WinForms, that is not a control, has none.
+- `fn given(rt: &Runtime, e: &Element) -> Res<u32>`: The number of an element that comes from somewhere else.
+- `fn written_in_net(rt: &Runtime, n: u32) -> Option<String>`: How TestComplete writes a control of WinForms or of WPF: by the name that its program gives it or, without one, by its class and its text. The text of a box is not part of its name, as it changes. Nothing when it is not one of them.
+- `fn path_in_net(rt: &Runtime, n: u32) -> Option<String>`: The same, from the window that contains it.
+- `fn marked(rt: &Runtime, n: u32) -> Res<Option<String>>`: What is marked in a text box. Nothing when it does not say it.
 - `fn path(rt: &Runtime, n: u32) -> Option<Vec<String>>`: How it is reached from the window that contains it, for the log.
 - `struct Control(pub u32)`: A control reached from another one, outside the map.
 - `fn chord(window: HWND, code: usize, held: i64)`: Presses a key with others held (1 Shift, 2 Ctrl, 4 Alt), in a program without an agent. A key that is sent does not say which ones are held: the program asks its own keyboard, that here is shared with it for a moment. The real one is not touched.
@@ -395,6 +399,15 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn inside(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>>`: The same, of any object: the programs that are open, for `Sys`.
 - `fn supports(rt: &Runtime, o: &Rc<dyn Object>, name: &str) -> Res<bool>`: Whether an object has a property or a method, without doing it. One that does not exist has them all, as in TestComplete.
 - `fn members(rt: &Runtime, o: &Rc<dyn Object>) -> Res<serde_json::Value>`: What a control has, as the inspector shows it.
+- `fn own_members(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<serde_json::Value>>`: The same, with nothing for what has no members of its own.
+- `fn is_net(rt: &Runtime, o: &Rc<dyn Object>) -> bool`: Whether it is a control of WinForms or of WPF.
+- `fn sort_for_store(rt: &Runtime, o: &Rc<dyn Object>) -> &'static str`: `objectType`, as TestComplete numbers it: 2 is a button, a check box or a radio button, 3 a text box, and 1 any other one.
+- `fn own_in_net(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Option<Rc<dyn Object>>>`: A control of .NET as its program has it. Nothing when it is not of .NET.
+- `fn written_path(rt: &Runtime, o: &Rc<dyn Object>) -> Res<String>`: `FullName`, as TestComplete writes it.
+- `fn is_mapped(o: &dyn Object) -> bool`: Whether it is reached by a name of the map.
+- `fn written_name(rt: &Runtime, o: &Rc<dyn Object>) -> Res<String>`: How TestComplete writes the name of a control from the one that contains it, `WinFormsObject("save")`. In one of .NET without a name, by its class and its text.
+- `fn made_of_element(rt: &Runtime, e: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Res<Rc<dyn Object>>`: A control that the inspector knows through UI Automation.
+- `fn does_something(name: &str) -> bool`: Whether using a name does something in the program, instead of reading it.
 - `fn arrived(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Rc<dyn Object>>`: Something that may still come, once it is there; any other object, as it is.
 - `fn note_held(rt: &Runtime)`: Writes down what the program wanted to open with other programs, when it is not left to.
 - `fn close_leftovers(rt: &Runtime)`: Closes the windows that a failed test left waiting for an answer, so that the next one does not fail because of them. Only those: when nothing blocks the first window, it does nothing.
@@ -922,11 +935,13 @@ line on standard input and one per line as the answer, until the input is closed
   {"id":8,"do":"record","on":true,"check":true}             the next click does not get to the program: it says what has to be checked
   {"id":9,"do":"recorded"}                                  the steps since the last time
   {"id":5,"do":"rows","object":n}                           what a stored table is compared with, whole
+  {"id":10,"do":"store","object":n,"inside":true}           the file of `Objects` that would keep it, with all its properties: only the usual ones are chosen
 ```
 
 - `fn serve(rt: &Runtime) -> Result<bool, String>`
 - `trait Program: record::Eyes`: A program that can be looked at, whatever it is made with.
 - `fn attend(program: &mut dyn Program, pid: u32) -> Result<bool, String>`: Answers what is asked about a program, and takes note of what is done with it when it is told to.
+- `fn stored(rt: &Runtime, o: &std::rc::Rc<dyn crate::value::Object>, request: &Json) -> Res<Json>`: The answer to `store`, whatever the program is made with.
 - `fn children(rt: &Runtime, of: Val) -> Res<Vec<u32>>`
 - `fn members(rt: &Runtime, o: u32) -> Res<Json>`
 - `fn real<T>(what: impl FnOnce() -> T) -> T`: Does something seeing the screen with its real pixels, whatever the scale of each monitor.
@@ -1127,6 +1142,28 @@ first time that a script asks for it. Here is what is asked to it; each thing of
 - `fn of_java(rt: &Runtime, link: Rc<RefCell<crate::classes::Link>>, root: i32, name: &str, a: &[Value]) -> Res<Value>`: `JavaClasses.some_package`, once its Java is open.
 - `fn members(rt: &Runtime, of: &Rc<dyn Object>) -> Option<Res<Vec<(char, String, Vec<String>)>>>`: What a thing of .NET has: whether it is a method, a property or a field, by its letter, how it is called and its parameters.
 - `fn control(link: &Rc<RefCell<crate::clr::Link>>, window: isize, id: &[i32], kind: &str) -> Res<Option<Rc<dyn Object>>>`: A control of the program that is tested, as .NET has it: by its window or, in WPF, also by what the accessibility calls it.
+
+## objects.rs
+
+`Objects`: controls that are kept with their properties and compared with those of the program. What cannot be read is never the same.
+
+- `trait Live: Sized`: A control of the program, seen as one that is kept: how it is called, what it says of itself and what it has inside.
+- `struct Control<'a>`: A control of a program, with what is asked only once while it is read.
+
+**`Control<'a>`**
+
+- `fn new(rt: &'a Runtime, object: Rc<dyn Object>) -> Control<'a>`
+- `fn own(&self, name: &str) -> Res<Option<Value>>`: A property as its program of .NET has it. What the accessibility calls in the same way may be something else: there `Text` is the name of the control. Nothing when it is not of .NET, or when it does not have it.
+
+**In the file**
+
+- `fn called(rt: &Runtime, o: &Rc<dyn Object>) -> Res<String>`: How TestComplete calls a control from the one that contains it.
+- `struct Difference`: Something that is not as it was.
+- `fn differences<L: Live>(kept: &Kept, live: &L) -> Res<Vec<Difference>>`: What is not the same, of what is compared. An error is that of the run, and not of reading something.
+- `fn values_now<L: Live>(kept: &Kept, live: &L) -> Res<Vec<Fresh>>`: The values that everything that is kept has now, to keep them instead. Something that is compared and cannot be read is an error.
+- `fn one(rt: &Runtime, name: &str) -> Res<Value>`: One of the project, by its name.
+- `fn listed(o: &dyn Object) -> Option<&'static str>`: Which one of these objects something is, to list what it has. Nothing when it is none of them.
+- `fn called_by_script(rt: &Runtime, name: &str, a: &[Value]) -> Res<Value>`: `Objects` in the scripts.
 
 ## ocr.rs
 
@@ -1632,8 +1669,11 @@ and compressing one takes longer than taking it.
 
 ## snapshot.rs
 
-`aqObject.SaveObjectSnapshotToFile`: a program, a window or a control as it is now, in the file of XML that TestComplete writes, with what is inside of it if it is asked for.
+A program, a window or a control as it is now, with what is inside of it if it is asked for: for `aqObject.SaveObjectSnapshotToFile`, for `Objects.Save` and for the inspector.
 
+- `fn valued(v: &Value) -> (&'static str, String)`: The type of a value, as TestComplete numbers it, and how it writes it.
+- `fn stored(rt: &Runtime, live: &Control, name: String, inside: bool, chosen: &dyn Fn(&str) -> bool, more: &[String]) -> Res<Kept>`: A control for `Objects`, with all that is known of it, and with the category and the kind of what is known to have them. Without what is an object, as TestComplete. `chosen` says what of all that is wanted, and `more` are others that are asked for by their names.
+- `fn offered(rt: &Runtime, o: &Rc<dyn Object>, inside: bool) -> Res<String>`: The same for the inspector, as the text of a file: what TestComplete chooses by itself is chosen, and the rest is there to choose from.
 - `fn save(rt: &Runtime, a: &[Value]) -> Res<bool>`: `(AObject, FileName, SaveRecursive, SaveAllProperties, AdditionalProperties, SaveFields, SaveMethods, Depth)`
 
 ## spreadsheet.rs
@@ -1693,7 +1733,7 @@ TestComplete, byte by byte: what one writes the other reads.
 
 ## stores.rs
 
-What a script adds to `Files`, to `Regions` and to `XML`, and takes away. As TestComplete, it is there at once, and also in the project, in its list; when it has none, only until the run ends.
+What a script adds to `Files`, to `Regions`, to `Objects` and to `XML`, and takes away. As TestComplete, it is there at once, and also in the project, in its list; when it has none, only until the run ends.
 
 - `struct Stores`: What has changed since the project was read.
 
@@ -1701,10 +1741,13 @@ What a script adds to `Files`, to `Regions` and to `XML`, and takes away. As Tes
 
 - `fn kept(&self, name: &str) -> Option<PathBuf>`: A picture or a file that is kept, by its name.
 - `fn kept_xml(&self, name: &str) -> Option<PathBuf>`
+- `fn kept_object(&self, name: &str) -> Option<(String, PathBuf)>`: The file of one of `Objects`.
 
 **In the file**
 
-- `fn files(rt: &Runtime, pictures: bool, low: &str, a: &[Value]) -> Option<Res<Value>>`: The methods of `Files`, or of `Regions`, that change its list or go through it.
+- `fn files(rt: &Runtime, what: Stored, low: &str, a: &[Value]) -> Option<Res<Value>>`: The methods of `Files`, of `Regions` or of `Objects`, that change its list or go through it.
+- `fn keep_object(rt: &Runtime, name: &str, folder: &str, text: &str) -> Res<()>`: Writes one of `Objects` and puts it in the list. One that was there with that name has the new contents and, as in TestComplete, another key. `folder` is where a new one goes, instead of with the others.
+- `fn renew_object(file: &Path, rt: &Runtime, name: &str, text: &str) -> Res<()>`: Other contents for one of `Objects`: its place in the list, with its key, stays.
 - `fn xml(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`
 
 ## tclog.rs

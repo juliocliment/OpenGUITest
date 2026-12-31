@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root identifier="Stores.Objects" version="2" mode="6" name="" className="" groupName="" objectType="0" selected="True">
+	<properties />
+	<children>
+		<child name="WinFormsObject(&quot;amount&quot;)" className="WindowsForms10.Window.8.app.0.141b42a_r6_ad1" groupName="" objectType="1" selected="True">
+			<properties>
+				<property name="Enabled" type="3" kind="0" selected="True" basic="False" value="True" />
+				<property name="Visible" type="3" kind="0" selected="True" basic="False" value="True" />
+				<property name="WndCaption" type="2" kind="3" selected="True" basic="False" value="" />
+			</properties>
+			<children>
+				<child name="WinFormsObject(&quot;UpDownButtons&quot;, &quot;&quot;)" className="WindowsForms10.Window.8.app.0.141b42a_r6_ad1" groupName="" objectType="1" selected="True">
+					<properties>
+						<property name="Enabled" type="3" kind="0" selected="True" basic="False" value="True" />
+						<property name="Visible" type="3" kind="0" selected="True" basic="False" value="True" />
+						<property name="WndCaption" type="2" kind="3" selected="True" basic="False" value="" />
+					</properties>
+					<children />
+				</child>
+				<child name="WinFormsObject(&quot;UpDownEdit&quot;, &quot;&quot;)" className="WindowsForms10.EDIT.app.0.141b42a_r6_ad1" groupName="" objectType="3" selected="True">
+					<properties>
+						<property name="Enabled" type="3" kind="0" selected="True" basic="False" value="True" />
+						<property name="Visible" type="3" kind="0" selected="True" basic="False" value="True" />
+						<property name="WndCaption" type="2" kind="3" selected="True" basic="False" value="1" />
+						<property name="wSelection" category="Extended" type="2" kind="0" selected="True" basic="False" value="" />
+						<property name="wText" category="Extended" type="2" kind="3" selected="True" basic="False" value="1" />
+					</properties>
+					<children />
+				</child>
+			</children>
+		</child>
+	</children>
+</Root>

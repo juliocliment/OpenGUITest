@@ -976,7 +976,7 @@ pub fn usual_members(sort: &str) -> Vec<&'static str> {
     let own = match sort {
         "Button" | "SplitButton" | "Hyperlink" => "ClickButton",
         "CheckBox" | "RadioButton" => "ClickButton wState wChecked",
-        "Edit" | "Document" => "wText SetText",
+        "Edit" | "Document" => "wText wSelection SetText",
         "ComboBox" => "wText SetText ClickItem wItemCount wItemList wItem wSelectedItem",
         "List" => "ClickItem SelectItem DblClickItem wItemCount wItemList wItem wSelectedItem wText",
         "Tab" => "ClickTab wSelectedTab wItemCount wItemList",
@@ -1004,6 +1004,10 @@ pub fn usual_value(s: &Seen, e: &Element, name: &str) -> Option<String> {
         "exists" => truth(true),
         "visibleonscreen" => truth(!unsafe { e.CurrentIsOffscreen() }.is_ok_and(|b| b.as_bool())),
         "wtext" => written_in(e),
+        "wselection" => {
+            let t: IUIAutomationTextPattern = pattern(e, UIA_TextPatternId)?;
+            unsafe { t.GetSelection().and_then(|all| if all.Length()? > 0 { all.GetElement(0)?.GetText(-1) } else { Ok(BSTR::new()) }) }.ok()?.to_string()
+        }
         "wstate" => Seen::property(e, "ToggleState").filter(|v| !v.is_empty())?,
         "wchecked" => truth(Seen::property(e, "ToggleState").is_some_and(|v| v == "1") || Seen::property(e, "IsSelected").is_some_and(|v| v == "True")),
         "witemcount" => list().len().to_string(),
@@ -1172,6 +1176,63 @@ pub(super) fn of_net(rt: &Runtime, n: u32) -> Res<Option<Rc<dyn Object>>> {
     }
     let link = rt.agent.borrow_mut().as_mut().ok_or(crate::agent::Trouble::Gone).and_then(crate::agent::Agent::inside_net).map_err(super::trouble)?;
     crate::net::control(&link, window, &id, &kind)
+}
+
+/// The number of an element that comes from somewhere else.
+pub(super) fn given(rt: &Runtime, e: &Element) -> Res<u32> {
+    with(rt, |s| Ok(s.number(e) as u32))
+}
+
+/// How TestComplete writes a control of WinForms or of WPF: by the name that its program gives it or, without one, by its class and its text. The text of a box is not
+/// part of its name, as it changes. Nothing when it is not one of them.
+pub(super) fn written_in_net(rt: &Runtime, n: u32) -> Option<String> {
+    let e = element(rt, n).ok()?;
+    let kind = with(rt, |s| Ok(framework(s, &e))).ok()?;
+    let method = match kind.as_str() { "WinForm" => "WinFormsObject", "WPF" => "WPFObject", _ => return None };
+    let id = string(unsafe { e.CurrentAutomationId() });
+    if !id.is_empty() && !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(format!("{method}(\"{id}\")"));
+    }
+    let class = Seen::property(&e, "ClrClassName").filter(|c| !c.is_empty())?;
+    let text = if ["Edit", "Document"].contains(&sort(&e).as_str()) { String::new() } else if method == "WPFObject" { string(unsafe { e.CurrentName() }) } else { value_of(&e, "WndCaption").unwrap_or_default() };
+    Some(format!("{method}(\"{class}\", \"{text}\")"))
+}
+
+/// The same, from the window that contains it.
+pub(super) fn path_in_net(rt: &Runtime, n: u32) -> Option<String> {
+    let mut out = vec![written_in_net(rt, n)?];
+    let mut at = element(rt, n).ok()?;
+    while let Ok(up) = with(rt, |s| unsafe { s.walker.GetParentElement(&at) }.map_err(windows_says)) {
+        let Some(name) = given(rt, &up).ok().and_then(|n| written_in_net(rt, n)) else { break };
+        out.insert(0, name);
+        at = up;
+    }
+    Some(out.join("."))
+}
+
+/// What is marked in a text box. Nothing when it does not say it.
+pub(super) fn marked(rt: &Runtime, n: u32) -> Res<Option<String>> {
+    let e = element(rt, n)?;
+    if let Some(t) = pattern::<IUIAutomationTextPattern>(&e, UIA_TextPatternId) {
+        let ranges = unsafe { t.GetSelection() }.map_err(windows_says)?;
+        let count = unsafe { ranges.Length() }.map_err(windows_says)?;
+        let texts = (0..count).map(|i| unsafe { ranges.GetElement(i).and_then(|r| r.GetText(-1)) }.map(|t| t.to_string())).collect::<windows::core::Result<Vec<_>>>();
+        return texts.map(|t| Some(t.concat())).map_err(windows_says);
+    }
+    // An old box of Windows: from which letter, and to which one.
+    let h = unsafe { e.CurrentNativeWindowHandle() }.ok().map(|h| HWND(h.0)).filter(|h| !h.is_invalid() && window_class(*h).to_ascii_uppercase().contains("EDIT"));
+    const EM_GETSEL: u32 = 0xB0;
+    h.map(|h| marked_in(&written_in(&e), send(h, EM_GETSEL, 0, 0) as u32)).transpose()
+}
+
+/// The part of a text that `EM_GETSEL` says: from which letter in its lower half, and to which one in the other. Beyond 65,535 it only answers -1.
+fn marked_in(text: &str, both: u32) -> Res<String> {
+    let (from, to) = ((both & 0xFFFF) as usize, (both >> 16) as usize);
+    let all: Vec<u16> = text.encode_utf16().collect();
+    match all.get(from..to) {
+        Some(part) if both != u32::MAX => Ok(String::from_utf16_lossy(part)),
+        _ => fail("what is marked is beyond what Windows says of a text box"),
+    }
 }
 
 /// How it is reached from the window that contains it, for the log.
@@ -1357,6 +1418,12 @@ mod tests {
         call("press").unwrap();
         assert_eq!(errors().len(), before, "{:?}", errors());
         assert_eq!(rt.log.results.borrow().last().unwrap().count(Level::Warning), 1);
+    }
+
+    #[test]
+    fn what_is_marked_far_away_is_not_nothing() {
+        assert!(matches!(marked_in("one two", 4 | 7 << 16), Ok(t) if t == "two") && matches!(marked_in("one", 1 | 1 << 16), Ok(t) if t.is_empty()));
+        assert!(marked_in("one", u32::MAX).is_err() && marked_in("one", 2 | 9 << 16).is_err());
     }
 
     #[test]

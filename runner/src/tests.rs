@@ -13,7 +13,7 @@ fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], java: Default::default(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, images: HashMap::new(), xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
+        keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], java: Default::default(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, objects: vec![], objects_list: None, images: HashMap::new(), xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
     // Those that open windows are also run with the real mouse, in a computer where nobody is working: OPENGUITEST_INPUT=physical.
     let physical = std::env::var("OPENGUITEST_INPUT").is_ok_and(|i| i == "physical");
@@ -2109,6 +2109,21 @@ fn what_is_done_with_other_programs_is_recorded() {
     }
 }
 
+/// A control of a program of Java as the inspector would keep it, with what is inside, compared at once with what the tests see: it is the same.
+fn kept_as_it_is(rt: &Runtime, eyes: &mut crate::app::fx_look::Look, object: &serde_json::Value, code: &str) -> openguitest_formats::objects::Kept {
+    use crate::inspect::Program;
+    use openguitest_formats::xml::{Doc, Edit};
+    let said = eyes.answer(&serde_json::json!({"do": "store", "object": object, "inside": true})).unwrap();
+    let mut d = Doc::create(std::path::Path::new("x.tcObject"));
+    d.apply(vec![Edit { range: 0..0, text: said["file"].as_str().unwrap().into() }]).unwrap();
+    let kept = openguitest_formats::objects::read(&d).unwrap();
+    let found = rt.call(&parse_unit("W", &format!("function w; begin result := {code}; end;")).unwrap().routines[0], vec![]).unwrap();
+    let Value::Obj(o) = found else { panic!("{code}") };
+    let live = crate::objects::Control::new(rt, crate::app::arrived(rt, &o).unwrap());
+    assert_eq!(crate::objects::differences(&kept.chosen().unwrap(), &live).unwrap(), []);
+    kept
+}
+
 /// The sample with JavaFX as the inspector shows it, and what is done with it told to the recorder, without the real mouse. What is recorded enters in a map, and the map finds it.
 #[test]
 #[ignore = "opens a window for a moment; first, runner/sample/fx.ps1"]
@@ -2153,6 +2168,8 @@ fn a_program_with_javafx_is_inspected_and_recorded() {
         assert!(part(&tree, "hidden").is_none() && part(&eyes.answer(&json!({"do": "tree", "hidden": true})).unwrap(), "hidden").is_some());
         assert_eq!((&tree[0]["class"], &tree[0]["children"][0]["class"]), (&json!("Stage"), &json!("Scene")));
         let save = part(&tree, "save").unwrap()["object"].clone();
+        let k = kept_as_it_is(&rt, &mut eyes, &part(&tree, "customer").unwrap()["object"], "Sys.Process('javaw').JavaFXObject('Stage', '*').JavaFXObject('Scene', '').JavaFXObject('customer')");
+        assert_eq!((k.name.as_str(), k.kind.as_str(), k.properties.iter().filter(|p| p.category == "Extended").map(|p| (p.name.as_str(), p.value.as_str())).collect::<Vec<_>>()), ("JavaFXObject(\"customer\")", "3", vec![("wSelection", ""), ("wText", "Ana")]));
         let members = eyes.answer(&json!({"do": "members", "object": save})).unwrap();
         let member = |n: &str| members.as_array().unwrap().iter().find(|m| m["name"] == n).unwrap_or_else(|| panic!("{n}")).clone();
         assert_eq!((member("text")["value"].clone(), member("text")["writable"].clone(), member("JavaFXObjectName")["value"].clone(), member("fire")["kind"].clone()), (json!("Save"), json!(true), json!("save"), json!("method")));
@@ -2245,6 +2262,8 @@ fn a_program_with_swing_is_inspected_and_recorded() {
         // The pages that are not seen are not there unless they are asked for.
         assert!(part(&tree, "fleet").is_none() && part(&eyes.answer(&json!({"do": "tree", "hidden": true})).unwrap(), "fleet").is_some());
         let save = part(&tree, "save").unwrap()["object"].clone();
+        let k = kept_as_it_is(&rt, &mut eyes, &part(&tree, "customer").unwrap()["object"], "Sys.Process('javaw').FindChild('AWTComponentName', 'customer', 20)");
+        assert_eq!((k.name.as_str(), k.kind.as_str(), k.properties.iter().filter(|p| p.category == "Extended").map(|p| (p.name.as_str(), p.value.as_str())).collect::<Vec<_>>()), ("SwingObject(\"customer\")", "3", vec![("wSelection", ""), ("wText", "Ana")]));
         let members = eyes.answer(&json!({"do": "members", "object": save})).unwrap();
         let member = |n: &str| members.as_array().unwrap().iter().find(|m| m["name"] == n).unwrap_or_else(|| panic!("{n}")).clone();
         assert_eq!((member("text")["value"].clone(), member("text")["writable"].clone(), member("AWTComponentName")["value"].clone(), member("doClick")["kind"].clone()), (json!("Save"), json!(true), json!("save"), json!("method")));
@@ -2333,6 +2352,8 @@ fn a_program_with_swt_is_inspected_and_recorded() {
         // The pages that are not seen are not there unless they are asked for.
         assert!(part(&tree, "Tree:").is_none() && part(&tree, "Table:").is_some() && part(&eyes.answer(&json!({"do": "tree", "hidden": true})).unwrap(), "Tree:").is_some());
         let save = part(&tree, "Button:Save").unwrap()["object"].clone();
+        // The whole window.
+        assert!(kept_as_it_is(&rt, &mut eyes, &tree[0]["object"], "Sys.Process('javaw').SWTObject('Shell', 'Sample (SWT)')").count() > 10);
         let members = eyes.answer(&json!({"do": "members", "object": save})).unwrap();
         let member = |n: &str| members.as_array().unwrap().iter().find(|m| m["name"] == n).unwrap_or_else(|| panic!("{n}")).clone();
         assert_eq!((member("text")["value"].clone(), member("text")["writable"].clone(), member("JavaClassName")["value"].clone(), member("setFocus")["kind"].clone()), (json!("Save"), json!(true), json!("Button"), json!("method")));
@@ -4522,4 +4543,353 @@ fn a_project_that_closes_its_program_is_repeated_with_it() {
     assert!(!again("3-P___Unstable").contains("the first time") && again("4-P___Wrong").contains("always"));
     let _ = std::env::set_current_dir(std::env::temp_dir());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// An object that TestComplete wrote, with a made-up name.
+const BOX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../formats/tests/fixture/Box.tcObject");
+
+/// A control of a program, for what is compared with `Objects`: how it is called, what it says and what it has inside.
+struct Shown(Vec<(&'static str, Value)>, Vec<(&'static str, Shown)>);
+
+impl crate::objects::Live for &Shown {
+    fn read(&self, name: &str) -> Res<Value> {
+        self.0.iter().find(|p| p.0 == name).map(|p| p.1.clone()).ok_or_else(|| Flow::Error(format!("it has no '{name}'")))
+    }
+    fn inside(&self) -> Res<Vec<(String, Self)>> {
+        Ok(self.1.iter().map(|c| (c.0.to_string(), &c.1)).collect())
+    }
+    fn called(&self, _name: &str) -> Res<Option<Self>> {
+        Ok(None)
+    }
+}
+
+/// A file that TestComplete wrote, compared with a control as it was and with others: what cannot be read, or is not there, is never the same.
+#[test]
+fn a_stored_object_is_compared_with_a_control() {
+    use openguitest_formats::objects::{open, sort};
+    let mut kept = open(std::path::Path::new(BOX)).unwrap();
+    let usual = |caption: &str| vec![("Enabled", Value::Bool(true)), ("Visible", Value::Bool(true)), ("WndCaption", Value::str(caption))];
+    let edit = |text: &str| Shown([usual(text), vec![("wText", Value::str(text)), ("wSelection", Value::str(""))]].concat(), vec![]);
+    // The arrows and the box are in another order, and the text of the box is in its name.
+    let shown = |text: &str| Shown(usual(""), vec![("WinFormsObject(\"UpDownEdit\", \"1\")", edit(text)), ("WinFormsObject(\"UpDownButtons\", \"\")", Shown(usual(""), vec![]))]);
+    let of = |k: &_, s: &Shown| crate::objects::differences(k, &s).unwrap();
+    assert_eq!(of(&kept, &shown("1")), []);
+    let changed = of(&kept, &shown("3"));
+    let said: Vec<_> = changed.iter().map(|d| (d.object.as_str(), d.property.as_deref(), d.stored.as_str(), d.now.as_deref())).collect();
+    let name = "WinFormsObject(\"UpDownEdit\", \"\")";
+    assert_eq!(said, [(name, Some("WndCaption"), "1", Ok("3")), (name, Some("wText"), "1", Ok("3"))]);
+    // Without what it had inside: each one is said.
+    let alone = Shown(usual(""), vec![]);
+    assert_eq!(of(&kept, &alone).iter().filter(|d| d.property.is_none()).count(), 2);
+    // A property that cannot be read, also with nothing stored in it.
+    let silent = Shown(vec![("Enabled", Value::Bool(true)), ("Visible", Value::Bool(true))], shown("1").1);
+    let lost = of(&kept, &silent);
+    assert!(lost.len() == 1 && lost[0].property.as_deref() == Some("WndCaption") && lost[0].now.is_err(), "{lost:?}");
+    // What is not chosen is not looked at; a control that is, has to be there though nothing of it is compared.
+    kept.properties[2].selected = false;
+    assert_eq!(of(&kept, &silent), []);
+    kept.children[0].properties.iter_mut().for_each(|p| p.selected = false);
+    assert_eq!(of(&kept, &alone).len(), 2);
+    kept.children[0].selected = false;
+    assert_eq!(of(&kept, &alone).len(), 1);
+    // By their type, and what was an object is not compared, but said.
+    let mut one = kept.children[1].clone();
+    one.properties.truncate(1);
+    let mut with = |sort: &str, value: &str, now: Value| {
+        (one.properties[0].sort, one.properties[0].value) = (sort.into(), value.into());
+        of(&one, &Shown(vec![("Enabled", now)], vec![])).is_empty()
+    };
+    assert!(with(sort::DECIMAL, "0.333333333333333", Value::Float(1.0 / 3.0 - 3e-16)) && with(sort::DECIMAL, "2,5", Value::Float(2.5)) && with(sort::DECIMAL, "NaN", Value::Float(f64::NAN)) && with(sort::INTEGER, "3", Value::Float(3.0)) && with(sort::TEXT, "True", Value::Bool(true)));
+    assert!(!with(sort::DECIMAL, "0.3333", Value::Float(1.0 / 3.0)) && !with(sort::INTEGER, "0", Value::Empty) && !with(sort::BOOLEAN, "True", Value::Bool(false)) && !with(sort::TEXT, "a", Value::str("A")));
+    assert!(!with(sort::OBJECT, "(Object)", crate::host::global("log").unwrap()) && !with(sort::TEXT, "(Object)", crate::host::global("log").unwrap()));
+}
+
+/// Two controls with the same class are not mixed up: with other texts and no number, neither of them is the one that was stored.
+#[test]
+fn a_stored_object_is_not_taken_for_another_one() {
+    use openguitest_formats::objects::Kept;
+    let kept = |name: &str| Kept { selected: true, children: vec![Kept { name: name.into(), selected: true, ..Default::default() }], ..Default::default() };
+    let none = || Shown(vec![], vec![]);
+    let two = Shown(vec![], vec![("WPFObject(\"Label\", \"one\")", none()), ("WPFObject(\"Label\", \"two\")", none())]);
+    let there = |name: &str| crate::objects::differences(&kept(name), &&two).unwrap().is_empty();
+    assert!(there("WPFObject(\"Label\", \"two\")") && there("WPFObject(\"Label\", \"\", 2)"));
+    assert!(!there("WPFObject(\"Label\", \"three\")") && !there("WPFObject(\"Label\", \"\", 3)") && !there("WPFObject(\"Button\", \"one\")"));
+    // One that has several with the same name uses each one once.
+    let same = Shown(vec![], vec![("WPFObject(\"Label\", \"one\")", none())]);
+    let mut twice = kept("WPFObject(\"Label\", \"one\")");
+    twice.children.push(twice.children[0].clone());
+    assert_eq!(crate::objects::differences(&twice, &&same).unwrap().len(), 1);
+}
+
+/// `Objects` in the scripts: what there is, one as it was, what is wrong, and what goes to the project and away from it.
+#[test]
+fn the_objects_of_a_project_are_used_from_a_script() {
+    let home = std::env::temp_dir().join(format!("openguitest-stored-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join(r"Stores\Objects")).unwrap();
+    let list = home.join(r"Stores\Objects.tcObjects");
+    let box_file = home.join(r"Stores\Objects\amount.tcObject");
+    std::fs::copy(BOX, &box_file).unwrap();
+    std::fs::copy(BOX, home.join("other.tcObject")).unwrap();
+    std::fs::write(home.join("wrong.tcObject"), "<Root />").unwrap();
+    let item = "\t\t<child name=\"amount\" key=\"{1}\">\r\n\t\t\t<data signature=\"{5EFCFFBB-0DF6-45A2-ADB2-4FD0BF2A280B}\" version=\"15.0\" caption=\"amount\" ID=\"{1}\" FileName=\"Objects\\amount.tcObject\" Update=\"False\" />\r\n\t\t</child>\r\n";
+    std::fs::write(&list, openguitest_formats::lists::new_objects_list().replace("<children />", &format!("<children>\r\n{item}\t</children>"))).unwrap();
+    let code = format!("function f; var o, r; begin o := Objects.amount;
+        r := o.Name + ' ' + VarToStr(o.ChildCount) + ' ' + VarToStr(o.PropertyCount) + ' ' + o.Properties(0).Name + '=' + VarToStr(o.Properties(0).Value) + ' ' + o.Children(1).PropertyByName('wText').Value + ' ' + o.ChildByName(o.Children(0).Name).Name;
+        r := r + '|' + VarToStr(Objects.Count) + ' ' + Objects.NameByIndex(0) + ' ' + VarToStr(Objects.Contains('AMOUNT')) + VarToStr(Objects.Contains('none')) + ' ' + Objects.StoredObject('amount').Name;
+        r := r + '|' + VarToStr(Objects.Add('{0}\\other.tcObject', 'other')) + VarToStr(Objects.Add('{0}\\wrong.tcObject', 'wrong')) + ' ' + Objects.NamesList(',') + ' ' + VarToStr(Objects.LastError <> '');
+        r := r + '|' + VarToStr(Objects.Remove('amount')) + ' ' + VarToStr(o.ChildCount) + ' ' + Objects.NamesList(','); result := r; end;
+        procedure two; begin Objects.other.Check(Sys, 1); end; procedure text; begin Objects.other.Check('x'); end; procedure none; begin Objects.none.Check(Sys); end;
+        procedure turned; begin Objects.Compare('other', Sys); end; procedure loads; begin Objects.Load('x'); end;", home.display());
+    let mut rt = runtime(&[("U", &code)]);
+    rt.log.start("p", "t");
+    rt.project.dir = home.clone();
+    rt.project.objects_list = Some(list.clone());
+    rt.project.objects = vec![("amount".into(), box_file.clone())];
+    let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).map(|v| v.text());
+    let said = call("f");
+    let wrong = ["two", "text", "none", "turned", "loads"].map(|n| match call(n) { Err(Flow::Error(m)) => m, other => format!("{other:?}") });
+    let now = std::fs::read_to_string(&list).unwrap();
+    let files = [box_file.exists(), home.join(r"Stores\Objects\other.tcObject").is_file()];
+    std::fs::remove_dir_all(&home).unwrap();
+    assert_eq!(said.unwrap(), "WinFormsObject(\"amount\") 2 3 Enabled=true 1 WinFormsObject(\"UpDownButtons\", \"\")|1 amount truefalse WinFormsObject(\"amount\")|truefalse amount,other true|true 2 other");
+    assert!(wrong[0].starts_with("Wrong number of parameters") && wrong[1].starts_with("Type mismatch") && wrong[2].contains("no item named \"none\"") && wrong[3].starts_with("Type mismatch") && wrong[4].contains("not implemented"), "{wrong:?}");
+    assert_eq!(files, [false, true]);
+    assert!(now.contains("FileName=\"Objects\\other.tcObject\" Update=\"False\"") && !now.contains("amount"), "{now}");
+}
+
+/// One that is not there is an error of the test and not an exception, and it is not the same.
+#[test]
+fn a_stored_object_is_not_compared_with_nothing() {
+    let mut rt = runtime(&[("U", "function f; var a; begin a := Sys.WaitProcess('openguitest-no-such', 0); result := VarToStr(Objects.amount.Check(a)) + VarToStr(Objects.Compare(a, 'amount')) + VarToStr(Objects.Save(a, 'new')) + VarToStr(Objects.Update(a, 'amount')) + VarToStr(Objects.Compare(a, 'no')) + VarToStr(Objects.Save(a, 'new', 'Enabled', 'Visible')); end;")]);
+    rt.log.start("p", "t");
+    rt.project.objects = vec![("amount".into(), BOX.into())];
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap().text();
+    assert_eq!(said, "falsefalsefalsefalsefalsefalse");
+    let results = rt.log.results.borrow();
+    let errors: Vec<&str> = results.iter().flat_map(|r| &r.entries).filter(|e| e.level == Level::Error).map(|e| e.text.as_str()).collect();
+    assert_eq!(errors.len(), 6, "{errors:?}");
+    assert!(errors[0].contains("cannot be compared") && errors[5].starts_with("Either the \"PropNames\""), "{errors:?}");
+}
+
+/// One in which everything has been left out checks nothing, and it is not right because of it.
+#[test]
+fn a_stored_object_without_anything_to_compare_is_not_right() {
+    let mut rt = runtime(&[("U", "function f; begin result := VarToStr(Objects.empty.Check(Sys.WaitProcess('openguitest-no-such', 0))); end;")]);
+    rt.log.start("p", "t");
+    let file = std::env::temp_dir().join(format!("openguitest-empty-{}.tcObject", std::process::id()));
+    std::fs::write(&file, include_str!("../../formats/tests/fixture/Box.tcObject").replace("selected=\"True\"", "selected=\"False\"")).unwrap();
+    rt.project.objects = vec![("empty".into(), file.clone())];
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(said.unwrap(), "false");
+    assert!(rt.log.results.borrow().iter().flat_map(|r| &r.entries).any(|e| e.level == Level::Error && e.text.contains("nothing of it is chosen")));
+}
+
+/// `check` says which ones cannot be compared, and where one that is not there is used.
+#[test]
+fn check_says_the_objects_that_are_missing() {
+    let home = std::env::temp_dir().join(format!("openguitest-lost-objects-{}", std::process::id()));
+    std::fs::create_dir_all(home.join("Objects")).unwrap();
+    std::fs::copy(BOX, home.join(r"Objects\right.tcObject")).unwrap();
+    std::fs::write(home.join(r"Objects\old.tcObject"), "<Root identifier=\"Stores.Objects\" version=\"9\" />").unwrap();
+    let item = |n: &str| format!("<child name=\"{n}\" key=\"{{{n}}}\"><data FileName=\"Objects\\{n}.tcObject\" /></child>");
+    std::fs::write(home.join("Objects.tcObjects"), format!("<Root><children>{}{}{}</children></Root>", item("right"), item("old"), item("lost"))).unwrap();
+    let list = |name: &str, path: &str| format!("<Root><children><child name=\"{name}\" key=\"{{{name}}}\" path=\"{path}\"/></children></Root>");
+    std::fs::write(home.join("S.tcStores"), list("Objects", "Objects.tcObjects")).unwrap();
+    std::fs::write(home.join("S.tcScript"), list("U", "U.sd")).unwrap();
+    std::fs::write(home.join("P.mds"), "<Root key=\"{P}\"><children><child name=\"Stores\" key=\"{1}\" path=\"S.tcStores\"/><child name=\"Script\" key=\"{2}\" path=\"S.tcScript\"/></children></Root>").unwrap();
+    std::fs::write(home.join("S.pjs"), list("P", "P.mds")).unwrap();
+    let say = |code: &str| {
+        std::fs::write(home.join("U.sd"), format!("procedure f;\nbegin\n  {code}\nend;\n")).unwrap();
+        crate::check::findings(&[home.join("P.mds")]).unwrap()
+    };
+    let (problems, _) = say("Objects.right.Check(Sys); Objects.none.Check(Sys);");
+    let (sure, unsure) = say("Objects.Save(Sys, 'no' + 'ne'); Objects.none.Check(Sys);");
+    std::fs::remove_dir_all(&home).unwrap();
+    let has = |all: &[String], t: &str| all.iter().any(|p| p.contains(t));
+    assert!(has(&problems, "the object none is missing (used by U, line 3)") && has(&problems, "the object old cannot be compared") && has(&problems, "the object lost cannot be compared") && !has(&problems, "right"), "{problems:?}");
+    assert!(!has(&sure, "none") && has(&unsure, "the object none is missing"), "{sure:?} {unsure:?}");
+}
+
+/// The controls of a real program are kept and compared: with all that they have, with some properties, with what is inside, and with a file of TestComplete. The inspector
+/// offers the same.
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/sample.ps1"]
+fn the_controls_of_a_program_are_stored_and_compared() {
+    use openguitest_formats::objects::{Kept, open, read};
+    use serde_json::json;
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let home = std::env::temp_dir().join(format!("openguitest-live-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("box.tcObject"), include_str!("../../formats/tests/fixture/Box.tcObject").replace("amount", "count")).unwrap();
+    let code = "function f; var p, w, c, t, r, o; begin
+        p := Sys.Process('openguitest-sample'); t := p.KINDObject('customer'); c := p.KINDObject('OTHER'); t.SetText('Ana');
+        r := VarToStr(Objects.Save(t, 'some', 'wText;Enabled')) + VarToStr(Objects.some.Check(t)) + VarToStr(Objects.Save(c, 'whole', '', '', true)) + VarToStr(Objects.whole.Check(c)) + VarToStr(Objects.Save(c, 'without', '', 'Handle,Id'));
+        o := Objects.some; t.SetText('Eva'); r := r + ' ' + VarToStr(Objects.Compare(t, 'some')) + VarToStr(Objects.some.Check(t)) + ' ';
+        r := r + VarToStr(Objects.Update(t, 'some')) + VarToStr(Objects.some.Check(t)) + VarToStr(o.PropertyByName('wText').Value = 'Ana');
+        result := r + ' ' + VarToStr(Objects.Save(t, 'no', 'NoSuchThing;Enabled')) + VarToStr(Objects.Save(t, 'no', 'Click')) + VarToStr(Objects.Contains('no')) + VarToStr(Objects.some.Check(c)); end;
+        function g; begin result := VarToStr(Objects.box.Check(Sys.Process('openguitest-sample').WinFormsObject('count'))); end;
+        function m; var p; begin p := Sys.Process('openguitest-sample'); result := VarToStr(Objects.Save(p.WinFormsObject('count'), ' inner', 'wText', '', true)) + VarToStr(Objects.Contains('inner'));
+        Objects.Save(p.WinFormsObject('save'), 'k_button', 'Enabled'); Objects.Save(p.WinFormsObject('vip'), 'k_check', 'Enabled'); Objects.Save(p.WinFormsObject('cash'), 'k_radio', 'Enabled');
+        Objects.Save(p.WinFormsObject('city'), 'k_combo', 'Enabled;wItemList'); Objects.Save(p.WinFormsObject('customer'), 'k_text', 'Enabled'); result := result + VarToStr(Objects.k_combo.Check(p.WinFormsObject('city'))); end;";
+    for (kind, method, other) in [("forms", "WinForms", "count"), ("wpf", "WPF", "tabs")] {
+        let mut rt = runtime(&[("U", &code.replace("KIND", method).replace("OTHER", other))]);
+        rt.config.auto_wait = Duration::from_secs(10).into();
+        rt.project.dir = home.join(kind);
+        rt.project.objects = vec![("box".into(), home.join("box.tcObject"))];
+        rt.log.start("P", "T");
+        let mut program = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
+        let call = |n: &str| rt.call(&rt.find_routine(Some("u"), n).unwrap(), vec![]).map(|v| v.text());
+        let waited = rt.call(&parse_unit("W", "procedure w; begin Sys.WaitProcess('openguitest-sample', 60000).WaitWindow('*', '*', 1, 60000); end;").unwrap().routines[0], vec![]);
+        // It is there: what is not the same is not waited for long.
+        rt.config.auto_wait.set(Duration::from_secs(1));
+        let said = call("f");
+        // As the first files, whose program did nothing yet.
+        let made = if kind == "forms" { call("g").ok() } else { None };
+        // A text that only what is inside has, a name with spaces, and what each control is for TestComplete.
+        let more = if kind == "forms" { call("m").ok() } else { None };
+        let stored = crate::inspect::real(|| {
+            let mut seen = crate::uia::Seen::new(program.id()).unwrap();
+            let tree = seen.answer(&json!({"do": "tree", "hidden": true})).unwrap();
+            fn part(list: &serde_json::Value, name: &str) -> Option<u64> {
+                list.as_array()?.iter().find_map(|c| if c["name"] == name { c["object"].as_u64() } else { part(&c["children"], name) })
+            }
+            let n = part(&tree, if kind == "forms" { "Count" } else { "Tabs" }).or_else(|| part(&tree, other)).unwrap_or_else(|| panic!("{tree}"));
+            seen.answer(&json!({"do": "store", "object": n, "inside": true}))
+        });
+        let _ = program.kill();
+        let _ = program.wait();
+        waited.unwrap();
+        let errors: Vec<String> = rt.log.results.borrow().iter().flat_map(|r| &r.entries).filter(|e| e.level == Level::Error).map(|e| format!("{} / {}", e.text, e.detail)).collect();
+        println!("{kind}: {said:?} {made:?}\n{errors:#?}\n{}", stored.as_ref().map_or_else(Clone::clone, |s| s["file"].as_str().unwrap().into()));
+        let folder = home.join(kind).join(r"Stores\Objects");
+        println!("{}", std::fs::read_to_string(folder.join("whole.tcObject")).unwrap());
+        assert_eq!(said.unwrap(), "truetruetruetruetrue falsefalse truetruetrue falsefalsefalsefalse", "{kind} {errors:#?}");
+        assert!(kind != "forms" || made.as_deref() == Some("true"), "{errors:#?}");
+        let has = |k: &Kept, n: &str| k.properties.iter().any(|p| p.name == n);
+        let warned = rt.log.results.borrow().iter().flat_map(|r| &r.entries).filter(|e| e.level == Level::Warning && e.text == "Objects.Compare error" && e.detail.contains("wText")).count();
+        assert_eq!(warned, 1, "{kind}");
+        if kind == "forms" {
+            assert_eq!(more.as_deref(), Some("truetruetrue"), "{errors:#?}");
+            assert_eq!(["button", "check", "radio", "combo", "text"].map(|n| open(&folder.join(format!("k_{n}.tcObject"))).unwrap().kind), ["2", "2", "2", "1", "3"]);
+            assert!(std::fs::read_to_string(folder.join("k_combo.tcObject")).unwrap().contains("isBinary=\"True\""));
+        }
+        let (some, whole, without) = (open(&folder.join("some.tcObject")).unwrap(), open(&folder.join("whole.tcObject")).unwrap(), open(&folder.join("without.tcObject")).unwrap());
+        assert_eq!((some.properties.iter().map(|p| (p.name.as_str(), p.value.as_str())).collect::<Vec<_>>(), some.name.as_str()), (vec![("Enabled", "True"), ("wText", "Eva")], format!("{method}Object(\"customer\")").as_str()));
+        assert!(whole.children.len() > 1 && has(&whole, "Handle") && whole.properties.iter().any(|p| p.category == ".NET") && !has(&without, "Handle") && without.children.is_empty(), "{kind}");
+        // The inspector has them all, and only the usual ones are chosen.
+        let mut d = openguitest_formats::xml::Doc::create(std::path::Path::new("x.tcObject"));
+        d.apply(vec![openguitest_formats::xml::Edit { range: 0..0, text: stored.unwrap()["file"].as_str().unwrap().into() }]).unwrap();
+        let k = read(&d).unwrap();
+        assert!((&k.name, k.children.len()) == (&whole.name, whole.children.len()) && has(&k, "Handle") && k.chosen().unwrap().properties.iter().all(|p| ["Enabled", "Visible", "WndCaption"].contains(&p.name.as_str()) || p.category == "Extended"), "{kind}");
+    }
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// The same members in the other languages.
+#[test]
+fn the_objects_of_a_project_are_used_in_every_language() {
+    let mut rt = runtime_of(&[
+        ("J.js", "function f() { let o = Objects.amount, t = o.ChildCount + ' ' + Objects.Count() + ' ' + o.Properties(0).Name + '=' + o.Properties(0).Value + ' ' + o.Children(1).PropertyByName('wText').Value + ' ' + Objects.Contains('amount'); try { Objects.Compare('amount', 'amount'); } catch (e) { t += ' wrong'; } return t; }"),
+        ("S.sj", "function f() { var o = Objects.amount; var t = o.ChildCount + ' ' + Objects.Count() + ' ' + o.Properties(0).Name + '=' + o.Properties(0).Value + ' ' + o.Children(1).PropertyByName('wText').Value + ' ' + Objects.Contains('amount'); try { Objects.Compare('amount', 'amount'); } catch (e) { t += ' wrong'; } return t; }"),
+        ("C.scs", "function f() { var o = Objects.amount; var t = o.ChildCount + ' ' + Objects.Count() + ' ' + o.Properties(0).Name + '=' + o.Properties(0).Value + ' ' + o.Children(1).PropertyByName('wText').Value + ' ' + Objects.Contains('amount'); try { Objects.Compare('amount', 'amount'); } catch (e) { t += ' wrong'; } return t; }"),
+        ("P.scpp", "function f() { var o = Objects.amount; var t = o.ChildCount + ' ' + Objects.Count() + ' ' + o.Properties(0).Name + '=' + o.Properties(0).Value + ' ' + o.Children(1).PropertyByName('wText').Value + ' ' + Objects.Contains('amount'); try { Objects.Compare('amount', 'amount'); } catch (e) { t += ' wrong'; } return t; }"),
+        ("V.svb", "Function f\nDim o, t\nSet o = Objects.amount\nt = o.ChildCount & \" \" & Objects.Count & \" \" & o.Properties(0).Name & \"=\" & CStr(CInt(o.Properties(0).Value = True)) & \" \" & o.Children(1).PropertyByName(\"wText\").Value & \" \" & CStr(CInt(Objects.Contains(\"amount\") = True))\nOn Error Resume Next\nObjects.Compare \"amount\", \"amount\"\nIf Err.Number <> 0 Then t = t & \" wrong\"\nf = t\nEnd Function\n"),
+    ]);
+    rt.project.objects = vec![("amount".into(), BOX.into())];
+    for unit in ["j", "s", "c", "p", "v"] {
+        let said = rt.call(&rt.find_routine(Some(unit), "f").unwrap(), vec![]).map(|v| v.text());
+        let said = said.unwrap_or_else(|e| format!("{e:?}")).to_lowercase();
+        assert_eq!(said.replace("-1", "true"), "2 1 enabled=true 1 true wrong", "{unit}");
+    }
+}
+
+/// The same in Python.
+#[test]
+#[ignore = "needs Python"]
+fn the_objects_of_a_project_are_used_in_python() {
+    let mut rt = runtime_of(&[("U.py", "def f():\n    o = Objects.amount\n    t = [o.ChildCount, Objects.Count(), o.Name, o.Properties(0).Name, o.Properties(0).Value, o.Children(1).PropertyByName('wText').Value, Objects.Contains('amount')]\n    try:\n        Objects.Compare('amount', 'amount')\n    except Exception:\n        t.append('wrong')\n    return repr(t)\n")]);
+    rt.project.objects = vec![("amount".into(), BOX.into())];
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text()).map_err(|e| format!("{e:?}"));
+    assert_eq!(said.as_deref(), Ok(r#"[2, 1, 'WinFormsObject("amount")', 'Enabled', True, '1', True, 'wrong']"#));
+}
+
+/// A folder with a project that keeps an object, whose file is not called as it is, and a loose file that nobody names.
+fn kept_apart(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+    let home = std::env::temp_dir().join(format!("openguitest-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(home.join("Objects")).unwrap();
+    std::fs::copy(BOX, home.join(r"Objects\box.tcObject")).unwrap();
+    std::fs::write(home.join(r"Objects\loose.tcObject"), "mine").unwrap();
+    let list = home.join("Objects.tcObjects");
+    let item = "<children>\r\n\t\t<child name=\"amount\" key=\"{1}\">\r\n\t\t\t<data caption=\"amount\" ID=\"{1}\" FileName=\"Objects\\box.tcObject\" Update=\"False\" />\r\n\t\t</child>\r\n\t</children>";
+    std::fs::write(&list, openguitest_formats::lists::new_objects_list().replace("<children />", item)).unwrap();
+    (home, list)
+}
+
+/// A new object never takes the file of another one, nor a loose one; and taking one out leaves a file that others have.
+#[test]
+fn a_stored_object_has_its_own_file() {
+    let (home, list) = kept_apart("own-file");
+    let code = format!("function r(n); begin result := VarToStr(Objects.Remove(n)); end; function a(f, n); begin result := VarToStr(Objects.Add('{}\\' + f, n)); end;", home.display());
+    let mut rt = runtime(&[("U", &code)]);
+    rt.log.start("p", "t");
+    rt.project.dir = home.clone();
+    rt.project.objects_list = Some(list.clone());
+    rt.project.objects = vec![("amount".into(), home.join(r"Objects\box.tcObject"))];
+    let call = |n: &str, a: &[&str]| rt.call(&rt.find_routine(Some("u"), n).unwrap(), a.iter().map(Value::str).collect()).unwrap().text();
+    let text = std::fs::read_to_string(BOX).unwrap();
+    let (first, second) = (text.replace("amount", "first"), text.replace("amount", "second"));
+    let read = |f: &str| std::fs::read_to_string(home.join(f)).unwrap_or_else(|_| "none".into());
+    let keep = |name: &str, folder: &str, t: &str| crate::stores::keep_object(&rt, name, folder, t);
+    keep("box", "", &first).unwrap();
+    keep("loose", "", &first).unwrap();
+    assert_eq!((read(r"Objects\box.tcObject"), read(r"Objects\box1.tcObject"), read(r"Objects\loose.tcObject"), read(r"Objects\loose1.tcObject")), (text.clone(), first.clone(), "mine".into(), first.clone()));
+    // Over itself, with another key as in TestComplete; brought up to date, with the same one.
+    let key = || std::fs::read_to_string(&list).unwrap().lines().find(|l| l.contains("name=\"amount\"")).unwrap().split("key=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+    keep("amount", "", &second).unwrap();
+    let new = key();
+    assert!(new != "{1}" && std::fs::read_to_string(&list).unwrap().contains(&format!("ID=\"{new}\"")) && read(r"Objects\box.tcObject") == second);
+    crate::stores::renew_object(&home.join(r"Objects\box.tcObject"), &rt, "amount", &text).unwrap();
+    assert_eq!((key(), read(r"Objects\box.tcObject")), (new, text.clone()));
+    // A folder is that of the project, wherever the runner is.
+    keep("apart", r"Other\In", &first).unwrap();
+    assert!(read(r"Other\In\apart.tcObject") == first && std::fs::read_to_string(&list).unwrap().contains(r#"FileName="Other\In\apart.tcObject""#));
+    // One of the folder is shared, and is only gone with the last one that has it.
+    assert_eq!((call("a", &[r"Objects\box.tcObject", "twin"]), call("r", &["amount"]), read(r"Objects\box.tcObject")), ("true".into(), "true".into(), text.clone()));
+    assert_eq!((call("r", &["twin"]), read(r"Objects\box.tcObject")), ("true".into(), "none".into()));
+    // A copy of another one with a name that is taken, and what is not a name.
+    std::fs::create_dir_all(home.join("from")).unwrap();
+    std::fs::write(home.join(r"from\box1.tcObject"), &second).unwrap();
+    assert_eq!((call("a", &[r"from\box1.tcObject", " more "]), read(r"Objects\box1.tcObject"), read(r"Objects\box11.tcObject")), ("true".into(), first.clone(), second));
+    assert_eq!((call("a", &[r"from\box1.tcObject", "Save"]), call("a", &[r"from\box1.tcObject", "MORE"])), ("false".into(), "false".into()));
+    assert!(rt.kept_object("more").is_some());
+    // Without its list, nothing is left half done.
+    let before = std::fs::read_dir(home.join("Objects")).unwrap().count();
+    std::fs::write(&list, "<Root").unwrap();
+    assert!(keep("lost", "", &first).is_err() && rt.kept_object("lost").is_none());
+    assert_eq!(std::fs::read_dir(home.join("Objects")).unwrap().count(), before);
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// `Files` and `Regions` in the same way: what is added does not take the file of another one.
+#[test]
+fn a_file_that_is_added_does_not_take_the_place_of_another_one() {
+    let (home, _) = kept_apart("own-copies");
+    std::fs::create_dir_all(home.join("Files")).unwrap();
+    std::fs::create_dir_all(home.join("from")).unwrap();
+    std::fs::write(home.join(r"Files\a.txt"), "old").unwrap();
+    std::fs::write(home.join(r"from\a.txt"), "new").unwrap();
+    std::fs::write(home.join("Files.tcFiles"), openguitest_formats::lists::new_files_list()).unwrap();
+    let code = format!("function f; begin result := VarToStr(Files.Add('{0}\\from\\a.txt', 'second')) + VarToStr(Files.Remove('second', true)) + VarToStr(Files.Add('{0}\\Files\\a.txt', 'third')) + VarToStr(Files.Remove('third', true)); end;", home.display());
+    let mut rt = runtime(&[("U", &code)]);
+    rt.project.dir = home.clone();
+    rt.project.files_list = Some(home.join("Files.tcFiles"));
+    rt.project.files = vec![("first".into(), home.join(r"Files\a.txt"))];
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap().text();
+    let (old, copy) = (std::fs::read_to_string(home.join(r"Files\a.txt")), home.join(r"Files\a1.txt").exists());
+    std::fs::remove_dir_all(&home).unwrap();
+    assert_eq!((said.as_str(), old.unwrap().as_str(), copy), ("truetruetruetrue", "old", false));
 }

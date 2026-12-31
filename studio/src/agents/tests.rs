@@ -534,6 +534,10 @@ fn a_program_is_looked_at() {
                 ("get", Some("wText")) => json!({"value": "Ann", "object": null}),
                 ("rows", _) => json!({"columns": ["Day"], "rows": [["Monday"]]}),
                 ("picture", _) => json!({"png": "89504e47"}),
+                ("store", _) => {
+                    let text = include_str!("../../../formats/tests/fixture/Box.tcObject");
+                    json!({"file": if q["inside"] == true { text.replace("value=\"1\"", "value=\"4\"") } else { text.into() }})
+                }
                 _ => {
                     writeln!(out, "{}", json!({"id": q["id"], "error": "it has no that"})).unwrap();
                     continue;
@@ -560,6 +564,23 @@ fn a_program_is_looked_at() {
     has(&a.says("app_control", with(json!({"control": 7, "methods": true}))), &["Clear"]);
     has(&a.says("app_control", with(json!({"control": 7, "rows": true}))), &["Columns: Day", "0: Monday"]);
     has(&a.fails("app_control", with(json!({"control": 7, "property": "Nothing"}))), &["it has no"]);
+    // The control is kept, with what is said of it, and is changed and named in another way.
+    has(&a.fails("create", json!({"what": "object", "name": "box", "project": "P"})), &["control is missing"]);
+    has(&a.fails("create", json!({"what": "object", "name": "box", "control": 7, "properties": ["Colour"], "project": "P"})), &["does not have Colour"]);
+    let made = a.says("create", json!({"what": "object", "name": "box", "control": 7, "properties": ["Enabled", "wText"], "project": "P"}));
+    has(&made, &["Objects.box.Check(control)", "    Enabled = True", "1: WinFormsObject(\"UpDownEdit\", \"\")", "    wText = 1"]);
+    assert!(!made.contains("Visible"), "{made}");
+    has(&a.says("suite_overview", json!({})), &["Stored objects (Objects): box"]);
+    has(&a.says("change_object", json!({"name": "box", "control": 7, "project": "P"})), &["wText = 4"]);
+    has(&a.says("change_object", json!({"name": "box", "place": "1", "property": "wText", "value": "5", "project": "P"})), &["wText = 5"]);
+    let off = a.says("change_object", json!({"name": "box", "place": "0", "compared": false, "ignore": ["Enabled"], "project": "P"}));
+    has(&off, &["0: [WinFormsObject(\"UpDownButtons\", \"\")]", "1 more properties"]);
+    has(&a.says("read_object", json!({"object": "box", "all": true})), &["    [Enabled = True]"]);
+    has(&a.fails("change_object", json!({"name": "box", "place": "9", "ignore": ["Enabled"], "project": "P"})), &["nothing in that place"]);
+    has(&a.fails("change_object", json!({"name": "box", "property": "Enabled", "value": "maybe", "project": "P"})), &["True or False"]);
+    has(&a.says("rename", json!({"what": "object", "name": "box", "new_name": "amount", "project": "P"})), &["box is amount now"]);
+    has(&a.says("remove", json!({"what": "object", "name": "amount", "project": "P"})), &["amount is out of P"]);
+    has(&a.fails("read_object", json!({"object": "amount"})), &["there is no object amount"]);
     has(&a.says("app_picture", with(json!({}))), &["<iVBORw==>"]);
     has(&a.fails("map_control", with(json!({"control": 99, "project": "P"}))), &["not seen now"]);
     // Only actions on the controls, and up to the first that goes wrong.

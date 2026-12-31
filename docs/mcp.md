@@ -55,6 +55,7 @@ What runs is what is saved. Without the permission to save, the agent leaves its
 | `show` | Puts a test, a step, a routine or a table in front of the person |
 | `suite_overview` | The projects of the suite or, of one of them, its plan, tests, scripts, tables, applications, settings and variables |
 | `read_test`, `read_script`, `read_table` | The steps of a test, in sentences and with their numbers, or a file of scenarios; a script or one of its routines; and a stored table, or the rows of a database that are kept (`DBTables`), without how it is connected |
+| `read_object` | A control that is kept in `Stores` > `Objects`: its properties, those that are compared or all of them, and what it has inside |
 | `read_file` | The data of a CSV, or a file or a picture that the tests compare with |
 | `read_map` | The aliases of the name mapping, and how each one is recognised |
 | `search` | Where a text is: who uses a control, a table or a routine |
@@ -76,7 +77,8 @@ What runs is what is saved. Without the permission to save, the agent leaves its
 | `add_steps`, `change_step`, `remove_steps`, `move_steps` | The steps of a test |
 | `edit_script` | A script, or a file of scenarios |
 | `change_table`, `change_variable`, `change_test`, `change_plan`, `change_project`, `change_app` | A table; the variables and the parameters; the tags of a test; what runs, and in which order; the settings of a project; and how a program is opened |
-| `create`, `remove`, `rename` | Tests, scripts, tables, scenarios, programs, files, pictures, XML, PDF, events, a name mapping, projects and suites |
+| `change_object` | An object of `Stores`: what is compared of it, its values, by hand or those that its control has now in the application |
+| `create`, `remove`, `rename` | Tests, scripts, tables, scenarios, programs, files, pictures, XML, PDF, objects of the application, events, a name mapping, projects and suites |
 | `undo`, `save` | The last change of an agent, and all of them |
 
 - **The number of a step** is the same everywhere: `4/1` is step 1 inside of step 4, counting from 0, as in `--from` of the runner.

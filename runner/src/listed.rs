@@ -20,7 +20,7 @@ const READ: &[(&str, &str)] = &[
 const CHANGED: [&str; 5] = ["ListSeparator", "QuoteSymbol", "Enabled", "Clipboard", "CurrentDirectory"];
 
 /// An object that is given to a script, with its properties and its methods.
-const MADE: [(&str, &str, &str); 13] = [
+const MADE: [(&str, &str, &str); 16] = [
     ("LogAttributes", "FontColor BackColor Bold Italic Underline StrikeOut ExtendedMessageAsPlainText", ""),
     ("Options.Run", "CaseSensitive ClickOnButton Delay ErrorDialog IgnoreOverWindow ObjectSearchStrategy PressEnter PressEsc SendWMClose StopOnUnexpWindow Timeout", ""),
     ("aqObjIterator", "Count", "HasNext Next Reset Skip Item"), ("aqObjProperty", "Access Name ParamCount ParamName ParamType Value ValueType", ""),
@@ -28,6 +28,8 @@ const MADE: [(&str, &str, &str); 13] = [
     // With the names of their parameters.
     ("Feature", "Name Description Scenarios Tags StopOnError", "Run"), ("Scenario", "Name Description Tags Examples StopOnError", "Run"), ("Scenarios", "Count Item(Index)", ""), ("Tags", "Count Item(Index)", "Contains(Tag)"),
     ("Examples", "Count Item(Index)", ""), ("Example", "Tags", "Run"), ("DataTable", "ColumnCount RowCount Value(RowIndex,ColumnIndex)", ""),
+    ("StoredObject", "Name ChildCount Children(Index) ChildByName(Name) PropertyCount Properties(Index) PropertyByName(Name)", "Check(Object)"),
+    ("KeptObject", "Name ChildCount Children(Index) ChildByName(Name) PropertyCount Properties(Index) PropertyByName(Name)", ""), ("KeptProperty", "Name Value", ""),
 ];
 
 #[derive(Clone, Copy, PartialEq)]
@@ -80,7 +82,7 @@ pub fn list(rt: &Runtime, of: &Rc<dyn Object>, kind: Kind) -> Res<Value> {
         let all = all.into_iter().filter(|_| kind == Kind::Property).map(|n| Rc::new(known(n, kind, true))).collect();
         return Ok(Value::obj(Iterator { all, at: Cell::new(0) }));
     }
-    let made = MADE.iter().find(|m| m.0 == named);
+    let made = MADE.iter().find(|m| m.0 == crate::objects::listed(&**of).unwrap_or(&named));
     let own = own.or_else(|| named.ends_with(".Variables").then_some(("Variables", VARIABLES)));
     let all: Vec<Known> = match (made, own) {
         (Some((_, read, does)), _) => read.split_whitespace().map(|n| known(n, Kind::Property, true)).chain(does.split_whitespace().map(|n| known(n, Kind::Method, false))).collect(),

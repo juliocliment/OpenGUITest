@@ -325,6 +325,12 @@ Invoke-RestMethod "http://localhost:11437/log?level=error" | % messages      # w
 - `ChildCount` and `Child(i)` give what is directly inside of any process, window or control.
 - `aqHttpStatusCode` has the codes of HTTP by their name, as `aqHttpStatusCode.NotFound`.
 - **Push Indicator Text**, **Pop Indicator Text** and `Indicator` write in the status window, instead of the action in progress. The text lasts until it is taken out, also in the next tests.
+- **`Objects.X.Check(control)`** compares a control with one that the project keeps, with its properties and what it has inside. It is looked at again until it is the same or "Auto-wait timeout" is over; then it is an error of the test, that says each property with what it has and what
+  it should have. A property that cannot be read, and a control that is not there, are never the same. `Objects.Compare(control, "X")` says it at once, and when it is not the same it is only a warning.
+  - `Objects.Save(control, "X", those that are wanted, those that are not, with what is inside)` keeps one, and `Objects.Update(control, "X")` puts in it the values of now. Only one of the two lists of names, separated by `;`, can be given. Without any, everything is kept, as in TestComplete: also `Handle`
+    and what changes each time, so it is better to say which ones. They go to the project at once, as what is added to `Files`, unless `--away` says another folder. A new one never takes the file of another: its own has a number.
+  - A stored one has `Name`, `ChildCount`, `Children(i)`, `ChildByName`, `PropertyCount`, `Properties(i)` and `PropertyByName`, with their `Name` and their `Value`.
+  - Of WPF, what the accessibility shows is kept: the panels that only arrange others are not there, and an object that TestComplete stored with them is not the same.
 - `Files.X.Check(file)` compares with a file stored in the project: a difference is an error of the test. `Files.Compare(one, other)` compares any two files, byte by byte: a difference is a warning, unless its last value says another thing.
 - `Log.Picture(picture, text, details)` keeps the picture in the log, whatever `--pictures` says, and returns the path of its file. It accepts a control, `Sys.Desktop` (everything on the screens, of any program) or the result of
   their `Picture(x, y, width, height)`. With the session locked there may be no desktop to capture: an error is logged and the script goes on.

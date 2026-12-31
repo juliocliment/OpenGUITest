@@ -30,6 +30,7 @@ mod events;
 mod export;
 mod steps;
 mod snapshot;
+mod objects;
 mod stack;
 mod storage;
 mod stores;

@@ -10,7 +10,7 @@ const BOX: f32 = 92.0;
 
 /// What is inside of `Stores`.
 pub(super) fn in_stores(kind: ExtraKind) -> bool {
-    matches!(kind, ExtraKind::Regions | ExtraKind::Files | ExtraKind::Xml | ExtraKind::Db)
+    matches!(kind, ExtraKind::Regions | ExtraKind::Files | ExtraKind::Xml | ExtraKind::Db | ExtraKind::Objects)
 }
 
 pub(super) fn count(n: usize, one: &str, many: &str) -> String {
@@ -25,6 +25,7 @@ pub(super) fn extra_name(kind: ExtraKind) -> (&'static str, &'static str) {
         ExtraKind::Files => ("Files", icon::PAGE),
         ExtraKind::Xml => ("XML", icon::CODE),
         ExtraKind::Db => ("DBTables", icon::TABLE),
+        ExtraKind::Objects => ("Objects", icon::CONTROL),
         ExtraKind::Scenarios => ("Scenarios", icon::LIST),
         ExtraKind::Images => ("ImageRepository", icon::PICTURE),
     }

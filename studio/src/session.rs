@@ -15,6 +15,8 @@ use crate::suite::{self, ListKind, Listed, Listing, Project, Suite, file_id};
 use crate::xml::{Doc, Edit, SaveError};
 #[path = "session_db.rs"]
 pub mod databases;
+#[path = "session_objects.rs"]
+pub mod objects;
 #[path = "session_near.rs"]
 pub mod near;
 #[path = "session_remove.rs"]
@@ -257,6 +259,7 @@ fn kept_list(what: Stored) -> (String, PutList) {
         Stored::File => (lists::new_files_list(), lists::add_files_list),
         Stored::Xml => (lists::new_xmls_list(), lists::add_xmls_list),
         Stored::Db => (lists::new_databases_list(), lists::add_databases_list),
+        Stored::Object => (lists::new_objects_list(), lists::add_objects_list),
     }
 }
 
@@ -403,7 +406,7 @@ impl Session {
             return self.rename_declared(file, *variable, *i, value).map(drop);
         }
         if let Place::App(file, i, regions::NAME) = place {
-            if suite::has_extension(file, "tcRegions") || suite::has_extension(file, "tcFiles") || suite::has_extension(file, "tcXmls") || suite::has_extension(file, "tcDB") {
+            if suite::has_extension(file, "tcRegions") || suite::has_extension(file, "tcFiles") || suite::has_extension(file, "tcXmls") || suite::has_extension(file, "tcDB") || suite::has_extension(file, "tcObjects") {
                 return self.rename_region(file, *i, value);
             }
         }
@@ -1023,7 +1026,7 @@ impl Session {
             open.test = KeywordTest::read(&open.doc).ok();
             return;
         }
-        if id.extension().is_some_and(|e| e == "tctas" || e == "tcax" || e == "tcregions" || e == "tcfiles" || e == "tcxmls" || e == "tcdb" || e == "tctestcases" || e == "tcir") {
+        if id.extension().is_some_and(|e| e == "tctas" || e == "tcax" || e == "tcregions" || e == "tcfiles" || e == "tcxmls" || e == "tcdb" || e == "tcobjects" || e == "tctestcases" || e == "tcir") {
             for x in self.suite.iter_mut().flat_map(|s| &mut s.projects).flat_map(|p| &mut p.extras).filter(|x| file_id(&x.path) == id) {
                 x.entries = suite::extra_entries(x.kind, &open.doc);
             }
@@ -1083,7 +1086,7 @@ impl Session {
         let found: Vec<_> = self.suite.iter().flat_map(|s| &s.projects).enumerate().filter(|(_, p)| near(p)).map(|(i, p)| (i, self.tables_of(&p.path))).collect();
         for (i, tables) in found {
             // The same with its first picture, and with its first file.
-            for (kind, what) in [(suite::ExtraKind::Regions, Stored::Picture), (suite::ExtraKind::Files, Stored::File), (suite::ExtraKind::Xml, Stored::Xml), (suite::ExtraKind::Db, Stored::Db)] {
+            for (kind, what) in [(suite::ExtraKind::Regions, Stored::Picture), (suite::ExtraKind::Files, Stored::File), (suite::ExtraKind::Xml, Stored::Xml), (suite::ExtraKind::Db, Stored::Db), (suite::ExtraKind::Objects, Stored::Object)] {
                 let now = self.stored_of(&self.suite.as_ref().unwrap().projects[i].path, what).map(|path| {
                     let entries = match self.files.get(&file_id(&path)) {
                         Some(open) => suite::extra_entries(kind, &open.doc),
@@ -1430,7 +1433,7 @@ impl Session {
         if is("tcKDT") || is("tcScript") || is("tcTbls") {
             return self.list_now(part).into_iter().map(|l| l.path).collect();
         }
-        let kind = [("tcTestCases", suite::ExtraKind::Scenarios), ("tcRegions", suite::ExtraKind::Regions), ("tcFiles", suite::ExtraKind::Files), ("tcXmls", suite::ExtraKind::Xml), ("tcDB", suite::ExtraKind::Db), ("tcIR", suite::ExtraKind::Images)].into_iter().find(|k| is(k.0));
+        let kind = [("tcTestCases", suite::ExtraKind::Scenarios), ("tcRegions", suite::ExtraKind::Regions), ("tcFiles", suite::ExtraKind::Files), ("tcXmls", suite::ExtraKind::Xml), ("tcDB", suite::ExtraKind::Db), ("tcObjects", suite::ExtraKind::Objects), ("tcIR", suite::ExtraKind::Images)].into_iter().find(|k| is(k.0));
         let Some((_, kind)) = kind else { return vec![] };
         let entries = match self.files.get(&file_id(part)) {
             Some(open) if open.doc.is_empty() => vec![],
@@ -1477,6 +1480,7 @@ impl Session {
                 Some(suite::ExtraKind::Files) => "files",
                 Some(suite::ExtraKind::Xml) => "xml",
                 Some(suite::ExtraKind::Db) => "dbtables",
+                Some(suite::ExtraKind::Objects) => "objects",
                 Some(suite::ExtraKind::Images) => "imagerepository",
                 Some(suite::ExtraKind::Events) => return vec![],
                 Some(suite::ExtraKind::Scenarios) => {
@@ -1646,6 +1650,7 @@ impl Session {
             suite::ExtraKind::Files => stores.join("Files.tcFiles"),
             suite::ExtraKind::Xml => stores.join("XML").join("XML.tcXmls"),
             suite::ExtraKind::Db => stores.join("DBTables").join("DBTables.tcDB"),
+            suite::ExtraKind::Objects => stores.join("Objects.tcObjects"),
         }))
     }
 
@@ -1671,6 +1676,7 @@ impl Session {
             suite::ExtraKind::Files => Some(Stored::File),
             suite::ExtraKind::Xml => Some(Stored::Xml),
             suite::ExtraKind::Db => Some(Stored::Db),
+            suite::ExtraKind::Objects => Some(Stored::Object),
             _ => None,
         };
         let (new, changes) = if let Some(what) = stored {
@@ -1700,7 +1706,7 @@ impl Session {
         }
         let project = self.project(p)?;
         let own = project.path.clone();
-        let there = project.extras.iter().find(|x| x.kind == match what { Stored::File => suite::ExtraKind::Files, Stored::Xml => suite::ExtraKind::Xml, Stored::Db => suite::ExtraKind::Db, Stored::Picture => suite::ExtraKind::Regions }).map(|x| x.path.clone());
+        let there = project.extras.iter().find(|x| x.kind == match what { Stored::File => suite::ExtraKind::Files, Stored::Xml => suite::ExtraKind::Xml, Stored::Db => suite::ExtraKind::Db, Stored::Object => suite::ExtraKind::Objects, Stored::Picture => suite::ExtraKind::Regions }).map(|x| x.path.clone());
         let xml = what == Stored::Xml;
         // Those of XML have a folder for the list, and another one for each of them.
         let stores = if xml { self.place_of_stores(&own).join(what.list()) } else { self.place_of_stores(&own) };
@@ -1710,6 +1716,8 @@ impl Session {
             let all = self.programs(&list).unwrap_or_default();
             let base: String = stem(source).chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
             let base = if base.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') { base } else { format!("{}_{base}", what.list().trim_end_matches('s')) };
+            // An object with that name could not be used from the scripts.
+            let base = if what == Stored::Object && openguitest_formats::objects::check_name(&base).is_err() { format!("Object_{base}") } else { base };
             let extension = source.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
             // One that is already in the folder, and of no picture of the list, is taken as it is.
             let free = |n: &String| {
@@ -1799,12 +1807,15 @@ impl Session {
     /// Another name, also in the steps that compare with it. Its file is called as before.
     fn rename_region(&mut self, list: &Path, index: usize, new: &str) -> Result<(), String> {
         let what = Stored::of_list(list);
-        let new = lists::valid_name(match what { Stored::File => t!("file"), Stored::Xml => t!("document"), Stored::Db => t!("table"), Stored::Picture => t!("picture") }, new)?.to_string();
+        let new = lists::valid_name(match what { Stored::File => t!("file"), Stored::Xml => t!("document"), Stored::Db => t!("table"), Stored::Object => t!("object"), Stored::Picture => t!("picture") }, new)?.to_string();
+        if what == Stored::Object {
+            openguitest_formats::objects::check_name(&new)?;
+        }
         let all = self.programs(list).ok_or(t!("that list is no longer there"))?;
         let entry = all.get(index).ok_or(t!("it is no longer there"))?;
         let (old, field) = (entry.name.clone(), entry.fields.first().ok_or(t!("it cannot be changed"))?.clone());
         if all.iter().enumerate().any(|(i, e)| i != index && e.name.eq_ignore_ascii_case(&new)) {
-            return Err(if what == Stored::Db { tf!("there is already a table called {name}"; name = new) } else if what == Stored::File { tf!("there is already a file called {new}"; new = new) } else if what == Stored::Xml { tf!("there is already a document called {new}"; new = new) } else { tf!("there is already a picture called {new}"; new = new) });
+            return Err(if what == Stored::Db { tf!("there is already a table called {name}"; name = new) } else if what == Stored::File { tf!("there is already a file called {new}"; new = new) } else if what == Stored::Xml { tf!("there is already a document called {new}"; new = new) } else if what == Stored::Object { tf!("there is already an object called {name}"; name = new) } else { tf!("there is already a picture called {new}"; new = new) });
         }
         if !self.files.contains_key(&file_id(list)) {
             self.open_list(list)?;

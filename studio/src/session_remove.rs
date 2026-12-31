@@ -153,6 +153,7 @@ impl Session {
                     suite::ExtraKind::Files => "files",
                     suite::ExtraKind::Xml => "xml",
                     suite::ExtraKind::Db => "dbtables",
+                    suite::ExtraKind::Objects => "objects",
                     suite::ExtraKind::Images => "imagerepository",
                     suite::ExtraKind::Events => return vec![],
                     suite::ExtraKind::Scenarios => return planned(&|t| matches!(t, suite::Target::Scenarios(f, _) if f.eq_ignore_ascii_case(&name))).into_iter().collect(),

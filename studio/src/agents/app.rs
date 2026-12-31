@@ -388,6 +388,14 @@ fn control(desk: Desk, given: &Given) -> Answer {
     text(page(&out, given.skip()))
 }
 
+/// A control of the open application, as it would be kept in `Objects`: with all that it has, and the usual ones chosen.
+pub(super) fn stored(desk: &Desk, given: &Given, inside: bool) -> P<crate::objects::Kept> {
+    let (name, process) = looked_at(desk, given)?;
+    let object = number(desk, given, &name, process)?;
+    let v = ask(desk, process, &json!({"do": "store", "object": object, "inside": inside}))?;
+    crate::objects::from_text(v["file"].as_str().unwrap_or_default())
+}
+
 fn picture(desk: Desk, given: &Given) -> Answer {
     let (name, process) = program(&desk, given)?;
     let object = if given.value("control").is_null() {
@@ -543,15 +551,19 @@ fn map(desk: Desk, given: &Given) -> Answer {
     text(done.said)
 }
 
+/// The program of a control that is given to make something of it. A number is of the one that was looked at; an alias, of the one that the project tests.
+fn looked_at(desk: &Desk, given: &Given) -> P<(String, u32)> {
+    let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.process);
+    match held.and_then(|id| Some((names(&desk.look.session).into_iter().find(|n| runner::processes_of(n).contains(&id))?, id))) {
+        Some(known) => Ok(known),
+        None if given.value("control").is_string() => program(desk, given),
+        None => Err("ask for app_controls first: the number of a control is of the program that was looked at".into()),
+    }
+}
+
 /// What a grid or a list has, and its alias in a project, to make a table of it.
 pub fn rows(desk: &Desk, p: usize, given: &Given) -> P<(Shown, Option<String>)> {
-    let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.process);
-    // A number is of the program that was looked at; an alias, of the one that the project tests.
-    let (name, process) = match held.and_then(|id| Some((names(&desk.look.session).into_iter().find(|n| runner::processes_of(n).contains(&id))?, id))) {
-        Some(known) => known,
-        None if given.value("control").is_string() => program(desk, given)?,
-        None => return Err("ask for app_controls first: the number of a control is of the program that was looked at".into()),
-    };
+    let (name, process) = looked_at(desk, given)?;
     let object = number(desk, given, &name, process)?;
     let shown = inspect::rows(&ask(desk, process, &json!({"do": "rows", "object": object}))?);
     let tree = read_tree(desk, process, None, false)?;

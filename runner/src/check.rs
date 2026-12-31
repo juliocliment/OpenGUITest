@@ -98,6 +98,7 @@ fn look(files: &[PathBuf]) -> Result<(Findings, String), String> {
                     *all.problems.entry(format!("the table {name} could not be read: {e}")).or_default() += 1;
                 }
             }
+            stored_objects(&p, &item.project, &mut all);
             for a in p.apps.borrow().iter().filter(|a| a.mode != openguitest_formats::apps::SIMPLE) {
                 *all.later.entry(format!("opening a program as {}  [{}: TestedApps.{}]", a.mode, p.name, a.name)).or_default() += 1;
             }
@@ -137,6 +138,39 @@ fn look(files: &[PathBuf]) -> Result<(Findings, String), String> {
     }
     let read = format!("{} projects, {tests} tests, {keywords} keyword tests, {routines} routines, {} references to controls", seen.len(), all.aliases);
     Ok((all, read))
+}
+
+/// The objects that are kept and cannot be read, and those that the scripts and the steps name and are not there.
+fn stored_objects(p: &Project, file: &std::path::Path, all: &mut Findings) {
+    use openguitest_formats::{keyword, languages, objects, script, suite, xml::Doc};
+    for (name, file) in &p.objects {
+        if let Err(e) = objects::open(file) {
+            *all.problems.entry(format!("{}: the object {name} cannot be compared: {e}", p.name)).or_default() += 1;
+        }
+    }
+    // Where each one is named, as it is said.
+    let (mut used, mut made): (Vec<(String, String)>, Vec<Option<String>>) = Default::default();
+    let read = suite::Project::load(file, true);
+    for s in &read.scripts {
+        let Ok(text) = openguitest_formats::xml::read_text(&s.path) else { continue };
+        let named = objects::named(&s.path, &text);
+        used.extend(named.used.into_iter().map(|(at, n)| (n, format!("{}, line {}", s.name, script::line_of(&text, at)))));
+        made.extend(named.made);
+    }
+    for k in &read.keywords {
+        let Ok(test) = Doc::open(&k.path).and_then(|d| keyword::KeywordTest::read(&d)) else { continue };
+        test.visit(&mut |s| for f in s.fields.iter().filter(|f| matches!(f.format, keyword::Format::Code | keyword::Format::Snippet)) {
+            let named = objects::named(std::path::Path::new(&format!("a.{}", languages::Language::ending(f.language))), &f.value);
+            used.extend(named.used.into_iter().map(|(_, n)| (n, k.name.clone())));
+            made.extend(named.made);
+        });
+    }
+    for (name, place) in used {
+        // Another one may be made while it runs, with a name that is not known here.
+        if let Some(sure) = objects::is_missing(&name, p.objects.iter().map(|o| o.0.as_str()), &made) {
+            *if sure { &mut all.problems } else { &mut all.warnings }.entry(format!("{}: the object {name} is missing (used by {place})", p.name)).or_default() += 1;
+        }
+    }
 }
 
 /// The steps of the scenarios that no function answers, or that several do. As in Studio, those of a feature that the plan does not run are only a warning.
@@ -383,7 +417,7 @@ impl Checker<'_> {
             Expr::Name(n) => self.name(n),
             Expr::Member(o, member) => {
                 // Only of those whose members are all known.
-                if let Expr::Name(object) = &**o && crate::aq::has(object, member) == Some(false) {
+                if let Expr::Name(object) = &**o && (crate::aq::has(object, member) == Some(false) || openguitest_formats::members::LACKING.iter().any(|l| l.0.eq_ignore_ascii_case(object) && l.1.eq_ignore_ascii_case(member))) {
                     *self.out.later.entry(format!("{object}.{member}  [{}]", self.place)).or_default() += 1;
                 }
                 if self.alias(e).is_none() {

@@ -31,7 +31,7 @@ pub const HELPERS: &[(&str, &str)] = &[
 
 /// The other objects, with what is used of them. Those without anything have the names of something of the project, or are not known.
 pub const OBJECTS: &[(&str, &str)] = &[
-    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", "Add Clear CloseAll Count Delete Find Items RunAll TerminateAll"), ("Tables", ""), ("DBTables", ""), ("dotNET", ""), ("slPacker", "GetFileListFromFolder Pack PackCurrentTest"), ("Features", "Count Item"), ("Files", "Add CalculateHashValue Compare Contains ContainsFile Count CreateEmpty FileNameByIndex FileNameByName FileNamesList Items LastError NameByFileName NameByIndex NamesList Remove"), ("Regions", "Add AddPicture Compare Contains ContainsFile Count CreateRegionInfo FileNameByIndex FileNameByName FileNamesList Find FindRegion GetPicture Items LastError NameByFileName NameByIndex NamesList Remove"), ("Utils", "CreateStubObject Enumerator Picture Point Rect Size Timers"),
+    ("Aliases", ""), ("NameMapping", ""), ("KeywordTests", ""), ("TestedApps", "Add Clear CloseAll Count Delete Find Items RunAll TerminateAll"), ("Tables", ""), ("DBTables", ""), ("dotNET", ""), ("slPacker", "GetFileListFromFolder Pack PackCurrentTest"), ("Features", "Count Item"), ("Files", "Add CalculateHashValue Compare Contains ContainsFile Count CreateEmpty FileNameByIndex FileNameByName FileNamesList Items LastError NameByFileName NameByIndex NamesList Remove"), ("Objects", "Add Compare Contains ContainsFile Count FileNameByIndex FileNameByName FileNamesList Items LastError NameByFileName NameByIndex NamesList Remove Save StoredObject Update"), ("Regions", "Add AddPicture Compare Contains ContainsFile Count CreateRegionInfo FileNameByIndex FileNameByName FileNamesList Find FindRegion GetPicture Items LastError NameByFileName NameByIndex NamesList Remove"), ("Utils", "CreateStubObject Enumerator Picture Point Rect Size Timers"),
     ("XML", "Contains CreateCheckpointOptions CreateXML"),
     ("Log", "AppendFolder CallStackSettings Checkpoint CheckpointCount CreateFolder CreateIssueFromCurrentLog CreateNewAttributes CreatePictureConfiguration CustomMessage CustomMessageCount Enabled ErrCount Error Event EvnCount File FileCount FolderCheckpointCount FolderCount FolderErrCount FolderEvnCount \
         FolderFileAndLinkCount FolderImgCount FolderMsgCount FolderWrnCount ImgCount Link LinkCount LockEvents Message MsgCount Path Picture PopLogFolder PushLogFolder SaveResultsAs SaveToDisk SetDefaultPictureConfiguration UnlockEvents Warning WrnCount"),
@@ -56,7 +56,7 @@ pub const GIVES: &[(&str, &str)] = &[
     ("DLL", "DefineDLL>Definition Options>DLLOptions"), ("Features", "Item>Feature"), ("HISUtils", "RegExpr>RegExpr StopWatch>StopWatch"),
     ("Log", "CallStackSettings>CallStackSettings CreateNewAttributes>LogAttributes CreatePictureConfiguration>PictureConfiguration"), ("OCR", "Recognize>OCRText"), ("Options", "Run>RunOptions"),
     ("Project", "Logs>Logs TestItems>TestItems Variables>Variables"), ("ProjectSuite", "TestItems>SuiteItems Variables>Variables"),
-    ("Regions", "Find>Rect FindRegion>Rect GetPicture>Picture"), ("Runner", "CallObjectMethodAsync>AsyncResult SetObjectPropertyAsync>AsyncResult"),
+    ("Objects", "Items>StoredObject StoredObject>StoredObject"), ("Regions", "Find>Rect FindRegion>Rect GetPicture>Picture"), ("Runner", "CallObjectMethodAsync>AsyncResult SetObjectPropertyAsync>AsyncResult"),
     ("Storages", "Binary>Section INI>Section Registry>Section XML>Section"), ("TestedApps", "Items>TestedApp"),
     ("Utils", "Enumerator>Enumerator Picture>Picture Point>Point Rect>Rect Size>Size Timers>Timers"), ("WMI", "Service>WMIService"),
     ("WshShell", "CreateShortcut>Shortcut Environment>Environment Exec>Exec SpecialFolders>SpecialFolders"), ("XML", "CreateCheckpointOptions>XmlCheckpointOptions"),
@@ -71,6 +71,10 @@ pub const MADE: &[(&str, &str)] = &[
     // What any of them has besides `CONTROLS` and `OF_CONTROLS`.
     ("Control", "AWTObject>Control Child>Control ChildCount Find>Control FindAll FindAllChildren FindChild>Control FindChildEx>Control FindEx>Control FullName Handle JavaFXObject>Control MappedName Parent>Control Picture>Picture Refresh \
         SwingObject>Control SWTObject>Control UIAObject>Control VCLObject>Control WaitChild>Control WaitWindow>Control Window>Control WinFormsObject>Control WPFObject>Control"),
+    // One of `Objects`, and what it has: `Check` is only of the outer one.
+    ("StoredObject", "Check ChildByName>KeptObject ChildCount Children>KeptObject Name Properties>KeptProperty PropertyByName>KeptProperty PropertyCount"),
+    ("KeptObject", "ChildByName>KeptObject ChildCount Children>KeptObject Name Properties>KeptProperty PropertyByName>KeptProperty PropertyCount"),
+    ("KeptProperty", "Name Value"),
     ("Desktop", "ActiveWindow>Control FocusedWindow>Control Height KeyDown Keys KeyUp MouseDown MouseUp MouseX MouseY ObjectFromPoint>Control Picture>Picture PictureUnderMouse>Picture Width WindowFromHandle>Control"),
     ("OSInfo", "Edition FullName MediaCenter Name NetCoreCount NetCoreVersion RemoteSession ServicePackVersion SystemDirectory TabletPC TempDirectory Version VirtualPC VMWare Windows64bit WindowsDirectory"),
     ("Picture", "Compare CreatePictureConfiguration>PictureConfiguration Difference>Picture Find>Rect GetRect>Picture LoadFromFile Pixels SaveToClipboard SaveToFile Size>Size Stretch"),
@@ -165,6 +169,9 @@ pub fn fields_of(structure: &str) -> Vec<&'static str> {
     line.map_or(vec![], |l| l.split(' ').skip(4).filter_map(|f| f.split_once(':')).map(|f| f.0).collect())
 }
 
+/// What is known to be missing of objects that are here: only this is said of them, because the rest may be a name of the project.
+pub const LACKING: [(&str, &str); 1] = [("Objects", "Load")];
+
 /// The objects of TestComplete that are not here at all.
 pub const ABSENT: [&str; 9] = ["AQtimeIntegration", "BDE", "DbgServices", "DebugAgent", "Jira", "ManualTestBuilder", "Mobile", "UserForms", "Web"];
 
@@ -176,7 +183,7 @@ pub const CONTROLS: &[(&str, &str)] = &[
     ("TControl", "Exists VisibleOnScreen WaitProperty Click ClickR DblClick HoverMouse Drag"),
     ("TWinControl", "WndClass WndCaption Keys SetFocus"),
     ("TButtonControl", "ClickButton wState wChecked"),
-    ("TCustomEdit", "wText SetText"),
+    ("TCustomEdit", "wText wSelection SetText"),
     ("TCustomCombo", "wText SetText ClickItem wItemCount wItemList wItem wSelectedItem"),
     ("TCustomListBox", "ClickItem ClickItemXY SelectItem wItemCount wItemList wItem wSelectedItem"),
     ("TCustomGrid", "wRowCount wColumnCount wValue ClickCell DblClickCell ClickColumnHeader"),

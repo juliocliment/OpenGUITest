@@ -2632,3 +2632,55 @@ Click next to the text and type	Pulsar al lado del texto y escribir
 All the text of its block	Todo el texto de su bloque
 X in the text	X en el texto
 Y in the text	Y en el texto
+{}: stored object with an unknown form	{}: objeto guardado con una forma desconocida
+{name} is what Objects does in the scripts: it has to be another name	{name} es algo que hace Objects en los scripts: tiene que ser otro nombre
+{} does not have {} now	{} no tiene {} ahora
+{} is not there now	{} no está ahora
+there is already an object called {name}	ya hay un objeto que se llama {name}
+(empty)	(vacío)
+A control with its properties, to compare that of the application with it. It is stored from the inspector, or taken from a file	Un control con sus propiedades, para comparar con él el de la aplicación. Se guarda desde el inspector o se toma de un archivo
+Add an object	Añadir un objeto
+Choose the control and press Store Object	Elige el control y pulsa Store Object
+Choose the control of {name} and press Update {name}	Elige el control de {name} y pulsa Actualizar {name}
+Click to change it	Pulsa para cambiarlo
+Controls with their properties, to compare those of the application with them. A script or a step does it: Objects.Name.Check(…)	Controles con sus propiedades, para comparar con ellos los de la aplicación. Lo hace un script o un paso: Objects.Nombre.Check(…)
+Fold	Plegar
+Unfold	Desplegar
+It is chosen in the inspector	Se elige en el inspector
+It is kept in Stores > Objects of {project}, and compared from a script or a step with Objects.{}.Check(…)	Se guarda en Stores > Objects de {project}, y se compara desde un script o un paso con Objects.{}.Check(…)
+Keeps it in Stores > Objects with the properties that are chosen, to compare it later	Lo guarda en Stores > Objects con las propiedades que se elijan, para compararlo después
+Nothing in this project names it	Nada en este proyecto lo nombra
+Only what is compared	Solo lo que se compara
+Search a property or a value	Buscar una propiedad o un valor
+Store Object	Store Object
+Store Object…	Store Object…
+Store an object of the application…	Guardar un objeto de la aplicación…
+Stored objects	Objetos guardados
+Store¦button	Guardar
+The object {} cannot be compared: {why}. {used}	El objeto {} no se puede comparar: {why}. {used}
+The project does not have the object {name}: what compares with it will fail	El proyecto no tiene el objeto {name}: lo que se compare con él fallará
+This project has no objects	Este proyecto no tiene objetos
+Update from the application: its control is chosen in the inspector	Actualizar desde la aplicación: su control se elige en el inspector
+Update {name}	Actualizar {name}
+What it compares stays, with the values that this control has now	Sigue comparando lo mismo, con los valores que este control tiene ahora
+Whether this control is compared. What it has inside has its own boxes	Si este control se compara. Lo que tiene dentro lleva sus propias casillas
+With what it has inside	Con lo que tiene dentro
+a number	un número
+a whole number	un número entero
+an object	un objeto
+an object, that is not compared	un objeto, que no se compara
+control	control
+properties	propiedades
+objects	objetos
+it is an object, and objects are not compared	es un objeto, y los objetos no se comparan
+nothing is chosen to be compared	no hay nada elegido para comparar
+value changes	valor cambia
+values change	valores cambian
+{name} already has the same as the control	{name} ya tiene lo mismo que el control
+{name} is in Stores > Objects of {project}. It has to be saved	{name} está en Stores > Objects de {project}. Hay que guardarlo
+{name} stays as it was: {e}	{name} se queda como estaba: {e}
+{name} updated: {}. It has to be saved	{name} actualizado: {}. Hay que guardarlo
+{} has to be {}	{} tiene que ser {}
+{}, {} compared	{}, {} comparadas
+Read a stored object	Leer un objeto guardado
+Change a stored object	Cambiar un objeto guardado

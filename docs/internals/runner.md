@@ -73,6 +73,9 @@ A script like these can make objects of Windows that nobody watches, so it is no
 | `app.rs` | `Aliases`, `Sys`, `NameMapping`, `TestedApps`, `Regions`, and the controls |
 | `app/given.rs` | `wValue`, `wDate` and `wTime`. Windows does not tell a program about a date that comes in a message, so after putting it one part goes up and comes back, as with the arrows |
 | `data.rs` | `DDT`, and the variables that are a table: `DataVariable` reads its rows from a CSV, from a sheet or, with `com::rows`, from a database, when they are first needed and each time the loop begins |
+| `objects.rs` | `Objects`: compares a control with one that is kept. What is read is asked through `Live`, so that the tests can do it without a program. Of a control of .NET, its own properties go before those of the accessibility with the same name |
+| `snapshot.rs` | A control as a file of `Objects`: for `Save`, for `aqObject.SaveObjectSnapshotToFile` and for the inspector (`store`), that offers all it has with the usual ones chosen |
+| `stores.rs` | What a script adds to `Files`, `Regions`, `Objects` and `XML`, and takes away |
 | `pictures.rs` | `Utils`, the pictures that a script has, and how two of them are compared: `Regions.Compare` and the step |
 | `pixels.rs` | The pictures in BMP, JPEG, TIFF, GIF and ICO, that Windows reads and writes |
 | `ocr.rs` | `OCR`: the texts that Windows reads in a picture, in blocks, the steps `OCR Action` and `OCR Checkpoint`, and the tables that are deduced from where each block is |

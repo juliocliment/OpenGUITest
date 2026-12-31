@@ -579,7 +579,7 @@ impl Studio {
             New::Test => self.ask_for_test(node, p?, false)?,
             New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
             New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
-            New::App | New::Region | New::File | New::Xml | New::Events | New::Scenarios | New::Images => {
+            New::App | New::Region | New::File | New::Xml | New::Object | New::Events | New::Scenarios | New::Images => {
                 let (project, extra) = (p?, kind.list().ok_or(t!("it cannot be added here"))?.1);
                 let folder = self.session.place_of_extra(project, extra)?.parent().map(|f| f.display().to_string()).unwrap_or_default();
                 Asking::Kept { project, kind, folder, name: String::new(), fresh, error }

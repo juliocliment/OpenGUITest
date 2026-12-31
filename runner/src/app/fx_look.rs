@@ -26,9 +26,9 @@ struct Part {
 }
 
 /// Those of TestComplete that are only read, by the classes that have them.
-const READS: [(&str, &str); 7] = [
+const READS: [(&str, &str); 8] = [
     ("", "Exists VisibleOnScreen JavaFullClassName JavaClassName JavaFXObjectName JavaFXObjectText JavaFXObjectIndex WndClass WndCaption ChildCount"),
-    ("TextInputControl ComboBoxBase ChoiceBox Labeled ListView", "wText"), ("CheckBox ToggleButton", "wState wChecked"), ("ListView ComboBox ChoiceBox TreeView", "wItemCount wItemList wSelectedItem"),
+    ("TextInputControl ComboBoxBase ChoiceBox Labeled ListView", "wText"), ("TextInputControl", "wSelection"), ("CheckBox ToggleButton", "wState wChecked"), ("ListView ComboBox ChoiceBox TreeView", "wItemCount wItemList wSelectedItem"),
     ("TabPane", "wTabCount wFocusedTab"), ("TableView", "wRowCount wColumnCount"), ("Slider ProgressIndicator Spinner", "wValue"),
 ];
 /// And those that do something.
@@ -39,9 +39,9 @@ const DOES: [(&str, &str); 9] = [
 ];
 
 /// The same, of Swing and AWT.
-const SWING_READS: [(&str, &str); 9] = [
+const SWING_READS: [(&str, &str); 10] = [
     ("", "Exists VisibleOnScreen JavaFullClassName JavaClassName AWTComponentName AWTComponentAccessibleName AWTComponentIndex WndClass WndCaption ChildCount"),
-    ("JTextComponent JComboBox TextComponent Choice", "wText"), ("JCheckBox JToggleButton Checkbox", "wState"), ("JRadioButton", "wChecked"), ("JList JComboBox List Choice", "wItemCount wItemList wSelectedItem"),
+    ("JTextComponent JComboBox TextComponent Choice", "wText"), ("JTextComponent TextComponent", "wSelection"), ("JCheckBox JToggleButton Checkbox", "wState"), ("JRadioButton", "wChecked"), ("JList JComboBox List Choice", "wItemCount wItemList wSelectedItem"),
     ("JTabbedPane", "wTabCount wFocusedTab"), ("JTable", "wRowCount wColumnCount"), ("JSpinner", "wValue"), ("JSlider", "wPosition wMin wMax"),
 ];
 const SWING_DOES: [(&str, &str); 10] = [
@@ -51,9 +51,9 @@ const SWING_DOES: [(&str, &str); 10] = [
 ];
 
 /// The same, of SWT. Only what TestComplete has in them, that is what it has in the controls of Windows: others, as the box that SWT draws, may be used too.
-const SWT_READS: [(&str, &str); 12] = [
+const SWT_READS: [(&str, &str); 13] = [
     ("", "Exists VisibleOnScreen JavaFullClassName JavaClassName WndClass WndCaption Index Handle ChildCount"),
-    ("Text Combo", "wText"), ("Button#CHECK Button#TOGGLE", "wState"), ("Button#RADIO", "wChecked"), ("List Combo Table Tree", "wItemCount"), ("List Combo", "wItemList"), ("Combo", "wSelectedItem"),
+    ("Text Combo", "wText"), ("Text", "wSelection"), ("Button#CHECK Button#TOGGLE", "wState"), ("Button#RADIO", "wChecked"), ("List Combo Table Tree", "wItemCount"), ("List Combo", "wItemList"), ("Combo", "wSelectedItem"),
     ("TabFolder", "wTabCount wFocusedTab"), ("Table", "wColumnCount"), ("Scale", "wPosition wMin wMax"), ("DateTime", "wDate wTime"), ("ToolBar", "wButtonCount"),
 ];
 const SWT_DOES: [(&str, &str); 8] = [
@@ -404,6 +404,10 @@ impl<'a> Look<'a> {
             "rows" => {
                 let (columns, rows) = fx::whole_table(self.rt, object()?)?;
                 json!({"columns": columns, "rows": rows})
+            }
+            "store" => {
+                let own: std::rc::Rc<dyn crate::value::Object> = std::rc::Rc::new(fx::Control(object()?));
+                crate::inspect::stored(self.rt, &own, q)?
             }
             other => return fail(format!("unknown request '{other}'")),
         })

@@ -513,6 +513,18 @@ The scripts that are not of DelphiScript: what language they have and their rout
 - `fn functions_of(language: Language) -> &'static str`
 - `fn keywords(language: Language) -> impl Iterator<Item = &'static str>`
 - `fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)>`: The coloured pieces of a script, in the language that its file says.
+- `struct Words<'a>`: The words of a script without its comments, to know what it names.
+
+**`Words<'a>`**
+
+- `fn of(path: &Path, text: &'a str) -> Words<'a>`
+- `fn word(&self, i: usize) -> &'a str`
+- `fn is_name(&self, i: usize) -> bool`
+- `fn same(&self, a: &str, b: &str) -> bool`: Whether two names are the same: in JavaScript and Python another case is another name.
+- `fn is_own(&self, w: &str) -> bool`: Whether a name is something of the script: it is given a value, or declared, as a parameter or as a variable.
+
+**In the file**
+
 - `fn absent(path: &Path, text: &str) -> Vec<(usize, String)>`: What a script uses of TestComplete that is not here: its line, and `Mobile` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point, not after another one, and not something that the script calls so.
 - `fn is_script(path: &Path) -> bool`: Whether a file is a script, of any language.
 - `fn is_name(c: char) -> bool`
@@ -561,6 +573,8 @@ Changes in the lists: tests of a project (`.mds`), its keyword tests (`.tcKDT`) 
 - `fn add_xmls_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of XML documents in a `Stores` that does not have it.
 - `fn add_databases_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: The same, of the rows of databases.
 - `fn new_databases_list() -> String`
+- `fn add_objects_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>>`: Puts the list of objects in a `Stores` that does not have it.
+- `fn new_objects_list() -> String`: A new list of objects, with nothing yet.
 - `fn new_xmls_list() -> String`: A new list of XML documents, with nothing yet.
 - `fn new_regions() -> String`: A new list of pictures, with nothing yet.
 - `fn new_stores() -> String`: A new `Stores`, with nothing yet.
@@ -618,6 +632,7 @@ editor what can be typed.
 - `const WIN32: &str`: What `Win32API` has: constants, functions and structures. How it is written is in its first line.
 - `fn of_windows() -> impl Iterator<Item = &'static str>`: The names of `Win32API`, once each one.
 - `fn fields_of(structure: &str) -> Vec<&'static str>`: The fields of a structure of `Win32API`, by any of its names.
+- `const LACKING: [(&str, &str); 1]`: What is known to be missing of objects that are here: only this is said of them, because the rest may be a name of the project.
 - `const ABSENT: [&str; 9]`: The objects of TestComplete that are not here at all.
 - `const VARIABLES: &str`: Those of `Project.Variables` and `ProjectSuite.Variables`, besides the variables.
 - `const CONTROLS: &[(&str, &str)]`: What TestComplete adds to each class of controls. Values are read with "get".
@@ -707,6 +722,57 @@ An XML document by its nodes, to see it as a tree and to change it. The changes 
 - `fn remove(text: &str, path: &[usize]) -> Result<Vec<Edit>, String>`
 - `fn add(text: &str, path: &[usize], place: Place, new: Sort) -> Result<Vec<Edit>, String>`: A new node by the side of another one, or inside. The names are to be changed later.
 
+## objects.rs
+
+Objects to compare others with (`.tcObjects`, `Objects.X`). Each one is a file next to the list, `.tcObject`: a control as it was, with some of its properties and,
+when they were wanted, the controls that it has inside.
+
+- `const STORED: u32`: What the `mode` of a file is when it is one of `Objects`, with or without what is inside. In that of a snapshot it is 0.
+- `const INTEGER: &str`
+- `const TEXT: &str`
+- `const BOOLEAN: &str`
+- `const DECIMAL: &str`
+- `const OBJECT: &str`: It has nothing to be compared with: only that there was an object.
+- `struct Kept`: A control, as it was.
+- `struct Property`
+
+**`Kept`**
+
+- `fn compared(&self) -> usize`: How many properties are compared, in it and in what it has inside.
+- `fn count_of_properties(&self) -> usize`: How many properties there are, in it and in what it has inside.
+- `fn count(&self) -> usize`: How many controls there are, with this one.
+- `fn at(&self, path: &[usize]) -> Option<&Kept>`: One that is inside, by the positions that lead to it. Without any, this one.
+- `fn at_mut(&mut self, path: &[usize]) -> Option<&mut Kept>`
+- `fn chosen(&self) -> Option<Kept>`: Only what is chosen: what is not compared is not written in a new file. One that contains something chosen stays.
+
+**In the file**
+
+- `fn read(doc: &Doc) -> P<Kept>`: What a file has. One that is not as those that are known is an error, and is left as it is.
+- `fn open(file: &Path) -> P<Kept>`
+- `fn from_text(text: &str) -> P<Kept>`: The same, of the text of a file that is not in the disk.
+- `fn check_value(p: &Property, value: &str) -> P<()>`: Whether a value that is typed can be that of a property, by its type.
+- `fn can_be_kept(value: &str) -> bool`: Whether a value can be in one of these files: there are signs that no XML has.
+- `fn written(kept: &Kept, mode: u32) -> String`: A new file, as TestComplete writes it.
+- `type Spot = (Vec<usize>, Option<usize>)`: Something of a file: a control, by the positions that lead to it from the outer one, or one of its properties.
+- `fn select(doc: &Doc, spot: Spot, on: bool) -> P<Vec<Edit>>`: Whether a control, or one of its properties, is compared.
+- `struct Fresh`: What a property is going to have: its value and, when that is not of the type that it had, the type.
+
+**`Fresh`**
+
+- `fn new(spot: Spot, p: &Property, value: String, sort: &str) -> Fresh`: `sort` is the type of the value now. The one that was kept stays while the value can be of it: a whole number may be kept as a decimal.
+
+**In the file**
+
+- `fn renew(doc: &Doc, new: &[Fresh]) -> P<Vec<Edit>>`: The values that some properties have now, with their types.
+- `fn set_values(doc: &Doc, new: &[(Spot, String)]) -> P<Vec<Edit>>`: Other values for some properties. Their types stay.
+- `fn parts(name: &str) -> Option<(&str, Vec<String>)>`: `WinFormsObject("save", "Save", 2)`: how it is looked for, and with what.
+- `fn pair(kept: &[Kept], names: &[String]) -> Vec<Option<usize>>`: Which ones of some controls, by their names, are those that are kept: in the same order, and each one only once. Nothing for one that is not there.
+- `fn renewed(kept: &Kept, now: &Kept) -> P<Vec<Fresh>>`: What everything that is kept has in another one, as it is now, to put it instead. Something that is compared and is not there is an error.
+- `struct Named`: The objects that a script, or the code of a step, names.
+- `fn named(path: &Path, text: &str) -> Named`: `Objects.box.Check(…)`, `Objects.Items("box")` and `Objects.Save(…, "box")`, in the language that the file says.
+- `fn check_name(name: &str) -> P<()>`: Whether a name can be used: `Objects.Save` is the method, and never an object with that name.
+- `fn is_missing<'a>(name: &str, mut list: impl Iterator<Item = &'a str>, made: &[Option<String>]) -> Option<bool>`: Whether a name is missing: nothing when it is in the list or a script makes it, and `false` when a script makes some whose names are not known.
+
 ## pdf.rs
 
 Text of a PDF: page by page, or each text with its place, that is what `PDF Checkpoint` keeps and compares.
@@ -755,8 +821,8 @@ all of them are the same in all the projects.
 
 ## regions.rs
 
-What is kept to compare with: pictures of the screen (`.tcRegions`, `Regions.X`) and files (`.tcFiles`, `Files.X`). Each one is a file next to the list, and
-both lists are written in the same way.
+What is kept to compare with: pictures of the screen (`.tcRegions`, `Regions.X`), files (`.tcFiles`, `Files.X`) and objects (`.tcObjects`, `Objects.X`). Each one is
+a file next to the list, and the three lists are written in the same way.
 
 - `const NAME: usize`: Positions of the values of a picture.
 - `const UPDATE: usize`: TestComplete takes the picture again, instead of comparing it.
@@ -772,6 +838,7 @@ both lists are written in the same way.
 **In the file**
 
 - `fn add(doc: &Doc, name: &str, file: &str, id: &str) -> P<Vec<Edit>>`: One at the end of the list, as TestComplete writes it. `file` is seen from the folder of the list.
+- `fn rekey(doc: &Doc, index: usize, id: &str) -> P<Vec<Edit>>`: Another key for one of the list, as when TestComplete stores an object over one that was there.
 - `fn remove(doc: &Doc, index: usize) -> P<Vec<Edit>>`
 - `fn rename_in_test(what: Stored, test: &Doc, old: &str, new: &str) -> P<Vec<Edit>>`: The steps of a test that compare with one, with its new name.
 

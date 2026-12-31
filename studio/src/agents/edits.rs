@@ -109,24 +109,31 @@ pub const TOOLS: &[Tool] = &[
         about: "Changes how a program of TestedApps is opened.",
     },
     Tool {
+        name: "change_object", title: n!("Change a stored object"), needs: May::Edit, required: 1, call: change_object,
+        takes: &[("name", "string", "Its name in Objects"), ("control", "any", "A control of the open application, by its alias or its number in app_controls: its values take the place of those that are kept, and what is compared stays"),
+            ("place", "string", "Of which control of the object, as read_object says them: 1.0. Without it, the outer one"), ("compare", "string[]", "Properties that have to be compared"), ("ignore", "string[]", "Properties that do not"),
+            ("compared", "boolean", "Whether that control is compared at all"), ("property", "string", "One whose value changes by hand"), ("value", "string", "Its value"), PROJECT],
+        about: "Changes a control that is kept in Stores > Objects: what is compared and its values.",
+    },
+    Tool {
         name: "create", title: n!("Create something"), needs: May::Edit, required: 1, call: create,
         takes: &[
-            ("what", "string", "test, script, table, scenarios, app, file, picture, xml, pdf, event, map, project or suite"), ("name", "string", "Its name. Of an app, a file, a picture, an xml or a pdf it is taken from its file"),
-            ("from", "string", "To copy another test, script or table of the project, by its name; the file of an app, a file, a picture, an xml or a pdf; an existing .tcKDTest, script, table, .feature or .mds, to add it; or the test or the Unit.Routine that answers an event"),
+            ("what", "string", "test, script, table, scenarios, app, file, picture, xml, pdf, object, event, map, project or suite"), ("name", "string", "Its name. Of an app, a file, a picture, an xml or a pdf it is taken from its file"),
+            ("from", "string", "To copy another test, script or table of the project, by its name; the file of an app, a file, a picture, an xml or a pdf; an existing .tcKDTest, script, table, .feature, .tcObject or .mds, to add it; or the test or the Unit.Routine that answers an event"),
             ("text", "string", "All the text of a script or of the scenarios"), ("columns", "string[]", "Of a table"), ("rows", "rows", "Of a table: the texts of its cells"), ("object", "string", "Of a table: the control that it is compared with, as Aliases.App.Form.grid"),
-            ("control", "any", "Of a table: a control, whose rows are taken as they are now: its alias, or its number in app_controls"), ("plan", "boolean", "Of a test: whether it goes in the plan. If nothing is said, yes, at the end"), ("folder", "string", "Where its file goes. Without it, with the others"),
+            ("control", "any", "Of a table: a control, whose rows are taken as they are now: its alias, or its number in app_controls. Of an object: the control that is kept"), ("inside", "boolean", "Of an object: also what the control has inside"), ("properties", "string[]", "Of an object: the names of what is compared. Without them, the usual ones: Enabled, Visible, WndCaption, wText…"), ("plan", "boolean", "Of a test: whether it goes in the plan. If nothing is said, yes, at the end"), ("folder", "string", "Where its file goes. Without it, with the others"),
             ("language", "string", "Of a project or a suite: JavaScript, Python, VBScript, JScript, C#Script, C++Script or DelphiScript"), PROJECT,
         ],
         about: "Makes something new in a project, or adds something that already exists. A file, a picture, an xml, a pdf, a project and a suite are written at once: they need the permission to save.",
     },
     Tool {
         name: "remove", title: n!("Remove something"), needs: May::Edit, required: 2, call: remove,
-        takes: &[("what", "string", "test, script, table, scenarios, app, file, picture, xml, event or project"), ("name", "string", "Its name"), ("files", "boolean", "Its file goes too, to the Recycle Bin, when it is saved. If not, it stays in the disk"), ("used", "boolean", "Also when something uses it, that will fail"), PROJECT],
+        takes: &[("what", "string", "test, script, table, scenarios, app, file, picture, xml, object, event or project"), ("name", "string", "Its name"), ("files", "boolean", "Its file goes too, to the Recycle Bin, when it is saved. If not, it stays in the disk"), ("used", "boolean", "Also when something uses it, that will fail"), PROJECT],
         about: "Takes something out of a project. When something uses it, it says who and does nothing.",
     },
     Tool {
         name: "rename", title: n!("Rename something"), needs: May::Edit, required: 3, call: rename,
-        takes: &[("what", "string", "test, script, table, entry (of the plan), app, file, picture or xml"), ("name", "string", "The one of now"), ("new_name", "string", "The new one"), PROJECT],
+        takes: &[("what", "string", "test, script, table, entry (of the plan), app, file, picture, xml or object"), ("name", "string", "The one of now"), ("new_name", "string", "The new one"), PROJECT],
         about: "Gives another name to something, also where it is used.",
     },
     Tool {
@@ -856,6 +863,7 @@ fn extra_kind(what: &str) -> Option<ExtraKind> {
         "file" | "pdf" => ExtraKind::Files,
         "picture" => ExtraKind::Regions,
         "xml" => ExtraKind::Xml,
+        "object" => ExtraKind::Objects,
         "event" => ExtraKind::Events,
         "scenarios" => ExtraKind::Scenarios,
         _ => return None,
@@ -902,8 +910,8 @@ fn create(desk: Desk, given: &Given) -> Answer {
     let own = |k: &str| given.text(k).map(String::from);
     let (name, from, folder, written) = (own("name").unwrap_or_default(), own("from"), own("folder").map(PathBuf::from), given.value("text").as_str().map(String::from));
     // Those that write something in the disk by themselves.
-    if ["file", "picture", "xml", "pdf", "project", "suite"].contains(&what.as_str()) && !desk.look.session.settings.agents.save {
-        return Err(format!("a {what} is written in the disk at once, and saving is not allowed. The person can allow it in the settings of Studio, in Agents"));
+    if (["file", "picture", "xml", "pdf", "project", "suite"].contains(&what.as_str()) || what == "object" && from.is_some()) && !desk.look.session.settings.agents.save {
+        return Err(format!("{what}: it is written in the disk at once, and saving is not allowed. The person can allow it in the settings of Studio, in Agents"));
     }
     let is_path = |t: &str| t.contains(['\\', '/']) || Path::new(t).extension().is_some();
     if let Some(f) = from.as_ref().filter(|f| what != "app" && what != "event" && is_path(f)) {
@@ -940,7 +948,24 @@ fn create(desk: Desk, given: &Given) -> Answer {
     let p = one_project(&desk.look.session, given)?;
     let mut shown = Shown { columns: given.list("columns").iter().map(|c| c.to_string()).collect(), rows: cells(given.value("rows")) };
     let mut object = own("object");
-    if !given.value("control").is_null() {
+    let mut kept = None;
+    if what == "object" && from.is_none() {
+        if given.value("control").is_null() {
+            return Err("control is missing: the one of the open application that is kept, or from, a file .tcObject".into());
+        }
+        let mut k = super::app::stored(&desk, given, given.is("inside"))?;
+        let wanted = given.list("properties");
+        if !wanted.is_empty() {
+            fn has(k: &crate::objects::Kept, n: &str) -> bool {
+                k.properties.iter().any(|p| p.name.eq_ignore_ascii_case(n)) || k.children.iter().any(|c| has(c, n))
+            }
+            if let Some(n) = wanted.iter().find(|n| !has(&k, n)) {
+                return Err(format!("{} does not have {n}: app_control says what it has", k.name));
+            }
+            choose_only(&mut k, &wanted);
+        }
+        kept = Some(k);
+    } else if !given.value("control").is_null() {
         let (rows, alias) = super::app::rows(&desk, p, given)?;
         shown = rows;
         object = object.or(alias);
@@ -1043,13 +1068,69 @@ fn create(desk: Desk, given: &Given) -> Answer {
                 }
                 done(format!("{} answers {}{}.", project.name, known.name, from.as_ref().map(|f| format!(" with {f}")).unwrap_or_default()), &project.path, None)
             }
+            "object" => {
+                let (list, name) = match (&kept, &from) {
+                    (Some(k), _) => s.add_object(p, &if name.is_empty() { s.free_object_name(p, k) } else { name.clone() }, k)?,
+                    (None, Some(f)) => s.add_object_file(p, Path::new(f))?,
+                    _ => return Err("control is missing".into()),
+                };
+                let file = s.programs(&list).and_then(|l| l.iter().find(|e| e.name == name)?.file.clone()).ok_or("it is no longer there")?;
+                done(format!("{name} is in Objects of {}. Objects.{name}.Check(control) compares with it:\n{}", project.name, super::suites::tell_object(&s.object(&file)?, false).join("\n")), &list, None)
+            }
             "map" => {
                 let folder = folder.clone().or_else(|| project.path.parent().map(Into::into)).ok_or("folder is missing")?;
                 let file = s.create_map(p, &name, &folder)?;
                 done(format!("{} is the name mapping of {}.", file.display(), project.name), &file, None)
             }
-            _ => Err(format!("{what} cannot be made: test, script, table, scenarios, app, file, picture, xml, pdf, event, map, project or suite")),
+            _ => Err(format!("{what} cannot be made: test, script, table, scenarios, app, file, picture, xml, pdf, object, event, map, project or suite")),
         }
+    })
+}
+
+/// Leaves chosen only some properties, by their names, wherever they are.
+fn choose_only(k: &mut crate::objects::Kept, names: &[&str]) {
+    k.properties.iter_mut().for_each(|p| p.selected = names.iter().any(|n| n.eq_ignore_ascii_case(&p.name)));
+    k.children.iter_mut().for_each(|c| choose_only(c, names));
+}
+
+fn change_object(desk: Desk, given: &Given) -> Answer {
+    let p = one_project(&desk.look.session, given)?;
+    let name = given.needed("name")?.to_string();
+    let now = if given.value("control").is_null() { None } else { Some(super::app::stored(&desk, given, true)?) };
+    let path = given.text("place").unwrap_or("").split('.').filter(|p| !p.trim().is_empty()).map(|p| p.trim().parse::<usize>().map_err(|_| "place is as read_object says it: 1.0")).collect::<Result<Vec<_>, _>>()?;
+    let names = |k: &str| given.list(k).iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    let (on, off, whole) = (names("compare"), names("ignore"), given.value("compared").as_bool());
+    let value = match (given.text("property"), given.value("value").as_str()) {
+        (Some(n), Some(v)) => Some((n.to_string(), v.to_string())),
+        (None, None) => None,
+        _ => return Err("property and value go together".into()),
+    };
+    change(&desk, move |s| {
+        let project = projects(s)[p].clone();
+        let (list, _, i) = extra(&project, ExtraKind::Objects, &name)?;
+        let file = s.programs(&list).and_then(|l| l.get(i)?.file.clone()).ok_or("it has no file")?;
+        if let Some(k) = &now {
+            s.renew_object(&file, k)?;
+        }
+        let find = |s: &Session, n: &str| -> P<usize> {
+            let k = s.object(&file)?;
+            let k = k.at(&path).ok_or("there is nothing in that place: read_object says them")?;
+            k.properties.iter().position(|x| x.name.eq_ignore_ascii_case(n)).ok_or_else(|| format!("{} does not keep {n}: read_object with all=true says what it has", k.name))
+        };
+        for (names, on) in [(&on, true), (&off, false)] {
+            for n in names {
+                let i = find(s, n)?;
+                s.select_in_object(&file, (path.clone(), Some(i)), on)?;
+            }
+        }
+        if let Some(on) = whole {
+            s.select_in_object(&file, (path.clone(), None), on)?;
+        }
+        if let Some((n, v)) = &value {
+            let i = find(s, n)?;
+            s.set_in_object(&file, (path.clone(), Some(i)), v)?;
+        }
+        done(super::suites::tell_object(&s.object(&file)?, false).join("\n"), &file, None)
     })
 }
 
@@ -1070,7 +1151,7 @@ fn remove(desk: Desk, given: &Given) -> Answer {
             if kind == ListKind::Keywords { Goes::Test(i) } else { Goes::Part(kind, i) }
         }
         (_, _, Some(kind)) => extra(project, kind, &name).map(|(_, e, i)| Goes::Entry(e, i))?,
-        _ => return Err(format!("{what} cannot be taken out: test, script, table, scenarios, app, file, picture, xml, event or project")),
+        _ => return Err(format!("{what} cannot be taken out: test, script, table, scenarios, app, file, picture, xml, object, event or project")),
     };
     // With its file, whoever has it in another project or suite loses it too.
     let users: Vec<String> = session.places_of(p, &goes, files).iter().filter(|x| !x.uses.is_empty() || !x.own).map(|x| if x.uses.is_empty() { format!("{} has it too", x.project) } else { format!("{}: {}", x.project, x.uses.join(", ")) }).collect();
@@ -1098,7 +1179,7 @@ fn rename(desk: Desk, given: &Given) -> Answer {
             s.set(&Place::ItemName(p, entry(&project, &name)?), &new)?;
             return done(format!("The entry {name} is called {new}."), &project.path, None);
         }
-        let kind = extra_kind(&what).filter(|k| ![ExtraKind::Events, ExtraKind::Scenarios].contains(k)).ok_or_else(|| format!("{what} cannot be renamed: test, script, table, entry, app, file, picture or xml"))?;
+        let kind = extra_kind(&what).filter(|k| ![ExtraKind::Events, ExtraKind::Scenarios].contains(k)).ok_or_else(|| format!("{what} cannot be renamed: test, script, table, entry, app, file, picture, xml or object"))?;
         let (list, _, i) = extra(&project, kind, &name)?;
         let used = if kind == ExtraKind::Apps { s.uses_of_programs(p, &[&name]).concat() } else { vec![] };
         s.set(&Place::App(list.clone(), i, apps::NAME), &new)?;

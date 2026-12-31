@@ -51,6 +51,11 @@ pub const TOOLS: &[Tool] = &[
         about: "A stored table (Tables), that a test compares with a control: which control it is, and its cells. Those between brackets are not compared. Or the rows of a database that are kept (DBTables): where they come from, their keys and the rows.",
     },
     Tool {
+        name: "read_object", title: n!("Read a stored object"), needs: May::Read, required: 1,
+        takes: &[("object", "string", "Its name in Objects"), ("all", "boolean", "Also what is not compared"), PROJECT, SKIP], call: read_object,
+        about: "A control that is kept in Stores > Objects, that a script or a step compares with one of the application (Objects.Name.Check): its properties with their values and what it has inside, by their places. Those between brackets are not compared.",
+    },
+    Tool {
         name: "read_file", title: n!("Read a file"), needs: May::Read, required: 1,
         takes: &[("file", "string", "Its name in Files or Regions, or its path, also from the folder of what uses it"), PROJECT, SKIP], call: read_file,
         about: "A file that the suite uses: the data of a CSV, what a test compares with, or a picture.",
@@ -364,6 +369,7 @@ fn whole(p: &Project, out: &mut Vec<String>) {
             ExtraKind::Files => "Files",
             ExtraKind::Xml => "XML",
             ExtraKind::Db => "Database tables",
+            ExtraKind::Objects => "Stored objects (Objects)",
             ExtraKind::Scenarios => "Scenarios",
             ExtraKind::Images => "Sets of the image repository (ImageRepository)",
         };
@@ -469,6 +475,38 @@ fn read_table(desk: Desk, given: &Given) -> Answer {
     let mut out = vec![format!("Table {name} of {project} — {}", path.display())];
     out.extend(tell_table(t));
     text(page(&out, given.skip()))
+}
+
+fn read_object(desk: Desk, given: &Given) -> Answer {
+    desk.has_suite()?;
+    let session = &desk.look.session;
+    let project = chosen(session, given)?;
+    let wanted = given.needed("object")?;
+    let (p, name, file) = projects(session).iter().enumerate().filter(|(i, _)| project.is_none_or(|o| o == *i))
+        .find_map(|(i, p)| p.extras.iter().filter(|x| x.kind == ExtraKind::Objects).flat_map(|x| &x.entries).find(|e| e.name.eq_ignore_ascii_case(wanted)).and_then(|e| Some((i, e.name.clone(), e.file.clone()?))))
+        .ok_or_else(|| format!("there is no object {wanted}: suite_overview says what each project has"))?;
+    let mut out = vec![format!("Object {name} of {} — {}", projects(session)[p].name, file.display())];
+    out.extend(tell_object(&session.object(&file)?, given.is("all")));
+    text(page(&out, given.skip()))
+}
+
+/// A stored control and what it has inside, each one with the place that leads to it: `1.0` is the first one inside of the second.
+pub fn tell_object(kept: &crate::objects::Kept, all: bool) -> Vec<String> {
+    fn walk(k: &crate::objects::Kept, place: &str, all: bool, out: &mut Vec<String>) {
+        out.push(format!("{}{}", if place.is_empty() { String::new() } else { format!("{place}: ") }, if k.selected { k.name.clone() } else { format!("[{}]", k.name) }));
+        out.extend(k.properties.iter().filter(|p| all || k.selected && p.selected).map(|p| {
+            let said = format!("{} = {}", p.name, p.value.replace("\r\n", "\\n").replace('\n', "\\n"));
+            if k.selected && p.selected { format!("    {said}") } else { format!("    [{said}]") }
+        }));
+        k.children.iter().enumerate().for_each(|(i, c)| walk(c, &if place.is_empty() { i.to_string() } else { format!("{place}.{i}") }, all, out));
+    }
+    let mut out = Vec::new();
+    walk(kept, "", all, &mut out);
+    let left = kept.count_of_properties() - kept.compared();
+    if !all && left > 0 {
+        out.push(format!("{left} more properties are not compared: all=true says them"));
+    }
+    out
 }
 
 pub fn tell_table(t: &crate::table::Table) -> Vec<String> {

@@ -328,6 +328,9 @@ pub struct Project {
     /// `Regions`, the same.
     pub regions: Vec<(String, PathBuf)>,
     pub regions_list: Option<PathBuf>,
+    /// `Objects`, the same.
+    pub objects: Vec<(String, PathBuf)>,
+    pub objects_list: Option<PathBuf>,
     /// The controls of each set of the image repository, by its name in lower case.
     pub images: HashMap<String, Rc<Vec<openguitest_formats::images::Item>>>,
     pub xmls_list: Option<PathBuf>,
@@ -605,7 +608,7 @@ impl Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
             items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
-            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], java: Default::default(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, images: HashMap::new(), xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
+            keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], java: Default::default(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, objects: vec![], objects_list: None, images: HashMap::new(), xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
 
@@ -684,6 +687,10 @@ impl Project {
                     p.regions_list = Some(extra.path.clone());
                     p.regions.extend(extra.entries.iter().filter_map(|e| Some((e.name.clone(), e.file.clone()?))));
                 }
+                ExtraKind::Objects => {
+                    p.objects_list = Some(extra.path.clone());
+                    p.objects.extend(extra.entries.iter().filter_map(|e| Some((e.name.clone(), e.file.clone()?))));
+                }
                 ExtraKind::Xml => p.xmls_list = Some(extra.path.clone()),
                 _ => {}
             }
@@ -694,7 +701,7 @@ impl Project {
                     ExtraKind::Regions | ExtraKind::Files => p.pictures.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Xml => p.xmls.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
                     ExtraKind::Db => p.databases.extend(e.file.map(|f| (e.name.to_lowercase(), f))),
-                    ExtraKind::Events => {}
+                    ExtraKind::Events | ExtraKind::Objects => {}
                     ExtraKind::Images => match e.file.as_deref().map(Doc::open) {
                         Some(Ok(d)) => drop(p.images.insert(e.name.to_lowercase(), Rc::new(openguitest_formats::images::items(&d)))),
                         Some(Err(why)) => p.problems.push(why),

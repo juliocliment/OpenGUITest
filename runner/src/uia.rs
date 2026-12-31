@@ -59,6 +59,8 @@ pub struct Seen {
     pub refused: std::cell::RefCell<Option<String>>,
     /// The way into a program of .NET, for the inspector, once it has been needed; `None` inside when it does not let it in. And how many of its objects have been shown.
     inside: Option<Option<crate::clr::Link>>,
+    /// What a run would see of the program, for the inspector, once it has been needed: with it a control is kept as a test will compare it.
+    runtime: Option<Box<crate::runtime::Runtime>>,
 }
 
 pub fn text(v: &VARIANT) -> String {
@@ -140,7 +142,7 @@ impl Seen {
                 let _ = newer.SetTransactionTimeout(10_000);
             }
             let walker = ui.ControlViewWalker()?;
-            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, unfolded: None, apart: vec![], refused: Default::default(), inside: None })
+            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, unfolded: None, apart: vec![], refused: Default::default(), inside: None, runtime: None })
         }
     }
 
@@ -484,6 +486,15 @@ impl Seen {
                 let e = self.object(q)?.clone();
                 let (columns, rows) = crate::app::seen::texts(self, &e);
                 Ok(json!({"columns": columns, "rows": rows}))
+            }
+            "store" => {
+                let e = self.object(q)?.clone();
+                if self.runtime.is_none() {
+                    self.runtime = Some(Box::new(crate::attached(Some(&self.pid.to_string()), crate::project::Project::empty(), true)?));
+                }
+                let rt = self.runtime.as_ref().unwrap();
+                let done = crate::app::made_of_element(rt, &e).and_then(|o| crate::inspect::stored(rt, &o, q));
+                done.map_err(|e| if let crate::value::Flow::Error(m) = e { m } else { "the request was interrupted".into() })
             }
             other => Err(format!("unknown request '{other}'")),
         }

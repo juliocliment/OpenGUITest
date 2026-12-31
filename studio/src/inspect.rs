@@ -268,6 +268,11 @@ impl Inspector {
         self.ask(json!({ "do": "rows", "object": object }))
     }
 
+    /// The file of `Objects` that would keep a control, with all its properties.
+    pub fn store(&mut self, object: u64, inside: bool) -> u64 {
+        self.ask(json!({ "do": "store", "object": object, "inside": inside }))
+    }
+
     /// How a control is seen now.
     pub fn picture(&mut self, object: u64) -> u64 {
         self.ask(json!({ "do": "picture", "object": object }))
@@ -406,6 +411,10 @@ impl Links {
 
     pub fn rows(&mut self, object: u64) -> u64 {
         self.one(object, Inspector::rows)
+    }
+
+    pub fn store(&mut self, object: u64, inside: bool) -> u64 {
+        self.one(object, |i, o| i.store(o, inside))
     }
 
     pub fn picture(&mut self, object: u64) -> u64 {

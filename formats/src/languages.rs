@@ -328,31 +328,58 @@ pub fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)> {
     out
 }
 
+/// The words of a script without its comments, to know what it names.
+pub(crate) struct Words<'a> {
+    pub all: Vec<(Range<usize>, Piece)>,
+    text: &'a str,
+    language: Option<Language>,
+}
+
+impl<'a> Words<'a> {
+    pub fn of(path: &Path, text: &'a str) -> Words<'a> {
+        Words { all: pieces(path, text).into_iter().filter(|p| p.1 != Piece::Comment).collect(), text, language: Language::of(path) }
+    }
+
+    pub fn word(&self, i: usize) -> &'a str {
+        self.all.get(i).map_or("", |p| &self.text[p.0.clone()])
+    }
+
+    pub fn is_name(&self, i: usize) -> bool {
+        self.all.get(i).is_some_and(|p| p.1 == Piece::Name)
+    }
+
+    /// Whether two names are the same: in JavaScript and Python another case is another name.
+    pub fn same(&self, a: &str, b: &str) -> bool {
+        if matches!(self.language, None | Some(Language::VBScript)) { a.eq_ignore_ascii_case(b) } else { a == b }
+    }
+
+    /// Whether a name is something of the script: it is given a value, or declared, as a parameter or as a variable.
+    pub fn is_own(&self, w: &str) -> bool {
+        (0..self.all.len()).any(|i| self.is_name(i) && self.same(self.word(i), w) && (i == 0 || self.word(i - 1) != ".") && match self.word(i + 1) {
+            "=" => self.word(i + 2) != "=",
+            ":" | "," | ")" => true,
+            _ => i > 0 && ["var", "let", "const", "dim", "import", "as", "class"].iter().any(|k| self.word(i - 1).eq_ignore_ascii_case(k)),
+        })
+    }
+}
+
 /// What a script uses of TestComplete that is not here: its line, and `Mobile` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point,
 /// not after another one, and not something that the script calls so.
 pub fn absent(path: &Path, text: &str) -> Vec<(usize, String)> {
-    let language = Language::of(path);
-    // In JavaScript and Python another case is another name.
-    let same = |a: &str, b: &str| if matches!(language, None | Some(Language::VBScript)) { a.eq_ignore_ascii_case(b) } else { a == b };
-    let all: Vec<_> = pieces(path, text).into_iter().filter(|p| p.1 != Piece::Comment).collect();
-    let word = |i: usize| all.get(i).map_or("", |p| &text[p.0.clone()]);
-    let name = |i: usize| all.get(i).is_some_and(|p| p.1 == Piece::Name);
-    // Given a value, or declared: as a parameter or as a variable.
-    let own = |w: &str| (0..all.len()).any(|i| name(i) && same(word(i), w) && (i == 0 || word(i - 1) != ".") && match word(i + 1) {
-        "=" => word(i + 2) != "=",
-        ":" | "," | ")" => true,
-        _ => i > 0 && ["var", "let", "const", "dim", "import", "as", "class"].iter().any(|k| word(i - 1).eq_ignore_ascii_case(k)),
-    });
+    let words = Words::of(path, text);
+    let (all, same, word, name) = (&words.all, |a: &str, b: &str| words.same(a, b), |i| words.word(i), |i| words.is_name(i));
     let mut out = Vec::new();
     for i in (0..all.len()).filter(|&i| name(i) && word(i + 1) == "." && name(i + 2) && (i == 0 || word(i - 1) != ".")) {
         let said = if let Some(o) = members::ABSENT.iter().find(|o| same(o, word(i))) {
             o.to_string()
         } else if let Some(h) = members::HELPERS.iter().find(|h| same(h.0, word(i)) && !h.1.split_whitespace().any(|m| m.eq_ignore_ascii_case(word(i + 2)))) {
             format!("{}.{}", h.0, word(i + 2))
+        } else if let Some(l) = members::LACKING.iter().find(|l| same(l.0, word(i)) && l.1.eq_ignore_ascii_case(word(i + 2))) {
+            format!("{}.{}", l.0, l.1)
         } else {
             continue;
         };
-        if !own(word(i)) {
+        if !words.is_own(word(i)) {
             out.push((script::line_of(text, all[i].0.start), said));
         }
     }

@@ -42,6 +42,8 @@ enum Wanted {
     Kind(u64),
     /// What a control has, for a table.
     Rows(u64),
+    /// What a control has to be kept in `Objects`, with what is inside or without it.
+    Store(u64, bool),
     /// Everything in a window, for the map.
     Whole(u64),
     /// Control under the target that is dragged, and the one where it has been let go: at that point.
@@ -768,6 +770,24 @@ impl Studio {
         }
     }
 
+    pub(super) fn ask_store(&mut self, object: u64, inside: bool) {
+        if let Some(l) = &mut self.inspecting.link {
+            // Nobody answers to 0: its program has gone.
+            let id = l.store(object, inside);
+            if id != 0 {
+                self.inspecting.waiting.insert(id, Wanted::Store(object, inside));
+                return;
+            }
+        }
+        self.object_not_read(t!("The application cannot be read"));
+    }
+
+    /// Whether the answer to one of those may still come.
+    pub(super) fn is_storing(&self) -> bool {
+        let is = |w: &Wanted| matches!(w, Wanted::Store(..));
+        self.inspecting.link.is_some() && (self.inspecting.waiting.values().any(is) || self.inspecting.again.as_ref().is_some_and(|a| a.1.iter().any(is)))
+    }
+
     /// Controls that are seen with this alias in a map.
     pub(super) fn called(&self, map: &openguitest_studio::namemap::Map, alias: &str) -> Vec<u64> {
         fn walk(list: &[Control], chain: &mut Vec<mapping::Control>, fits: &dyn Fn(&[mapping::Control]) -> bool, out: &mut Vec<u64>) {
@@ -844,6 +864,9 @@ impl Studio {
                     if matches!(w, Some(Wanted::Tree | Wanted::AimEnd(..) | Wanted::Where(_))) {
                         self.aim_failed(&e);
                     }
+                    if matches!(w, Some(Wanted::Store(..))) {
+                        self.object_not_read(&e);
+                    }
                     if matches!(w, Some(Wanted::Taken(_))) {
                         self.message = Some((false, e.clone()));
                     }
@@ -872,6 +895,10 @@ impl Studio {
                 (Some(Wanted::Rows(_)), Ok(v)) => {
                     self.attended();
                     self.rows_read(inspect::rows(&v));
+                }
+                (Some(Wanted::Store(o, _)), Ok(v)) => {
+                    self.attended();
+                    self.object_read(o, v["file"].as_str().unwrap_or_default());
                 }
                 (Some(Wanted::Level(o)), Ok(v)) => {
                     self.attended();
@@ -1000,6 +1027,7 @@ impl Studio {
                 Wanted::Kind(o) => self.ask_kind(o),
                 Wanted::Recorded | Wanted::Under => {}
                 Wanted::Rows(o) => self.ask_rows(o),
+                Wanted::Store(o, inside) => self.ask_store(o, inside),
                 Wanted::Whole(o) => self.ask_whole(o),
                 Wanted::Level(o) if self.inspecting.hidden => self.read_level(o),
                 Wanted::Members(o) => {
@@ -1522,6 +1550,9 @@ impl Studio {
                 }
             });
             self.object_uses(ui, a);
+        }
+        if let Some(Spot::Control(o)) = self.inspecting.chosen {
+            ui.horizontal_wrapped(|ui| self.store_buttons(ui, o));
         }
         ui.add_space(6.0);
         if self.inspecting.live {

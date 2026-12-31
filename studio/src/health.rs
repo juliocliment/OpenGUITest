@@ -509,6 +509,24 @@ impl Session {
                 }
             }
         }
+        // The objects of `Stores` that are named and by whom, and those that something makes while it runs.
+        let (mut naming, mut stored): (Vec<(String, String)>, Vec<Option<String>>) = Default::default();
+        let of_code = |f: &openguitest_formats::keyword::Field| crate::objects::named(std::path::Path::new(&format!("a.{}", Language::ending(f.language))), &f.value);
+        for (k, t) in project.keywords.iter().zip(&tests).filter_map(|(k, t)| Some((k, t.as_ref()?))) {
+            t.visit(&mut |s| for n in s.fields.iter().filter(|f| matches!(f.format, Format::Code | Format::Snippet)).map(of_code) {
+                naming.extend(n.used.into_iter().map(|(_, n)| (n, k.name.clone())));
+                stored.extend(n.made);
+            });
+        }
+        for (s, text) in project.scripts.iter().filter_map(|s| Some((s, self.script_text(&s.path)?))) {
+            let n = crate::objects::named(&s.path, &text);
+            naming.extend(n.used.into_iter().map(|(_, n)| (n, s.name.clone())));
+            stored.extend(n.made);
+        }
+        naming.dedup();
+        let objects: Vec<&str> = project.extras.iter().filter(|x| x.kind == ExtraKind::Objects).flat_map(|x| &x.entries).map(|e| e.name.as_str()).collect();
+        // One whose name is only known when it runs may be any of them.
+        let lost_object = |n: &str| crate::objects::is_missing(n, objects.iter().copied(), &stored) == Some(true);
         for (i, (k, test)) in project.keywords.iter().zip(&tests).enumerate() {
             let troubles = match test {
                 None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: t!("It cannot be read").into(), more: vec![] }],
@@ -523,6 +541,9 @@ impl Session {
                         }
                         all.extend(t.step(&path).into_iter().flat_map(|s| &s.fields).filter(|f| f.of_suite || matches!(f.format, Format::Code | Format::Snippet))
                             .flat_map(|f| if f.of_suite { self.lost_variables(project, &format!("ProjectSuite.Variables.{}", f.value), made) } else { self.lost_variables(project, &f.value, made) }).map(|(_, t)| (Level::Warning, t)));
+                        let level = if conditional(t, &path) { Level::Warning } else { Level::Error };
+                        all.extend(t.step(&path).into_iter().flat_map(|s| &s.fields).filter(|f| matches!(f.format, Format::Code | Format::Snippet)).flat_map(|f| of_code(f).used).filter(|(_, n)| lost_object(n))
+                            .map(|(_, n)| (level, tf!("The project does not have the object {name}: what compares with it will fail"; name = n))));
                         all.into_iter().map(move |(level, text)| Trouble { spot: Spot::Step(path.clone(), n), level, text, more: vec![] })
                     }).collect()
                 }
@@ -553,6 +574,7 @@ impl Session {
                         }
                     }
                     all.extend(self.lost_variables(project, &text, made).into_iter().map(|(at, t)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: t, more: vec![] }));
+                    all.extend(crate::objects::named(&s.path, &text).used.into_iter().filter(|(_, n)| lost_object(n)).map(|(at, n)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: tf!("The project does not have the object {name}: what compares with it will fail"; name = n), more: vec![] }));
                     all.extend(languages::absent(&s.path, &text).into_iter().map(|(n, what)| Trouble { spot: Spot::Line(n), level: Level::Warning, text: tf!("{} of TestComplete is not here: when it is used, the test fails", what), more: vec![] }));
                     all.sort_by_key(|t| if let Spot::Line(n) = t.spot { n } else { 0 });
                     all
@@ -592,6 +614,17 @@ impl Session {
                 Trouble { spot: Spot::Program(i), level, text: if files { tf!("The file {} is missing. {used}", r.name; used = used) } else { tf!("The file of the picture {} is missing. {used}", r.name; used = used) }, more: vec![] }
             }).collect();
             add(if files { Of::Files(e) } else { Of::Regions(e) }, if xml { "XML" } else if files { "Files" } else { "Regions" }, &x.path, project.enabled, troubles);
+        }
+        for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Objects) {
+            let troubles = x.entries.iter().enumerate().filter_map(|(i, r)| {
+                let file = r.file.as_deref()?;
+                let there = self.text_now(file).is_some();
+                let why = if there { self.object(file).err()? } else { String::new() };
+                let users: Vec<String> = naming.iter().filter(|n| n.0.eq_ignore_ascii_case(&r.name)).map(|n| n.1.clone()).collect();
+                let (level, used) = if users.is_empty() { (Level::Warning, t!("Nothing in this project names it").to_string()) } else { (Level::Error, tf!("It will fail: {}", some_of(&users))) };
+                Some(Trouble { spot: Spot::Program(i), level, text: if there { tf!("The object {} cannot be compared: {why}. {used}", r.name; why = why, used = used) } else { tf!("The file {} is missing. {used}", r.name; used = used) }, more: vec![] })
+            }).collect();
+            add(Of::Files(e), "Objects", &x.path, project.enabled, troubles);
         }
         for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Scenarios) {
             let functions = self.functions(project);

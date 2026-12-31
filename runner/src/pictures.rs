@@ -283,7 +283,7 @@ pub fn regions(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             found(&all, &what, (number(a, 2)?, number(a, 3)?), number(a, 6)?, &look)
         })());
     }
-    crate::stores::files(rt, true, &low, a).or_else(|| rt.kept(name).map(|_| Ok(Value::obj(Stored(name.into())))))
+    crate::stores::files(rt, openguitest_formats::regions::Stored::Picture, &low, a).or_else(|| rt.kept(name).map(|_| Ok(Value::obj(Stored(name.into())))))
 }
 
 /// `Regions.Name`.

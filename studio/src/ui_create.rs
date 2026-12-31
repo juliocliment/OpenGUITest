@@ -20,6 +20,7 @@ pub(super) enum New {
     File,
     Xml,
     Db,
+    Object,
     Map,
     Events,
     Scenarios,
@@ -40,6 +41,7 @@ impl New {
             New::File => (icon::PAGE, look().accent, "File", t!("A file of any kind to compare others with"), ""),
             New::Xml => (icon::CODE, look().accent, "XML", t!("An XML document to compare others with, node by node"), ""),
             New::Db => (icon::TABLE, look().good, "DB Table", t!("The rows of a database, to compare them with what it has later"), "DBTable"),
+            New::Object => (icon::CONTROL, look().accent, "Object", t!("A control with its properties, to compare that of the application with it. It is stored from the inspector, or taken from a file"), ""),
             New::Map => (icon::CONTROL, look().accent, "Name Mapping", t!("The name mapping: how the controls that the tests use are recognised"), "NameMapping"),
             New::Events => (icon::ACT, look().accent, "Events", t!("A test or a routine that is called when something happens while it runs: a test begins, an error is written…"), ""),
             New::Scenarios => (icon::LIST, look().good, "Scenarios", t!("Tests in Gherkin, in the words of whoever uses the program: Given, When, Then. The functions of the scripts do each step"), ""),
@@ -55,6 +57,7 @@ impl New {
             New::File => ("Stores > Files", ExtraKind::Files),
             New::Xml => ("Stores > XML", ExtraKind::Xml),
             New::Db => ("Stores > DBTables", ExtraKind::Db),
+            New::Object => ("Stores > Objects", ExtraKind::Objects),
             New::Events => ("Events", ExtraKind::Events),
             New::Scenarios => ("Scenarios", ExtraKind::Scenarios),
             New::Images => ("ImageRepository", ExtraKind::Images),
@@ -64,7 +67,7 @@ impl New {
 
     /// Those whose list is made here, and what goes in it is always a file that is already there.
     fn is_file(self) -> bool {
-        matches!(self, New::App | New::Region | New::File | New::Xml)
+        matches!(self, New::App | New::Region | New::File | New::Xml | New::Object)
     }
 
     /// Those that are only made here, without anything to choose of what already exists.
@@ -122,19 +125,20 @@ impl Studio {
             Node::Tests(_) | Node::Folder(..) | Node::Item(..) | Node::Keyword(..) => vec![New::Test],
             Node::Parts(_, ListKind::Scripts) => vec![New::Script],
             Node::Parts(..) => vec![New::Table],
-            Node::Stores(_) => vec![New::Table, New::Region, New::File, New::Xml, New::Db],
+            Node::Stores(_) => vec![New::Table, New::Region, New::File, New::Xml, New::Db, New::Object],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Apps) => vec![New::App],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Regions) => vec![New::Region],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Files) => vec![New::File],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Xml) => vec![New::Xml],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Db) => vec![New::Db],
+            Node::Extra(_, e) if kind(e) == Some(ExtraKind::Objects) => vec![New::Object],
             _ => vec![],
         }
     }
 
     fn new_in_project(&self, p: usize) -> Vec<New> {
         let Some(project) = self.projects().get(p) else { return vec![] };
-        let mut out = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db];
+        let mut out = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Object];
         // Only what it does not have: there is one for the whole project.
         if !self.has_list(p, ExtraKind::Events) {
             out.push(New::Events);
@@ -164,6 +168,7 @@ impl Studio {
                 Some(ExtraKind::Files) => Some(New::File),
                 Some(ExtraKind::Xml) => Some(New::Xml),
                 Some(ExtraKind::Db) => Some(New::Db),
+                Some(ExtraKind::Objects) => Some(New::Object),
                 _ => None,
             },
             _ => None,
@@ -273,7 +278,7 @@ impl Studio {
         let project = p.and_then(|p| self.projects().get(p));
         let of = |list: fn(&Project) -> Vec<&str>| project.map(list).unwrap_or_default();
         let taken: Vec<&str> = match kind {
-            New::Suite | New::App | New::Region | New::File | New::Xml | New::Events | New::Scenarios | New::Images => vec![],
+            New::Suite | New::App | New::Region | New::File | New::Xml | New::Object | New::Events | New::Scenarios | New::Images => vec![],
             New::Map => return base.into(),
             New::Db => of(|p| p.extras.iter().filter(|x| x.kind == ExtraKind::Db).flat_map(|x| &x.entries).map(|e| e.name.as_str()).collect()),
             New::Project => self.projects().iter().map(|p| p.name.as_str()).collect(),
@@ -387,9 +392,9 @@ impl Studio {
                 return self.open_file(files[0].clone());
             }
             if !files.is_empty() {
-                let as_file = matches!(a.now, New::File | New::Xml) && (disk || a.marked.is_empty());
+                let as_file = matches!(a.now, New::File | New::Xml | New::Object) && (disk || a.marked.is_empty());
                 let added = match lists_ui::project_of(&a.node).filter(|_| as_file) {
-                    Some(p) => self.add_file(p, &files[0], a.now == New::Xml).map_err(|e| (0, e)),
+                    Some(p) => self.add_file(p, &files[0], a.now).map_err(|e| (0, e)),
                     None => self.add_existing(&a.node, &files, a.plan),
                 };
                 match added {
@@ -531,6 +536,7 @@ impl Studio {
             (New::App, _) => return files::choose_program(near(a.found.get(&New::App).and_then(|l| l.all().first()).map(|x| x.1.as_path())).as_deref()).into_iter().collect(),
             (New::File, _) => return files::choose_any(t!("Add a file"), self.session.home().as_deref()).into_iter().collect(),
             (New::Xml, _) => return files::choose_existing(t!("Add an XML document"), &[("XML", "xml")], self.session.home().as_deref()).into_iter().take(1).collect(),
+            (New::Object, _) => return files::choose_existing(t!("Add an object"), &[(t!("Stored objects"), "tcObject")], self.session.home().as_deref()).into_iter().take(1).collect(),
             (New::Region, _) => return files::choose_picture(t!("Add a picture"), self.session.home().as_deref()).into_iter().collect(),
             (New::Script, Some(p)) => self.session.folders_of(p, ListKind::Scripts).into_iter().next(),
             (New::Table, Some(p)) => self.session.folders_of(p, ListKind::Tables).into_iter().next(),
@@ -645,9 +651,13 @@ impl Studio {
     }
 
     /// Any file, or an XML document, to compare others with it.
-    pub(super) fn add_file(&mut self, p: usize, file: &Path, xml: bool) -> Result<(), String> {
+    pub(super) fn add_file(&mut self, p: usize, file: &Path, kind: New) -> Result<(), String> {
         self.message = None;
-        let (list, name) = self.rearrange(|s| if xml { s.session.add_xml(p, file) } else { s.session.add_file(p, file) })?;
+        let (list, name) = self.rearrange(|s| match kind {
+            New::Xml => s.session.add_xml(p, file),
+            New::Object => s.session.add_object_file(p, file),
+            _ => s.session.add_file(p, file),
+        })?;
         if let Some(e) = self.projects()[p].extras.iter().position(|x| file_id(&x.path) == file_id(&list)) {
             self.choose(Chosen::Extra(p, e));
         }
@@ -669,7 +679,7 @@ impl Studio {
 /// is another.
 fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Option<New> {
     let mut out = None;
-    let all = [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Map, New::Events, New::Scenarios, New::Images];
+    let all = [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Object, New::Map, New::Events, New::Scenarios, New::Images];
     // All of them are seen, also in a low window.
     let high = (ui.available_height() / all.len() as f32 - ui.spacing().item_spacing.y).floor().clamp(18.0, 33.0);
     for kind in all {
@@ -706,6 +716,7 @@ fn extensions(kind: New) -> &'static [&'static str] {
         // Any of them.
         New::File => &[],
         New::Xml => &["xml"],
+        New::Object => &["tcObject"],
         New::Map => &["tcNM"],
         New::Db | New::Events | New::Scenarios | New::Images => &[],
     }
@@ -733,6 +744,7 @@ fn singular(kind: New) -> &'static str {
         New::Xml => t!("an XML document"),
         New::Map => t!("a name mapping"),
         New::Db => t!("the rows of a database"),
+        New::Object => t!("an object"),
         New::Events => t!("the events"),
         New::Scenarios => t!("the scenarios"),
         New::Images => t!("the image repository"),

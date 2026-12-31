@@ -78,6 +78,8 @@ mod invent_ui;
 mod files_ui;
 #[path = "ui_databases.rs"]
 mod databases_ui;
+#[path = "ui_objects.rs"]
+mod objects_ui;
 #[path = "ui_data.rs"]
 mod data_ui;
 #[path = "ui_guide.rs"]
@@ -323,6 +325,7 @@ pub struct Studio {
     images: images_ui::Images,
     stored: files_ui::StoredFiles,
     databases: databases_ui::Databases,
+    objects: objects_ui::Objects,
     scenarios: scenarios_ui::Scenarios,
     answers: events_ui::Answers,
     /// Name of a new header, while it is typed.
@@ -561,7 +564,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            objects: Default::default(), in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], examples: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -1260,6 +1263,7 @@ impl Studio {
         self.remove_window(&ctx);
         self.erase_window(&ctx);
         self.clean_window(&ctx);
+        self.storing_window(&ctx);
         self.children_window(&ctx);
         // At the end, when the box that had the focus has already given its value.
         if std::mem::take(&mut self.save) {
@@ -1276,7 +1280,7 @@ impl Studio {
 impl Studio {
     /// Whether there is a small window that takes the keyboard.
     fn is_asking(&self) -> bool {
-        self.removing.is_some() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.regions.is_asking() || self.images.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
+        self.removing.is_some() || self.objects.is_asking() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.regions.is_asking() || self.images.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -2003,6 +2007,7 @@ impl Studio {
                         Some(suite::ExtraKind::Regions) => self.regions_view(ui, p, e),
                         Some(suite::ExtraKind::Images) => self.images_view(ui, p),
                         Some(suite::ExtraKind::Db) => self.databases_view(ui, p, e),
+                        Some(suite::ExtraKind::Objects) => self.objects_view(ui, p, e),
                         Some(suite::ExtraKind::Files | suite::ExtraKind::Xml) => self.files_view(ui, p, e),
                         Some(suite::ExtraKind::Events) => self.events_view(ui, p, e),
                         Some(suite::ExtraKind::Scenarios) => self.scenarios_view(ui, p, e),
@@ -2807,8 +2812,8 @@ impl Studio {
                 }
             }
             // With a number, that one with what it has: `xml 0`.
-            _ if name.starts_with("files") || name.starts_with("xml") || name.starts_with("databases") || name.starts_with("scenarios") || name.starts_with("images") => {
-                let kind = if name.starts_with("d") { suite::ExtraKind::Db } else if name.starts_with("i") { suite::ExtraKind::Images } else if name.starts_with("s") { suite::ExtraKind::Scenarios } else if name.starts_with("xml") { suite::ExtraKind::Xml } else { suite::ExtraKind::Files };
+            _ if name.starts_with("files") || name.starts_with("xml") || name.starts_with("databases") || name.starts_with("scenarios") || name.starts_with("images") || name.starts_with("objects") => {
+                let kind = if name.starts_with("o") { suite::ExtraKind::Objects } else if name.starts_with("d") { suite::ExtraKind::Db } else if name.starts_with("i") { suite::ExtraKind::Images } else if name.starts_with("s") { suite::ExtraKind::Scenarios } else if name.starts_with("xml") { suite::ExtraKind::Xml } else { suite::ExtraKind::Files };
                 let found = self.projects().iter().enumerate().find_map(|(p, x)| Some((p, x.extras.iter().position(|e| e.kind == kind)?)));
                 if let Some((p, e)) = found {
                     self.choose(Chosen::Extra(p, e));

@@ -25,6 +25,7 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 | `.tcStores` | The stores, each one in its own list | `suite.rs` |
 | `.tcTbls`, `.tcTbl` | Tables, and one of them | `table.rs` |
 | `.tcRegions`, `.tcFiles` | Pictures and files, that are next to the list. The text of a PDF is one of these files, a `.json` | `regions.rs`, `pdf.rs` |
+| `.tcObjects`, `.tcObject` | Controls with their properties. The list is as that of pictures and files, and each one is a file in the folder `Objects`, next to it | `objects.rs`, `regions.rs` |
 | `.tcIR`, `.tcIRIS` | The image repository, and one of its sets: the pictures of each control, which part of them it is and how much it may change | `images.rs` |
 | `.tcXmls`, `.tcXmlCheckpoint` | XML documents. Each one has its folder, with how it is compared and the document, with the same name and `.xml` | `xmls.rs` |
 | `.tcDB`, `.tcBTable`, `.dbt` | The rows of databases that are kept (`DBTables`): the list, how one is compared, and its rows | `dbtable.rs` |
@@ -93,6 +94,33 @@ The whole identifiers and the shape of each step are in `formats/src/templates.x
 ## The text of a PDF
 
 `{"pages":[{"page":1,"width":612,"height":792}],"entries":[{"page":1,"text":"Total","x":33,"y":242,"ignored":false}]}`, in UTF-8 with its mark, and with what is not ASCII as `\u20AC`. The places are in points, from the top left corner. It is what "PDF Checkpoint" compares; the PDF is not kept.
+
+## Stored objects
+
+In `Stores`, the list is of the type `30501691`, and each of its `child` has a `data` with the signature `5EFCFFBB`, its `FileName` and `Update`. The file, from 15.86:
+
+```xml
+<Root identifier="Stores.Objects" version="2" mode="6" name="" className="" groupName="" objectType="0" selected="True">
+	<properties />
+	<children>
+		<child name="WinFormsObject(&quot;amount&quot;)" className="WindowsForms10.EDIT.app.0.1" groupName="" objectType="3" selected="True">
+			<properties>
+				<property name="Enabled" type="3" kind="0" selected="True" basic="False" value="True" />
+				<property name="wText" category="Extended" type="2" kind="3" selected="True" basic="False" value="1" />
+			</properties>
+			<children />
+		</child>
+	</children>
+</Root>
+```
+
+- Inside of `Root` there is only one control, the outer one, with those that it has inside in its `children`. `mode` is 6 with them and without them; in the file of `aqObject.SaveObjectSnapshotToFile`, 0.
+- `objectType` is 2 for a button, a check box and a radio button, 3 for a text box, and 1 for the others that have been seen: a list that unfolds, a table, a label, tabs and a box with arrows.
+- `type` is that of the value: 1 a whole number, 2 a text, 3 a boolean, 6 a decimal, and also a whole number of 64 bits, and 7 an object, that is only in the snapshots. `kind` is 0 for what is only read, 3 for what can also be written and 4 for a field. *Here it is 3 only when it is known that it can be written.*
+- `category` is `Extended` in what TestComplete adds, as `wText`, `.NET` in what the program has, and `Private` and `Protected`; what any window has goes without it. The properties go by their names, and the private ones, after all the others.
+- A value of several lines is in hexadecimal, in UTF-16, and says so with `isBinary="True"` before it.
+- `selected` is whether it is compared. Only `True` has been seen, because what is not chosen is not written; *a box that is unticked in Studio writes `False`*.
+- That of version 11 is another format, of nodes, and is not read.
 
 ## Variables
 

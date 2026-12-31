@@ -16,7 +16,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Steps: running them | 59 | 0 | 23 | 82 | **72 %** | 72 % | ███████░░░ |
 | Steps: creating them in the editor | 59 | 0 | 23 | 82 | **72 %** | 72 % | ███████░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
-| Script objects | 29 | 8 | 8 | 45 | **64 %** | 82 % | ██████▒▒░░ |
+| Script objects | 30 | 8 | 7 | 45 | **67 %** | 84 % | ███████▒░░ |
 | Everyday work ◦ | 17 | 3 | 2 | 22 | **77 %** | 91 % | ████████▒░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
 | Command line | 24 | 6 | 8 | 38 | **63 %** | 79 % | ██████▒▒░░ |
@@ -64,7 +64,7 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 | Keyword Testing | ✅ | Created, recorded, edited, run and debugged. Its steps are below |
 | Name Mapping | ✅ | Edited, filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects |
 | Script | ✅ | A project has units of one language, chosen when it is created. The languages and the objects are below |
-| Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML` and `DBTables`. Without `Objects`, nor `WebTesting`, that is for web pages. Tables of version 14 are run, but not edited |
+| Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML`, `DBTables` and `Objects`. Without `WebTesting`, that is for web pages. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. One that has to be launched as another user is an error, and with the debugger or AQtime, a warning |
 | Events | 🟡 | Each one is answered with a routine or a keyword test, chosen in the editor and called when running. The 18 of TestComplete. Without those of COM objects, nor those of web tests |
 | Image Repository | 🟡 | Used by the steps and the scripts, and made in Studio: pictures are captured from the application or added from a file, several for a control if it is not always seen in the same way. TestComplete has not opened one made here yet. Without what is only for mobile applications |
@@ -245,7 +245,7 @@ In 32-bit Delphi applications, the properties and methods of the application its
 | WshShell | ✅ | The one of Windows |
 | XML | ✅ | The same |
 | OCR | 🟡 | `Recognize`, with its blocks and its tables: reading, checking, clicking, dragging and typing. Windows reads the text, in this computer, instead of a service of SmartBear: the words may not be the same. Without the old `CreateObject` |
-| Objects | ❌ | |
+| Objects | ✅ | Controls that are kept with their properties and with what they have inside, and compared, from any language: `Check`, `Compare`, `Save`, `Update` and the rest. Without `Load`. The private members of .NET are not kept |
 | Indicator | ✅ | Its text is seen in the status window |
 | UserForms | ❌ | |
 | Utils | ✅ | Timers call their routine between two lines and while something is waited for |

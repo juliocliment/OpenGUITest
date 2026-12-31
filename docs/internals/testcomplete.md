@@ -323,6 +323,25 @@ What its documentation says, and what comes from scripts that work there. It has
 - **What is given back:** numbers and `Boolean`, as they are. A text, a decimal, a date, one of a list of names and an array are objects with `OleValue`; an array has `Items` and `Length`. *Here nothing is as in `dotNET`, an object that is not there, and a number that is declared as any object is still a number.*
 - **An exception** is its class and what it says: `java.lang.ArithmeticException: / by zero`.
 
+## Objects
+
+Seen in 15.86, with a `NumericUpDown` of WinForms and a script of JavaScript.
+
+- **`Objects`** has `Add`, `Remove`, `Count()`, `NameByIndex`, `FileNameByIndex`, `FileNameByName`, `NameByFileName`, `Contains`, `ContainsFile`, `NamesList()`, in a text with a line for each one, `FileNamesList`, `LastError()`, `Save`, `Load`, `Compare`, `Update`, `StoredObject(name)` and `Items(name)`. `Load`
+  does not take a name, a path, nor a path and a name: *Type mismatch*. What it takes is not known, and *here it is an error*. `Objects.X` of something that is not there is `undefined`; *here it is an error, as in the other lists*.
+- **One of them** has `Check(object)`, with only one parameter, `Name`, that is how its control is called and not its own name, `ChildCount`, `Children(i)`, `ChildByName`, `PropertyCount`, `Properties(i)`, with `Name` and `Value`, and `PropertyByName`. A value has its type: `Enabled` is a boolean.
+- **`Check`** gives `True` and writes *The object checkpoint "X" passed.*, as a checkpoint, or `False` and an error, *… failed. See Details for additional information.*, with a table of the properties that are others: the stored value and the current one. It waits until it is the same: with an "Auto-wait timeout" of 1 second it takes 1.6. An object that does not
+  exist is that error too, with *because the specified object does not exist* in its details. With another control, each of the ones that should be inside is an error of its own, *The object "WinFormsObject("UpDownEdit", "")" does not exist.*, three times over 10 seconds. *Here there is only one error, that says them all.*
+- **The controls inside** go by their names: `WinFormsObject("UpDownEdit", "")`, the class and the text, in those without a name. In that box the text was "1", and it is not in its name.
+- **A child that was not stored** does not count: `Check` is right with it.
+- **`Compare(object, "X")`** gives `True` or `False` at once, without waiting. When it is not the same, there is a warning, *Objects.Compare error*, and with a name that is not there, an error: *There is no item named "X".* The other way around, or with two objects, it is *Type mismatch*.
+- **`Save(object, "X", PropNames, ExceptedPropNames, …)`** gives `True`, also over one that is there, and keeps everything that is not an object, also `Handle` and the private fields: 256 properties of that control. By default, without what is inside. With both lists it is `False` and an error: *Either the "PropNames" or the "ExceptedPropNames"
+  parameter must be empty.* Over one that was there, it has a new key in the list. *Here the private members are not read.*
+- **`Update(object, "X")`** gives `True`. It only reads again what is kept, and the key stays. An item that was already in a variable stays as it was.
+- **`Add(path, "X")`** puts a copy in the list. One that is already in the folder of the others is not copied: two items have the same file. *Here, a file with the name of another one takes a number, and `Remove` leaves a file that another item has.*
+- **`Remove("X")`** takes its file away too.
+- From the inspector, a control is kept with `Enabled`, `Visible`, `WndCaption` and, in a text box, `wText` and `wSelection`, that is the text that is marked. A step on them has not been seen: a keyword test compares one by calling its method.
+
 ## Database tables
 
 Seen in 15.86, with a database of Access and the 32-bit TestComplete.

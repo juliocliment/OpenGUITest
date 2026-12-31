@@ -1474,6 +1474,66 @@ pub fn members(rt: &Runtime, o: &Rc<dyn Object>) -> Res<serde_json::Value> {
     }
 }
 
+/// The same, with nothing for what has no members of its own.
+pub fn own_members(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<serde_json::Value>> {
+    if let Place::Window(_) = locate(rt, o)? {
+        return Ok(vec![]);
+    }
+    members(rt, o).map(|m| if let serde_json::Value::Array(all) = m { all } else { vec![] })
+}
+
+/// Whether it is a control of WinForms or of WPF.
+pub fn is_net(rt: &Runtime, o: &Rc<dyn Object>) -> bool {
+    !is_process(&**o) && matches!(locate(rt, o), Ok(Place::Seen(n)) if seen::written_in_net(rt, n).is_some())
+}
+
+/// `objectType`, as TestComplete numbers it: 2 is a button, a check box or a radio button, 3 a text box, and 1 any other one.
+pub fn sort_for_store(rt: &Runtime, o: &Rc<dyn Object>) -> &'static str {
+    match locate(rt, o) {
+        Ok(p) if !is_process(&**o) => if is(rt, p, &[Kind::Edit]) { "3" } else if is(rt, p, &[Kind::Button]) { "2" } else { "1" },
+        _ => "1",
+    }
+}
+
+/// A control of .NET as its program has it. Nothing when it is not of .NET.
+pub fn own_in_net(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Option<Rc<dyn Object>>> {
+    if let Place::Seen(n) = locate(rt, o)? { seen::of_net(rt, n) } else { Ok(None) }
+}
+
+/// `FullName`, as TestComplete writes it.
+pub fn written_path(rt: &Runtime, o: &Rc<dyn Object>) -> Res<String> {
+    if !is_process(&**o) && let Place::Seen(n) = locate(rt, o)? && let Some(path) = seen::path_in_net(rt, n) {
+        let pid = rt.agent.borrow().as_ref().map(|a| a.pid).unwrap_or_default();
+        let name = process::all().into_iter().find(|p| p.0 == pid).map(|p| process::name_of(&p.1).to_string()).unwrap_or_default();
+        return Ok(format!("Sys.{}.{path}", in_its_quotes(&written_process(&name, pid))));
+    }
+    Ok(in_its_quotes(&o.invoke(rt, "FullName", &[])?.text()))
+}
+
+/// Whether it is reached by a name of the map.
+pub fn is_mapped(o: &dyn Object) -> bool {
+    o.as_any().is::<Alias>()
+}
+
+/// How TestComplete writes the name of a control from the one that contains it, `WinFormsObject("save")`. In one of .NET without a name, by its class and its text.
+pub fn written_name(rt: &Runtime, o: &Rc<dyn Object>) -> Res<String> {
+    if !is_process(&**o) && let Place::Seen(n) = locate(rt, o)? && let Some(name) = seen::written_in_net(rt, n) {
+        return Ok(name);
+    }
+    Ok(in_its_quotes(&o.invoke(rt, "Name", &[])?.text()))
+}
+
+/// A control that the inspector knows through UI Automation.
+pub fn made_of_element(rt: &Runtime, e: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> Res<Rc<dyn Object>> {
+    Ok(Rc::new(seen::Control(seen::given(rt, e)?)))
+}
+
+/// Whether using a name does something in the program, instead of reading it.
+pub fn does_something(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    ACTIONS.contains(&low.as_str()) || ["activate", "bringtofront", "clear", "close", "maximize", "minimize", "popupmenu", "position", "restore", "setfocus", "terminate", "validate"].contains(&low.as_str())
+}
+
 /// Something that may still come, once it is there; any other object, as it is.
 pub fn arrived(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Rc<dyn Object>> {
     match o.as_any().downcast_ref::<Missing>() {
@@ -2122,6 +2182,15 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         // In Delphi controls it is a method of their own, that also works when they are disabled.
         "clear" if matches!(p, Place::Window(_) | Place::Seen(_) | Place::Java(_)) => return done(set_text(rt, p, "")),
         "setfocus" | "activate" | "bringtofront" => return done(focus(rt, p)),
+        // What is marked in a text box.
+        "wselection" if is(rt, p, &[Kind::Edit]) => match p {
+            Place::Delphi(o) => return get(rt, o, "SelText", &[]),
+            Place::Java(n) => return fx::property(rt, me, n, if fx::made(rt, n) == crate::java::Made::Swt { "selectionText" } else { "selectedText" }, &[]),
+            Place::Seen(n) => if let Some(t) = seen::marked(rt, n)? {
+                return Ok(Value::str(t));
+            },
+            Place::Window(_) => {}
+        },
         "wtext" | "gettext" => {
             return match p {
                 Place::Delphi(o) => get(rt, o, "Text", &[]),

@@ -10,6 +10,7 @@ The applications that a suite tests: their controls, how the map calls them, and
 
 - `const TOOLS: &[Tool]`
 - `fn release()`: Lets go of the program: a run needs it, or the inspector of the window.
+- `fn stored(desk: &Desk, given: &Given, inside: bool) -> P<crate::objects::Kept>`: A control of the open application, as it would be kept in `Objects`: with all that it has, and the usual ones chosen.
 - `fn rows(desk: &Desk, p: usize, given: &Given) -> P<(Shown, Option<String>)>`: What a grid or a list has, and its alias in a project, to make a table of it.
 
 ## agents/edits.rs
@@ -69,6 +70,7 @@ What Studio has open, and what a suite has: its projects, its tests, its scripts
 - `fn tell_declared(title: &str, list: &[Declared], out: &mut Vec<String>)`
 - `fn tell_plan(p: &Project, out: &mut Vec<String>)`: The entries of a plan, with what they run.
 - `fn routines(file: &Path, code: &str) -> Vec<script::Place>`: The routines of a script, whatever its language is.
+- `fn tell_object(kept: &crate::objects::Kept, all: bool) -> Vec<String>`: A stored control and what it has inside, each one with the place that leads to it: `1.0` is the first one inside of the second.
 - `fn tell_table(t: &crate::table::Table) -> Vec<String>`
 - `fn tell_app(e: &Entry) -> String`: A program of TestedApps, and how it is opened.
 - `fn spot(s: &Spot) -> String`: Where something is inside of its file.
@@ -255,6 +257,7 @@ each direction. Questions are numbered and nobody waits for the answers here.
 - `fn value(&mut self, object: u64, member: &Member) -> Option<u64>`: Value of something that TestComplete adds. See `Member::is_added_value`.
 - `fn at(&mut self, x: i32, y: i32) -> u64`: What is at a point of the screen, in its real pixels: the control, its area and those that contain it.
 - `fn rows(&mut self, object: u64) -> u64`: What a grid or a list has, as a table is compared with it.
+- `fn store(&mut self, object: u64, inside: bool) -> u64`: The file of `Objects` that would keep a control, with all its properties.
 - `fn picture(&mut self, object: u64) -> u64`: How a control is seen now.
 - `fn place(&mut self, object: u64) -> u64`: Where a control is, in real pixels of the screen.
 - `fn next(&self) -> Option<(Option<u64>, Result<Value, String>)>`: Next answer: its number and what it says. An error without number means that it has ended.
@@ -283,6 +286,7 @@ each direction. Questions are numbered and nobody waits for the answers here.
 - `fn value(&mut self, object: u64, member: &Member) -> Option<u64>`
 - `fn get(&mut self, object: u64, member: &str) -> u64`: A member of an object as it comes. The runner only reads.
 - `fn rows(&mut self, object: u64) -> u64`
+- `fn store(&mut self, object: u64, inside: bool) -> u64`
 - `fn picture(&mut self, object: u64) -> u64`
 - `fn place(&mut self, object: u64) -> u64`
 - `fn at(&mut self, x: i32, y: i32, process: Option<u32>) -> Option<u64>`: What is at a point of the screen, asked to the program whose process is there. Nothing when it is of no one of them.
@@ -805,6 +809,21 @@ What there is around the suite that can be added to it. It may be a lot: it is l
 
 - `fn near(&self, p: Option<usize>, what: Near, known: Vec<Item>, wake: impl Fn() + Send + Sync + 'static) -> Search`: Begins to look for something, with what is already known. `wake` is called when there is something more, and at the end.
 
+## session_objects.rs
+
+The controls that a project keeps with their properties, see `openguitest_formats::objects`.
+
+**`Session`**
+
+- `fn object(&self, file: &Path) -> Result<Kept, String>`: One of them, as it is now, saved or not. `file` is its file in the list.
+- `fn select_in_object(&mut self, file: &Path, spot: Spot, on: bool) -> Result<(), String>`: Whether a control of one, or one of its properties, is compared.
+- `fn set_in_object(&mut self, file: &Path, spot: Spot, value: &str) -> Result<(), String>`: Another value for a property of one, by hand.
+- `fn renew_object(&mut self, file: &Path, now: &Kept) -> Result<usize, String>`: Puts in one of them what the same control has now: what is compared, and how, stays. Returns how many values are others.
+- `fn free_object_name(&self, p: usize, kept: &Kept) -> String`: A name for a new one that no other has: that of its control, `WinFormsObject("save")`, when it can be.
+- `fn add_object_file(&mut self, p: usize, file: &Path) -> Result<(PathBuf, String), String>`: A file of one of them, that is copied. It has to be right: with another one nothing could be compared.
+- `fn add_object(&mut self, p: usize, name: &str, kept: &Kept) -> Result<(PathBuf, String), String>`: Keeps a control in a project, that gets its list when it has none: its file and its place in the list are undone together. Returns the list and the name.
+- `fn uses_of_objects(&self, p: usize, names: &[&str]) -> Vec<Vec<Use>>`
+
 ## session_remove.rs
 
 Taking things out of a project or of the suite, with their files or without them: what goes, and who uses it.
@@ -1286,7 +1305,7 @@ depend on where it is asked for.
 - `fn new_button(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> bool`: The `+` at the end of a row of the tree. Whether it has been pressed.
 - `fn add_menu(&self, ui: &mut Ui, node: &Node, all: bool) -> Option<Change>`: `Añadir`, in the menu of a place of the tree: what it is, when there is only one thing.
 - `fn add_existing(&mut self, node: &Node, files: &[PathBuf], plan: bool) -> Result<(), (usize, String)>`: Files that already exist, each one by what it is. How many have entered, and why not the next one, when one cannot.
-- `fn add_file(&mut self, p: usize, file: &Path, xml: bool) -> Result<(), String>`: Any file, or an XML document, to compare others with it.
+- `fn add_file(&mut self, p: usize, file: &Path, kind: New) -> Result<(), String>`: Any file, or an XML document, to compare others with it.
 
 ## ui_data.rs
 
@@ -1556,6 +1575,8 @@ controls with their properties and methods.
 - `fn inspector_said(&mut self) -> Option<String>`: The last message, taken from there.
 - `fn inspector_says(&mut self, text: String)`
 - `fn ask_rows(&mut self, object: u64)`
+- `fn ask_store(&mut self, object: u64, inside: bool)`
+- `fn is_storing(&self) -> bool`: Whether the answer to one of those may still come.
 - `fn called(&self, map: &openguitest_studio::namemap::Map, alias: &str) -> Vec<u64>`: Controls that are seen with this alias in a map.
 - `fn follow_inspector(&mut self, ctx: &egui::Context)`: Every frame: what the program answers. It is left alone when no tab needs it.
 - `fn inspector_view(&mut self, ui: &mut Ui)`: The objects of a map, or the controls of the open program, and what is known of the chosen one.
@@ -1739,6 +1760,29 @@ The menus at the top, and the windows of help.
 - `fn runs_menu(&mut self, ui: &mut Ui, done: &mut Option<Do>)`
 - `fn menu_done(&mut self, ctx: &egui::Context, what: Do)`
 - `fn help_window(&mut self, ctx: &egui::Context)`
+
+## ui_objects.rs
+
+The controls that are kept with their properties, to compare those of the application with them; and the window that keeps one, from the inspector.
+
+- `struct Objects`
+
+**`Objects`**
+
+- `fn is_reading(&self) -> bool`
+- `fn is_asking(&self) -> bool`: Its window is open.
+
+**`Studio`**
+
+- `fn objects_view(&mut self, ui: &mut Ui, p: usize, e: usize)`
+- `fn store_buttons(&mut self, ui: &mut Ui, object: u64)`: In the inspector, below what is known of a control of the application.
+- `fn object_read(&mut self, object: u64, text: &str)`: What a control has now, to be kept.
+- `fn object_not_read(&mut self, why: &str)`: The control could not be read.
+- `fn storing_window(&mut self, ctx: &egui::Context)`: The window that keeps a control: its name, with what is inside or without it, and what is compared.
+- `fn storing_starts_for_tests(&mut self, object: u64, text: &str)`: The window of a control, as if it had just been read.
+- `fn storing_kept_for_tests(&mut self) -> &mut Kept`
+- `fn storing_again_for_tests(&mut self, inside: bool)`
+- `fn storing_for_tests(&self) -> Option<(&str, &Kept, bool, Option<&str>)>`
 
 ## ui_offers.rs
 

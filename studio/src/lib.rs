@@ -23,4 +23,4 @@ pub mod tclog;
 pub mod trace;
 pub mod updates;
 
-pub use openguitest_formats::{apps, around, code, complete, create, dbtable, describe, edit, events, gherkin, healed, invent, keys, keyword, lang, languages, lists, mapping, namemap, nodes, pdf, properties, regions, rename, rows, script, spreadsheet, steps, suite, syntax, table, xml, xmls};
+pub use openguitest_formats::{apps, around, code, complete, create, dbtable, describe, edit, events, gherkin, healed, invent, keys, keyword, lang, languages, lists, mapping, namemap, nodes, objects, pdf, properties, regions, rename, rows, script, spreadsheet, steps, suite, syntax, table, xml, xmls};

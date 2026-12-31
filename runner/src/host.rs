@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 pub const GLOBALS: &[&str] = &[
     "aliases", "log", "aqstring", "aqconvert", "aqdatetime", "aqenvironment", "aqfile", "aqfilesystem", "aqobject", "aqutils",
     "aqperformance", "aqtestcase", "aqhttp", "utilities", "builtin", "sys", "project", "projectsuite", "testedapps", "keywordtests", "storages", "ado", "runner", "options",
-    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "imagerepository", "ocr", "pdf", "regions", "files", "xml", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker", "features",
+    "hisutils", "wshshell", "tables", "namemapping", "ddt", "javaclasses", "imagerepository", "ocr", "pdf", "regions", "files", "xml", "objects", "aqhttpstatuscode", "indicator", "utils", "wmi", "win32api", "dll", "dbtables", "dotnet", "slpacker", "features",
 ];
 
 /// `aqHttpStatusCode`.
@@ -615,6 +615,7 @@ impl Object for Global {
             "dbtables" => crate::databases::table(rt, name),
             "files" => crate::keyword::files(rt, name, a),
             "xml" => crate::keyword::xmls(rt, name, a),
+            "objects" => Some(crate::objects::called_by_script(rt, name, a)),
             "regions" if low == "compare" => Some(crate::pictures::compare(rt, a)),
             "wmi" => crate::wmi::call(rt, &low, a),
             "win32api" => Some(crate::native::win32(rt, name, a)),

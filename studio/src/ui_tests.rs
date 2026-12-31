@@ -4082,9 +4082,9 @@ fn the_window_that_adds_opens_on_what_is_wanted() {
     assert_eq!(adding(&mut s, Node::Suite, Change::New).2, Side::Old);
     assert_eq!(adding(&mut s, Node::Tests(0), Change::New), (vec![New::Test], New::Test, Side::New));
     assert_eq!(adding(&mut s, Node::Parts(0, ListKind::Scripts), Change::New), (vec![New::Script], New::Script, Side::New));
-    assert_eq!(adding(&mut s, Node::Stores(0), Change::New), (vec![New::Table, New::Region, New::File, New::Xml, New::Db], New::Table, Side::New));
+    assert_eq!(adding(&mut s, Node::Stores(0), Change::New), (vec![New::Table, New::Region, New::File, New::Xml, New::Db, New::Object], New::Table, Side::New));
     // A project has all of it, and it begins with what is being seen.
-    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Events, New::Images];
+    let all = vec![New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Object, New::Events, New::Images];
     assert_eq!(adding(&mut s, Node::Project(0), Change::New), (all.clone(), New::Test, Side::New));
     assert!(s.app.creating.as_ref().unwrap().plan);
     s.app.choose(Chosen::Part(0, ListKind::Scripts, 0));
@@ -4205,7 +4205,7 @@ fn what_already_exists_is_marked_and_added() {
     assert!(tool(&s, "Añadir a la suite") && tool(&s, "Añadir a Near") && !tool(&s, "Añadir a KeywordTests"));
     s.click("Añadir a P");
     s.frame(vec![]);
-    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 10);
+    assert_eq!(s.app.creating.as_ref().unwrap().kinds.len(), 11);
     s.click("Cancelar");
     assert!(s.app.creating.is_none() && s.app.asking.is_none());
 }
@@ -7689,7 +7689,7 @@ fn the_lists_of_a_project_are_made_empty() {
     };
     let entries = |s: &Screen, kind: suite::ExtraKind| s.app.projects()[p].extras.iter().find(|x| x.kind == kind).map(|x| x.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>());
     // Each one empty, with one step back, and it is there after reading it again.
-    for kind in [New::App, New::Region, New::File, New::Xml, New::Db, New::Events, New::Scenarios, New::Images] {
+    for kind in [New::App, New::Region, New::File, New::Xml, New::Db, New::Object, New::Events, New::Scenarios, New::Images] {
         let (name, extra) = kind.list().unwrap();
         open(&mut s, kind, None);
         assert!(s.app.creating.as_ref().unwrap().side == Side::New && entries(&s, extra).is_none(), "{name}");
@@ -7907,4 +7907,206 @@ fn another_window_gives_way_to_this_one() {
     // One that is closing, as when a later version takes its place, does not take anything.
     s.app.leaving = true;
     assert!(!s.app.take_from_another(&ctx, wanted(None, None)));
+}
+
+/// The file of `Objects` that a control would have, as the runner gives it, with other values.
+const STORED: &str = include_str!("../../formats/tests/fixture/Box.tcObject");
+
+fn answered(q: &Json, text: &str) -> Option<Told> {
+    use openguitest_studio::objects::{STORED as MODE, from_text, written};
+    (q["do"] == "store").then(|| {
+        assert_eq!(q["object"], 12);
+        let mut k = from_text(&STORED.replace("kind=\"3\" selected=\"True\" basic=\"False\" value=\"1\"", &format!("kind=\"3\" selected=\"True\" basic=\"False\" value=\"{text}\""))).unwrap();
+        if q["inside"] != true {
+            k.children.clear();
+        }
+        Told::Ok(serde_json::json!({ "file": written(&k, MODE) }).to_string())
+    })
+}
+
+/// A control of the open application is kept from the inspector, with what is chosen of it, in a project that had no objects; it is seen, changed, named in another way, brought
+/// up to date and taken out, and all of it is undone.
+#[test]
+fn an_object_of_the_application_is_stored() {
+    let mut s = Screen::new("storeobject");
+    let before = everything(&s.dir);
+    s.app.inspect_for_tests(|| inspector(true, |q, _| answered(q, "1")));
+    s.click("First");
+    s.click("Inspector");
+    s.frame(vec![]);
+    wait_for(&mut s, "FormA   TFormA");
+    s.app.point_for_tests(1, 1);
+    wait_for(&mut s, "Store Object…");
+    s.click("Store Object…");
+    wait_for(&mut s, "Con lo que tiene dentro");
+    (0..3).for_each(|_| s.frame(vec![]));
+    assert!(s.sees("1 control, 3 propiedades comparadas") && s.app.storing_for_tests().unwrap().0 == "amount", "{:?}", s.texts);
+    // One of its properties is left out; it stays so when what is inside comes too.
+    s.click("Visible");
+    s.frame(vec![]);
+    s.click("Con lo que tiene dentro");
+    wait_for(&mut s, "3 controles, 10 propiedades comparadas");
+    // A name that is something else for the scripts.
+    s.write("amount", "Save");
+    s.click("Guardar");
+    s.frame(vec![]);
+    assert!(s.sees("Save es algo que hace Objects en los scripts"), "{:?}", s.texts);
+    s.write("Save", "box");
+    s.click("Guardar");
+    s.frame(vec![]);
+    assert!(s.app.storing_for_tests().is_none() && s.app.inspector_message().is_some_and(|m| m.contains("box está en Stores > Objects de P")), "{:?}", s.app.inspector_message());
+    let (list, one) = (s.dir.join("P/Stores/Objects.tcObjects"), s.dir.join("P/Stores/Objects/box.tcObject"));
+    assert!(!one.exists());
+    s.key(Key::S, Modifiers::CTRL);
+    let kept = std::fs::read_to_string(&one).unwrap();
+    // As TestComplete, but for what was left out, that is not in the file.
+    let gone = "\t\t\t\t<property name=\"Visible\" type=\"3\" kind=\"0\" selected=\"True\" basic=\"False\" value=\"True\" />\r\n";
+    assert_eq!(kept, STORED.replacen(gone, "", 1));
+    let text = std::fs::read_to_string(&list).unwrap();
+    assert!(text.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Root signature=\"{30501691-969F-4007-923F-BA4459E51E6A}\" version=\"15.0\">\r\n\t<children>\r\n\t\t<child name=\"box\" key=\"{") && text.contains("<data signature=\"{5EFCFFBB-0DF6-45A2-ADB2-4FD0BF2A280B}\" version=\"15.0\" caption=\"box\" ID=\"{") && text.contains("FileName=\"Objects\\box.tcObject\" Update=\"False\" />"), "{text}");
+    let project = openguitest_studio::suite::Project::load(&s.dir.join("P/P.mds"), true);
+    assert!(project.problems.is_empty() && project.extras.iter().any(|x| x.kind == suite::ExtraKind::Objects && x.entries[0].file.as_deref() == Some(&one)), "{:?}", project.problems);
+    // In its place in the project, with what it has.
+    let e = s.app.projects()[0].extras.iter().position(|x| x.kind == suite::ExtraKind::Objects).unwrap();
+    s.app.choose(Chosen::Extra(0, e));
+    s.app.see_stored(0, e, 0);
+    (0..3).for_each(|_| s.frame(vec![]));
+    assert!(s.sees("WinFormsObject(\"UpDownEdit\", \"\")") && s.sees("WndCaption") && !s.sees("wText"), "{:?}", s.texts);
+    let now = |s: &Screen| s.app.session.object(&one).unwrap();
+    s.click("Enabled");
+    s.frame(vec![]);
+    assert!(!now(&s).properties[0].selected && s.app.session.is_modified(&one), "{:?}", s.app.message);
+    // What is looked for is seen although its control is folded, and its value is changed by hand.
+    s.click("Buscar una propiedad o un valor");
+    s.frame(vec![Event::Text("wtext".into())]);
+    s.frame(vec![]);
+    assert!(s.sees("wText") && !s.sees("wSelection"), "{:?}", s.texts);
+    s.write("1", "2");
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    assert_eq!(now(&s).children[1].properties[4].value, "2");
+    // Another name, that its file does not follow; and never one that is something else, or that is taken.
+    s.app.session.set(&Place::App(list.clone(), 0, 0), "amount").unwrap();
+    assert!(s.app.session.set(&Place::App(list.clone(), 0, 0), "check it").is_err() && s.app.session.set(&Place::App(list.clone(), 0, 0), "Update").is_err());
+    assert!(s.app.session.text_for_tests(&list).unwrap().contains("name=\"amount\"") && s.app.session.text_for_tests(&list).unwrap().contains(r"Objects\box.tcObject"));
+    // Its control, chosen in the inspector, has its values now: what is compared stays as it was.
+    s.app.objects.again = Some((one.clone(), "amount".into()));
+    s.app.choose(Chosen::Live);
+    s.frame(vec![]);
+    wait_for(&mut s, "FormA   TFormA");
+    s.app.point_for_tests(1, 1);
+    wait_for(&mut s, "Actualizar amount");
+    s.click("Actualizar amount");
+    wait_for(&mut s, "amount actualizado: 1 valor cambia");
+    assert!(now(&s).children[1].properties[4].value == "1" && !now(&s).properties[0].selected && s.app.objects.again.is_none());
+    // Out of the project with its file, and back.
+    s.app.session.take_out(0, &openguitest_studio::session::remove::Goes::Entry(e, 0), true).unwrap();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    assert!(!std::fs::read_to_string(&list).unwrap().contains("amount"));
+    while s.app.session.can_undo() {
+        s.key(Key::Z, Modifiers::CTRL);
+    }
+    s.key(Key::S, Modifiers::CTRL);
+    assert!(!list.exists() && !s.app.projects()[0].extras.iter().any(|x| x.kind == suite::ExtraKind::Objects));
+    let _ = std::fs::remove_file(&one);
+    let left = everything(&s.dir);
+    assert_eq!(left, before);
+}
+
+/// Who names each one, what is missing, and a file that comes from another project.
+#[test]
+fn the_objects_that_are_missing_are_said() {
+    let mut s = Screen::new("lostobjects");
+    let file = s.dir.join("other.tcObject");
+    std::fs::write(&file, STORED).unwrap();
+    std::fs::write(s.dir.join("bad.tcObject"), STORED.replace("version=\"2\"", "version=\"7\"")).unwrap();
+    assert!(s.app.session.add_object_file(0, &s.dir.join("bad.tcObject")).unwrap_err().contains("bad.tcObject"));
+    let (list, name) = s.app.session.add_object_file(0, &file).unwrap();
+    assert_eq!(name, "other");
+    let script = s.app.projects()[0].scripts[0].path.clone();
+    s.app.session.open_script(&script).unwrap();
+    let text = s.app.session.script(&script).unwrap().to_string();
+    let new = format!("{text}\nprocedure Compared;\nbegin\n  Objects.other.Check(Sys); Objects.nobody.Check(Sys);\nend;\n");
+    let line = new.lines().position(|l| l.contains("Objects.nobody")).unwrap() + 1;
+    s.app.session.set_script(&script, &new).unwrap();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    assert_eq!(s.app.session.uses_of_objects(0, &["other", "nobody", "none"]).iter().map(Vec::len).collect::<Vec<_>>(), [1, 1, 0]);
+    let said = |s: &Screen| s.app.session.troubles().into_iter().flat_map(|x| x.troubles.into_iter().map(move |t| (x.name.clone(), t.spot, t.text))).collect::<Vec<_>>();
+    let all = said(&s);
+    assert!(all.iter().any(|t| t.1 == openguitest_studio::search::Spot::Line(line) && t.2.contains("nobody")) && !all.iter().any(|t| t.2.contains("other")), "{line} {all:?}");
+    // Its name is not changed while a script says it.
+    assert!(s.app.session.set(&Place::App(list.clone(), 0, 0), "another").unwrap_err().contains("other"));
+    std::fs::write(s.dir.join("P/Stores/Objects/other.tcObject"), "<Root />").unwrap();
+    let all = said(&s);
+    assert!(all.iter().any(|t| t.0 == "Objects" && t.2.contains("other")), "{all:?}");
+    std::fs::remove_file(s.dir.join("P/Stores/Objects/other.tcObject")).unwrap();
+    assert!(said(&s).iter().any(|t| t.0 == "Objects" && t.2.contains("other")));
+}
+
+/// The program closes while a control is read: it can be stored later, and nobody waits for ever. With another program open, the same.
+#[test]
+fn a_program_that_closes_does_not_leave_storing_half_way() {
+    fn closes(q: &Json, _: &mut Memory) -> Option<Told> {
+        (q["do"] == "store").then_some(Told::Gone)
+    }
+    for second in [false, true] {
+        let mut s = Screen::new("storeclosed");
+        s.app.inspect_for_tests(|| inspector(true, closes));
+        if second {
+            s.app.second_for_tests("Tool", || inspector(true, |_, _| None));
+        }
+        s.click("First");
+        s.click("Inspector");
+        s.frame(vec![]);
+        wait_for(&mut s, "FormA   TFormA");
+        s.app.point_for_tests(1, 1);
+        wait_for(&mut s, "Store Object…");
+        s.click("Store Object…");
+        for _ in patience() {
+            s.frame(vec![]);
+            if !s.app.objects.is_reading() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(!s.app.objects.is_reading() && s.app.storing_for_tests().is_none(), "{second}");
+    }
+}
+
+/// What is chosen and typed stays when what a control has inside is brought, left out and brought again.
+#[test]
+fn what_is_inside_does_not_lose_what_was_chosen() {
+    use openguitest_studio::objects::{Kept, from_text};
+    let whole = from_text(STORED).unwrap();
+    let alone = Kept { children: vec![], ..whole.clone() };
+    let mut s = Screen::new("storecarry");
+    let text = |k: &Kept| openguitest_studio::objects::written(k, openguitest_studio::objects::STORED);
+    s.app.storing_starts_for_tests(12, &text(&alone));
+    let k = s.app.storing_kept_for_tests();
+    (k.properties[1].selected, k.properties[2].value) = (false, "typed".into());
+    let turn = |s: &mut Screen, inside: bool, k: &Kept| {
+        s.app.storing_again_for_tests(inside);
+        s.app.object_read(12, &text(k));
+    };
+    turn(&mut s, true, &whole);
+    let k = s.app.storing_kept_for_tests();
+    assert!(!k.properties[1].selected && k.properties[2].value == "typed" && k.children.len() == 2);
+    (k.children[1].properties[4].value, k.children[0].selected) = ("mine".into(), false);
+    turn(&mut s, false, &alone);
+    assert!(s.app.storing_kept_for_tests().children.is_empty());
+    // What has not been touched is that of now.
+    let mut now = whole.clone();
+    now.children[1].properties[2].value = "9".into();
+    turn(&mut s, true, &now);
+    let k = s.app.storing_kept_for_tests();
+    assert_eq!((k.properties[2].value.as_str(), k.children[0].selected, k.children[1].properties[4].value.as_str(), k.children[1].properties[2].value.as_str()), ("typed", false, "mine", "9"));
+}
+
+/// A file called as something that `Objects` does has another name in the project.
+#[test]
+fn an_object_of_a_file_has_a_name_that_can_be_used() {
+    let mut s = Screen::new("objectname");
+    let file = s.dir.join("Save.tcObject");
+    std::fs::write(&file, STORED).unwrap();
+    assert_eq!(s.app.session.add_object_file(0, &file).unwrap().1, "Object_Save");
 }

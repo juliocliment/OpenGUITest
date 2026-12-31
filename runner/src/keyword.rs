@@ -903,7 +903,7 @@ pub fn files(rt: &Runtime, name: &str, args: &[Value]) -> Option<Res<Value>> {
         rt.note(Level::Error, format!("There is no item or file named \"{}\".", lost.display()), "");
         return Some(Ok(Value::Int(0)));
     }
-    if let Some(done) = crate::stores::files(rt, false, &name.to_lowercase(), args) {
+    if let Some(done) = crate::stores::files(rt, openguitest_formats::regions::Stored::File, &name.to_lowercase(), args) {
         return Some(done);
     }
     rt.kept(name).map(|_| Ok(Value::obj(StoredFile(name.into()))))

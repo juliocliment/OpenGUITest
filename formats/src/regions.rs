@@ -1,5 +1,5 @@
-//! What is kept to compare with: pictures of the screen (`.tcRegions`, `Regions.X`) and files (`.tcFiles`, `Files.X`). Each one is a file next to the list, and
-//! both lists are written in the same way.
+//! What is kept to compare with: pictures of the screen (`.tcRegions`, `Regions.X`), files (`.tcFiles`, `Files.X`) and objects (`.tcObjects`, `Objects.X`). Each one is
+//! a file next to the list, and the three lists are written in the same way.
 
 use crate::edit::{child, elements, read};
 use crate::keyword::{Field, Format};
@@ -34,29 +34,31 @@ pub enum Stored {
     Xml,
     /// The rows of a database, see `dbtable`.
     Db,
+    /// A control with its properties, see `objects`.
+    Object,
 }
 
 impl Stored {
     pub fn of_list(list: &std::path::Path) -> Stored {
-        if crate::suite::has_extension(list, "tcFiles") { Stored::File } else if crate::suite::has_extension(list, "tcXmls") { Stored::Xml } else if crate::suite::has_extension(list, "tcDB") { Stored::Db } else { Stored::Picture }
+        if crate::suite::has_extension(list, "tcFiles") { Stored::File } else if crate::suite::has_extension(list, "tcXmls") { Stored::Xml } else if crate::suite::has_extension(list, "tcDB") { Stored::Db } else if crate::suite::has_extension(list, "tcObjects") { Stored::Object } else { Stored::Picture }
     }
 
     /// Name of its list, and of its folder.
     pub fn list(self) -> &'static str {
-        match self { Stored::Picture => "Regions", Stored::File => "Files", Stored::Xml => "XML", Stored::Db => "DBTables" }
+        match self { Stored::Picture => "Regions", Stored::File => "Files", Stored::Xml => "XML", Stored::Db => "DBTables", Stored::Object => "Objects" }
     }
 
     pub fn extension(self) -> &'static str {
-        match self { Stored::Picture => "tcRegions", Stored::File => "tcFiles", Stored::Xml => "tcXmls", Stored::Db => "tcDB" }
+        match self { Stored::Picture => "tcRegions", Stored::File => "tcFiles", Stored::Xml => "tcXmls", Stored::Db => "tcDB", Stored::Object => "tcObjects" }
     }
 
-    /// How the steps that compare with one begin.
+    /// How the steps that compare with one begin. An object is only compared from code.
     fn steps(self) -> &'static [&'static str] {
-        match self { Stored::Picture => &["5006C6DA"], Stored::File => &["BC54211C", "75CEBD0F", "05071558"], Stored::Xml => &["FDA9DF5F"], Stored::Db => &["AE794690"] }
+        match self { Stored::Picture => &["5006C6DA"], Stored::File => &["BC54211C", "75CEBD0F", "05071558"], Stored::Xml => &["FDA9DF5F"], Stored::Db => &["AE794690"], Stored::Object => &[] }
     }
 
     fn signature(self) -> &'static str {
-        match self { Stored::Picture => "{1FD256C1-604C-48A1-9990-9A9329139EC4}", Stored::File => "{FC92F8D9-8A57-4D74-B8B4-479AA50BF647}", Stored::Xml | Stored::Db => "" }
+        match self { Stored::Picture => "{1FD256C1-604C-48A1-9990-9A9329139EC4}", Stored::File => "{FC92F8D9-8A57-4D74-B8B4-479AA50BF647}", Stored::Object => "{5EFCFFBB-0DF6-45A2-ADB2-4FD0BF2A280B}", Stored::Xml | Stored::Db => "" }
     }
 }
 
@@ -71,6 +73,15 @@ pub fn add(doc: &Doc, name: &str, file: &str, id: &str) -> P<Vec<Edit>> {
         "<child name=\"{name}\" key=\"{id}\">\n\t<data signature=\"{signature}\" version=\"15.0\" caption=\"{name}\" ID=\"{id}\" FileName=\"{file}\" Update=\"False\" />\n</child>"
     );
     read(doc, |root, lines| Ok(put(doc, lines, list(root)?, usize::MAX, &text)))
+}
+
+/// Another key for one of the list, as when TestComplete stores an object over one that was there.
+pub fn rekey(doc: &Doc, index: usize, id: &str) -> P<Vec<Edit>> {
+    read(doc, |root, lines| {
+        let n = elements(list(root)?).nth(index).ok_or(t!("that item is no longer there"))?;
+        let both = [n.attribute_node("key"), child(n, "data").and_then(|d| d.attribute_node("ID"))];
+        Ok(both.into_iter().flatten().map(|a| Edit { range: a.range_value().start + lines.offset..a.range_value().end + lines.offset, text: escape(id) }).collect())
+    })
 }
 
 pub fn remove(doc: &Doc, index: usize) -> P<Vec<Edit>> {

@@ -30,6 +30,7 @@ pub mod members;
 pub mod namemap;
 pub mod names;
 pub mod nodes;
+pub mod objects;
 pub mod pdf;
 pub mod properties;
 pub mod regions;

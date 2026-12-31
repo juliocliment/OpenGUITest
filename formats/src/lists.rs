@@ -226,6 +226,7 @@ const XMLS: &str = "{CCCFA5F5-AB3B-408F-95C9-61DE90C5FAD5}";
 const TESTS: &str = "{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}";
 const SCRIPT: &str = "{9252F941-DB23-4FCA-AA50-858B33BB4A19}";
 const DATABASES: &str = "{C3BE8E0F-FB1F-487B-9AE3-BCFEB91CBEFF}";
+const OBJECTS: &str = "{30501691-969F-4007-923F-BA4459E51E6A}";
 const REGIONS: &str = "{DA6D7EF7-5B05-4735-AAF0-A85E47D47989}";
 
 /// A part of a project, or of its `Stores`: with its type, as all the real ones.
@@ -313,6 +314,16 @@ pub fn add_databases_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> 
 
 pub fn new_databases_list() -> String {
     empty_list(DATABASES)
+}
+
+/// Puts the list of objects in a `Stores` that does not have it.
+pub fn add_objects_list(stores: &Doc, key: &str, file: &Path) -> P<Vec<Edit>> {
+    add_part(stores, "Objects", ("Objects", OBJECTS, "Stores"), key, file)
+}
+
+/// A new list of objects, with nothing yet.
+pub fn new_objects_list() -> String {
+    empty_list(OBJECTS)
 }
 
 /// A new list of XML documents, with nothing yet.

@@ -12,6 +12,7 @@
 //!   {"id":8,"do":"record","on":true,"check":true}             the next click does not get to the program: it says what has to be checked
 //!   {"id":9,"do":"recorded"}                                  the steps since the last time
 //!   {"id":5,"do":"rows","object":n}                           what a stored table is compared with, whole
+//!   {"id":10,"do":"store","object":n,"inside":true}           the file of `Objects` that would keep it, with all its properties: only the usual ones are chosen
 
 use crate::agent::Val;
 use crate::app;
@@ -139,13 +140,19 @@ fn answer(rt: &Runtime, request: &Json) -> Res<Json> {
         "rows" => {
             Ok(app::whole_control(rt, &app::numbered(object()?))?.json())
         }
-        other => fail(format!("unknown request '{other}': tree, members, get, at, where, picture, rows")),
+        "store" => stored(rt, &app::numbered(object()?), request),
+        other => fail(format!("unknown request '{other}': tree, members, get, at, where, picture, rows, store")),
     }
+}
+
+/// The answer to `store`, whatever the program is made with.
+pub fn stored(rt: &Runtime, o: &std::rc::Rc<dyn crate::value::Object>, request: &Json) -> Res<Json> {
+    Ok(json!({"file": crate::snapshot::offered(rt, o, request["inside"].as_bool().unwrap_or(false))?}))
 }
 
 /// What TestComplete adds and only reads.
 const READS: &[&str] = &[
-    "exists", "visibleonscreen", "wndclass", "wndcaption", "wtext", "wstate", "wchecked", "witemcount", "witemlist", "witem", "wselecteditem",
+    "exists", "visibleonscreen", "wndclass", "wndcaption", "wtext", "wselection", "wstate", "wchecked", "witemcount", "witemlist", "witem", "wselecteditem",
     "wrowcount", "wcolumncount", "wvalue",
 ];
 
