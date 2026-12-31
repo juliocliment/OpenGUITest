@@ -2,7 +2,7 @@
 
 What is new for who uses OpenGUITest.
 
-## 0.4.0
+## 0.4.0 - 2026-12-31
 
 - **The runner is now `OpenGUITestRunner.exe`**, instead of `runner.exe`: whoever calls it from a script or from Jenkins has to change its name. Its settings go on in `conf\runner.ini`. The old one is taken away when Studio of the new version is opened.
 - **The projects that are in folders of their suite are seen**: until now, neither the runner nor Studio found them, and a suite with all of them in folders had nothing to run.
@@ -24,7 +24,7 @@ What is new for who uses OpenGUITest.
 - In JavaScript and JScript, something can be looked for by several properties at once, `FindChild(["ClrClassName", "Enabled"], ["Button", true])`: until now nothing was found.
 - **An installer**, besides the zip: for your user, without asking for an administrator, with its entry in the Start menu and in the installed apps of Windows. Uninstalling leaves the settings. `HKCU\Software\OpenGUITest` says where it is, its version, and when it was installed first and last. It asks before going back to an older version. Studio updates what was installed with the installer of the new version.
 - **A run can be paused and aborted from its window**, with two buttons. It waits between two steps, and that time does not count for the limits of the test. Studio knows it: a run of its own stops as with its **Pause**, with the step and the values, and goes on from any of both; of another one, it says that it is paused. The log says that it was aborted by the user, and the tests that were left, that they did not run for it.
-- **An agent of AI can use Studio**, with `OpenGUITestMcp.exe`, a bridge of the Model Context Protocol: it reads the suite that is open, runs its tests, finds out in which step they failed and why, goes through them step by step, looks at the controls of the application, and writes and changes tests, scripts, tables, plans and the rest. What it does is seen in Studio, that is opened if it was closed. It only reads unless it is allowed to run, to change or to save, in **Settings** → **Agents**. [How to set it up](docs/mcp.md).
+- **An agent of AI can use Studio**, with `OpenGUITestMcp.exe`, a bridge of the Model Context Protocol: it reads the suite that is open, runs its tests, finds out in which step they failed and why, goes through them step by step, looks at the controls of the application, and writes and changes tests, scripts, tables, plans and the rest. What it does is seen in Studio, that is opened if it was closed. It only reads unless it is allowed to run, to change or to save, in **Settings** → **Agents**. [How to set it up](https://juliocliment.github.io/OpenGUITest/docs/mcp/).
 - **Studio has only one window.** Opening it again brings the one that is open to the front, with the suite, the test and the step that were going to be opened; what is not saved is asked about, as always. Each copy of the program, in its folder, has its own.
 - **The local API of a run gives its whole log**, in `/log`, from any message on and only the errors if wanted, with the steps where they were. `/status` also says the folder of the results, the version, and the errors and warnings so far.
 - **A menu of WinForms can open a window that has to be closed before going on**: until now, the test did not see that window, nor any other of the program.
