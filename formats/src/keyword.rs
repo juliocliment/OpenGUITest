@@ -675,8 +675,112 @@ const SHEET: &str = "{94ACFE87-8AC5-4220-8268-52323FBEB9FB}";
 const TABLE: &str = "{E41F84FB-BBB7-46FA-9587-43A7135BCA8D}";
 const QUERY: &str = "{002E9C22-1E7F-4CEC-AFD0-5C1ACCB5BA1F}";
 
+/// How the older versions of TestComplete wrote that a variable is a `DB Table`. What it has inside is the same.
+const DATA_TYPE: &str = "{8ECBD24A-6DA1-4476-A473-EE3A52F06A83}";
+
+/// Whether a variable takes its rows from somewhere else.
+pub(crate) fn has_data(n: Node) -> bool {
+    matches!(n.attribute("Type"), Some("DB Table" | DATA_TYPE))
+}
+
+/// How they wrote that it is a `Table`, with its rows inside. Its texts are in hexadecimal.
+const TABLE_TYPE: &str = "{4AD4881B-176C-4C96-8288-FBBB7E3D1FE3}";
+
+/// The rows of a variable that has them in its own file. They are read and shown, and not changed.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Inside {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Cell>>,
+    /// The types of its cells that TestComplete does not read either, and where: `7 in Born`. Those are a text, as it is written.
+    pub unknown: Vec<String>,
+}
+
+/// What one of its cells has.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Cell {
+    #[default]
+    Empty,
+    Null,
+    Text(String),
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+}
+
+impl Cell {
+    /// As it is seen.
+    pub fn shown(&self) -> String {
+        match self {
+            Cell::Empty | Cell::Null => String::new(),
+            Cell::Text(t) => t.clone(),
+            Cell::Int(n) => n.to_string(),
+            Cell::Float(n) => n.to_string(),
+            Cell::Bool(b) => if *b { "True" } else { "False" }.into(),
+        }
+    }
+}
+
+/// Whether a variable is a table, with its rows inside or from somewhere else.
+pub(crate) fn has_rows(n: Node) -> bool {
+    has_data(n) || matches!(n.attribute("Type"), Some("Table" | TABLE_TYPE))
+}
+
+fn inside_of(n: Node) -> Option<Inside> {
+    let old = n.attribute("Type") == Some(TABLE_TYPE);
+    if !old && n.attribute("Type") != Some("Table") {
+        return None;
+    }
+    let Some(value) = child(n, "DefValue") else { return Some(Inside::default()) };
+    let count = |a: &str| value.attribute(a).and_then(|v| v.parse::<usize>().ok());
+    let rows: Vec<Node> = value.children().filter(|c| c.has_tag_name("Row")).collect();
+    // What the file says of its size cannot be more than what it has, but for what is empty.
+    let most = |from: Node, name: &str| from.attributes().filter_map(|a| a.name().strip_prefix(name)?.parse::<usize>().ok()).map(|i| i + 1).max().unwrap_or(0);
+    let names = child(value, "Columns");
+    let has = names.map_or(0, |c| most(c, "ColumnName")).max(rows.iter().map(|r| most(*r, "Cell")).max().unwrap_or(0));
+    let width = has.max(count("ColumnCount").unwrap_or(0).min(4096));
+    let columns = (0..width).map(|i| names.and_then(|c| c.attribute(format!("ColumnName{i}").as_str())).map_or_else(|| format!("Column{i}"), |name| xml::decode_base64(name).unwrap_or_else(|| name.into()))).collect::<Vec<String>>();
+    let mut unknown: Vec<String> = vec![];
+    let known = ["0", "1", "2", "3", "4", "5", "8", "11"];
+    for r in &rows {
+        for (i, column) in columns.iter().enumerate() {
+            if let Some(kind) = r.attribute(format!("Cell{i}Type").as_str()).filter(|k| !known.contains(k)) {
+                let what = format!("{kind} in {column}");
+                if !unknown.contains(&what) {
+                    unknown.push(what);
+                }
+            }
+        }
+    }
+    let cell = |r: Node, i: usize| {
+        let (kind, raw) = (r.attribute(format!("Cell{i}Type").as_str()), r.attribute(format!("Cell{i}").as_str()));
+        let text = |raw: &str| Cell::Text(if old && kind.is_none() { xml::decode_hex(raw) } else { xml::decode_base64(raw) }.unwrap_or_else(|| raw.into()));
+        // The types of COM. One that is not known is shown as it is written.
+        match (kind, raw) {
+            (Some("1"), _) => Cell::Null,
+            // One that is not written is an empty text.
+            (None | Some("8"), None) => Cell::Text(String::new()),
+            (Some(_), None) | (Some("0"), _) => Cell::Empty,
+            (Some("2" | "3" | "20"), Some(v)) => v.trim().parse().map_or_else(|_| text(v), Cell::Int),
+            (Some("4" | "5"), Some(v)) => crate::objects::decimal(v).map_or_else(|| text(v), Cell::Float),
+            (Some("11"), Some(v)) => match v.to_ascii_lowercase().as_str() { "true" | "-1" | "1" => Cell::Bool(true), "false" | "0" => Cell::Bool(false), _ => text(v) },
+            (_, Some(v)) => text(v),
+        }
+    };
+    let mut out: Vec<Vec<Cell>> = vec![];
+    for (at, r) in rows.iter().enumerate() {
+        // Each one says its place.
+        let place = r.attribute("No").and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < rows.len().max(count("RowCount").unwrap_or(0).min(1_000_000))).unwrap_or(at);
+        if out.len() <= place {
+            out.resize(place + 1, vec![Cell::Text(String::new()); width]);
+        }
+        out[place] = (0..width).map(|i| cell(*r, i)).collect();
+    }
+    out.resize(out.len().max(count("RowCount").unwrap_or(0).min(1_000_000)), vec![Cell::Text(String::new()); width]);
+    Some(Inside { columns, rows: out, unknown })
+}
+
 fn data_of(n: Node) -> Option<Data> {
-    if n.attribute("Type") != Some("DB Table") {
+    if !has_data(n) {
         return None;
     }
     let value = child(n, "DefValue")?;
@@ -731,6 +835,8 @@ pub struct Declared {
     pub optional: Option<Field>,
     /// The file with its rows, when it is a table that comes from one.
     pub data: Option<Data>,
+    /// Its rows, when it is a table that has them in the same file.
+    pub inside: Option<Inside>,
     /// A password: its value is as `secrets` writes it.
     pub secret: bool,
 }
@@ -846,7 +952,7 @@ fn parameter(n: Node, offset: usize) -> Declared {
     let field = Field::literal(n, offset, n.attribute("Name").unwrap_or(""), "DefValueType", "DefValueValue");
     let own = |a: &str, format| Field::attribute(n, offset, a, a, format).unwrap_or_else(|| Field::missing(a));
     let (name, note) = (own("Name", Format::Text), own("Description", Format::Text));
-    Declared { kind, field, description: note.value.clone(), category: String::new(), name, note, optional: Field::attribute(n, offset, "IsOptional", "IsOptional", Format::Bool), data: None, secret: false }
+    Declared { kind, field, description: note.value.clone(), category: String::new(), name, note, optional: Field::attribute(n, offset, "IsOptional", "IsOptional", Format::Bool), data: None, inside: None, secret: false }
 }
 
 /// How the older versions of TestComplete wrote that a variable is a text. Its value is in hexadecimal.
@@ -870,8 +976,8 @@ fn variable(n: Node, offset: usize) -> Declared {
     });
     let kind = match (n.attribute("Type"), field.as_ref().map(|f| f.format)) {
         (Some("Password"), _) => t!("password"),
-        (Some("DB Table"), _) => "DB Table",
-        (Some("Table"), _) => "Table",
+        (Some("DB Table" | DATA_TYPE), _) => "DB Table",
+        (Some("Table" | TABLE_TYPE), _) => "Table",
         (Some("String"), _) | (_, Some(Format::Text)) => t!("text"),
         (Some("Integer"), _) | (_, Some(Format::Int)) => t!("whole number"),
         (Some("Double"), _) | (_, Some(Format::Float)) => "decimal",
@@ -901,7 +1007,7 @@ fn variable(n: Node, offset: usize) -> Declared {
         None => n.attributes().last().map(|a| a.range().end + offset).map(|at| at..at),
     };
     let own = Field::attribute(n, offset, "Name", "Name", Format::Text).unwrap_or_else(|| Field::missing("Name"));
-    Declared { kind, field, description: note.value.clone(), category: n.attribute("Category").unwrap_or("").into(), name: own, note, optional: None, data, secret: n.attribute("Type") == Some("Password") }
+    Declared { kind, field, description: note.value.clone(), category: n.attribute("Category").unwrap_or("").into(), name: own, note, optional: None, data, inside: inside_of(n), secret: n.attribute("Type") == Some("Password") }
 }
 
 /// Variables of a project or of a test, in their element of the file.
@@ -1150,6 +1256,32 @@ mod tests {
         assert_eq!(written("a 'b'"), xml);
         assert!(written("c & d").contains(r#"ValueType="6" ValueValue="c &amp; d""#));
         assert!(written("M\r\nF").contains(r#"ValueType="9" ValueValue="4D000D000A004600""#));
+    }
+
+    /// The names of the columns are written as the values; a type that is not known is a text, and it is said.
+    #[test]
+    fn a_table_says_what_is_not_understood() {
+        let text = r#"<Items><Variable Name="V" Type="Table"><DefValue RowCount="2" ColumnCount="2"><Columns ColumnName0="A.??B64??.:w7E=:.??B64??." ColumnName1="Born" /><Row No="0" Cell0=".??B64??.:w7E=:.??B64??." Cell1Type="7" Cell1="45000" /><Row No="1" Cell1Type="7" Cell1="45001" /></DefValue></Variable></Items>"#;
+        let all = variables(roxmltree::Document::parse(text).unwrap().root_element(), 0);
+        let t = all[0].inside.as_ref().unwrap();
+        assert_eq!((&t.columns[..], &t.unknown[..]), (&["Añ".to_string(), "Born".into()][..], &["7 in Born".to_string()][..]));
+        assert_eq!(t.rows[0], [Cell::Text("ñ".into()), Cell::Text("45000".into())]);
+    }
+
+    /// The older versions wrote its texts in hexadecimal, and a cell may not be there.
+    #[test]
+    fn a_table_has_its_rows_inside() {
+        let text = |kind: &str, first: &str| format!(r#"<Root><Items><Variable Name="V" Type="{kind}"><DefValue RowCount="3" ColumnCount="3"><Columns ColumnName0="Name" ColumnName1="Age" /><Row No="0" Cell0="{first}" Cell1Type="3" Cell1="30" Cell2Type="1" /><Row No="1" Cell1Type="5" Cell1="1.5" Cell2Type="11" Cell2="True" /></DefValue></Variable><Variable Name="E" Type="{kind}"><DefValue RowCount="0" ColumnCount="0"><Columns /></DefValue></Variable></Items></Root>"#);
+        for (kind, first) in [("Table", "Ann"), (TABLE_TYPE, "41006E006E00")] {
+            let text = text(kind, first);
+            let doc = roxmltree::Document::parse(&text).unwrap();
+            let all = variables(doc.root_element(), 0);
+            let t = all[0].inside.as_ref().unwrap();
+            assert_eq!((all[0].kind, &t.columns[..]), ("Table", &["Name", "Age", "Column2"].map(String::from)[..]));
+            assert_eq!(t.rows, [vec![Cell::Text("Ann".into()), Cell::Int(30), Cell::Null], vec![Cell::Text(String::new()), Cell::Float(1.5), Cell::Bool(true)], vec![Cell::Text(String::new()); 3]]);
+            assert!(t.unknown.is_empty());
+            assert_eq!((all[1].inside.as_ref(), all[0].field.editable()), (Some(&Inside::default()), false));
+        }
     }
 
     #[test]

@@ -142,6 +142,15 @@ pub fn registry(root: HKEY, path: &str, name: &str) -> Option<String> {
     text(root, path, name)
 }
 
+/// A whole number of the registry.
+pub fn registry_number(root: HKEY, path: &str, name: &str) -> Option<u32> {
+    let key = open(root, path)?;
+    let (mut data, mut long) = (0u32, 4);
+    let done = unsafe { RegGetValueW(key, PCWSTR::null(), &HSTRING::from(name), RRF_RT_REG_DWORD, None, Some((&raw mut data).cast()), Some(&mut long)) };
+    let _ = unsafe { RegCloseKey(key) };
+    done.is_ok().then_some(data)
+}
+
 fn text(root: HKEY, path: &str, name: &str) -> Option<String> {
     let key = open(root, path)?;
     let (mut data, mut long) = ([0u16; 1024], 2048);
@@ -303,7 +312,7 @@ impl Python {
 
     fn answer(&self, rt: &Runtime, m: &Json) -> Res<Value> {
         let of = |name: &str| m[name].as_str().unwrap_or("");
-        let mut args: Vec<Value> = m["args"].as_array().into_iter().flatten().map(|v| self.read(v)).collect();
+        let args: Vec<Value> = m["args"].as_array().into_iter().flatten().map(|v| self.read(v)).collect();
         let object = || match self.given.borrow().get(&m["object"].as_u64().unwrap_or(0)).cloned() {
             Some(Value::Obj(o)) => Ok(o),
             _ => fail("that object is no longer there"),
@@ -311,16 +320,11 @@ impl Python {
         if m["from"].is_array() {
             FROM.set(called(&m["from"]));
         }
-        // `None` is compared as a null, and not as what has no value: it is equal to itself.
-        let compared: &[usize] = match of("name").to_lowercase().as_str() {
-            "compareproperty" => &[0, 2],
-            "checkproperty" => &[3],
-            _ => &[],
-        };
-        let none = compared.iter().filter(|i| args.get_mut(**i).filter(|a| matches!(a, Value::Empty)).map(|a| *a = Value::Null).is_some()).count() > 0;
-        let _none = host::WithNone::new(none);
         match of("ask") {
-            "get" => asked(rt, &object()?, of("name"), &args),
+            "get" => {
+                let _caller = host::Caller::new(Some(Language::Python));
+                asked(rt, &object()?, of("name"), &args)
+            }
             "set" => assigned(rt, &object()?, of("name"), &args, self.read(&m["value"])).map(|_| Value::Empty),
             // One that was looked for and is not there cannot be used as a text: only asked whether it exists.
             "text" if crate::app::is_nowhere(&*object()?) => fail(format!("the object {} does not exist: it is not a text", object()?.describe())),
@@ -610,6 +614,14 @@ mod tests {
         // What is not a number, and what has no end, go and come back.
         assert_eq!(py("def f():\n    a = BuiltIn.Ln(0)\n    b = BuiltIn.Sqrt(-1)\n    return [a == float('-inf'), b != b, a]\n"), Ok("True,True,-inf".into()));
         assert_eq!(py("def f():\n    return [aqObject.CompareProperty(None, 0, None), aqObject.CompareProperty(None, 1, None), aqObject.CompareProperty(None, 0, 5)]\n"), Ok("True,False,False".into()));
+        // It is as what has no value: a zero or an empty text, and nothing has it.
+        for (a, b, told) in [("0", "None", "0"), ("False", "None", "0"), ("None", "False", "0"), ("''", "None", "0"), ("None", "''", "07"), ("5", "None", "12"), ("'abc'", "None", "12"), ("True", "None", "13"), ("None", "5", "13"), ("None", "True", "12"), ("None", "'abc'", "137")] {
+            assert_eq!(py(&format!("def f():\n    return ''.join(str(c) for c in [0, 1, 2, 3, 6, 7] if aqObject.CompareProperty({a}, c, {b}, True, 0))\n")), Ok(format!("'{told}'")), "{a} and {b}");
+        }
+        assert_eq!(py("def f():\n    return [aqConvert.VarToStr(True), aqConvert.VarToStr(None), aqString.Concat(None, 'x')]\n"), Ok("True,,x".into()));
+        assert!(["True", "None"].iter().all(|v| py(&format!("def f():\n    return aqConvert.StrToFloat({v})\n")).unwrap_err().contains("The argument is not a number.")));
+        // Before the first day the time still goes forward, also when it is given back.
+        assert_eq!(py("def f():\n    d = aqDateTime.AddHours(-1.25, 12)\n    return [str(d), str(aqDateTime.AddSeconds(0, -1)), aqConvert.DateTimeToStr(d), str(aqDateTime.SetDateElements(2024, 1, 31))]\n"), Ok("1899-12-29 18:00:00,1899-12-29 23:59:59,29/12/1899 18:00:00,2024-01-31 00:00:00".into()));
         // Only what is compared is a null: the kind of message is not.
         assert_eq!(py("def f():\n    return [aqObject.CompareProperty('a', 0, 'b', True, None), aqObject.CompareProperty('a', 0, 'a', True, None)]\n"), Ok("False,True".into()));
         assert_eq!(py("def f():\n    p = Sys.WaitProcess('nobody-has-this-name', 0)\n    return [bool(p.Exists), p is None, p == p]\n"), Ok("False,False,True".into()));

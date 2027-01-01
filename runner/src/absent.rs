@@ -143,8 +143,8 @@ fn instead(name: &str, args: &[Value]) -> Value {
 
 /// What a script gets when it asks an object for something.
 pub fn asked(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value]) -> Res<Value> {
-    // Those that are missing are not known to be needed.
-    if !args.is_empty() && crate::host::is_global(&**o) && openguitest_formats::steps::most_parameters(&o.describe(), name).is_some_and(|most| args.len() > most) {
+    use openguitest_formats::steps::{fewest_parameters, most_parameters};
+    if crate::host::is_global(&**o) && (!args.is_empty() && most_parameters(&o.describe(), name).is_some_and(|most| args.len() > most) || args.len() < fewest_parameters(&o.describe(), name)) {
         return fail("Wrong number of parameters or invalid property assignment");
     }
     let done = o.invoke(rt, name, args);
@@ -196,6 +196,24 @@ mod tests {
             assert_eq!(done.is_err_and(|e| e.contains("Wrong number of parameters")), wrong, "{code}");
         }
         assert!(run("U.js", "function f() { return aqString.ToUpper('a', 1); }").0.unwrap_err().contains("Wrong number of parameters"));
+    }
+
+    /// As TestComplete 15.86 says it: without what it is compared with, `CompareProperty(0, cmpEqual)` was right.
+    #[test]
+    fn a_method_needs_its_parameters() {
+        for (code, wrong) in [
+            ("aqObject.CompareProperty(0, 0)", true), ("aqObject.CompareProperty('a', 1)", true), ("aqObject.CompareProperty(0)", true), ("aqObject.CheckProperty(Project, 'FileName', 1)", true),
+            ("aqString.Compare('a', 'b')", true), ("aqString.Concat('a')", true), ("aqConvert.CurrencyToFormatStr(1, 2, 0)", true), ("aqString.GetLength()", true), ("aqString.SubString('abc', 1)", true), ("aqDateTime.SetTimeElements(1, 2)", true), ("aqUtils.IsValidIdent()", true),
+            ("aqObject.CompareProperty(0, 0, 0)", false), ("aqObject.CompareProperty(0, 0, 0, true)", false), ("aqObject.CheckProperty(Project, 'Name', 1, 'x')", false), ("aqString.Compare('a', 'b', true)", false),
+            ("aqString.Find('ab', 'b')", false), ("aqString.SubString('abc', 1, 1)", false), ("aqDateTime.SetTimeElements(1, 2, 3)", false), ("aqString.Trim(' a')", false), ("aqConvert.DateTimeToStr(aqDateTime.Now())", false),
+        ] {
+            for (file, text) in [("U.sd", format!("function f; begin result := {code}; end;")), ("U.js", format!("function f() {{ return {code}; }}")), ("U.sj", format!("function f() {{ return {code}; }}")),
+                ("U.svb", format!("Function f\r\nf = {}\r\nEnd Function", code.replace('\'', "\"")))] {
+                let (done, _) = run(file, &text);
+                assert_eq!(done.as_ref().is_err_and(|e| e.contains("Wrong number of parameters")), wrong, "{file}: {code}: {done:?}");
+                assert!(wrong || done.is_ok(), "{file}: {code}: {done:?}");
+            }
+        }
     }
 
     /// What a script leaves in the log, and what it gives.

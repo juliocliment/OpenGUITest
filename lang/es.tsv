@@ -2692,3 +2692,6 @@ values change	valores cambian
 {}, {} compared	{}, {} comparadas
 Read a stored object	Leer un objeto guardado
 Change a stored object	Cambiar un objeto guardado
+a table is not changed into something else: its rows would be lost	una tabla no se cambia por otra cosa: se perderían sus filas
+The rows are in the variable, and here they are only seen: they are changed in TestComplete	Las filas están en la variable, y aquí solo se ven: se cambian en TestComplete
+And {} more	Y {} más

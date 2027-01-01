@@ -5124,6 +5124,37 @@ fn files_requests_and_workbooks_are_made() {
     assert!(found);
 }
 
+/// A table with its rows in the variable is seen and not changed: nothing of it is lost, and saving something else leaves it as it was.
+#[test]
+fn the_rows_inside_a_variable_are_seen_and_not_changed() {
+    let mut s = Screen::new("rows inside");
+    let variable = "<Variable Name=\"People\" Type=\"{4AD4881B-176C-4C96-8288-FBBB7E3D1FE3}\" Local=\"False\">\n\t\t\t\t<DefValue RowCount=\"2\" ColumnCount=\"2\">\n\t\t\t\t\t<Columns ColumnName0=\"Name\" ColumnName1=\"Age\" />\n\t\t\t\t\t<Row No=\"0\" Cell0=\"41006E006E00\" Cell1Type=\"3\" Cell1=\"30\" />\n\t\t\t\t\t<Row No=\"1\" Cell0=\"42006F006200\" Cell1Type=\"3\" Cell1=\"7\" />\n\t\t\t\t</DefValue>\n\t\t\t</Variable>";
+    let list = format!("<variables key=\"{{V}}\">\n\t\t<data Version=\"4\">\n\t\t<Items>\n\t\t\t{variable}\n\t\t</Items>\n\t\t</data>\n\t</variables>");
+    let (file, before) = (s.dir.join("P/P.mds"), FILES[1].1.replace("<variables key=\"{V}\" />", &list));
+    std::fs::write(&file, &before).unwrap();
+    s.app.open_suite(&s.dir.join("S/S.pjs"));
+    s.app.chosen = Some(Chosen::Project(0));
+    s.app.test = None;
+    s.frame(vec![]);
+    s.click("Variables (1)");
+    s.frame(vec![]);
+    assert!(s.sees("Table") && s.sees("2 filas, 2 columnas"), "{:?}", s.texts);
+    s.app.seeing_rows = Some((file.clone(), 0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(["Name", "Age", "Ann", "30", "Bob", "7"].iter().all(|t| s.sees(t)), "{:?}", s.texts);
+    s.click("Cerrar");
+    assert!(s.app.seeing_rows.is_none());
+    let list = s.app.session.declared(&file, true).unwrap().to_vec();
+    assert_eq!(s.app.known_columns(&list, Source::ProjectVariable), ["Project.People.Name", "Project.People.Age"]);
+    // It is not made into something else, not even from the outside.
+    assert!(s.app.session.retype_declared(&file, true, 0, openguitest_studio::edit::Type::Text).is_err() && s.app.session.set(&Place::Variable(file.clone(), 0), "x").is_err());
+    assert!(s.app.session.modified().is_empty());
+    s.app.session.rename_declared(&file, true, 0, "Staff").unwrap();
+    s.app.session.save_all().map_err(|_| "not saved").unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before.replace("People", "Staff"));
+}
+
 /// Rows of a file, labels and jumps: what each step needs is said, and offered when it is there.
 #[test]
 fn loops_on_data_and_jumps_are_made() {

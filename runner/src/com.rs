@@ -53,7 +53,10 @@ pub fn from_variant(v: &VARIANT, name: &str) -> Value {
             VT_BSTR => Value::str((*a.Anonymous.bstrVal).to_string()),
             VT_DATE => Value::Date(a.Anonymous.date),
             VT_DISPATCH => match (*a.Anonymous.pdispVal).clone() {
-                Some(disp) => Value::obj(ComObject { disp, name: name.into() }),
+                Some(disp) => {
+                    let o = ComObject { disp, name: name.into() };
+                    if let Some(d) = o.date() { Value::Date(d) } else { Value::obj(o) }
+                }
                 None => Value::Empty,
             },
             t if t.0 & VT_ARRAY.0 != 0 && t.0 & VT_BYREF.0 == 0 => list(v).unwrap_or_else(|| Value::obj(Table(v.clone()))),
@@ -68,6 +71,11 @@ pub fn from_variant(v: &VARIANT, name: &str) -> Value {
             },
         }
     }
+}
+
+/// A number as an amount of money.
+pub fn amount(n: f64) -> Option<VARIANT> {
+    convert(&VARIANT::from(n), VT_CY)
 }
 
 fn convert(v: &VARIANT, to: VARENUM) -> Option<VARIANT> {
@@ -227,6 +235,12 @@ impl ComObject {
 
     pub fn of_script(&self) -> bool {
         self.name == OF_SCRIPT
+    }
+
+    /// A date that JavaScript has as an object (`$date` in `chakra.rs`).
+    fn date(&self) -> Option<f64> {
+        let inside = self.of_script().then(|| self.call("$COMDateTime", DISPATCH_PROPERTYGET, &[], None).ok()).flatten()?;
+        if let Value::Date(d) = inside { Some(d) } else { None }
     }
 
     /// What a list of JavaScript or of JScript has, that comes as an object of its engine.

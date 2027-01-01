@@ -27,7 +27,7 @@ fn within(rt: &Runtime, from: Vec<Rc<dyn Object>>, wanted: &[(String, String)], 
             break;
         }
         // One that closes meanwhile has nothing inside.
-        level = level.iter().flat_map(|o| inside(rt, o).unwrap_or_default()).collect();
+        level = level.iter().flat_map(|o| searched(rt, o).unwrap_or_default()).collect();
     }
     Ok(out)
 }

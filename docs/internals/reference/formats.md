@@ -447,6 +447,17 @@ Keyword tests (`.tcKDTest`): their steps, and where each value that can be chang
 - `struct Data`: Where a variable of the type `DB Table` takes its rows from.
 - `enum Origin`: The four places where TestComplete can take the rows of a variable from.
 - `struct Csv`: How a CSV file is written.
+- `fn has_data(n: Node) -> bool`: Whether a variable takes its rows from somewhere else.
+- `struct Inside`: The rows of a variable that has them in its own file. They are read and shown, and not changed.
+- `enum Cell`: What one of its cells has.
+
+**`Cell`**
+
+- `fn shown(&self) -> String`: As it is seen.
+
+**In the file**
+
+- `fn has_rows(n: Node) -> bool`: Whether a variable is a table, with its rows inside or from somewhere else.
 - `fn data_value(data: &Data) -> Result<String, String>`: The initial value of a variable with data, as TestComplete writes it. Without indentation.
 - `struct Declared`: A parameter or a variable of the test.
 - `struct KeywordTest`
@@ -517,7 +528,7 @@ The scripts that are not of DelphiScript: what language they have and their rout
 - `fn snippet(language: Option<Language>, text: &str) -> Result<Vec<Stmt>, String>`: The code of a step.
 - `fn unit(path: &Path, name: &str, text: &str) -> Result<Unit, String>`: A script, in the language that its file says. In the other ones only the engine knows whether the code is right.
 - `fn places(path: &Path, text: &str) -> Vec<Place>`: Where the routines of a script of another language are.
-- `fn bare(language: Language, text: &str) -> String`: The code with spaces where there are texts and comments, and the same lines.
+- `fn bare(language: Language, text: &str) -> String`: The code with spaces where there are texts and comments, and the same lines. What is there is at the same place as in the text, also after a letter of several bytes.
 - `fn texts(language: Language, text: &str) -> Vec<(Range<usize>, Piece)>`: Where the texts and the comments are.
 - `fn functions_of(language: Language) -> &'static str`
 - `fn keywords(language: Language) -> impl Iterator<Item = &'static str>`
@@ -692,12 +703,14 @@ mapped name from the alias of its parent.
 
 - `struct NameMap`
 - `struct MapNode`
+- `const TYPES: [&str; 2]`: The type of a control of .NET: whole, and without its spaces.
 
 **`MapNode`**
 
 - `fn get(&self, property: &str) -> Option<&str>`
 - `fn component(&self) -> Option<&str>`: Component name given in Delphi, whatever the property used to map it.
-- `fn accessible(&self) -> Option<(&str, &str)>`: How a control is told from the others when it is seen through the accessibility of Windows: the property and its value. Those of WinForms and WPF have their own in TestComplete, with the name that the program gives them.
+- `fn accessible(&self) -> Option<(&str, &str)>`: How a control is told from the others when it is seen through the accessibility of Windows: the property and its value. Those of WinForms and WPF have their own in TestComplete, with the name that the program gives them or, without it, their type.
+- `fn is_by_type(&self) -> bool`: Whether nothing but its type, in .NET, tells it.
 - `fn told_by(&self, criteria: Vec<(String, String)>) -> MapNode`: The same object, recognised by something else.
 - `fn is_java(&self) -> bool`: An object of a program of Java, with JavaFX, Swing, AWT or SWT: a window or something in it.
 - `fn is_drawn_control(&self) -> bool`: A control that its window draws, given by its class. Those with `FrameworkId` are of the accessibility of Windows, as in its file dialogs.
@@ -971,6 +984,7 @@ New steps. Each one has the shape that TestComplete gives to the steps of its ki
 **In the file**
 
 - `fn most_parameters(object: &str, method: &str) -> Option<usize>`: How many parameters a method of one of those objects takes at most. Nothing when it is not known, or when it takes as many as it is given.
+- `fn fewest_parameters(object: &str, method: &str) -> usize`: How many parameters a method of one of those objects needs, as far as it is known.
 - `fn callable() -> Vec<&'static str>`: The objects whose methods are known.
 - `fn members_of(object: &str) -> Vec<Member>`: What can be called of an object. Of a control, what all of them have.
 - `fn call_member(object: &str, member: &str) -> Result<String, String>`: A new step that calls a method of an object. Its parameters begin without a value: of which type they are is not known.

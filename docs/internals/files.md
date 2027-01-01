@@ -127,6 +127,8 @@ In `Stores`, the list is of the type `30501691`, and each of its `child` has a `
 `Variable` with `Name`, `Type`, `Local` and `Descr`, and a `DefValue` whose attribute depends on the type: `StrValue`, `IntValue`, `FloatValue`, `BoolValue`. An empty text has none. Those of a project and of a suite are the same, inside of `variables/data/Items`. With
 `Local="True"` its value is kept in this computer, and not in the project.
 
+- The older versions write a code as the type: `{8ECBD24A-6DA1-4476-A473-EE3A52F06A83}` is `DB Table`, with the same inside, `{4AD4881B-176C-4C96-8288-FBBB7E3D1FE3}`, a `Table` with its texts in hexadecimal, and `{123F0C0F-44B4-4BAF-B0E6-F3F89FD873B5}`, a text in hexadecimal.
+- **`Table`** has its rows in `DefValue`, with `RowCount` and `ColumnCount`: `Columns`, with `ColumnName0`, `ColumnName1`…, that may not be there, and a `Row` for each one, with `No`, `Cell0`, `Cell1`… One that is not a text has `Cell1Type` before it, with the type of COM: 3 a whole number, 2 one of 16 bits, 5 a decimal, 11 a true or a false, 8 a text, 1 a null and 0 nothing. A cell that is not there is an empty text. TestComplete does not read 6, 7 nor 20, an amount, a date and a whole number of 64 bits: they are shown as they are, and the log says it. They are read and not written.
 - **`DB Table`** with a CSV file: `DefValue Kind="{CE6E0605-AE4F-45D5-8174-7C99555F214B}"`, with a `ConnectionInfo` that says its file, its separators and whether its first row has the names. The other places have another `Kind`:
   - `{94ACFE87-…}`, Excel: `FileName`, `Table`, that is the sheet with a `$` at its end, and `HasColumnNames`.
   - `{E41F84FB-…}`, a table of a database: `ConnectionString` and `Table`.

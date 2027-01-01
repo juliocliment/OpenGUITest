@@ -90,7 +90,8 @@ thread_local! {
     static LATER: RefCell<Vec<Ref>> = const { RefCell::new(Vec::new()) };
 }
 
-/// `$scope`: the names of another unit. `$names`: what a unit sees without being its own, the other units and their names. `$list`: a list that comes from Windows.
+/// `$scope`: the names of another unit. `$names`: what a unit sees without being its own, the other units and their names. `$list`: a list that comes from Windows. `$date`: a date of Windows, that
+/// in the engine would be a false in a condition. As in TestComplete it is an object without methods, a text when it is added to something and its milliseconds in the rest.
 /// `$wait`: what a routine ends with, that with `async` is only known when the promises have run.
 const BEFORE: &str = "\
 Error.stackTraceLimit = 100;
@@ -110,6 +111,13 @@ function $names(units, own) {
 }
 function $list(...all) {
   return Object.defineProperty(all, 'toArray', { value: () => Array.from(all) });
+}
+function $date(v) {
+  return Object.create(null, {
+    [Symbol.toStringTag]: { value: 'COMDateTime' },
+    [Symbol.toPrimitive]: { value: kind => kind === 'number' ? Number(v) : String(v) },
+    $COMDateTime: { value: v }
+  });
 }
 function VBArray(all) { this.toArray = () => Array.from(all); }
 function getActiveXObject(name) { return $ours.$com(name); }
@@ -370,7 +378,8 @@ impl Chakra {
             Value::Obj(o) if o.as_any().downcast_ref::<ComObject>().is_some_and(|c| !c.of_script()) => VARIANT::from(IDispatch::from(Bridge { what: What::Object(o.clone()) })),
             v => give(v),
         };
-        got(null_mut(), |o| unsafe { (self.api.JsVariantToValue)(&given, o) })
+        let made = got(null_mut(), |o| unsafe { (self.api.JsVariantToValue)(&given, o) })?;
+        if matches!(v, Value::Date(_)) { self.call(self.run("$date", "")?, &[made]) } else { Ok(made) }
     }
 
     fn ours(&self, v: Ref) -> Js<Value> {
@@ -500,7 +509,7 @@ impl Chakra {
     }
 }
 
-/// A list or an object for the script that is running, that would not understand one of Windows.
+/// A list, a date or an object for the script that is running, that would not understand one of Windows.
 pub fn for_script(rt: &Runtime, v: &Value) -> Option<VARIANT> {
     let js = rt.chakra.get()?;
     let mut out = VARIANT::default();

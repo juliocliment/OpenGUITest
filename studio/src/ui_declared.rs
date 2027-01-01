@@ -153,7 +153,8 @@ impl Studio {
             _ => return,
         };
         // A table is not changed into something else.
-        let tables: Vec<bool> = list.iter().map(|d| d.data.is_some()).collect();
+        let tables: Vec<bool> = list.iter().map(|d| d.data.is_some() || d.inside.is_some()).collect();
+        let inside: Vec<Option<[usize; 2]>> = list.iter().map(|d| d.inside.as_ref().map(|t| [t.rows.len(), t.columns.len()])).collect();
         let hidden: Vec<Option<String>> = list.iter().map(|d| d.secret.then(|| d.field.value.clone())).collect();
         self.declared_row = self.declared_row.min(rows.len().saturating_sub(1));
         let locked = self.session.locked(file);
@@ -243,6 +244,13 @@ impl Studio {
                     });
                     cell(ui, 4, &mut |ui| match &hidden[i] {
                         Some(written) => self.password(ui, &value, file, written),
+                        None if let Some([of_rows, of_columns]) = inside[i] => {
+                            if of_columns > 0 && theme::tool(ui, icon::TABLE, t!("See its rows"), "", true) {
+                                self.seeing_rows = Some((file.into(), i));
+                            }
+                            let size = format!("{}, {}", plan_ui::count(of_rows, t!("row"), t!("rows")), plan_ui::count(of_columns, t!("column"), t!("columns")));
+                            ui.add(egui::Label::new(RichText::new(size).color(look().text)).truncate()).on_hover_text(t!("The rows are in the variable, and here they are only seen: they are changed in TestComplete"));
+                        }
                         None => {
                             if tables[i] && !locked && theme::tool(ui, icon::EDIT, t!("Where the data come from"), "", true) {
                                 done = Some(Do::Data(Some(i)));

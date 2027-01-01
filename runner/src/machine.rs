@@ -1,6 +1,6 @@
 //! What `Sys` says of the computer: its name, who uses it, its Windows and how busy it is.
 
-use crate::python::registry;
+use crate::python::{registry, registry_number};
 use crate::runtime::Runtime;
 use crate::value::{Object, Res, Value, fail};
 use std::time::Duration;
@@ -138,6 +138,11 @@ impl Object for Os {
     }
 }
 
+/// How TestComplete says which processor it is, with the speed that Windows has noted.
+fn processor(name: &str, speed: Option<u32>) -> String {
+    speed.map_or_else(|| name.into(), |s| format!("{name}, Frequency: ~{s} MHz."))
+}
+
 pub fn sys(name: &str) -> Option<Value> {
     let env = |n: &str| Value::str(std::env::var(n).unwrap_or_default());
     Some(match name {
@@ -150,7 +155,11 @@ pub fn sys(name: &str) -> Option<Value> {
         }
         "osinfo" => Value::obj(Os),
         "id" => Value::Int(-1),
-        "cpu" => Value::str(registry(HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default().trim()),
+        "cpu" => {
+            let of = r"HARDWARE\DESCRIPTION\System\CentralProcessor\0";
+            let name = registry(HKEY_LOCAL_MACHINE, of, "ProcessorNameString").unwrap_or_default();
+            Value::str(processor(name.trim(), registry_number(HKEY_LOCAL_MACHINE, of, "~MHz")))
+        }
         "cpucount" => Value::Int(std::thread::available_parallelism().map_or(1, |n| n.get() as i64)),
         "cpuusage" => Value::Int(busy()),
         "memusage" => Value::Int(memory()),
@@ -184,6 +193,15 @@ mod tests {
     fn the_lock_screen_is_known_by_its_program() {
         assert!(is_lock_screen(r"C:\Windows\SystemApps\Microsoft.LockApp_cw5n1h2txyewy\LockApp.exe"));
         assert!(!is_lock_screen(r"C:\Windows\SystemApps\Other\SearchHost.exe") && !is_lock_screen(""));
+    }
+
+    /// As TestComplete 15.86 said it of this one.
+    #[test]
+    fn the_processor_goes_with_its_speed() {
+        assert_eq!(processor("Some(TM) CPU i5", Some(2496)), "Some(TM) CPU i5, Frequency: ~2496 MHz.");
+        assert_eq!(processor("Some(TM) CPU i5", None), "Some(TM) CPU i5");
+        let now = sys("cpu").unwrap().text();
+        assert!(now.contains(", Frequency: ~") && now.ends_with(" MHz."), "{now}");
     }
 
     #[test]

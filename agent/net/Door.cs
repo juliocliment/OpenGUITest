@@ -77,6 +77,19 @@ namespace OpenGUITest
                 else found = InForms(window, out home);
                 return found == null ? 0 : Known(found, home);
             }
+            if ((string)asked[0] == "types")
+            {
+                List<object> all = new List<object>();
+                InWpf(((object[])asked[1]).Select(w => new IntPtr(Convert.ToInt64(w))).ToArray(), all);
+                return all.ToArray();
+            }
+            if ((string)asked[0] == "tree")
+            {
+                // What changes when something comes, goes, or is shown or hidden.
+                long sum = 17;
+                All(((object[])asked[1]).Select(w => new IntPtr(Convert.ToInt64(w))).ToArray(), h => sum = Sum(h.RootVisual, sum * 31 + h.Handle.ToInt64()));
+                return sum;
+            }
             if ((string)asked[0] == "ended")
             {
                 // Whether it has ended and, then only once, what it gave.
@@ -209,6 +222,78 @@ namespace OpenGUITest
             object found = null;
             Within(home, () => found = Search(source.RootVisual, id));
             return found;
+        }
+
+        // Does it with each one of these windows, in its thread.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void All(IntPtr[] windows, Action<System.Windows.Interop.HwndSource> act)
+        {
+            foreach (System.Windows.PresentationSource s in Sources())
+            {
+                System.Windows.Interop.HwndSource h = s as System.Windows.Interop.HwndSource;
+                if (h == null || h.IsDisposed || !windows.Contains(h.Handle)) continue;
+                if (!Within(a => h.Dispatcher.BeginInvoke(a), () => { if (h.RootVisual != null) act(h); })) throw new Away("the application does not attend");
+            }
+        }
+
+        // All that these windows have, in fours: the last number of what the accessibility calls it by, its whole type, its place among those of its type that are beside it,
+        // and its name. What the accessibility does not have goes without a number.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void InWpf(IntPtr[] windows, List<object> all)
+        {
+            All(windows, h =>
+            {
+                HashSet<string> unseen = new HashSet<string>();
+                // The window itself is called by its handle.
+                all.AddRange(new object[] { (int)h.Handle.ToInt64(), h.RootVisual.GetType().FullName, 1, NameOf(h.RootVisual) });
+                Types(h.RootVisual, all, unseen, new Dictionary<Type, int>());
+                foreach (string t in unseen) all.AddRange(new object[] { 0, t.Split('\n')[0], 0, t.Split('\n')[1] });
+            });
+        }
+
+        static string NameOf(System.Windows.DependencyObject at)
+        {
+            System.Windows.FrameworkElement f = at as System.Windows.FrameworkElement;
+            return f == null ? "" : f.Name ?? "";
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static long Sum(System.Windows.DependencyObject at, long sum)
+        {
+            System.Windows.UIElement e = at as System.Windows.UIElement;
+            sum = unchecked(sum * 31 + RuntimeHelpers.GetHashCode(at) * 2L + (e != null && e.IsVisible ? 1 : 0));
+            for (int i = 0, n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i < n; i++) sum = Sum(System.Windows.Media.VisualTreeHelper.GetChild(at, i), sum);
+            return sum;
+        }
+
+        // `beside`: how many of each type there are before it in what contains it. What comes from a template is not one of them, but what it has inside is beside the others.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Types(System.Windows.DependencyObject at, List<object> all, HashSet<string> unseen, Dictionary<Type, int> beside)
+        {
+            System.Windows.FrameworkElement f = at as System.Windows.FrameworkElement;
+            bool own = f == null || f.TemplatedParent == null;
+            int place = 0;
+            if (own)
+            {
+                beside.TryGetValue(at.GetType(), out place);
+                beside[at.GetType()] = ++place;
+            }
+            System.Windows.UIElement e = at as System.Windows.UIElement;
+            System.Windows.Automation.Peers.AutomationPeer peer = e != null ? System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(e) : null;
+            if (peer == null) unseen.Add(at.GetType().FullName + "\n" + NameOf(at));
+            else
+            {
+                foreach (System.Windows.Automation.Peers.AutomationPeer p in new[] { peer, peer.EventsSource })
+                {
+                    if (p != null) all.AddRange(new object[] { p.GetHashCode(), e.GetType().FullName, place, NameOf(at) });
+                }
+            }
+            Dictionary<Type, int> inside = own ? new Dictionary<Type, int>() : beside;
+            int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(at);
+            // A panel gives first those that are behind, as the tabs that are not chosen: their place is that in which they were put.
+            System.Windows.Controls.Panel panel = at as System.Windows.Controls.Panel;
+            bool put = panel != null && panel.Children.Count == n;
+            for (int i = 0; i < n; i++) Types(put ? panel.Children[i] : System.Windows.Media.VisualTreeHelper.GetChild(at, i), all, unseen, inside);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

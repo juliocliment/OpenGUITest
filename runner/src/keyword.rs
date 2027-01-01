@@ -81,6 +81,8 @@ pub fn from_plan(rt: &Runtime, a: &Arg) -> Value {
 
 pub fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) -> Res<Value> {
     let test = rt.project.keywords.get(&name.to_lowercase()).cloned().ok_or_else(|| Flow::Error(format!("the test '{name}' does not exist")))?;
+    // Its steps are not of the script that has called it.
+    let _spoken = crate::engine::Spoken::new(None);
     if args.len() > test.params.len() {
         return fail(format!("{name}: too many parameters"));
     }
@@ -93,7 +95,7 @@ pub fn run_part(rt: &Runtime, name: &str, args: Vec<Option<Value>>, part: Part) 
         let given = args.next().flatten().unwrap_or_else(|| default.clone());
         (n.to_lowercase(), given)
     }).collect();
-    let variables = test.variables.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
+    let variables = test.variables.iter().map(|(n, v)| (n.to_lowercase(), crate::data::begun(v))).collect();
     rt.keyword_frames.borrow_mut().push(KeywordFrame { test: test.name.clone(), params, variables, last: Value::Empty });
     rt.log.steps.borrow_mut().push((test.name.clone(), vec![]));
     rt.before_tests.borrow_mut().push(rt.calls.borrow().len());
@@ -451,7 +453,12 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         }
         Kind::GoTo(label) => return Err(Flow::Jump(label.clone())),
         Kind::DataLoop { rows, from, to } => {
-            let Value::Obj(rows) = value(rt, rows)? else { return fail("the loop needs a variable that is a table") };
+            let Value::Obj(rows) = value(rt, rows)? else {
+                return match rows {
+                    Arg::Variable(n) | Arg::ProjectVariable(n) | Arg::SuiteVariable(n) => fail(format!("the loop needs a variable that is a table, and '{n}' is not")),
+                    _ => fail("the loop needs a variable that is a table"),
+                };
+            };
             let ask = |what: &str| rows.invoke(rt, what, &[]);
             ask("Reset")?;
             let mut at = 1;

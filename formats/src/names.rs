@@ -31,6 +31,9 @@ pub struct MapNode {
     picture: Option<(String, [i32; 4])>,
 }
 
+/// The type of a control of .NET: whole, and without its spaces.
+pub const TYPES: [&str; 2] = ["ClrFullClassName", "ClrClassName"];
+
 impl MapNode {
     pub fn get(&self, property: &str) -> Option<&str> {
         self.criteria.iter().find(|(k, _)| k == property).map(|(_, v)| v.as_str())
@@ -40,11 +43,15 @@ impl MapNode {
         component(&self.criteria)
     }
     /// How a control is told from the others when it is seen through the accessibility of Windows: the property and its value. Those of
-    /// WinForms and WPF have their own in TestComplete, with the name that the program gives them.
+    /// WinForms and WPF have their own in TestComplete, with the name that the program gives them or, without it, their type.
     pub fn accessible(&self) -> Option<(&str, &str)> {
         const OWN: [&str; 3] = ["WinFormsControlName", "WPFControlName", "WPFControlText"];
         let own = OWN.iter().find_map(|p| Some((*p, self.get(p)?)));
-        own.or_else(|| self.get("FrameworkId").and(self.get("ObjectIdentifier")).map(|v| ("ObjectIdentifier", v)))
+        own.or_else(|| self.get("FrameworkId").and(self.get("ObjectIdentifier")).map(|v| ("ObjectIdentifier", v))).or_else(|| TYPES.iter().find_map(|p| Some((*p, self.get(p)?))))
+    }
+    /// Whether nothing but its type, in .NET, tells it.
+    pub fn is_by_type(&self) -> bool {
+        self.accessible().is_some_and(|a| TYPES.contains(&a.0))
     }
     /// The same object, recognised by something else.
     pub fn told_by(&self, criteria: Vec<(String, String)>) -> MapNode {
@@ -181,6 +188,14 @@ mod tests {
         // The file is no longer in the list.
         assert_eq!(map.picture(1), None);
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_control_of_net_is_told_by_its_type_when_nothing_else_does() {
+        let of = |all: &[(&str, &str)]| MapNode { criteria: all.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), ..Default::default() }.accessible().map(|(k, v)| format!("{k} {v}"));
+        assert_eq!(of(&[("ClrClassName", "List"), ("ClrFullClassName", "Shop.List")]).as_deref(), Some("ClrFullClassName Shop.List"));
+        assert_eq!(of(&[("ClrClassName", "Button"), ("WPFControlText", "Save")]).as_deref(), Some("WPFControlText Save"));
+        assert_eq!((of(&[("WndClass", "Edit")]), of(&[("ClrClassName", "List")]).as_deref()), (None, Some("ClrClassName List")));
     }
 
     const MAP: &str = r#"<Root><Nodes Name="NameMapping"><Children><Child Name="Sys" Key="{0}"><Properties><Property Name="Name"><Value Value="Sys"/></Property></Properties>

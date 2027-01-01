@@ -2,7 +2,9 @@
 //! of DelphiScript. All of them as TestComplete does, with what Windows says of the language of the computer.
 
 use crate::dates::{self, Parts};
+use crate::host::Caller;
 use crate::value::{Res, Value, fail};
+use openguitest_formats::languages::Language;
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::Globalization::{DATE_LONGDATE, DATE_SHORTDATE, ENUM_DATE_FORMATS_FLAGS, GetDateFormatEx, GetTimeFormatEx, TIME_FORMAT_FLAGS};
 use windows::core::{HSTRING, PCWSTR};
@@ -150,6 +152,8 @@ pub fn printf(pattern: &str, args: &[Value]) -> Res<Value> {
             },
             's' => match next()? {
                 Value::Empty | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) => return fail(BAD),
+                // There it is an object.
+                Value::Date(_) if Caller::is(Language::JavaScript) => return fail(BAD),
                 v => {
                     let said = v.text();
                     s.fit(said.chars().take(s.precision.unwrap_or(usize::MAX)).collect(), false)

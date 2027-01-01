@@ -287,7 +287,7 @@ Invoke-RestMethod "http://localhost:11437/log?level=error" | % messages      # w
   project variable created with the type `Table` is filled from the script.
 - Variables of type `Password` only give their value to `SetText`, to `Keys` and with `DecryptedValue`; in the log and everywhere else their name appears. The value is read from the project, where it is as TestComplete 15 writes it;
   if it cannot be read, the test fails and says so.
-- `Project.Variables` and `ProjectSuite.Variables` can be gone through with `VariableCount`, `GetVariableName`, from 0, `GetVariableType`, `GetVariableDefaultValue`, `GetVariableDescription` and `GetVariableCategory`. `AddVariable` is an error when there is already one with that name, as in
+- `Project.Variables` and `ProjectSuite.Variables` can be gone through with `VariableCount`, `GetVariableName`, from 0, `GetVariableType`, `GetVariableDefaultValue`, `GetVariableDescription` and `GetVariableCategory`; the variables of a test, `KeywordTests.X.Variables`, only have `GetVariableDefaultValue`. `AddVariable` is an error when there is already one with that name, as in
   TestComplete.
 - What goes wrong in a `Try` is done with its `Catch`, and there the last result says what it was; the test goes on. `Finally` is always done, and without a `Catch` the error goes on after it.
 - `ProjectSuite.Variables` are shared by the projects of a run: what one leaves in them, the next one finds. They are not written to the file. A project that is run without its suite has none.
@@ -445,7 +445,7 @@ The same agent, for the programs made with SWT, as those that come from Eclipse.
 Nothing has to be chosen: when a program is opened, the runner looks at its `.exe`. If it is 32-bit and has the mark that Delphi leaves (`DVCLAL`), it uses the agent; otherwise, UI Automation, except for the controls of JavaFX, Swing, AWT and SWT. The same test can use programs of both
 kinds. It has been tested with programs of Windows, WinForms and WPF; others will work depending on what they say of their controls.
 
-- **In the name mapping**, as TestComplete stores them: classic Windows controls, by their window (`WndClass` and `WndCaption`), those of WinForms and WPF, by the name that the program gives them (`WinFormsControlName`, `WPFControlName`) or, in WPF, by `ClrClassName` and `WPFControlText`;
+- **In the name mapping**, as TestComplete stores them: classic Windows controls, by their window (`WndClass` and `WndCaption`), those of WinForms and WPF, by the name that the program gives them (`WinFormsControlName`, `WPFControlName`) or, in WPF, by `ClrClassName` and `WPFControlText`, and both also by their type alone, `ClrFullClassName` or `ClrClassName`, with `WndCaption` and `Index` if the map has them;
   and the others, by `FrameworkId`, `ClassName`, `LocalizedControlType` and `ObjectIdentifier`, which is their text or, if they have none, that name. The maps that Studio made before with these last ones for WinForms and WPF work as they are. `LocalizedControlType` is in the language of Windows, and is only used to choose
   among several.
 - **In scripts:** `Sys.Process('x').UIAObject('Save')`, `WinFormsObject`, `WPFObject` and `FindChild`; with `Wait` before (`WaitWinFormsObject('Save', 5000)`, `WaitWindow`), until it is there. What is used before it is there is waited for as long as the auto-wait says; `Exists` answers at once.

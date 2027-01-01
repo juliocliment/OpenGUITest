@@ -264,10 +264,16 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn element(rt: &Runtime, n: u32) -> Res<Element>`
 - `fn sort(e: &Element) -> String`
 - `fn pattern<T: Interface>(e: &Element, id: UIA_PATTERN_ID) -> Option<T>`
-- `fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Res<Option<Place>>`: Follows a chain of controls, each one inside the one before at any depth, from a window or from all those of the program.
+- `struct Kinds`: The types of what has been read of a program, as long as that is used: what is read again is asked again.
+- `fn not_told(rt: &Runtime, path: &[&MapNode])`: The log says, once for each one, that a control of the map cannot be found here by what the map says of it.
+- `fn loose(chain: &[&MapNode]) -> Vec<bool>`: Which levels of a chain do not have to be found. The accessibility does not show the panels of WPF, and a level may be told by something that is not known here: one that is only told by its type is left out then, with what contains it up to the last window. The last one is what is looked for.
+- `fn told_windows(rt: &Runtime, n: &MapNode) -> Res<Vec<HWND>>`: The windows of the program that are as the map says of one of WPF without its class: its title and the type of what it shows, that is asked from inside. When the type cannot be known, its title has to be enough.
+- `fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode], outside: &[&MapNode]) -> Res<Option<Place>>`: Follows a chain of controls, each one inside the one before at any depth, from a window or from all those of the program. `outside` are those that contain the first one and cannot be told: they are left out.
 - `fn of_window(rt: &Runtime, h: HWND) -> Option<Place>`
-- `fn children(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`. What is directly inside of one.
-- `fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option<Place>>`
+- `fn children(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: What is directly inside of one.
+- `fn searched(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: What is looked at by `FindAll` and the others inside of a control: what the accessibility gives and, in WinForms, those that are not shown, each one in its place. TestComplete gives them too.
+- `fn all_children(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: The same as `Child` counts them in TestComplete: in WinForms the windows that are directly inside, in their order, also those that are not shown. What has no window, as the title bar, a cell or an item, is not an object there.
+- `fn child(rt: &Runtime, from: Option<Place>, how: &str, a: &[Value]) -> Res<Option<Place>>`: A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`. One of WinForms without a name, by its class, its caption and which one of those it is: `WinFormsObject('TabPage', 'Lines', 2)`.
 - `fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>>`: First control with that value in a property, for `FindChild`.
 - `fn says(rt: &Runtime, n: u32, name: &str) -> Option<String>`: The same, of one that has been found.
 - `fn describe(rt: &Runtime, n: u32) -> Res<Spot>`
@@ -281,8 +287,8 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn own_window(rt: &Runtime, n: u32) -> Res<Option<HWND>>`: The window that a control is, when it is one.
 - `fn items(rt: &Runtime, n: u32) -> Res<Vec<String>>`
 - `fn choose(rt: &Runtime, n: u32, wanted: &Value, shift: i64, double: bool) -> Res<()>`: Chooses an item by its text or its position. In a tree and in a menu, the path to it: `|File|Open`.
-- `struct Strip(u32, &'static str, String)`: The menu of a form of WinForms, `StripMainMenu`, and that of a `Menu` of WPF, `WPFMenu`: as TestComplete reaches them.
-- `fn menu(rt: &Runtime, n: u32, wpf: bool) -> Res<Option<Strip>>`
+- `struct Strip(u32, &'static str, Rc<dyn Object>)`: The menu of a form of WinForms, `StripMainMenu`, and that of a `Menu` of WPF, `WPFMenu`: as TestComplete reaches them. With whose it is.
+- `fn menu(rt: &Runtime, owner: Rc<dyn Object>, n: u32, wpf: bool) -> Res<Option<Strip>>`
 - `fn checked(rt: &Runtime, n: u32) -> Res<i64>`
 - `fn texts(s: &Seen, e: &Element) -> (Vec<String>, Vec<Vec<String>>)`: What a grid has, or a list, in one column: its header and its rows.
 - `fn cell_of(s: &Seen, grid: &Element, cell: &Element) -> Option<(i64, i64)>`: Row and column of a cell of a grid.
@@ -396,6 +402,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn picture_of_one_to_come(rt: &Runtime, program: &str, name: &str) -> String`: Why there is no picture of a control that was not in its program when it was looked for.
 - `fn of_program(o: &dyn Object) -> bool`: Whether an object is a program or something of one.
 - `fn is_process(o: &dyn Object) -> bool`
+- `fn children_of(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>>`: What is inside of an object, as `Child` counts it.
 - `fn inside(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>>`: The same, of any object: the programs that are open, for `Sys`.
 - `fn supports(rt: &Runtime, o: &Rc<dyn Object>, name: &str) -> Res<bool>`: Whether an object has a property or a method, without doing it. One that does not exist has them all, as in TestComplete.
 - `fn members(rt: &Runtime, o: &Rc<dyn Object>) -> Res<serde_json::Value>`: What a control has, as the inspector shows it.
@@ -499,7 +506,7 @@ TestComplete. All the units of a project are in the same engine, so what one giv
 - `fn syntax(text: &str) -> Option<(u32, String)>`: What a script has that this engine does not understand, with its line. Nothing of it runs.
 - `fn place_of(line: &str) -> Option<(String, u32)>`: `at name (Unit:3:5)`, a line of the stack of an error: the unit and its line.
 - `fn stack(rt: &Runtime) -> Vec<(String, u32, String)>`: The functions in progress, from the last one: their unit, their line and their name, or nothing when they have none.
-- `fn for_script(rt: &Runtime, v: &Value) -> Option<VARIANT>`: A list or an object for the script that is running, that would not understand one of Windows.
+- `fn for_script(rt: &Runtime, v: &Value) -> Option<VARIANT>`: A list, a date or an object for the script that is running, that would not understand one of Windows.
 
 ## check.rs
 
@@ -554,6 +561,7 @@ COM automation objects (ADO), called by name like scripts do.
 - `struct ComObject`
 - `fn to_variant(v: &Value) -> VARIANT`
 - `fn from_variant(v: &VARIANT, name: &str) -> Value`
+- `fn amount(n: f64) -> Option<VARIANT>`: A number as an amount of money.
 - `fn of_list(all: &[Value]) -> VARIANT`: A list for a script or for an object of Windows.
 - `struct Table(pub VARIANT)`: A list of several dimensions, as the one of `GetRows`: it only goes from one side to the other, or gives one of its values.
 
@@ -605,14 +613,20 @@ Data for the tests: `DDT`, that goes through the rows of a sheet or of a CSV fil
 
 **`DataVariable`**
 
-- `fn new(from: openguitest_formats::keyword::Data) -> DataVariable`
+- `fn new(name: &str, from: openguitest_formats::keyword::Data) -> DataVariable`
 - `fn known(&self) -> bool`: Whether it is known where its rows are and how to take them.
 
 **In the file**
 
 - `struct Driver`: What `DDT` gives: it goes from one row to the next.
 - `fn ddt(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>>`: `DDT`.
-- `struct TableVariable`: A variable of the type `Table`: it begins empty, and is filled by the script.
+- `fn begun(v: &Value) -> Value`: The value with which a variable of a test begins. A table is its own in each run, and in its first row: what a script changes in it, and where it has got to, is not there in the next one. The rows that come from somewhere else are not asked for again.
+- `fn original(v: &Value) -> Value`: The value that a variable has in its file, whatever a script has changed in it.
+- `struct TableVariable`: A variable of the type `Table`: with the rows that it has in its file, or empty, for the script to fill it.
+
+**`TableVariable`**
+
+- `fn with(name: &str, inside: &openguitest_formats::keyword::Inside) -> TableVariable`: With the rows that its file has.
 
 ## databases.rs
 
@@ -752,6 +766,11 @@ These engines do not say where they are while they run. With `--debug`, their co
 - `fn syntax(language: Language, text: &str) -> Option<(u32, String)>`: What a script has that its language does not understand, with its line. Nothing of it runs.
 - `enum What`
 - `struct Bridge`: One of our objects, for the engine.
+- `struct Spoken`: Puts again the one that there was.
+
+**`Spoken`**
+
+- `fn new(language: Option<Language>) -> Spoken`: What runs now is of another language; without one, of DelphiScript or a step.
 
 **`What`**
 
@@ -900,17 +919,18 @@ TestComplete's global objects and functions, limited to what the program suites 
 - `fn lent(rt: &Runtime, path: &str) -> Res<PathBuf>`: A file that the program is going to open: a copy in the work folder, because programs also write next to what they open.
 - `fn matches_pattern(pattern: &str, name: &str) -> bool`
 - `fn io<T>(r: std::io::Result<T>, what: &str) -> Res<T>`
-- `struct WithNone(bool)`: While it lives, what is compared has a `None` of Python, that is given as a null and is equal to itself: it is not known what TestComplete does with it.
+- `struct Caller(Option<Language>)`: While it lives, the objects are asked by a script of this language; without one, by DelphiScript or by a step. Nothing and nulls are not the same in all of them.
 
-**`WithNone`**
+**`Caller`**
 
-- `fn new(none: bool) -> Self`
+- `fn new(language: Option<Language>) -> Self`
+- `fn is(language: Language) -> bool`
 
 **In the file**
 
 - `fn checked_condition(rt: &Runtime, code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool>`: The same as `check_condition` in a run: a regular expression that is not right is not in any text, and is an error in the log.
 - `fn check_condition(code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool>`: Comparison of `aqObject.CheckProperty` and `CompareProperty`, and of their steps. A text that cannot be as the expected one is not equal to it, and is greater.
-- `fn holds(code: i64, a: &Value, b: &Value) -> Res<bool>`: The condition of the steps If and While, and of those that wait for one. Neither is turned into the other: a text that is not a number is not equal to one, nor less, nor greater; and so is what has no value with anything but another one without it, that is equal.
+- `fn holds(code: i64, a: &Value, b: &Value) -> Res<bool>`: The condition of the steps If and While, and of those that wait for one. Neither is turned into the other: a text that is not a number is not equal to one, nor less, nor greater; and so is what has no value with anything but another one without it, that is equal. A null is only different from the rest, also from an empty text.
 - `fn condition_name(code: i64) -> &'static str`
 - `fn dress(rt: &Runtime, a: &[Value], from: usize, folder: usize) -> Res<()>`: What a message says of how it is seen and of where it goes: its priority and its attributes from an argument on, and its folder in another one.
 - `fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
@@ -1391,6 +1411,7 @@ its standard input and output.
 
 - `struct Python`
 - `fn registry(root: HKEY, path: &str, name: &str) -> Option<String>`: A text of the registry.
+- `fn registry_number(root: HKEY, path: &str, name: &str) -> Option<u32>`: A whole number of the registry.
 - `fn stack() -> Vec<(String, u32, String)>`: From the last one: their unit, their line and their name, or nothing when they have none.
 - `fn call(rt: &Runtime, routine: &Routine, args: &[Value]) -> Res<Value>`: Runs a routine of a unit.
 - `fn answers(rt: &Runtime, unit: &str) -> Res<Value>`: The functions of a unit that answer steps: their kinds and their texts, after those of the units before it.
@@ -1856,6 +1877,9 @@ The questions and the answers are those of `inspect.rs`.
 - `struct Seen`
 - `fn text(v: &VARIANT) -> String`
 - `fn type_name(id: i32) -> String`
+- `fn clr_of_window(window: HWND) -> Result<Option<String>, ()>`: The type of a control of WinForms, by the message with which its own tools ask for it: it writes the answer in its memory. Nothing when it is not one of them, and an error when it has not answered in time.
+- `fn last_part(whole: &str) -> &str`: A type without its spaces, nor the type that it is in.
+- `fn window_of(e: &IUIAutomationElement) -> Option<HWND>`: The window that a control has for itself.
 - `fn said(e: &windows::core::Error) -> String`: What an error of UI Automation means. For its own ones, Windows has no text or gives that of something else with the same number.
 
 **`Seen`**
@@ -1867,6 +1891,8 @@ The questions and the answers are those of `inspect.rs`.
 - `fn identity(&self, e: &IUIAutomationElement) -> Vec<i32>`: What the accessibility tells it apart by.
 - `fn number(&mut self, e: &IUIAutomationElement) -> u64`
 - `fn numbered(&self, n: u32) -> Option<IUIAutomationElement>`: One that has already been given a number.
+- `fn clr(e: &IUIAutomationElement) -> Result<Option<String>, ()>`: The type of a control of .NET, `System.Windows.Forms.RadioButton`. One of WinForms says it to who asks its window; WPF only says the last part of its name. An error when its window has not answered in time.
+- `fn knows(name: &str) -> bool`: Whether it is one of those that `property` answers.
 - `fn property(e: &IUIAutomationElement, name: &str) -> Option<String>`
 - `fn answer(&mut self, q: &Json) -> Result<Json, String>`: As it is asked in `inspect.rs`.
 

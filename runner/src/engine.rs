@@ -311,6 +311,7 @@ pub fn eval(rt: &Runtime, language: Language, text: &str, whole: bool) -> Res<Va
         return crate::python::eval(rt, text, whole);
     }
     let _inside = Inside::new(rt, false);
+    let _spoken = Spoken::new(Some(language));
     let key = format!("*{}", language.name());
     let known = rt.engines.borrow().get(&key).cloned();
     let engine = match known {
@@ -599,7 +600,12 @@ impl IDispatch_Impl for Bridge_Impl {
         let given = unsafe { &*params };
         let mut args: Vec<Value> = (0..given.cArgs as usize).rev().map(|i| read(unsafe { &*given.rgvarg.add(i) })).collect();
         let name = (id >= FIRST).then(|| NAMES.with_borrow(|n| n.get((id - FIRST) as usize).cloned())).flatten();
-        let done = if has_stopped() { fail("the run is over") } else { rt.between().and_then(|_| self.what.invoke(rt, name.as_deref(), &mut args, flags)) };
+        // What a value of Windows loses here: VBScript has whole numbers of 16 bits and amounts.
+        let kind = match &self.what {
+            What::Object(o) if args.len() == 1 && name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case("GetVarType")) && o.describe().eq_ignore_ascii_case("aqObject") => small_kind(unsafe { &*given.rgvarg }),
+            _ => None,
+        };
+        let done = if has_stopped() { fail("the run is over") } else if let Some(k) = kind { Ok(Value::Int(k.into())) } else { rt.between().and_then(|_| self.what.invoke(rt, name.as_deref(), &mut args, flags)) };
         // Those that a routine has changed, in the variables of who called it.
         for (i, v) in args.iter().rev().enumerate().filter(|_| matches!(self.what, What::Unit(_) | What::Globals { .. }) || name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case("CallMethod"))) {
             unsafe {
@@ -623,8 +629,12 @@ impl IDispatch_Impl for Bridge_Impl {
         match done {
             Ok(v) => {
                 if !result.is_null() {
-                    let own = Some(&v).filter(|v| IN_JS.get() && matches!(v, Value::List(_) | Value::Obj(_))).and_then(|v| crate::chakra::for_script(rt, v));
-                    unsafe { result.write(own.unwrap_or_else(|| give(&v))) };
+                    let own = Some(&v).filter(|v| IN_JS.get() && matches!(v, Value::List(_) | Value::Obj(_) | Value::Date(_))).and_then(|v| crate::chakra::for_script(rt, v));
+                    let amount = || match (&v, &self.what, name.as_deref()) {
+                        (Value::Float(n), What::Object(o), Some(f)) if f.eq_ignore_ascii_case("StrToCurrency") && !IN_JS.get() && o.describe().eq_ignore_ascii_case("aqConvert") => crate::com::amount(*n),
+                        _ => None,
+                    };
+                    unsafe { result.write(own.or_else(amount).unwrap_or_else(|| give(&v))) };
                 }
                 Ok(())
             }
@@ -646,6 +656,17 @@ impl IDispatch_Impl for Bridge_Impl {
     }
 }
 
+/// The kind of a value of Windows, when it is one that ours do not have: a whole number of 8 or 16 bits, a decimal of 32, or an amount.
+fn small_kind(v: &VARIANT) -> Option<u16> {
+    unsafe {
+        let a = &*v.Anonymous.Anonymous;
+        if a.vt.0 == VT_BYREF.0 | VT_VARIANT.0 {
+            return small_kind(&*a.Anonymous.pvarVal);
+        }
+        [VT_I2, VT_R4, VT_CY, VT_UI1].contains(&a.vt).then_some(a.vt.0)
+    }
+}
+
 /// Whether a routine has left a parameter as it was: only what changes is written.
 fn unchanged(a: &Value, b: &Value) -> bool {
     match (a, b) {
@@ -653,6 +674,35 @@ fn unchanged(a: &Value, b: &Value) -> bool {
         (Value::List(a), Value::List(b)) => a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| unchanged(a, b)),
         _ => std::mem::discriminant(a) == std::mem::discriminant(b) && a.same(b),
     }
+}
+
+thread_local! {
+    /// The language of the routine, or of the code of a keyword test, that is running.
+    static SPOKEN: Cell<Option<Language>> = const { Cell::new(None) };
+}
+
+/// Puts again the one that there was.
+pub struct Spoken { before: Option<Language>, _caller: host::Caller }
+
+impl Spoken {
+    /// What runs now is of another language; without one, of DelphiScript or a step.
+    pub fn new(language: Option<Language>) -> Spoken {
+        Spoken { before: SPOKEN.replace(language), _caller: host::Caller::new(language) }
+    }
+}
+
+impl Drop for Spoken {
+    fn drop(&mut self) {
+        SPOKEN.set(self.before);
+    }
+}
+
+/// The language that asks for something: a project only has one.
+fn spoken(rt: &Runtime) -> Language {
+    if IN_JS.get() {
+        return Language::JavaScript;
+    }
+    SPOKEN.get().or_else(|| rt.project.units.values().find_map(|u| u.foreign.as_ref()).map(|f| f.language)).unwrap_or(Language::JScript)
 }
 
 /// The unit that has a name among those that another one uses: what is asked for without saying whose it is.
@@ -718,7 +768,10 @@ impl What {
                 args.splice(1.., after);
                 Ok(v)
             }
-            (What::Object(o), n) => asked(rt, o, n.unwrap_or("Item"), args),
+            (What::Object(o), n) => {
+                let _caller = host::Caller::new(Some(spoken(rt)));
+                asked(rt, o, n.unwrap_or("Item"), args)
+            }
             (What::Unit(unit), Some(n)) => {
                 if let Some(r) = rt.find_routine(Some(unit), n).filter(|_| !puts) {
                     let (v, after) = rt.call_ref(&r, args.clone())?;
@@ -780,7 +833,8 @@ fn variable(rt: &Runtime, unit: &str, name: &str, value: Option<&Value>) -> Res<
 /// What only our own code asks for.
 fn own(rt: &Runtime, name: &str, args: &[Value]) -> Res<Value> {
     match (name, args) {
-        ("$same", [a, b]) => Ok(Value::Bool(a.same(b))),
+        // Each date is another object.
+        ("$same", [a, b]) => Ok(Value::Bool(!matches!(a, Value::Date(_)) && a.same(b))),
         ("$com", [name]) => ComObject::create(&name.text()).map(Value::obj),
         ("$at", [unit, line, rest @ ..]) => {
             let (unit, line) = (unit.text(), line.to_int()? as u32);
@@ -1254,6 +1308,8 @@ mod tests {
     #[test]
     fn vbscript_runs_with_our_objects() {
         assert_eq!(vb("Function f\r\n  Dim t\r\n  t = \"b\"\r\n  f = UCase(\"a\") & AQSTRING.ToUpper(t) & cmpcontains\r\nEnd Function").unwrap(), "'AB6'");
+        // With letters of several bytes in its texts and its comments.
+        assert_eq!(vb("Function g(t)\r\n  g = t & \"ñ€\" ' á\r\nEnd Function\r\nFunction f\r\n  Dim t\r\n  t = \"ñÁ€\" : t = g(\"€€€\") & t\r\n  If t = \"ñññ\" Then Exit Function\r\n  f = t\r\nEnd Function").unwrap(), "'€€€ñ€ñÁ€'");
         // `Log` is also one of its functions.
         assert_eq!(vb("Function f\r\n  Log.Message \"x\"\r\n  log.Message \"y\"\r\n  f = 1\r\nEnd Function").unwrap(), "1");
         assert_eq!(vb("Function f\r\n  On Error Resume Next\r\n  aqConvert.StrToInt \"x\"\r\n  f = Err.Number <> 0\r\nEnd Function").unwrap(), "True");
@@ -1370,6 +1426,56 @@ mod tests {
             assert!(run("aqDateTime.GetYear(new Date(2020, 0, 2))").unwrap_err().contains("is not a date"));
             assert!(run("aqConvert.DateTimeToStr(new Date(2020, 0, 2))").is_err());
             assert_eq!(run("new Date(aqDateTime.SetDateElements(2020, 1, 2)).getFullYear()").unwrap(), "2020");
+        }
+    }
+
+    #[test]
+    fn a_date_is_an_object_in_javascript() {
+        // Measured in 15.86. JScript has it as a date.
+        let run = |code: &str| said(&[("U.js", &format!("function f() {{ let d = aqDateTime.SetDateTimeElements(2024, 1, 31, 23, 59, 58), c = aqDateTime.AddDays(d, 0), e = aqDateTime.AddDays(d, 1); return String({code}); }}"))], vec![]);
+        for (code, is) in [
+            ("typeof d", "object"), ("Object.prototype.toString.call(d)", "[object COMDateTime]"), ("d ? 'yes' : 'no'", "yes"), ("d + 1 === String(d) + '1' && 1 + d === '1' + String(d) && `${d}` === d + ''", "true"),
+            ("new Date(String(d)).getFullYear()", "2024"), ("[typeof (d - 1), e - d, d * 1 === +d, Number(d) === new Date(d).getTime(), d < e, e > d, d <= c, isNaN(d)]", "number,86400000,true,true,true,true,true,false"),
+            ("[d == d, d == c, d === c, strictEqual(d, c), d instanceof Date, d.constructor === Date, Array.isArray(d)]", "true,false,false,false,false,false,false"),
+            ("JSON.stringify({ when: d }) + Object.keys(d).length", "{\"when\":{}}0"), ("['getFullYear', 'toString', 'valueOf', 'getTime'].map(n => typeof d[n])", "undefined,undefined,undefined,undefined"),
+            // It is still a date for whom it is given to, also when it comes back from somewhere else.
+            ("[aqObject.GetVarType(d), aqConvert.DateTimeToStr(d), aqDateTime.Compare(d, c), aqObject.CompareProperty(d, cmpEqual, c, true, 0), aqString.Concat(d, 'x')]", "7,31/01/2024 23:59:58,0,true,31/01/2024 23:59:58x"),
+            ("(Project.Variables.AddVariable('When', 'Variant'), Project.Variables.When = d, aqDateTime.GetYear(Project.Variables.When))", "2024"),
+            ("new Date(aqDateTime.SetDateElements(1850, 3, 4)).getFullYear()", "1850"), ("aqObject.GetVarType({ $COMDateTime: 1 })", "9"),
+        ] {
+            assert_eq!(run(code).unwrap(), format!("'{is}'"), "{code}");
+        }
+        assert!(run("d.getFullYear()").is_err() && run("aqString.Format('%s', d)").unwrap_err().contains("bad parameters"));
+        let (js, other) = (("U.js", "//USEUNIT V\nfunction f() { return V.year(aqDateTime.SetDateElements(2020, 1, 2)); }"), ("V.js", "function year(d) { return aqDateTime.GetYear(d); }"));
+        assert_eq!(said(&[js, other], vec![]).unwrap(), "2020");
+        // What a routine gives, and what it is given.
+        assert!(matches!(crate::tests::runtime_of(&[("U.js", "function f(x) { return x ? x : 0; }")]), rt if matches!(rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![Value::Date(45000.5)]).unwrap(), Value::Date(d) if d == 45000.5)));
+    }
+
+    #[test]
+    fn each_routine_speaks_its_language() {
+        // Measured in 15.86: a true is `True` in VBScript, and the one of `BuiltIn` in all of them.
+        let rt = runtime_of(&[("V.svb", "Function f\r\nf = aqConvert.VarToStr(True)\r\nEnd Function"), ("D.sd", "function g; begin result := aqConvert.VarToStr(true) + VarToStr(true) + BuiltIn.VarToStr(true); end;\nprocedure h; begin aqConvert.StrToInt('x'); end;")]);
+        let call = |unit: &str, name: &str| rt.call(&rt.find_routine(Some(unit), name).unwrap(), vec![]).map(|v| v.text());
+        for asking in [None, Some(Language::JScript), Some(Language::VBScript)] {
+            let _step = Spoken::new(asking);
+            assert_eq!((call("v", "f").unwrap(), call("d", "g").unwrap()), ("True".into(), "truetrueTrue".into()), "{asking:?}");
+            assert!(call("d", "h").is_err());
+            // Who was asking goes on with its own, also after an error.
+            assert_eq!((SPOKEN.get(), asking.is_none_or(host::Caller::is)), (asking, true));
+        }
+        for (file, code) in [("U.js", "function f() { return BuiltIn.VarToStr(true); }"), ("U.svb", "Function f\r\nf = BuiltIn.VarToStr(True)\r\nEnd Function")] {
+            assert_eq!(said(&[(file, code)], vec![]).unwrap(), "'True'", "{file}");
+        }
+    }
+
+    #[test]
+    fn a_null_is_not_a_text_for_aqstring() {
+        for call in ["ToUpper(null)", "ToLower(null)", "Trim(null)", "SubString(null, 0, 1)", "Replace(null, 'a', 'b')", "Replace('abc', null, 'b')", "Insert('abc', null, 1)", "Contains(null, 'a')", "FindLast(null, 'a')", "GetChar(null, 0)",
+            "GetListLength(null)", "AddListItem(null, 'a', 0)", "Quote(null)", "StrMatches(null, 'a')", "StrMatches('a', null)", "Remove(null, 0, 0)", "Format(null, 1)", "Format('%s', null)"] {
+            for (file, code) in [("U.js", format!("function f() {{ return aqString.{call}; }}")), ("U.sj", format!("function f() {{ return aqString.{call}; }}")), ("U.svb", format!("Function f\r\nf = aqString.{}\r\nEnd Function", call.replace('\'', "\"")))] {
+                assert!(said(&[(file, &code)], vec![]).is_err(), "{file}: {call}");
+            }
         }
     }
 

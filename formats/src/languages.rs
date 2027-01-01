@@ -209,12 +209,12 @@ fn foreign(language: Language, name: &str, text: &str) -> Unit {
     Unit { uses, routines, foreign: Some(Foreign { language, text: whole.into(), lines, names: crate::stops::own_names(language, text) }), ..Unit::default() }
 }
 
-/// The code with spaces where there are texts and comments, and the same lines.
+/// The code with spaces where there are texts and comments, and the same lines. What is there is at the same place as in the text, also after a letter of several bytes.
 pub(crate) fn bare(language: Language, text: &str) -> String {
     let (mut out, mut at) = (String::with_capacity(text.len()), 0);
     for (r, _) in texts(language, text) {
         out += &text[at..r.start];
-        out.extend(text[r.clone()].chars().map(|c| if c == '\n' { c } else { ' ' }));
+        out.extend(text[r.clone()].bytes().map(|b| if b == b'\n' { '\n' } else { ' ' }));
         at = r.end;
     }
     out + &text[at..]

@@ -287,6 +287,7 @@ pub fn tell_declared(title: &str, list: &[Declared], out: &mut Vec<String>) {
                 Some(file) if !file.is_empty() => format!(", with the rows of {file}"),
                 _ => ", with rows of a database".into(),
             },
+            _ if let Some(t) = d.inside.as_ref().filter(|t| !t.columns.is_empty()) => format!(", with {} rows inside, that are only changed in TestComplete: {}", t.rows.len(), t.columns.join(", ")),
             _ if d.field.value.is_empty() => String::new(),
             _ => format!(" = {}", d.field.value.replace("\r\n", "\\n").replace('\n', "\\n")),
         };

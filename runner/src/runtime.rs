@@ -271,6 +271,8 @@ impl Runtime {
         }
         let mut f = Frame { routine: Some(routine), vars: HashMap::new(), result: Value::Empty, with: vec![], nils: Default::default() };
         let foreign = self.project.units.get(&routine.unit.to_lowercase()).filter(|u| u.foreign.is_some()).cloned();
+        // What was asking, if it was a step or a script of another language, goes on with its own when this ends.
+        let _spoken = crate::engine::Spoken::new(foreign.as_ref().and_then(|u| u.foreign.as_ref()).map(|f| f.language));
         let said = args.clone();
         let mut args = args.into_iter();
         let mut given = Vec::new();
@@ -350,14 +352,14 @@ impl Runtime {
             }
             Stmt::Block(b) => self.block(b, f),
             Stmt::If(c, yes, no) => {
-                if self.expr(c, f)?.truthy()? {
+                if decides(&self.expr(c, f)?)? {
                     self.stmt(yes, f)
                 } else {
                     no.as_ref().map_or(Ok(()), |n| self.stmt(n, f))
                 }
             }
             Stmt::While(c, body) => {
-                while self.expr(c, f)?.truthy()? {
+                while decides(&self.expr(c, f)?)? {
                     if self.iteration(body, f)? {
                         break;
                     }
@@ -371,7 +373,7 @@ impl Runtime {
                         Ok(()) | Err(Flow::Continue) => {}
                         Err(e) => return Err(e),
                     }
-                    if self.expr(until, f)?.truthy()? {
+                    if decides(&self.expr(until, f)?)? {
                         return Ok(());
                     }
                 }
@@ -702,6 +704,7 @@ impl Runtime {
                 match (*op, &v) {
                     ("not", Value::Int(_) | Value::Float(_)) => Ok(Value::Int(!bits(&v)?.unwrap_or_default())),
                     ("not", Value::Empty) => Ok(Value::Int(-1)),
+                    ("not", Value::Null) => Ok(Value::Null),
                     ("not", Value::Str(s)) if yes_or_no(&v).is_none() || asked_number(&v).is_some() => match asked_number(&v) {
                         Some(n) => Ok(Value::Int(!bits(&Value::Float(n))?.unwrap_or_default())),
                         None => fail(format!("Invalid variant type conversion: '{s}'")),
@@ -754,6 +757,20 @@ fn equal(a: &Value, b: &Value) -> bool {
 /// A value as a number for DelphiScript, with the error of TestComplete and the text that is not one.
 fn converted(v: &Value) -> Res<f64> {
     asked_number(v).ok_or_else(|| Flow::Error(format!("Could not convert variant of type (OleStr) into type (Double): '{}'", v.text())))
+}
+
+/// Whether an `if`, a `while` or an `until` of DelphiScript is met. A null is neither true nor false: it does not say where to go.
+fn decides(v: &Value) -> Res<bool> {
+    if matches!(v, Value::Null) { fail("Could not convert variant of type (Null) into type (Boolean)") } else { v.truthy() }
+}
+
+/// What a null gives with `and`, `or` and `xor`: another one, but when the other value is enough, as in `false and` or `true or`.
+fn null_with(op: &str, other: &Value) -> Res<Value> {
+    if matches!(other, Value::Null | Value::Empty) || op == "xor" {
+        return Ok(Value::Null);
+    }
+    let yes = yes_or_no(other).ok_or_else(|| Flow::Error(format!("Could not convert variant of type (OleStr) into type (Boolean): '{}'", other.text())))?;
+    Ok(if yes == (op == "or") { other.clone() } else { Value::Null })
 }
 
 /// What DelphiScript does with a null, that of an empty field: it is less than anything else and only equal to another one and to 0, and what is calculated with it is another null.
@@ -837,6 +854,9 @@ fn mixed(op: &str, a: &Value, b: &Value) -> Res<Option<Value>> {
 }
 
 pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
+    if let ("and" | "or" | "xor", (Value::Null, other) | (other, Value::Null)) = (op, (a, b)) && !matches!(other, Value::Obj(_) | Value::List(_)) {
+        return null_with(op, other);
+    }
     if let Some(v) = with_null(op, a, b) {
         return Ok(v);
     }

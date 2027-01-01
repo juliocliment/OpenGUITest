@@ -98,12 +98,13 @@ impl Live for Control<'_> {
     fn inside(&self) -> Res<Vec<(String, Self)>> {
         let mut out: Vec<(String, Self)> = Vec::new();
         let mut seen: Vec<String> = Vec::new();
-        for i in app::inside(self.rt, &self.object)? {
+        for i in app::children_of(self.rt, &self.object)? {
             let name = called(self.rt, &i)?;
             // The cells, the items and the arrows of a control of .NET, that the accessibility has, are not controls for TestComplete.
             if self.net && name.starts_with("UIAObject(") {
                 continue;
             }
+            // Those of WinForms already say it.
             let before = seen.iter().filter(|s| **s == name).count();
             seen.push(name.clone());
             out.push((if before == 0 { name } else { name.strip_suffix(')').map_or(name.clone(), |n| format!("{n}, {})", before + 1)) }, Control::new(self.rt, i)));

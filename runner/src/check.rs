@@ -433,6 +433,9 @@ impl Checker<'_> {
                 if let Expr::Name(object) = &**o && (crate::aq::has(object, member) == Some(false) || openguitest_formats::members::LACKING.iter().any(|l| l.0.eq_ignore_ascii_case(object) && l.1.eq_ignore_ascii_case(member))) {
                     *self.out.later.entry(format!("{object}.{member}  [{}]", self.place)).or_default() += 1;
                 }
+                if ["next", "value"].contains(&member.to_ascii_lowercase().as_str()) && self.is_table(o) {
+                    *self.out.warnings.entry(format!("a variable of the type Table has no {member} in TestComplete  [{}]", self.place)).or_default() += 1;
+                }
                 if self.alias(e).is_none() {
                     self.expr(o);
                 }
@@ -452,6 +455,19 @@ impl Checker<'_> {
                 self.expr(b);
             }
         }
+    }
+
+    /// Whether it is a variable of the type `Table`, of the project or of a test: `KeywordTests.T.Variables.V`.
+    fn is_table(&self, e: &Expr) -> bool {
+        let Expr::Member(all, name) = e else { return false };
+        let Expr::Member(of, what) = &**all else { return false };
+        let declared = match &**of {
+            _ if !what.eq_ignore_ascii_case("variables") => None,
+            Expr::Name(n) if n.eq_ignore_ascii_case("project") => Some(&self.p.variables),
+            Expr::Member(k, test) if matches!(&**k, Expr::Name(n) if n.eq_ignore_ascii_case("keywordtests")) => self.p.keywords.get(&test.to_lowercase()).map(|t| &t.variables),
+            _ => None,
+        };
+        declared.and_then(|d| d.iter().find(|v| v.0.eq_ignore_ascii_case(name))).is_some_and(|v| matches!(&v.1, Value::Obj(o) if o.as_any().is::<crate::data::TableVariable>()))
     }
 
     /// Texts that are joined to be typed.
@@ -547,6 +563,21 @@ fn assigned(list: &[Stmt], out: &mut HashSet<String>) {
 
 #[cfg(test)]
 mod tests {
+    /// `Next` and `Value` are only of those that take their rows from somewhere else.
+    #[test]
+    fn what_a_table_lacks_in_testcomplete_is_said() {
+        use openguitest_formats::syntax::parse_expression;
+        let mut rt = crate::tests::runtime_of(&[]);
+        let table = crate::value::Value::obj(crate::data::TableVariable::default());
+        rt.project.variables = vec![("Rows".into(), table), ("Other".into(), crate::value::Value::Int(1))];
+        let mut out = super::Findings::default();
+        let mut c = super::Checker { p: &rt.project, out: &mut out, names: Default::default(), place: "T".into() };
+        for code in ["Project.Variables.Rows.Value('A')", "Project.Variables.Rows.Item('A', 0)", "Project.Variables.Other.Next", "Project.Variables.None.Next"] {
+            c.expr(&parse_expression(code).unwrap());
+        }
+        assert_eq!(out.warnings.into_keys().collect::<Vec<_>>(), ["a variable of the type Table has no Value in TestComplete  [T]"]);
+    }
+
     /// A script that is right must not be said to be wrong because a function was added only to what runs it.
     #[test]
     fn it_knows_the_functions_that_the_runner_has() {

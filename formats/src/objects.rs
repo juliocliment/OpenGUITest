@@ -304,24 +304,37 @@ pub fn parts(name: &str) -> Option<(&str, Vec<String>)> {
 /// Which ones of some controls, by their names, are those that are kept: in the same order, and each one only once. Nothing for one that is not there.
 pub fn pair(kept: &[Kept], names: &[String]) -> Vec<Option<usize>> {
     let mut used = vec![false; names.len()];
+    // The first of several may say that it is, or not.
+    let plain = |n: &str| parts(n).filter(|p| p.1.len() == 3 && p.1[2] == "1").map_or_else(|| n.to_string(), |_| n.strip_suffix(", 1)").map_or_else(|| n.to_string(), |s| format!("{s})")));
     let mut take = |i: Option<usize>| i.inspect(|i| used[*i] = true);
     let mut out: Vec<Option<usize>> = Vec::new();
     for k in kept {
-        let found = (0..names.len()).find(|i| names[*i] == k.name && !out.contains(&Some(*i)));
+        let found = (0..names.len()).find(|i| plain(&names[*i]) == plain(&k.name) && !out.contains(&Some(*i)));
         out.push(take(found));
     }
     for (k, found) in kept.iter().zip(&mut out).filter(|x| x.1.is_none()) {
         // One of .NET without a name is told by its class: TestComplete does not always write its text.
-        let Some(("WinFormsObject" | "WPFObject", args)) = parts(&k.name) else { continue };
+        let Some((method @ ("WinFormsObject" | "WPFObject"), args)) = parts(&k.name) else { continue };
         if args.len() < 2 {
             continue;
         }
-        let nth = args.get(2).and_then(|n| n.parse::<usize>().ok()).unwrap_or(1).max(1) - 1;
+        let number = args.get(2).and_then(|n| n.parse::<usize>().ok());
+        let nth = number.unwrap_or(1).max(1) - 1;
         // Counted among all of them, also those that have been taken: otherwise it would be the one next to it.
         let all: Vec<usize> = (0..names.len()).filter(|i| parts(&names[*i]).is_some_and(|p| p.1.len() > 1 && p.1[0] == args[0])).collect();
+        let text = |i: usize| parts(&names[i]).map_or(String::new(), |p| p.1[1].clone());
         // With its text, only the one whose text is not said now, when no other one could be meant.
-        let silent = || all.iter().filter(|i| parts(&names[**i]).is_some_and(|p| p.1[1].is_empty())).collect::<Vec<_>>();
-        *found = if args[1].is_empty() { all.get(nth).copied() } else { match silent()[..] { [one] if nth == 0 => Some(*one), _ => None } };
+        let silent = || all.iter().filter(|i| text(**i).is_empty()).collect::<Vec<_>>();
+        let alike: Vec<usize> = all.iter().copied().filter(|i| text(*i) == args[1]).collect();
+        *found = match method {
+            // Those of WinForms say their number, that counts the hidden ones: another number is another control.
+            "WinFormsObject" if number.is_some() => None,
+            // What was kept without a number, when it was the only one that was seen.
+            "WinFormsObject" if !alike.is_empty() => if let [one] = alike[..] { Some(one) } else { None },
+            _ if args[1].is_empty() => all.get(nth).copied(),
+            // In WPF, TestComplete counts those of the class, whatever they say.
+            _ => match silent()[..] { [one] if nth == 0 => Some(*one), _ => number.and(all.get(nth)).copied().filter(|i| alike.contains(i)) },
+        };
         *found = found.filter(|i| !used[*i]);
         if let Some(i) = *found {
             used[i] = true;
@@ -423,6 +436,31 @@ pub fn is_missing<'a>(name: &str, mut list: impl Iterator<Item = &'a str>, made:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One with its number is not taken for the one that is left when it is hidden or has gone.
+    #[test]
+    fn one_with_a_number_is_only_the_one_of_that_number() {
+        let of = |kept: &[&str], names: &[&str]| pair(&kept.iter().map(|n| Kept { name: n.to_string(), ..Default::default() }).collect::<Vec<_>>(), &names.iter().map(|n| n.to_string()).collect::<Vec<_>>());
+        let (first, second, alone) = (r#"WinFormsObject("Panel", "", 1)"#, r#"WinFormsObject("Panel", "", 2)"#, r#"WinFormsObject("Panel", "")"#);
+        assert_eq!((of(&[first], &[second]), of(&[second], &[alone]), of(&[second], &[first])), (vec![None], vec![None], vec![None]));
+        assert_eq!((of(&[first, second], &[second]), of(&[second, first], &[first, second])), (vec![None, Some(0)], vec![Some(1), Some(0)]));
+        assert_eq!(of(&[r#"WinFormsObject("Panel", "", 1)"#], &[r#"WinFormsObject("Panel", "Search")"#]), [None]);
+        // Without a number, it was the only one that was seen.
+        assert_eq!((of(&[alone], &[second]), of(&[alone], &[second, r#"WinFormsObject("Panel", "", 3)"#]), of(&[alone], &[first, second])), (vec![Some(0)], vec![None], vec![Some(0)]));
+        // Those of WPF, as TestComplete writes them: the number is the place among those of the class.
+        let tabs = [r#"WPFObject("TabItem", "Lines")"#, r#"WPFObject("TabItem", "Notes")"#];
+        assert_eq!(of(&[r#"WPFObject("TabItem", "Lines", 1)"#, r#"WPFObject("TabItem", "Notes", 2)"#], &tabs), [Some(0), Some(1)]);
+        assert_eq!(of(&[r#"WPFObject("TabItem", "Notes", 3)"#], &tabs), [None]);
+    }
+
+    /// TestComplete calls the first of several with its number.
+    #[test]
+    fn the_first_of_several_is_found_with_its_number_or_without_it() {
+        let one = |n: &str| Kept { name: n.into(), ..Default::default() };
+        let names = [r#"WinFormsObject("Button", "Same", 1)"#, r#"WinFormsObject("Button", "Same", 2)"#].map(String::from);
+        assert_eq!(pair(&[one(&names[1]), one(r#"WinFormsObject("Button", "Same")"#)], &names), [Some(1), Some(0)]);
+        assert_eq!(pair(&[one(&names[0])], &[r#"WinFormsObject("Button", "Same")"#.into()]), [Some(0)]);
+    }
 
     #[test]
     fn numbers_as_they_are_written() {

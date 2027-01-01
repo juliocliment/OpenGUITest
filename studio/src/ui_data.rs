@@ -30,6 +30,8 @@ type Seen = (Vec<String>, Result<(Vec<String>, Vec<Vec<String>>), String>);
 
 /// The rows of the file that are shown.
 const ROWS: usize = 50;
+/// Those of a variable that are shown.
+const MOST: usize = 300;
 
 const KINDS: [(&str, &str); 4] = [
     (n!("Excel sheet"), n!("The rows of a sheet of an Excel file")),
@@ -133,18 +135,45 @@ impl Studio {
     pub(super) fn known_columns(&self, list: &[openguitest_studio::keyword::Declared], of: Source) -> Vec<String> {
         let home = self.data_home();
         list.iter().filter_map(|d| {
+            let named = |names: Vec<String>| names.into_iter().map(|name| Column { of, variable: d.field.name.clone(), name }.to_string()).collect::<Vec<_>>();
+            if let Some(t) = &d.inside {
+                return Some(named(t.columns.clone()));
+            }
             let data = d.data.as_ref()?;
             let path = place(&data.file, home.as_deref());
             let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
             let key = format!("{data:?}{changed:?}");
             let names = self.columns_seen.borrow_mut().entry(key).or_insert_with(|| rows::columns(&path, data).unwrap_or_default()).clone();
-            Some(names.into_iter().map(|name| Column { of, variable: d.field.name.clone(), name }.to_string()).collect::<Vec<_>>())
+            Some(named(names))
         }).flatten().collect()
     }
 
     /// The folder of the test that is seen.
     fn data_home(&self) -> Option<PathBuf> {
         self.test.as_ref()?.0.parent().map(Into::into)
+    }
+
+    /// The rows that a variable has inside. They are only seen.
+    pub(super) fn rows_window(&mut self, ctx: &egui::Context) {
+        let Some((file, i)) = self.seeing_rows.clone() else { return };
+        let Some((name, t)) = self.session.declared(&file, true).and_then(|l| l.get(i)).and_then(|d| Some((d.field.name.clone(), d.inside.as_ref()?))) else {
+            self.seeing_rows = None;
+            return;
+        };
+        let rows: Vec<Vec<String>> = t.rows.iter().take(MOST).map(|r| r.iter().map(openguitest_studio::keyword::Cell::shown).collect()).collect();
+        let (columns, more) = (t.columns.clone(), t.rows.len().saturating_sub(MOST));
+        let head = dialog_ui::Head { icon: icon::TABLE, shade: look().good, title: &name, about: t!("The rows are in the variable, and here they are only seen: they are changed in TestComplete") };
+        let mut close = false;
+        let (_, leave) = dialog_ui::dialog(ctx, "rows", 620.0, head, |ui| {
+            shown(ui, &columns, &rows);
+            if more > 0 {
+                dialog_ui::note(ui, &tf!("And {} more", plan_ui::count(more, t!("row"), t!("rows"))));
+            }
+            dialog_ui::foot(ui, |_| {}, |ui| close = ui.add(dialog_ui::other(t!("Close¦button"))).clicked());
+        });
+        if close || leave {
+            self.seeing_rows = None;
+        }
     }
 
     pub(super) fn data_window(&mut self, ctx: &egui::Context) {

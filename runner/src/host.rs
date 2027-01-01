@@ -1,5 +1,6 @@
 //! TestComplete's global objects and functions, limited to what the program suites use.
 
+use openguitest_formats::languages::Language;
 use crate::format;
 use crate::spreadsheet::Sheet;
 use crate::app::{self, AliasRoot};
@@ -443,27 +444,40 @@ fn in_type_of(actual: &Value, expected: &Value) -> Option<Value> {
 }
 
 thread_local! {
-    static WITH_NONE: Cell<bool> = const { Cell::new(false) };
+    static CALLER: Cell<Option<Language>> = const { Cell::new(None) };
 }
 
-/// While it lives, what is compared has a `None` of Python, that is given as a null and is equal to itself: it is not known what TestComplete does with it.
-pub struct WithNone(bool);
+/// While it lives, the objects are asked by a script of this language; without one, by DelphiScript or by a step. Nothing and nulls are not the same in all of them.
+pub struct Caller(Option<Language>);
 
-impl WithNone {
-    pub fn new(none: bool) -> Self {
-        WithNone(WITH_NONE.replace(none))
+impl Caller {
+    pub fn new(language: Option<Language>) -> Self {
+        Caller(CALLER.replace(language))
+    }
+
+    pub fn is(language: Language) -> bool {
+        CALLER.get() == Some(language)
+    }
+
+    /// Whether it is another language than DelphiScript.
+    fn is_foreign() -> bool {
+        CALLER.get().is_some()
     }
 }
 
-impl Drop for WithNone {
+impl Drop for Caller {
     fn drop(&mut self) {
-        WITH_NONE.set(self.0);
+        CALLER.set(self.0);
     }
+}
+
+/// What Windows says when a null is given for a text or for a number.
+fn no_null<T>() -> Res<T> {
+    fail(windows::core::HRESULT(0x8002_0005_u32 as i32).message().trim_end())
 }
 
 /// The same as `check_condition` in a run: a regular expression that is not right is not in any text, and is an error in the log.
 pub fn checked_condition(rt: &Runtime, code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool> {
-    let none = WITH_NONE.get();
     if let (12 | 13, Value::Str(pattern)) = (code, expected) && !pattern.is_empty() && !matches!(actual, Value::Null) && let Err(e) = regex::Regex::new(pattern) {
         // One that is right there, and that is not understood here: it is not known whether the text has it.
         if e.to_string().contains("not supported") {
@@ -472,7 +486,7 @@ pub fn checked_condition(rt: &Runtime, code: i64, actual: &Value, expected: &Val
         wrong_expression(rt, &e.to_string());
         return Ok(code == 13);
     }
-    condition(code, actual, expected, case, none)
+    condition(code, actual, expected, case, Caller::is_foreign())
 }
 
 fn wrong_expression(rt: &Runtime, why: &str) {
@@ -485,13 +499,28 @@ pub fn check_condition(code: i64, actual: &Value, expected: &Value, case: bool) 
     condition(code, actual, expected, case, false)
 }
 
-fn condition(code: i64, actual: &Value, expected: &Value, case: bool, none: bool) -> Res<bool> {
-    // With a null nothing is met, but that something is not one.
-    if !none && (matches!(actual, Value::Null) || matches!(expected, Value::Null)) {
-        return Ok(code == 1 && !matches!(actual, Value::Null));
+/// `foreign` is for the languages that are not DelphiScript.
+fn condition(code: i64, actual: &Value, expected: &Value, case: bool, foreign: bool) -> Res<bool> {
+    let nulls = [actual, expected].map(|v| matches!(v, Value::Null));
+    if nulls.contains(&true) {
+        return Ok(match (foreign, code) {
+            // One more value, that is only equal to itself.
+            (true, 0) => nulls == [true; 2],
+            (true, 1) => nulls != [true; 2],
+            // With a null nothing is met, but that something is not one.
+            _ => code == 1 && !nulls[0],
+        });
+    }
+    // Nothing is a zero for a number and an empty text for a text.
+    if foreign && code < 6 && matches!(expected, Value::Empty) && crate::value::plain(actual, expected) {
+        let order = match actual {
+            Value::Str(s) => (**s).cmp(""),
+            v => v.number().unwrap_or(0.0).partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Less),
+        };
+        return if matches!(actual, Value::Float(n) if n.is_nan()) { Ok(false) } else { met(code, order) };
     }
     // Only a text is looked for: with anything else no condition is met, neither one nor the opposite. `12` does not contain the number 2, and it is not that it does not contain it.
-    let bare = matches!(expected, Value::Empty | Value::Int(_) | Value::Float(_) | Value::Bool(_)) && !matches!(actual, Value::Null);
+    let bare = matches!(expected, Value::Empty | Value::Int(_) | Value::Float(_) | Value::Bool(_));
     if (6..16).contains(&code) && bare {
         return Ok(false);
     }
@@ -518,12 +547,19 @@ fn condition(code: i64, actual: &Value, expected: &Value, case: bool, none: bool
         (Value::Str(a), Value::Str(b)) if !case => a.to_lowercase().cmp(&b.to_lowercase()),
         _ => crate::value::ranked(&actual, expected).unwrap_or(std::cmp::Ordering::Less),
     };
+    met(code, order)
+}
+
+fn met(code: i64, order: std::cmp::Ordering) -> Res<bool> {
     Ok(match code { 0 => order.is_eq(), 1 => order.is_ne(), 2 => order.is_gt(), 3 => order.is_lt(), 4 => order.is_ge(), 5 => order.is_le(), _ => return fail(format!("unknown condition {code}")) })
 }
 
 /// The condition of the steps If and While, and of those that wait for one. Neither is turned into the other: a text that is not a number is not equal to one, nor less, nor greater; and so
-/// is what has no value with anything but another one without it, that is equal.
+/// is what has no value with anything but another one without it, that is equal. A null is only different from the rest, also from an empty text.
 pub fn holds(code: i64, a: &Value, b: &Value) -> Res<bool> {
+    if code <= 5 && [a, b].iter().any(|v| matches!(v, Value::Null)) {
+        return Ok(code == 1);
+    }
     if code > 5 || !crate::value::plain(a, b) {
         return compared(code, a, b, true);
     }
@@ -644,6 +680,8 @@ impl Object for Global {
             "builtin" if low == "getord" => Some(Ok(Value::Int(text(a, 0).encode_utf16().next().unwrap_or(0).into()))),
             "builtin" if low == "paramcount" => Some(Ok(Value::Int(std::env::args_os().count() as i64 - 1))),
             "builtin" if low == "paramstr" => Some(arg(a, 0).to_int().map(|n| Value::str(usize::try_from(n).ok().and_then(|n| std::env::args_os().nth(n)).unwrap_or_default().to_string_lossy()))),
+            // In all the languages, and not as the one without an object.
+            "builtin" if low == "vartostr" && matches!(a, [Value::Bool(_)]) => Some(Ok(Value::str(a[0].text()))),
             "utilities" | "builtin" | "aqutils" => match low.as_str() {
                 "stringreplace" => Some(Ok(Value::str(replace(&text(a, 0), &text(a, 1), &text(a, 2), &arg(a, 3))))),
                 "rfreplaceall" => Some(Ok(Value::Int(0))),
@@ -926,6 +964,10 @@ fn replace(s: &str, from: &str, to: &str, flags: &Value) -> String {
 }
 
 fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
+    // The values that `Format` writes may be anything.
+    if Caller::is_foreign() && a.iter().take(if name == "format" { 1 } else { a.len() }).any(|v| matches!(v, Value::Null)) {
+        return Some(no_null());
+    }
     let s = text(a, 0);
     let int = |i: usize, default: i64| a.get(i).map_or(Ok(default), |v| v.to_int());
     let case = |i: usize| a.get(i).map_or(Ok(true), |v| v.truthy());
@@ -1085,7 +1127,13 @@ fn convert(name: &str, a: &[Value]) -> Option<Res<Value>> {
     Some(match name {
         "datetimetostr" if matches!(v, Value::Obj(_)) => date_of(&v).map(Value::Date),
         "datetimetostr" if matches!(v, Value::Float(_) | Value::Int(_)) => date_of(&v).map(|d| Value::str(dates::format_default(d))),
+        "inttostr" if Caller::is_foreign() && matches!(v, Value::Null) => no_null(),
         "inttostr" => written_whole(&v),
+        // As each language writes them.
+        "vartostr" if matches!(CALLER.get(), Some(Language::VBScript | Language::Python)) => Ok(Value::str(v.text())),
+        // Only of a text or of a number.
+        "strtofloat" if Caller::is_foreign() && matches!(v, Value::Bool(_) | Value::Empty) => fail("The argument is not a number."),
+        "vartobool" if Caller::is_foreign() && matches!(v, Value::Null) => fail("The argument cannot be converted."),
         "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&v))),
         "vartoint" | "strtoint" | "strtoint64" => whole_number(&v),
         "vartofloat" | "strtofloat" | "strtocurrency" => decimal_number(&v),
@@ -1178,7 +1226,6 @@ fn check_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
 
 /// Whether true and false are written in small letters in the log, by the language of the project.
 pub fn small(rt: &Runtime) -> bool {
-    use openguitest_formats::languages::Language;
     !rt.project.units.values().filter_map(|u| u.foreign.as_ref()).any(|f| matches!(f.language, Language::VBScript | Language::Python))
 }
 
@@ -1297,7 +1344,7 @@ impl Object for Variables {
             "getvariabledefaultvalue" => {
                 let name = self.asked(rt, &arg(a, 0))?;
                 let declared = if self.suite { &rt.suite.declared } else { &rt.project.variables };
-                let first = declared.iter().find(|d| d.0.eq_ignore_ascii_case(&name)).map(|d| d.1.clone());
+                let first = declared.iter().find(|d| d.0.eq_ignore_ascii_case(&name)).map(|d| crate::data::original(&d.1));
                 return Ok(first.unwrap_or_else(|| empty_variable(&name, type_of_variable(&self.all(rt).borrow()[&name.to_lowercase()]))));
             }
             _ => {}
@@ -1358,8 +1405,17 @@ impl Object for FrameValues {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-    fn invoke(&self, rt: &Runtime, name: &str, _a: &[Value]) -> Res<Value> {
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         let key = name.to_lowercase();
+        if !self.params && key == "getvariabledefaultvalue" && let Some(test) = rt.project.keywords.get(&self.test.to_lowercase()) {
+            // By its name or, as those of the project, by its number.
+            let which = arg(a, 0);
+            let found = match &which {
+                Value::Int(_) | Value::Float(_) => usize::try_from(which.to_int()?).ok().and_then(|i| test.variables.get(i)),
+                _ => test.variables.iter().find(|(n, _)| n.eq_ignore_ascii_case(&which.text())),
+            };
+            return found.map(|(_, v)| crate::data::original(v)).ok_or_else(|| Flow::Error(format!("{} has no '{}'", self.describe(), which.text())));
+        }
         let frames = rt.keyword_frames.borrow();
         let frame = frames.iter().rev().find(|f| f.test.eq_ignore_ascii_case(&self.test));
         let found = frame.and_then(|f| if self.params { f.params.get(&key) } else { f.variables.get(&key) }).cloned();

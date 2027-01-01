@@ -25,7 +25,7 @@ fn column(names: &[String], wanted: &Value) -> Res<usize> {
 }
 
 /// What a file has: names of its columns, that are its first row, and the others.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Rows {
     columns: Vec<String>,
     rows: Vec<Vec<Value>>,
@@ -87,15 +87,27 @@ fn typed(all: &[Vec<String>], n: usize) -> Vec<Vec<Value>> {
     (0..all.len()).map(|r| (0..n).map(|i| value(r, i)).collect()).collect()
 }
 
+/// The file of a database, when its connection says one of this computer: `Data Source=C:\Data\shop.mdb`.
+fn file_in(connection: &str) -> Option<std::path::PathBuf> {
+    let value = connection.split(';').filter_map(|p| p.split_once('=')).find(|(k, _)| ["data source", "dbq"].contains(&k.trim().to_ascii_lowercase().as_str()))?.1;
+    let value = value.trim().trim_matches(['"', '\'']);
+    let b = value.as_bytes();
+    (b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')).then(|| value.into())
+}
+
 /// A variable of the type `DB Table`: the rows of a file, that is read when they are needed.
 pub struct DataVariable {
+    /// Of the variable, for what goes wrong.
+    name: String,
     from: openguitest_formats::keyword::Data,
     read: RefCell<Option<TableVariable>>,
+    /// The rows that were read the last time, for all the runs of its test.
+    kept: Rc<RefCell<Option<Rows>>>,
 }
 
 impl DataVariable {
-    pub fn new(from: openguitest_formats::keyword::Data) -> DataVariable {
-        DataVariable { from, read: Default::default() }
+    pub fn new(name: &str, from: openguitest_formats::keyword::Data) -> DataVariable {
+        DataVariable { name: name.into(), from, read: Default::default(), kept: Default::default() }
     }
 
     /// Whether it is known where its rows are and how to take them.
@@ -107,7 +119,10 @@ impl DataVariable {
         // It has been made whole when it was read.
         let file = readable(rt, &crate::settings::expanded(&self.from.file).to_string_lossy());
         let lacks = crate::settings::undefined(&self.from.file, &format!("the data of {} cannot be read", self.from.file)).filter(|_| !file.exists());
-        lacks.map_or(Ok(file), |e| Err(Flow::Error(e)))
+        if let Some(e) = lacks {
+            return fail(e);
+        }
+        if file.exists() { Ok(file) } else { fail(format!("the file {} does not exist", file.display())) }
     }
 
     /// Those of a sheet, as TestComplete gives them: all the numbers are decimals, an empty cell is Null, and a column that has numbers and texts is of texts.
@@ -144,6 +159,7 @@ impl DataVariable {
         let how = match &self.from.from {
             Origin::Csv(how) => how,
             Origin::Sheet { name, header } => return self.sheet(rt, name, *header),
+            Origin::Table { connection, .. } | Origin::Query { connection, .. } if let Some(file) = file_in(connection).filter(|f| !f.exists()) => return fail(format!("the file {} does not exist", file.display())),
             Origin::Table { connection, name } => return crate::com::rows(rt, connection, name, true).map(|(columns, rows)| Rows { columns, rows }),
             Origin::Query { connection, text } => return crate::com::rows(rt, connection, text, false).map(|(columns, rows)| Rows { columns, rows }),
             Origin::Nothing => return fail("it is not said where its rows come from"),
@@ -183,9 +199,14 @@ impl Object for DataVariable {
     }
     fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         // From the beginning it is read again: the test may have written it.
-        if self.read.borrow().is_none() || name.eq_ignore_ascii_case("reset") {
-            let rows = self.rows(rt)?;
-            *self.read.borrow_mut() = Some(TableVariable { data: RefCell::new(rows), at: Cell::new(0) });
+        let again = name.eq_ignore_ascii_case("reset");
+        let kept = if again || self.read.borrow().is_some() { None } else { self.kept.borrow().clone() };
+        if let Some(rows) = kept {
+            *self.read.borrow_mut() = Some(TableVariable { data: RefCell::new(Rc::new(rows)), ..Default::default() });
+        } else if again || self.read.borrow().is_none() {
+            let rows = self.rows(rt).map_err(|e| if let Flow::Error(why) = e { Flow::Error(format!("the rows of the variable '{}' cannot be read: {why}", self.name)) } else { e })?;
+            *self.kept.borrow_mut() = Some(rows.clone());
+            *self.read.borrow_mut() = Some(TableVariable { data: RefCell::new(Rc::new(rows)), ..Default::default() });
         }
         self.read.borrow().as_ref().unwrap().invoke(rt, name, a)
     }
@@ -281,16 +302,61 @@ pub fn ddt(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
     })
 }
 
-/// A variable of the type `Table`: it begins empty, and is filled by the script.
+/// The value with which a variable of a test begins. A table is its own in each run, and in its first row: what a script changes in it, and where it has got to, is not there in
+/// the next one. The rows that come from somewhere else are not asked for again.
+pub fn begun(v: &Value) -> Value {
+    match v {
+        Value::Obj(o) if let Some(t) = o.as_any().downcast_ref::<TableVariable>() => {
+            Value::obj(TableVariable { data: RefCell::new(t.data.borrow().clone()), at: Cell::new(0), ..t.original() })
+        }
+        Value::Obj(o) if let Some(d) = o.as_any().downcast_ref::<DataVariable>() => Value::obj(DataVariable { name: d.name.clone(), from: d.from.clone(), read: Default::default(), kept: d.kept.clone() }),
+        v => v.clone(),
+    }
+}
+
+/// The value that a variable has in its file, whatever a script has changed in it.
+pub fn original(v: &Value) -> Value {
+    match v {
+        Value::Obj(o) if let Some(t) = o.as_any().downcast_ref::<TableVariable>() => Value::obj(t.original()),
+        v => begun(v),
+    }
+}
+
+/// A variable of the type `Table`: with the rows that it has in its file, or empty, for the script to fill it.
 #[derive(Default)]
 pub struct TableVariable {
-    data: RefCell<Rows>,
+    data: RefCell<Rc<Rows>>,
     at: Cell<usize>,
+    /// Those of its file, for `GetVariableDefaultValue`.
+    first: Rc<Rows>,
+    /// What its file has and is not understood: the log says it when it is used.
+    unknown: Option<String>,
 }
 
 impl TableVariable {
+    fn original(&self) -> TableVariable {
+        TableVariable { data: RefCell::new(self.first.clone()), at: Cell::new(0), first: self.first.clone(), unknown: self.unknown.clone() }
+    }
+
+    /// With the rows that its file has.
+    pub fn with(name: &str, inside: &openguitest_formats::keyword::Inside) -> TableVariable {
+        use openguitest_formats::keyword::Cell as Kept;
+        let value = |c: &Kept| match c {
+            Kept::Empty => Value::Empty,
+            Kept::Null => Value::Null,
+            Kept::Text(t) => Value::str(t),
+            Kept::Int(n) => Value::Int(*n),
+            Kept::Float(n) => Value::Float(*n),
+            Kept::Bool(b) => Value::Bool(*b),
+        };
+        let first = Rc::new(Rows { columns: inside.columns.clone(), rows: inside.rows.iter().map(|r| r.iter().map(value).collect()).collect() });
+        let unknown = (!inside.unknown.is_empty()).then(|| format!("the table {name} has values of a type that is not known here, and they are taken as they are written: {}. TestComplete does not read that table, and leaves it without rows", inside.unknown.join(", ")));
+        TableVariable { data: RefCell::new(first.clone()), at: Cell::new(0), first, unknown }
+    }
+
     fn resize(&self, rows: Option<usize>, columns: Option<usize>) {
-        let d = &mut *self.data.borrow_mut();
+        let mut d = self.data.borrow_mut();
+        let d = Rc::make_mut(&mut *d);
         if let Some(n) = columns {
             let had = d.columns.len();
             d.columns.truncate(n);
@@ -321,7 +387,10 @@ impl Object for TableVariable {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-    fn invoke(&self, _rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+    fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        if let Some(why) = &self.unknown && rt.told.borrow_mut().insert(why.clone()) {
+            rt.log.add(crate::report::Level::Warning, why, "");
+        }
         let size = |d: &Rows| (d.rows.len(), d.columns.len());
         let (rows, columns) = size(&self.data.borrow());
         Ok(match name.to_ascii_lowercase().as_str() {
@@ -333,7 +402,7 @@ impl Object for TableVariable {
             }
             "addcolumn" => {
                 self.resize(None, Some(columns + 1));
-                self.data.borrow_mut().columns[columns] = arg(a, 0).text();
+                Rc::make_mut(&mut *self.data.borrow_mut()).columns[columns] = arg(a, 0).text();
                 Value::Empty
             }
             "item" => {
@@ -364,11 +433,11 @@ impl Object for TableVariable {
             "columncount" => self.resize(None, Some(count()?)),
             "columnname" => {
                 let i = column(&self.data.borrow().columns, &Value::Int(arg(a, 0).to_int()?))?;
-                self.data.borrow_mut().columns[i] = value.text();
+                Rc::make_mut(&mut *self.data.borrow_mut()).columns[i] = value.text();
             }
             "item" => {
                 let (r, c) = self.cell(a)?;
-                self.data.borrow_mut().rows[r][c] = value;
+                Rc::make_mut(&mut *self.data.borrow_mut()).rows[r][c] = value;
             }
             _ => return fail(format!("'{name}' cannot be changed in a table")),
         }

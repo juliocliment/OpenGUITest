@@ -2,8 +2,10 @@
 //! buttons, texts and lists it has, and lets them be used without the mouse. Fewer things than an agent inside, but the same ones for all.
 
 use super::*;
-use crate::uia::{Seen, type_name};
+use crate::uia::{Seen, clr_of_window, last_part, type_name, window_of};
 use openguitest_formats::namemap::identifier;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface};
 
@@ -71,7 +73,7 @@ pub(super) fn pattern<T: Interface>(e: &Element, id: UIA_PATTERN_ID) -> Option<T
 fn asked(s: &Seen, scope: TreeScope) -> windows::core::Result<IUIAutomationCacheRequest> {
     unsafe {
         let asked = s.ui.CreateCacheRequest()?;
-        for p in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_LocalizedControlTypePropertyId, UIA_FrameworkIdPropertyId, UIA_IsOffscreenPropertyId] {
+        for p in [UIA_NamePropertyId, UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_LocalizedControlTypePropertyId, UIA_FrameworkIdPropertyId, UIA_IsOffscreenPropertyId, UIA_NativeWindowHandlePropertyId, UIA_RuntimeIdPropertyId] {
             asked.AddProperty(p)?;
         }
         asked.SetTreeScope(scope)?;
@@ -123,8 +125,215 @@ fn inside(s: &Seen, from: Option<&Element>, scope: TreeScope) -> windows::core::
     Ok(out)
 }
 
+/// The types of what has been read of a program, as long as that is used: what is read again is asked again.
+#[derive(Default)]
+pub struct Kinds {
+    /// Of each window of WinForms.
+    windows: RefCell<HashMap<isize, Option<String>>>,
+    wpf: std::cell::OnceCell<Inside>,
+    /// How its windows were just before it was read.
+    was: std::cell::OnceCell<State>,
+}
+
+/// What is known from inside of the windows of WPF.
+struct Inside {
+    /// The whole type of each control and its place among those of its type that are beside it, by the last number of what the accessibility calls it by.
+    seen: HashMap<i32, (String, i64)>,
+    /// The types and the names of what the accessibility does not show, as the panels.
+    unseen: HashSet<(String, String)>,
+}
+
+/// The windows of a program, with what is in them, to know whether something has come or gone: each one, whether it is shown and what it says; and what those of WPF have.
+#[derive(PartialEq)]
+struct State(Vec<(isize, bool, String)>, Option<Val>);
+
+/// How TestComplete calls the place of a control of WPF among those of its type that are beside it: two names for the same.
+const PLACES: [&str; 2] = ["WPFControlOrdinalNo", "WPFControlIndex"];
+
+/// The types of the controls while something is looked for. Each window of WinForms says its own. The whole ones of WPF, that the accessibility does not say, are asked from
+/// inside of the program, all at once and only when one is needed.
+struct Types<'a> {
+    rt: &'a Runtime,
+    kinds: Rc<Kinds>,
+    /// It has not answered: for the others it would not do it either, and each one would take its time.
+    silent: std::cell::Cell<bool>,
+}
+
+impl Types<'_> {
+    fn new(rt: &Runtime) -> Types<'_> {
+        Types::with(rt, Default::default())
+    }
+
+    fn with(rt: &Runtime, kinds: Rc<Kinds>) -> Types<'_> {
+        Types { rt, kinds, silent: Default::default() }
+    }
+
+    fn is(&self, s: &Seen, e: &Element, name: &str, wanted: &str) -> bool {
+        let whole = name.eq_ignore_ascii_case("ClrFullClassName");
+        let has = match string(unsafe { e.CachedFrameworkId() }).as_str() {
+            "WinForm" => window_of(e).and_then(|h| self.of_window(&s.refused, h)).map(|t| if whole { t } else { last_part(&t).into() }),
+            "WPF" if whole || is_place(name) => self.in_wpf(s).and_then(|w| w.seen.get(s.identity(e).last()?)).map(|k| if whole { k.0.clone() } else { k.1.to_string() }),
+            _ if is_place(name) => None,
+            _ => Seen::property(e, name),
+        };
+        has.is_some_and(|h| matches_pattern(wanted, &h))
+    }
+
+    fn of_window(&self, refused: &RefCell<Option<String>>, h: HWND) -> Option<String> {
+        if let Some(known) = self.kinds.windows.borrow().get(&(h.0 as isize)) {
+            return known.clone();
+        }
+        if self.silent.get() {
+            return None;
+        }
+        match clr_of_window(h) {
+            Ok(t) => {
+                self.kinds.windows.borrow_mut().insert(h.0 as isize, t.clone());
+                t
+            }
+            Err(()) => {
+                self.silent.set(true);
+                *refused.borrow_mut() = Some(LATE.into());
+                None
+            }
+        }
+    }
+
+    fn in_wpf(&self, s: &Seen) -> Option<&Inside> {
+        if self.kinds.wpf.get().is_none() && !self.silent.get() {
+            match self.ask("types", s.pid) {
+                Ok(said) => {
+                    let (mut seen, mut unseen) = (HashMap::new(), HashSet::new());
+                    for p in said.list().chunks_exact(4) {
+                        // Without a number, the accessibility does not have it.
+                        if p[0].int() == 0 { unseen.insert((p[1].str().to_string(), p[3].str().to_string())); } else { seen.insert(p[0].int() as i32, (p[1].str().to_string(), p[2].int())); }
+                    }
+                    let _ = self.kinds.wpf.set(Inside { seen, unseen });
+                }
+                Err(why) => {
+                    self.silent.set(true);
+                    *s.refused.borrow_mut() = Some(format!("the types of its controls are not known: {why}"));
+                }
+            }
+        }
+        self.kinds.wpf.get()
+    }
+
+    /// What is asked from inside of all the windows of the program.
+    fn ask(&self, what: &str, pid: u32) -> Result<Val, String> {
+        let windows = windows_of_process(pid).iter().map(|h| Val::Int(h.0 as i64)).collect();
+        let link = self.rt.agent.borrow_mut().as_mut().ok_or(crate::agent::Trouble::Gone).and_then(crate::agent::Agent::inside_net);
+        link.and_then(|l| l.borrow_mut().ask(vec![Val::Str(what.into()), Val::List(windows)])).map_err(|t| if let Flow::Error(m) = super::trouble(t) { m } else { String::new() })
+    }
+
+    /// Nothing when it cannot be known.
+    fn state(&self, pid: u32) -> Option<State> {
+        let tops = windows_of_process(pid);
+        let all: Vec<HWND> = tops.iter().flat_map(|t| std::iter::once(*t).chain(list_windows(Some(*t)))).collect();
+        let wpf = all.iter().any(|h| window_class(*h).starts_with("HwndWrapper["));
+        let inside = if wpf { Some(self.ask("tree", pid).ok()?) } else { None };
+        Some(State(all.iter().map(|h| (h.0 as isize, unsafe { IsWindowVisible(*h) }.as_bool(), window_text(*h))).collect(), inside))
+    }
+
+    /// Whether it is known that the accessibility never shows one as the map says, that is there.
+    fn is_unseen(&self, n: &MapNode) -> bool {
+        let fits = |wanted: Option<&str>, has: &str| wanted.is_some_and(|w| matches_pattern(w, has));
+        self.kinds.wpf.get().is_some_and(|w| w.unseen.iter().any(|(t, name)| if n.is_by_type() { fits(n.get("ClrFullClassName"), t) } else { !name.is_empty() && fits(n.get("WPFControlName"), name) }))
+    }
+
+    /// Its place among those of WinForms that are beside it and are so, and how many there are, also those that are not shown: how they are called and how they are looked for have
+    /// to count the same.
+    fn place(&self, s: &Seen, h: HWND, is: &dyn Fn(HWND, &str) -> bool) -> (usize, usize) {
+        let pid = process_of(h);
+        let count = |way: GET_WINDOW_CMD| {
+            let (mut count, mut at) = (0, h);
+            while let Ok(next) = unsafe { GetWindow(at, way) } {
+                count += usize::from(process_of(next) == pid && self.of_window(&s.refused, next).is_some_and(|t| is(next, &t)));
+                at = next;
+            }
+            count
+        };
+        let before = count(GW_HWNDPREV);
+        (before + 1, before + 1 + count(GW_HWNDNEXT))
+    }
+}
+
+fn is_place(name: &str) -> bool {
+    PLACES.iter().any(|p| p.eq_ignore_ascii_case(name))
+}
+
+/// The windows inside of some others that are not shown, with their number: the accessibility does not have them, and TestComplete does.
+fn hidden_windows(s: &Seen, from: Option<&Element>) -> Vec<HWND> {
+    let roots = from.map_or_else(|| loose_windows(s.pid), |e| window_of(e).into_iter().collect());
+    roots.into_iter().flat_map(|h| list_windows(Some(h))).filter(|h| !unsafe { IsWindowVisible(*h) }.as_bool()).collect()
+}
+
+/// A window as those that have been read.
+fn read_window(s: &Seen, h: HWND) -> Option<Element> {
+    unsafe { s.ui.ElementFromHandleBuildCache(h, &asked(s, TreeScope_Element).ok()?) }.ok()
+}
+
+/// Why a type is not known.
+const LATE: &str = "a window has not said its type in time";
+
+fn late(rt: &Runtime) {
+    if rt.told.borrow_mut().insert(LATE.into()) {
+        rt.log.add(Level::Warning, format!("the type of a control is taken as not known: {LATE}"), "");
+    }
+}
+
+/// The type of a control, by one of its two names. One whose window does not answer is not as one that has none: the log says it.
+fn type_of(rt: &Runtime, e: &Element, name: &str) -> Option<String> {
+    if Seen::clr(e).is_err() {
+        late(rt);
+        return None;
+    }
+    Seen::property(e, name)
+}
+
+/// What a map says of a control told by its type, and there is no way to know here.
+fn unknown(n: &MapNode) -> Vec<&str> {
+    let known = |k: &str| TYPES.contains(&k) || ["Index", "WndClass", "WndCaption", "Visible", "VisibleOnScreen", "ObjectIdentifier"].contains(&k) || PLACES.contains(&k) || Seen::knows(usual_name(k));
+    n.criteria.iter().map(|c| c.0.as_str()).filter(|k| !known(k)).collect()
+}
+
+/// The log says, once for each one, that a control of the map cannot be found here by what the map says of it.
+pub(super) fn not_told(rt: &Runtime, path: &[&MapNode]) {
+    let Some(n) = path.last() else { return };
+    let (what, name) = (unknown(n).join(", "), named_in(path));
+    if !what.is_empty() && rt.told.borrow_mut().insert(format!("{name}: {what}")) {
+        rt.log.add(Level::Warning, format!("{name} is taken as not there: the name mapping tells it by {what}, that cannot be checked"), "");
+    }
+}
+
+fn named_in(path: &[&MapNode]) -> String {
+    path.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(".")
+}
+
+/// Whether a control is the one of a map that tells it by its type: it has all that is said there but its place.
+fn is_of_type(s: &Seen, types: &Types, e: &Element, n: &MapNode) -> bool {
+    // The types go the last: they have to be asked to each window.
+    let (by_type, rest): (Vec<_>, Vec<_>) = n.criteria.iter().filter(|(k, _)| k != "Index").partition(|(k, _)| TYPES.contains(&k.as_str()) || is_place(k));
+    let has = |k: &str, wanted: &str| match k {
+        k if TYPES.contains(&k) || is_place(k) => types.is(s, e, k, wanted),
+        // What is written in a box changes, and is not part of how it is told.
+        "WndCaption" if wanted.is_empty() && window_of(e).is_some_and(is_box) => true,
+        "ObjectIdentifier" => unsafe { [string(e.CachedName()), string(e.CachedAutomationId())] }.iter().any(|t| !t.is_empty() && (matches_pattern(wanted, t) || matches_pattern(wanted, &identifier(t)))),
+        _ => value_of(e, k).is_some_and(|v| matches_pattern(wanted, &v)),
+    };
+    rest.into_iter().chain(by_type).all(|(k, v)| has(k, v))
+}
+
+/// Whether a window of WinForms has a text that is written by who uses it.
+fn is_box(h: HWND) -> bool {
+    window_class(h).to_ascii_uppercase().contains("EDIT")
+}
+
 /// Whether a control is the one of the map. Its kind, that comes in the language of Windows, only chooses among several.
-fn suits(e: &Element, n: &MapNode) -> bool {
+fn suits(s: &Seen, types: &Types, e: &Element, n: &MapNode) -> bool {
+    if n.is_by_type() {
+        return is_of_type(s, types, e, n);
+    }
     let (name, id) = unsafe { (string(e.CachedName()), string(e.CachedAutomationId())) };
     let Some((property, wanted)) = n.accessible() else {
         // A window among controls: the page of a tab of WinForms.
@@ -139,30 +348,166 @@ fn suits(e: &Element, n: &MapNode) -> bool {
     it && (property != "ObjectIdentifier" || same(n.get("ClassName"), string(unsafe { e.CachedClassName() })) && same(n.get("FrameworkId"), string(unsafe { e.CachedFrameworkId() })))
 }
 
-/// Follows a chain of controls, each one inside the one before at any depth, from a window or from all those of the program.
-pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Res<Option<Place>> {
-    /// Among those that have been read whole.
-    fn follow(from: &[Element], chain: &[&MapNode]) -> Option<Element> {
-        let (first, rest) = chain.split_first()?;
-        let mut all: Vec<(usize, Element)> = Vec::new();
-        fn gather(list: &[Element], depth: usize, first: &MapNode, out: &mut Vec<(usize, Element)>) {
-            for e in list {
-                if suits(e, first) {
-                    out.push((depth, e.clone()));
-                }
-                gather(&below(e), depth + 1, first, out);
-            }
+/// Those that are so among these and what they have inside: how deep each one is, and its place among those in the same one.
+fn gather(list: &[Element], depth: usize, is: &dyn Fn(&Element) -> bool, out: &mut Vec<(usize, Element, usize)>) {
+    let mut place = 0;
+    for e in list {
+        if is(e) {
+            place += 1;
+            out.push((depth, e.clone(), place));
         }
-        gather(from, 0, first, &mut all);
-        let wanted = identifier(first.accessible().map_or("", |a| a.1));
-        let kind = first.get("LocalizedControlType").unwrap_or("");
-        let alike = |e: &Element| unsafe { [e.CachedName(), e.CachedAutomationId()] }.into_iter().any(|t| identifier(&string(t)) == wanted);
-        // Those with the same capitals first; then, those of the same kind, those that can be seen and the ones less deep.
-        all.sort_by_key(|(depth, e)| unsafe {
-            (!alike(e), !kind.is_empty() && !string(e.CachedLocalizedControlType()).eq_ignore_ascii_case(kind), e.CachedIsOffscreen().is_ok_and(|b| b.as_bool()), *depth)
-        });
-        if rest.is_empty() { all.into_iter().next().map(|x| x.1) } else { all.into_iter().find_map(|x| follow(&below(&x.1), rest)) }
+        gather(&below(e), depth + 1, is, out);
     }
+}
+
+fn is_hidden(e: &Element) -> bool {
+    unsafe { e.CachedIsOffscreen() }.is_ok_and(|b| b.as_bool()) || window_of(e).is_some_and(|h| !unsafe { IsWindowVisible(h) }.as_bool())
+}
+
+/// A chain of controls that is looked for in what has been read.
+struct Chain<'a> {
+    s: &'a Seen,
+    types: &'a Types<'a>,
+    nodes: &'a [&'a MapNode],
+    /// The levels that may not be found: what they have is looked for in what contains them.
+    loose: &'a [bool],
+}
+
+struct Found {
+    control: Element,
+    /// The levels that have been left out.
+    skipped: Vec<usize>,
+    /// How many were as good as this one.
+    alike: usize,
+}
+
+/// One of a level, and whether it is in the place that the map says.
+struct One(Element, bool);
+
+/// Which levels of a chain do not have to be found. The accessibility does not show the panels of WPF, and a level may be told by something that is not known here: one that is
+/// only told by its type is left out then, with what contains it up to the last window. The last one is what is looked for.
+pub(super) fn loose(chain: &[&MapNode]) -> Vec<bool> {
+    let last = chain.len().saturating_sub(1);
+    let by_type = |n: &MapNode| n.is_by_type() && n.get("WndClass").is_none();
+    let no_windows = chain[..last].iter().all(|n| n.accessible().is_some());
+    let until = chain[..last].iter().rposition(|n| by_type(n)).unwrap_or(0);
+    (0..chain.len()).map(|i| i < last && (by_type(chain[i]) || no_windows && i < until)).collect()
+}
+
+impl Chain<'_> {
+    /// Those of one level among these, the best ones first. The place that the map says is only a must in the last one.
+    fn all(&self, from: &[Element], at: usize) -> Vec<One> {
+        let (n, last) = (self.nodes[at], at + 1 == self.nodes.len());
+        if n.is_by_type() && !unknown(n).is_empty() {
+            return vec![];
+        }
+        let mut all = Vec::new();
+        gather(from, 0, &|e| suits(self.s, self.types, e, n), &mut all);
+        let index: Option<usize> = if n.is_by_type() { n.get("Index").and_then(|i| i.parse().ok()) } else { None };
+        if last && index.is_some() {
+            // One that is not shown may be the one that is said.
+            let roots: HashSet<isize> = from.iter().filter(|e| is_forms(e)).filter_map(window_of).map(|h| unsafe { GetParent(h) }.ok().filter(|p| process_of(*p) == process_of(h) && unsafe { GetAncestor(h, GA_ROOT) } != h).unwrap_or(h).0 as isize).collect();
+            let hidden = roots.iter().flat_map(|h| list_windows(Some(hwnd(*h)))).filter(|h| !unsafe { IsWindowVisible(*h) }.as_bool());
+            let fit = hidden.filter(|h| self.types.of_window(&self.s.refused, *h).is_some_and(|t| is_window_of(n, *h, &t))).filter_map(|h| read_window(self.s, h));
+            all.extend(fit.filter(|e| suits(self.s, self.types, e, n)).map(|e| (usize::MAX, e, 0)));
+        }
+        // In WPF, one that is told by its text may say its place too. It only chooses among several.
+        let places: Vec<(&str, &str)> = if n.is_by_type() || all.len() < 2 { vec![] } else { PLACES.iter().filter_map(|p| Some((*p, n.get(p)?))).collect() };
+        let in_place = |e: &Element, place: usize| index.is_none_or(|i| i.max(1) == window_of(e).filter(|_| is_forms(e)).map_or(place, |h| self.types.place(self.s, h, &|h, t| is_window_of(n, h, t)).0))
+            && places.iter().all(|(p, v)| self.types.is(self.s, e, p, v));
+        let wanted = identifier(n.accessible().map_or("", |a| a.1));
+        let kind = n.get("LocalizedControlType").unwrap_or("");
+        let alike = |e: &Element| unsafe { [e.CachedName(), e.CachedAutomationId()] }.into_iter().any(|t| identifier(&string(t)) == wanted);
+        let mut all: Vec<_> = all.into_iter().map(|(depth, e, place)| (!in_place(&e, place), depth, e)).filter(|x| !last || !x.0 || !n.is_by_type()).collect();
+        // Those with the same capitals first; then, those of the same kind, those that can be seen and the ones less deep.
+        all.sort_by_key(|(out, depth, e)| (*out, !alike(e), !kind.is_empty() && !string(unsafe { e.CachedLocalizedControlType() }).eq_ignore_ascii_case(kind), is_hidden(e), *depth));
+        all.into_iter().map(|x| One(x.2, !x.0)).collect()
+    }
+
+    fn follow(&self, from: &[Element], at: usize) -> Option<Found> {
+        let all = self.all(from, at);
+        if at + 1 == self.nodes.len() {
+            let first = all.first()?;
+            let alike = all.iter().filter(|e| e.1 == first.1 && is_hidden(&e.0) == is_hidden(&first.0)).count();
+            return Some(Found { control: first.0.clone(), skipped: vec![], alike });
+        }
+        if !self.loose[at] {
+            return all.iter().find_map(|e| self.follow(&below(&e.0), at + 1));
+        }
+        if all.is_empty() {
+            let mut found = self.follow(from, at + 1)?;
+            found.skipped.insert(0, at);
+            return Some(found);
+        }
+        // Several may be of that type, each one with its own: the first one that has it where it is seen. One in another place than that of the map is as if it was not there.
+        for right in [true, false] {
+            let mut inside: Vec<Found> = all.iter().filter(|e| e.1 == right).filter_map(|e| self.follow(&below(&e.0), at + 1)).collect();
+            inside.sort_by_key(|f| (f.skipped.len(), is_hidden(&f.control)));
+            let Some(first) = inside.first() else { continue };
+            let as_good = |f: &&Found| f.skipped.len() == first.skipped.len() && is_hidden(&f.control) == is_hidden(&first.control);
+            let alike = inside.iter().filter(as_good).map(|f| f.alike).sum();
+            let mut found = inside.swap_remove(0);
+            found.alike = alike;
+            if !right {
+                found.skipped.insert(0, at);
+            }
+            return Some(found);
+        }
+        None
+    }
+
+    /// The levels that have been left out without knowing that the accessibility does not show them: they may have just come.
+    fn missing(&self, found: &Found) -> Vec<usize> {
+        found.skipped.iter().copied().map(|i| (i, self.nodes[i])).filter(|(_, n)| !self.types.is_unseen(n) && (!n.is_by_type() || unknown(n).is_empty())).map(|x| x.0).collect()
+    }
+}
+
+/// Whether what the map says of a level only changes when something comes or goes.
+fn is_steady(n: &MapNode) -> bool {
+    n.criteria.iter().all(|(k, _)| TYPES.contains(&k.as_str()) || is_place(k) || ["Index", "WndClass", "WndCaption", "WinFormsControlName", "WPFControlName"].contains(&k.as_str()))
+}
+
+/// The windows of the program that are as the map says of one of WPF without its class: its title and the type of what it shows, that is asked from inside. When the type cannot be
+/// known, its title has to be enough.
+pub(super) fn told_windows(rt: &Runtime, n: &MapNode) -> Res<Vec<HWND>> {
+    let (caption, root, name) = (n.get("WndCaption"), n.get("RootVisual.ClrClassName"), n.get("RootVisual.Name"));
+    if caption.is_none() && root.is_none() && name.is_none() {
+        not_told(rt, &[n]);
+        return Ok(vec![]);
+    }
+    with(rt, |s| {
+        let types = Types::new(rt);
+        // Empty when it is not one of WPF, and nothing when it is not known.
+        let shows = |h: HWND| -> Option<String> {
+            let class = window_class(h);
+            if !class.starts_with("HwndWrapper[") {
+                return Some(String::new());
+            }
+            if let Some(t) = s.roots.borrow().get(&class) {
+                return Some(t.clone());
+            }
+            let t = types.in_wpf(s)?.seen.get(&(h.0 as isize as i32))?.0.clone();
+            s.roots.borrow_mut().insert(class, t.clone());
+            Some(t)
+        };
+        let named = |h: HWND| s.of_window(h).map(|e| string(unsafe { e.CurrentAutomationId() }));
+        let mut out = windows_of_process(s.pid);
+        out.retain(|h| caption.is_none_or(|c| matches_pattern(c, &window_text(*h))) && name.is_none_or(|w| named(*h).is_some_and(|has| matches_pattern(w, &has)))
+            && root.is_none_or(|w| shows(*h).map_or(caption.is_some(), |t| !t.is_empty() && matches_pattern(w, last_part(&t)))));
+        Ok(out)
+    })
+}
+
+/// Follows a chain of controls, each one inside the one before at any depth, from a window or from all those of the program. `outside` are those that contain the first one and
+/// cannot be told: they are left out.
+pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode], outside: &[&MapNode]) -> Res<Option<Place>> {
+    if chain.last().is_some_and(|n| n.is_by_type() && !unknown(n).is_empty()) {
+        not_told(rt, chain);
+        return Ok(None);
+    }
+    let loose = loose(chain);
+    // The place of one changes when another one comes before it.
+    let placed = chain.iter().any(|n| n.criteria.iter().any(|(k, _)| is_place(k) || k == "Index" && n.is_by_type()));
     let found = with(rt, |s| {
         let from = match window {
             // One that has just been closed has nothing inside.
@@ -172,40 +517,88 @@ pub(super) fn find(rt: &Runtime, window: Option<HWND>, chain: &[&MapNode]) -> Re
             },
             None => None,
         };
-        let among = |read: Vec<Element>| {
+        let among = |s: &Seen, kinds: &Rc<Kinds>, read: &[Element]| {
+            let types = Types::with(rt, kinds.clone());
+            let chain = Chain { s, types: &types, nodes: chain, loose: &loose };
+            let found = if from.is_some() { chain.follow(&read.iter().flat_map(below).collect::<Vec<_>>(), 0) } else { chain.follow(read, 0) };
             // The window may be in the map in this way too, besides by its class.
-            let within: Vec<Element> = if from.is_some() { read.iter().flat_map(below).collect() } else { read.clone() };
-            follow(&within, chain).or_else(|| if from.is_some() { follow(&read, chain) } else { None })
+            let whole = if from.is_some() && found.as_ref().is_none_or(|f| !f.skipped.is_empty()) { chain.follow(read, 0) } else { None };
+            let found = match (found, whole) {
+                (Some(a), Some(b)) => Some(if b.skipped.len() < a.skipped.len() { b } else { a }),
+                (a, b) => a.or(b),
+            };
+            found.map(|f| (chain.missing(&f), f))
         };
         // To read all of a window takes longer than anything that is done in it, and one step after another uses the same one.
         let own: Vec<isize> = window.map_or_else(|| loose_windows(s.pid), |h| vec![h]).iter().map(|h| h.0 as isize).collect();
-        if let Some(n) = chain.last() {
-            let before = s.last.as_ref().filter(|l| l.0 == own).and_then(|l| among(l.1.clone()));
-            if let Some(e) = before.and_then(|e| still_there(s, &e, n)) {
-                return Ok(Some(e));
+        if let (Some(n), Some((_, read, kinds))) = (chain.last(), s.last.as_ref().filter(|l| l.0 == own)) {
+            // A level that is not there may have come since then, unless the windows are as they were.
+            let same = || kinds.was.get().is_some_and(|w| Types::new(rt).state(s.pid).is_some_and(|now| *w == now));
+            let before = if placed && !same() { None } else { among(s, kinds, read).filter(|(missing, _)| missing.is_empty() || missing.iter().all(|i| is_steady(chain[*i])) && (placed || same())) };
+            if let Some((mut f, e)) = before.and_then(|f| still_there(rt, s, kinds, &f.1.control, n).map(|e| (f, e))) {
+                f.1.control = e;
+                return Ok(Some(f));
             }
         }
+        // And with it, what is known of its types.
+        let kinds: Rc<Kinds> = Rc::default();
+        if (placed || loose.contains(&true)) && let Some(now) = Types::new(rt).state(s.pid) {
+            let _ = kinds.was.set(now);
+        }
         let all = whole(s, from.as_ref()).inspect_err(|e| s.refuse(e)).unwrap_or_default();
-        s.last = Some((own, all.clone()));
-        let found = among(all);
+        s.last = Some((own, all.clone(), Rc::clone(&kinds)));
+        let found = among(s, &kinds, &all);
+        if found.is_none() && chain.last().is_some_and(|n| Types::with(rt, kinds.clone()).is_unseen(n)) {
+            *s.refused.borrow_mut() = Some("Windows does not show it, although there is one of its type: it can only be passed through".into());
+        }
         // The panel of a dialog that Windows draws, that is of its `TaskDialog`, is only there when nothing is left out.
         if found.is_some() || from.is_none() || chain[0].get("FrameworkId") != Some("DirectUI") {
             return Ok(found);
         }
         let all = asked(s, TreeScope_Subtree).and_then(|a| unsafe { a.SetTreeFilter(&s.ui.RawViewCondition()?) }.map(|_| a)).and_then(|a| read(s, from.as_ref(), &a));
-        Ok(among(all.unwrap_or_default()))
+        Ok(among(s, &kinds, &all.unwrap_or_default()))
     })?;
-    if found.is_some() {
-        forget_refused(rt);
+    let Some((missing, found)) = found else { return Ok(None) };
+    forget_refused(rt);
+    let name = named_in(chain);
+    let called = |list: &[usize]| list.iter().map(|i| chain[*i].name.as_str()).collect::<Vec<_>>().join(", ");
+    // Each of them once, however long it is waited for.
+    let by_type = loose.iter().zip(chain).any(|(l, n)| *l && n.is_by_type());
+    if found.alike > 1 && (by_type || !outside.is_empty()) && rt.told.borrow_mut().insert(format!("{name}: several")) {
+        let without = outside.iter().map(|n| n.name.as_str()).chain(found.skipped.iter().map(|i| chain[*i].name.as_str())).collect::<Vec<_>>().join(", ");
+        let why = if without.is_empty() { "Several controls are as the name mapping says of what contains it.".into() } else { format!("The name mapping has it inside of {without}, that cannot be seen or has not been found.") };
+        rt.log.add(Level::Warning, format!("{name} is in {} places: the first one is used", found.alike), why);
+    } else if found.alike == 1 && !missing.is_empty() && rt.told.borrow_mut().insert(format!("{name}: elsewhere")) {
+        rt.log.add(Level::Warning, format!("{name} is used, although {} is not there", called(&missing)), "The name mapping has it inside of that, and the only one that there is has been found in another place.");
     }
-    found.map(|e| place(rt, &e)).transpose()
+    place(rt, &found.control).map(Some)
+}
+
+/// Whether a control is of WinForms.
+fn is_forms(e: &Element) -> bool {
+    unsafe { e.CachedFrameworkId().or_else(|_| e.CurrentFrameworkId()) }.is_ok_and(|f| f == "WinForm")
+}
+
+/// Whether a window of this type is as the map says of a control, to count its place.
+fn is_window_of(n: &MapNode, h: HWND, kind: &str) -> bool {
+    n.criteria.iter().all(|(k, v)| match k.as_str() {
+        "ClrFullClassName" => matches_pattern(v, kind),
+        "ClrClassName" => matches_pattern(v, last_part(kind)),
+        "WndClass" => matches_pattern(v, &window_class(h)),
+        "WndCaption" => v.is_empty() && is_box(h) || matches_pattern(v, &window_text(h)),
+        _ => true,
+    })
 }
 
 /// A control as it is now, when it is still seen and is still the one of the map: a row, or an item of a list, may have become another one.
-fn still_there(s: &Seen, e: &Element, n: &MapNode) -> Option<Element> {
+fn still_there(rt: &Runtime, s: &Seen, kinds: &Rc<Kinds>, e: &Element, n: &MapNode) -> Option<Element> {
     let now = unsafe { e.BuildUpdatedCache(&asked(s, TreeScope_Element).ok()?) }.ok()?;
     let seen = unsafe { now.CachedIsOffscreen() }.is_ok_and(|b| !b.as_bool());
-    (seen && suits(&now, n)).then_some(now)
+    // Its window may be another one with the same number.
+    if let Some(h) = window_of(&now) {
+        kinds.windows.borrow_mut().remove(&(h.0 as isize));
+    }
+    (seen && suits(s, &Types::with(rt, kinds.clone()), &now, n)).then_some(now)
 }
 
 pub(super) fn of_window(rt: &Runtime, h: HWND) -> Option<Place> {
@@ -213,7 +606,6 @@ pub(super) fn of_window(rt: &Runtime, h: HWND) -> Option<Place> {
     place(rt, &e).ok()
 }
 
-/// A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`.
 /// What is directly inside of one.
 pub(super) fn children(rt: &Runtime, n: u32) -> Res<Vec<Place>> {
     let e = element(rt, n)?;
@@ -221,8 +613,49 @@ pub(super) fn children(rt: &Runtime, n: u32) -> Res<Vec<Place>> {
     all.iter().map(|e| place(rt, e)).collect()
 }
 
-pub(super) fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option<Place>> {
+/// What is looked at by `FindAll` and the others inside of a control: what the accessibility gives and, in WinForms, those that are not shown, each one in its place. TestComplete gives
+/// them too.
+pub(super) fn searched(rt: &Runtime, n: u32) -> Res<Vec<Place>> {
+    let (e, shown) = (element(rt, n)?, children(rt, n)?);
+    let Some(own) = window_of(&e).filter(|_| is_forms(&e)) else { return Ok(shown) };
+    let windows: Vec<HWND> = list_windows(Some(own)).into_iter().filter(|h| unsafe { GetParent(*h) }.is_ok_and(|p| p == own)).collect();
+    if windows.iter().all(|h| unsafe { IsWindowVisible(*h) }.as_bool()) {
+        return Ok(shown);
+    }
+    let (types, refused) = (Types::new(rt), RefCell::new(None));
+    let of = |p: &Place| if let Place::Seen(n) = p { element(rt, *n).ok().and_then(|e| window_of(&e)) } else { None };
+    let mut out: Vec<(Option<HWND>, Place)> = shown.into_iter().map(|p| (of(&p), p)).collect();
+    for (i, h) in windows.iter().enumerate() {
+        if unsafe { IsWindowVisible(*h) }.as_bool() || out.iter().any(|x| x.0 == Some(*h)) || types.of_window(&refused, *h).is_none() {
+            continue;
+        }
+        let Some(p) = of_window(rt, *h) else { continue };
+        // Before the next one that is there, or the last.
+        let at = windows[i + 1..].iter().find_map(|b| out.iter().position(|x| x.0 == Some(*b))).unwrap_or(out.len());
+        out.insert(at, (Some(*h), p));
+    }
+    if let Some(why) = refused.into_inner() {
+        return fail(format!("what it has inside is not known: {why}"));
+    }
+    Ok(out.into_iter().map(|x| x.1).collect())
+}
+
+/// The same as `Child` counts them in TestComplete: in WinForms the windows that are directly inside, in their order, also those that are not shown. What has no window, as the title
+/// bar, a cell or an item, is not an object there.
+pub(super) fn all_children(rt: &Runtime, n: u32) -> Res<Vec<Place>> {
+    let e = element(rt, n)?;
+    let Some(own) = window_of(&e).filter(|_| is_forms(&e)) else { return children(rt, n) };
+    let (types, refused) = (Types::new(rt), RefCell::new(None));
+    let inside = list_windows(Some(own)).into_iter().filter(|h| unsafe { GetParent(*h) }.is_ok_and(|p| p == own));
+    let all = inside.filter(|h| unsafe { IsWindowVisible(*h) }.as_bool() || types.of_window(&refused, *h).is_some()).filter_map(|h| of_window(rt, h)).collect();
+    refused.into_inner().map_or(Ok(all), |why: String| fail(format!("what it has inside is not known: {why}")))
+}
+
+/// A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`. One of WinForms without a name, by its class, its caption and which one of
+/// those it is: `WinFormsObject('TabPage', 'Lines', 2)`.
+pub(super) fn child(rt: &Runtime, from: Option<Place>, how: &str, a: &[Value]) -> Res<Option<Place>> {
     forget_refused(rt);
+    let name = &a.first().map(Value::text).unwrap_or_default();
     let from = match from {
         Some(Place::Seen(n)) => Some(element(rt, n)?),
         Some(Place::Window(h)) => match with(rt, |s| Ok(s.of_window(hwnd(h))))? {
@@ -234,6 +667,25 @@ pub(super) fn child(rt: &Runtime, from: Option<Place>, name: &str) -> Res<Option
         },
         _ => None,
     };
+    if let Some(caption) = a.get(1).filter(|c| how == "winformsobject" && c.is_text()).map(Value::text) {
+        // Without a number it is the first one, also when it is not shown.
+        let index = a.get(2).map_or(Ok(1), Value::to_int)?.max(1);
+        let found = with(rt, |s| Ok({
+            let types = Types::new(rt);
+            let is = |h: HWND, kind: &str| matches_pattern(name, last_part(kind)) && matches_pattern(&caption, &caption_of(h));
+            let tops = from.as_ref().map_or_else(|| windows_of_process(s.pid), |e| window_of(e).into_iter().collect());
+            let root = if from.is_some() { tops.first().copied() } else { None };
+            let all = tops.iter().flat_map(|t| root.is_none().then_some(*t).into_iter().chain(list_windows(Some(*t))));
+            let fit = all.filter(|h| matches_pattern(&caption, &caption_of(*h)) && types.of_window(&s.refused, *h).is_some_and(|t| is(*h, &t)) && types.place(s, *h, &is).0 as i64 == index);
+            // The one that is less deep.
+            let depth = |h: &HWND| std::iter::successors(Some(*h), |h| unsafe { GetAncestor(*h, GA_PARENT) }.into()).take_while(|h| !h.is_invalid() && Some(*h) != root).count();
+            fit.min_by_key(depth).and_then(|h| s.of_window(h))
+        }))?;
+        if found.is_none() {
+            doubted(rt, name);
+        }
+        return found.map(|e| place(rt, &e)).transpose();
+    }
     let all = with(rt, |s| Ok(inside(s, from.as_ref(), TreeScope_Descendants).unwrap_or_default()))?;
     let texts = |e: &Element| unsafe { [string(e.CachedAutomationId()), string(e.CachedName())] };
     // The same text, better than one that only looks like it.
@@ -257,7 +709,27 @@ pub(super) fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(Stri
         None => None,
     };
     let all = with(rt, |s| inside(s, from.as_ref(), TreeScope_Descendants).map_err(windows_says))?;
-    let found = all.into_iter().find(|e| wanted.iter().all(|(p, w)| value_of(e, p).is_some_and(|v| matches_pattern(w, &v))));
+    let types = Types::new(rt);
+    // The types go the last: they have to be asked to each window.
+    let (by_type, rest): (Vec<_>, Vec<_>) = wanted.iter().partition(|(p, _)| is_place(p) || TYPES.iter().any(|t| t.eq_ignore_ascii_case(p)));
+    let found = with(rt, |s| Ok({
+        let fits = |e: &Element| rest.iter().all(|(p, w)| value_of(e, p).is_some_and(|v| matches_pattern(w, &v))) && by_type.iter().all(|(p, w)| types.is(s, e, p, w));
+        let shown = all.into_iter().find(|e| fits(e));
+        // In WinForms, one that is not shown and is before it goes first.
+        let (order, before) = (Cell::new(None), shown.as_ref().and_then(window_of));
+        let hidden = hidden_windows(s, from.as_ref()).into_iter().filter(|h| {
+            let quick = |(p, w): &&(String, String)| match p.to_ascii_lowercase().as_str() { "wndcaption" => matches_pattern(w, &window_text(*h)), "wndclass" => matches_pattern(w, &window_class(*h)), _ => true };
+            rest.iter().all(|x| quick(x)) && types.of_window(&s.refused, *h).is_some()
+        }).filter_map(|h| Some((h, read_window(s, h)?))).find(|x| fits(&x.1));
+        if let (Some(h), Some((other, _))) = (before, &hidden) {
+            let root = unsafe { GetAncestor(h, GA_ROOT) };
+            order.set(list_windows(Some(root)).into_iter().find(|x| *x == h || x == other));
+        }
+        match (shown, hidden) {
+            (Some(e), Some((h, other))) => Some(if order.get() == Some(h) { other } else { e }),
+            (e, other) => e.or(other.map(|x| x.1)),
+        }
+    }))?;
     if found.is_none() {
         doubted(rt, &told(wanted));
     }
@@ -269,17 +741,18 @@ fn value_of(e: &Element, name: &str) -> Option<String> {
     let truth = |b: bool| if b { "True" } else { "False" }.to_string();
     match name.to_ascii_lowercase().as_str() {
         what @ ("wndclass" | "wndcaption") => {
-            let h = unsafe { e.CurrentNativeWindowHandle() }.ok().filter(|h| !h.is_invalid())?;
-            Some(if what == "wndclass" { window_class(HWND(h.0)) } else { window_text(HWND(h.0)) })
+            let h = window_of(e)?;
+            Some(if what == "wndclass" { window_class(h) } else { window_text(h) })
         }
-        "visible" | "visibleonscreen" => unsafe { e.CurrentIsOffscreen() }.ok().map(|b| truth(!b.as_bool())),
+        "visible" | "visibleonscreen" => Some(truth(!hidden(e))),
         _ => Seen::property(e, usual_name(name)),
     }
 }
 
 /// The same, of one that has been found.
 pub(super) fn says(rt: &Runtime, n: u32, name: &str) -> Option<String> {
-    value_of(&element(rt, n).ok()?, if name == "ObjectIdentifier" { "Name" } else { name })
+    let e = element(rt, n).ok()?;
+    if TYPES.contains(&name) { type_of(rt, &e, name) } else { value_of(&e, if name == "ObjectIdentifier" { "Name" } else { name }) }
 }
 
 /// Names of TestComplete for what the accessibility calls otherwise.
@@ -639,7 +1112,8 @@ fn items_of(rt: &Runtime, e: &Element) -> Res<(Vec<Element>, bool)> {
 }
 
 fn hidden(e: &Element) -> bool {
-    unsafe { e.CurrentIsOffscreen() }.is_ok_and(|b| b.as_bool())
+    // Of a window that is not shown, the accessibility does not say it.
+    unsafe { e.CurrentIsOffscreen() }.is_ok_and(|b| b.as_bool()) || window_of(e).is_some_and(|h| unsafe { IsWindow(Some(h)).as_bool() && !IsWindowVisible(h).as_bool() })
 }
 
 /// Unfolds a menu of WinForms, that says its entries also when it is folded: the mouse only reaches those that are seen.
@@ -828,16 +1302,17 @@ fn choose_in(rt: &Runtime, n: u32, wanted: &Value, column: &Value, shift: i64, d
 }
 
 /// The menu of a form of WinForms, `StripMainMenu`, and that of a `Menu` of WPF, `WPFMenu`: as TestComplete reaches them.
-pub(super) struct Strip(u32, &'static str, String);
+/// With whose it is.
+pub(super) struct Strip(u32, &'static str, Rc<dyn Object>);
 
-pub(super) fn menu(rt: &Runtime, n: u32, wpf: bool) -> Res<Option<Strip>> {
+pub(super) fn menu(rt: &Runtime, owner: Rc<dyn Object>, n: u32, wpf: bool) -> Res<Option<Strip>> {
     let e = element(rt, n)?;
     if wpf {
-        return Ok((sort(&e) == "Menu").then(|| Strip(n, "WPFMenu", own_identifier(&e))));
+        return Ok((sort(&e) == "Menu").then(|| Strip(n, "WPFMenu", owner)));
     }
     let all = with(rt, |s| inside(s, Some(&e), TreeScope_Descendants).map_err(windows_says))?;
     let bar = all.into_iter().find(|x| sort(x) == "MenuBar" && string(unsafe { x.CachedFrameworkId() }) == "WinForm");
-    bar.map(|b| match place(rt, &b)? { Place::Seen(m) => Ok(Strip(m, "StripMainMenu", own_identifier(&b))), _ => unreachable!() }).transpose()
+    bar.map(|b| match place(rt, &b)? { Place::Seen(m) => Ok(Strip(m, "StripMainMenu", owner)), _ => unreachable!() }).transpose()
 }
 
 impl Object for Strip {
@@ -854,7 +1329,7 @@ impl Object for Strip {
             "click" => {
                 let path = a.first().map(Value::text).unwrap_or_default();
                 let_through(rt, Place::Seen(self.0))?;
-                rt.action(|| crate::report::Action { text: format!("{}.Click({path})", self.1), detail: format!("Object:\n{}", self.2), said: Some(crate::said::menu(&path)), ..Default::default() });
+                rt.action(|| crate::report::Action { text: format!("{}.{}.Click({path})", super::shown(rt, &*self.2), self.1), detail: format!("Object:\n{}", super::name_with(rt, &*self.2, &format!(".{}", self.1))), said: Some(crate::said::menu(&path)), ..Default::default() });
                 choose(rt, self.0, &Value::str(&path), 0, false).map(|_| Value::Empty)
             }
             _ => fail(format!("{} has no '{name}'", self.1)),
@@ -1102,7 +1577,7 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
             // Only choosing it is what a click does; to change it, it has to be opened.
             click(rt, m, None, button, low == "dblclickcell", int(2))
         })()),
-        "uiaobject" | "winformsobject" | "wpfobject" => child(rt, Some(Place::Seen(n)), &arg(0).text()).map(|p| match p {
+        "uiaobject" | "winformsobject" | "wpfobject" => child(rt, Some(Place::Seen(n)), low, a).map(|p| match p {
             Some(Place::Seen(m)) => Value::obj(Control(m)),
             _ => missing(format!("{}.{}", me.describe(), arg(0).text())),
         }),
@@ -1134,7 +1609,13 @@ pub fn identifier_of(name: &str, id: &str, sort: &str) -> String {
 
 /// Any other property that the accessibility knows, with its type.
 pub(super) fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[Value]) -> Res<Value> {
-    let known = if a.is_empty() { Seen::property(&element(rt, n)?, usual_name(name)) } else { None };
+    if a.is_empty() && is_place(name) {
+        let e = element(rt, n)?;
+        if let Some(place) = with(rt, |s| Ok(Types::new(rt).in_wpf(s).and_then(|w| w.seen.get(s.identity(&e).last()?).map(|k| k.1))))? {
+            return Ok(Value::Int(place));
+        }
+    }
+    let known = if !a.is_empty() { None } else if TYPES.iter().any(|t| t.eq_ignore_ascii_case(name)) { type_of(rt, &element(rt, n)?, name) } else { Seen::property(&element(rt, n)?, usual_name(name)) };
     let Some(v) = known else {
         let none = || format!("{} has no '{name}'", me.describe());
         let own = match of_net(rt, n) {
@@ -1189,13 +1670,35 @@ pub(super) fn written_in_net(rt: &Runtime, n: u32) -> Option<String> {
     let e = element(rt, n).ok()?;
     let kind = with(rt, |s| Ok(framework(s, &e))).ok()?;
     let method = match kind.as_str() { "WinForm" => "WinFormsObject", "WPF" => "WPFObject", _ => return None };
+    if let Some(name) = with(rt, |s| Ok(named_in_forms(rt, s, &e))).ok()? {
+        return Some(name);
+    }
     let id = string(unsafe { e.CurrentAutomationId() });
     if !id.is_empty() && !id.bytes().all(|b| b.is_ascii_digit()) {
         return Some(format!("{method}(\"{id}\")"));
     }
-    let class = Seen::property(&e, "ClrClassName").filter(|c| !c.is_empty())?;
+    let class = type_of(rt, &e, "ClrClassName").filter(|c| !c.is_empty())?;
     let text = if ["Edit", "Document"].contains(&sort(&e).as_str()) { String::new() } else if method == "WPFObject" { string(unsafe { e.CurrentName() }) } else { value_of(&e, "WndCaption").unwrap_or_default() };
     Some(format!("{method}(\"{class}\", \"{text}\")"))
+}
+
+/// The text that is part of how a control of WinForms is called: that of its window, but not what is written in a box.
+fn caption_of(h: HWND) -> String {
+    if is_box(h) { String::new() } else { window_text(h) }
+}
+
+/// How TestComplete calls a control of WinForms that has a window: by the name that its program gives it or, without one, by its class and its caption. When there
+/// are several that are called the same beside it, also by its number. What has no window, as a cell or the arrows of a counter, is not a control there.
+fn named_in_forms(rt: &Runtime, s: &Seen, e: &Element) -> Option<String> {
+    let own = window_of(e).filter(|_| is_forms(e))?;
+    let id = string(unsafe { e.CurrentAutomationId() });
+    if !id.is_empty() && !id.bytes().all(|b| b.is_ascii_digit()) {
+        return Some(format!("WinFormsObject(\"{id}\")"));
+    }
+    let class = type_of(rt, e, "ClrClassName").filter(|c| !c.is_empty())?;
+    let caption = caption_of(own);
+    let (place, all) = Types::new(rt).place(s, own, &|h, t| last_part(t) == class && caption_of(h) == caption);
+    Some(if all == 1 { format!("WinFormsObject(\"{class}\", \"{caption}\")") } else { format!("WinFormsObject(\"{class}\", \"{caption}\", {place})") })
 }
 
 /// The same, from the window that contains it.
@@ -1242,7 +1745,7 @@ pub(super) fn path(rt: &Runtime, n: u32) -> Option<Vec<String>> {
         let root = unsafe { s.ui.GetRootElement() }.ok();
         let (mut out, mut at) = (Vec::new(), Some(e));
         while let Some(x) = at.filter(|x| !root.as_ref().is_some_and(|r| unsafe { s.ui.CompareElements(x, r) }.is_ok_and(|b| b.as_bool()))) {
-            out.insert(0, format!("UIAObject('{}')", own_identifier(&x)));
+            out.insert(0, named_in_forms(rt, s, &x).unwrap_or_else(|| format!("UIAObject('{}')", own_identifier(&x))));
             at = unsafe { s.walker.GetParentElement(&x) }.ok();
         }
         out
@@ -1333,6 +1836,52 @@ fn answers(pid: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn node(name: &str, criteria: &[(&str, &str)]) -> MapNode {
+        let mut n = MapNode::default().told_by(criteria.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+        n.name = name.into();
+        n
+    }
+
+    /// The panels of WPF are in the maps and not in the accessibility: what they have is looked for all the same.
+    #[test]
+    fn a_level_that_cannot_be_seen_is_not_a_must() {
+        let (window, view, named, panel) = (node("w", &[("WndClass", "HwndWrapper*")]), node("v", &[("ClrFullClassName", "Shop.View")]), node("n", &[("WPFControlName", "left")]), node("p", &[("ClrFullClassName", "Grid"), ("WPFControlOrdinalNo", "2"), ("Unheard", "1")]));
+        let (chart, button) = (node("c", &[("WPFControlName", "chart")]), node("b", &[("WndClass", "Button")]));
+        assert_eq!(loose(&[&view, &named, &panel, &chart]), [true, true, true, false]);
+        // A name is a must unless a panel comes after it.
+        assert_eq!((loose(&[&view, &named, &chart]), loose(&[&named, &chart]), loose(&[&named, &panel])), (vec![true, false, false], vec![false, false], vec![false, false]));
+        assert_eq!((seen_from(&[&window, &view, &named, &panel, &chart]), seen_from(&[&window, &button])), (1, 2));
+        // They say nothing of a window that is found by its class.
+        assert_eq!(worth(&[&window, &panel, &button]).iter().map(|n| n.name.as_str()).collect::<String>() + &worth(&[&window, &panel, &chart]).iter().map(|n| n.name.as_str()).collect::<String>(), "wbwpc");
+        assert_eq!((unknown(&panel), unknown(&node("x", &[("ClrClassName", "Edit"), ("WndCaption", ""), ("Index", "2"), ("Enabled", "True")])).len()), (vec!["Unheard"], 0));
+    }
+
+    /// The log says it, and the others are not asked: each one would take a second.
+    #[test]
+    fn a_window_that_does_not_answer_has_no_type_known() {
+        let (tell, told) = std::sync::mpsc::channel();
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        // It never looks at its messages.
+        let stuck = std::thread::spawn(move || unsafe {
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), windows::core::w!("STATIC"), None, WINDOW_STYLE(0), 0, 0, 1, 1, Some(HWND_MESSAGE), None, None, None).unwrap();
+            tell.send(h.0 as isize).unwrap();
+            let _ = ended.recv();
+            let _ = DestroyWindow(h);
+        });
+        let h = hwnd(told.recv().unwrap());
+        let rt = crate::tests::runtime_of(&[]);
+        rt.log.start("p", "t");
+        let (refused, types) = (RefCell::new(None), Types::new(&rt));
+        assert_eq!((types.of_window(&refused, h), types.silent.get(), refused.borrow().as_deref()), (None, true, Some(LATE)));
+        assert!(types.kinds.windows.borrow().is_empty());
+        late(&rt);
+        late(&rt);
+        rt.log.finish();
+        drop(end);
+        stuck.join().unwrap();
+        assert_eq!(rt.log.results.borrow()[0].entries.iter().filter(|e| e.level == Level::Warning && e.text.contains(LATE)).count(), 1);
+    }
 
     struct Open(std::process::Child);
     impl Drop for Open {

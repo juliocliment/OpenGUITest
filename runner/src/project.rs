@@ -544,13 +544,13 @@ pub fn put_variable(all: &mut HashMap<String, Value>, name: &str, text: &str) ->
 }
 
 /// The file of some data. One that does not say its drive begins in the folder of the file that has the variable, `own`, and not in that of the project.
-fn data(from: &keyword::Data, own: &Path) -> Value {
+fn data(name: &str, from: &keyword::Data, own: &Path) -> Value {
     let mut from = from.clone();
     let file = crate::settings::expanded(&from.file);
     if !from.file.is_empty() && !file.is_absolute() && !from.file.starts_with('%') {
         from.file = own.with_file_name("").join(file).components().collect::<std::path::PathBuf>().display().to_string();
     }
-    Value::obj(crate::data::DataVariable::new(from))
+    Value::obj(crate::data::DataVariable::new(name, from))
 }
 
 /// What is noted of each variable: its description and its category, by its name in lower case.
@@ -564,7 +564,7 @@ fn notes(list: &[Declared]) -> Notes {
 fn declared(list: &[Declared], own: &Path) -> Vec<(String, Value)> {
     list.iter().map(|d| {
         let name = &d.name.value;
-        (name.clone(), if d.secret { crate::secret::Password::declared(name, d.field.value.clone()) } else if let Some(from) = &d.data { data(from, own) } else if d.kind == "Table" { Value::obj(crate::data::TableVariable::default()) } else { literal(&d.field) })
+        (name.clone(), if d.secret { crate::secret::Password::declared(name, d.field.value.clone()) } else if let Some(from) = &d.data { data(name, from, own) } else if let Some(inside) = &d.inside { Value::obj(crate::data::TableVariable::with(name, inside)) } else { literal(&d.field) })
     }).collect()
 }
 
@@ -865,7 +865,7 @@ mod tests {
     #[test]
     fn data_begin_where_their_variable_is() {
         let from = |file: &str| keyword::Data { file: file.into(), from: keyword::Origin::Unknown, more: vec![] };
-        let said = |file: &str| match data(&from(file), Path::new(r"C:\p\KeywordTests\T.tcKDTest")) {
+        let said = |file: &str| match data("V", &from(file), Path::new(r"C:\p\KeywordTests\T.tcKDTest")) {
             Value::Obj(o) => o.describe(),
             _ => unreachable!(),
         };

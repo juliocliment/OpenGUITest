@@ -52,7 +52,9 @@ pub struct Seen {
     /// The first entry of the menu that has been unfolded while it is recorded, the path to the last one, and this one.
     unfolded: Option<(IUIAutomationElement, Vec<String>, IUIAutomationElement)>,
     /// The last window that was read whole to look for a control in it, or all those that there were.
-    pub last: Option<(Vec<isize>, Vec<IUIAutomationElement>)>,
+    pub last: Option<(Vec<isize>, Vec<IUIAutomationElement>, std::rc::Rc<crate::app::seen::Kinds>)>,
+    /// The type of what the windows of WPF show, by their class, that is another one for each window.
+    pub roots: std::cell::RefCell<HashMap<String, String>>,
     /// Windows that have been found inside others, while they are gathered.
     apart: Vec<Json>,
     /// Why something that was looked for may be there and has not been found: what UI Automation has answered instead, since this was last taken.
@@ -81,33 +83,45 @@ pub fn type_name(id: i32) -> String {
     TYPES.get((id - 50000).max(0) as usize).filter(|_| id >= 50000).map_or_else(|| "Control".into(), |t| (*t).to_string())
 }
 
-/// The type of a control of WinForms, by the message with which its own tools ask for it: it writes the answer in its memory.
-fn clr_of_window(window: HWND) -> Option<String> {
+/// The type of a control of WinForms, by the message with which its own tools ask for it: it writes the answer in its memory. Nothing
+/// when it is not one of them, and an error when it has not answered in time.
+pub fn clr_of_window(window: HWND) -> Result<Option<String>, ()> {
     use windows::Win32::Foundation::{CloseHandle, LPARAM, WPARAM};
     use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
     use windows::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx, VirtualFreeEx};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE};
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, RegisterWindowMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, IsWindow, RegisterWindowMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW};
     const ROOM: usize = 2048;
     unsafe {
         let mut pid = 0;
         GetWindowThreadProcessId(window, Some(&mut pid));
-        let process = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, false, pid).ok()?;
+        let Ok(process) = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE, false, pid) else { return Ok(None) };
         let at = VirtualAllocEx(process, None, ROOM * 2, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-        let (mut read, mut said, mut answered) = (vec![0u16; ROOM], 0usize, false);
+        let (mut read, mut said, mut answered, mut late) = (vec![0u16; ROOM], 0usize, false, false);
         if !at.is_null() {
             let asked = RegisterWindowMessageW(windows::core::w!("WM_GETCONTROLTYPE"));
             answered = SendMessageTimeoutW(window, asked, WPARAM(ROOM - 1), LPARAM(at as isize), SMTO_ABORTIFHUNG, 1000, Some(&mut said)).0 != 0;
+            late = !answered && IsWindow(Some(window)).as_bool();
             answered &= said > 0 && ReadProcessMemory(process, at, read.as_mut_ptr().cast(), ROOM * 2, None).is_ok();
             // Without an answer it may still write there.
-            if answered {
+            if !late {
                 let _ = VirtualFreeEx(process, at, 0, MEM_RELEASE);
             }
         }
         let _ = CloseHandle(process);
         let text = String::from_utf16_lossy(&read[..read.iter().position(|c| *c == 0).unwrap_or(ROOM)]);
-        Some(plain_type(&text).to_string()).filter(|t| answered && !t.is_empty())
+        if late { Err(()) } else { Ok(Some(plain_type(&text).to_string()).filter(|t| answered && !t.is_empty())) }
     }
+}
+
+/// A type without its spaces, nor the type that it is in.
+pub fn last_part(whole: &str) -> &str {
+    whole.split('[').next().unwrap_or_default().rsplit(['.', '+']).next().unwrap_or_default()
+}
+
+/// The window that a control has for itself.
+pub fn window_of(e: &IUIAutomationElement) -> Option<HWND> {
+    unsafe { e.CachedNativeWindowHandle().or_else(|_| e.CurrentNativeWindowHandle()) }.ok().map(|h| HWND(h.0)).filter(|h| !h.is_invalid())
 }
 
 /// `Orders.MainForm, Orders, Version=1.0.0.0…`: the type, without its library. One with types inside has commas between its brackets.
@@ -142,7 +156,7 @@ impl Seen {
                 let _ = newer.SetTransactionTimeout(10_000);
             }
             let walker = ui.ControlViewWalker()?;
-            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, unfolded: None, apart: vec![], refused: Default::default(), inside: None, runtime: None })
+            Ok(Seen { ui, walker, pid, objects: vec![], known: HashMap::new(), last: None, roots: Default::default(), unfolded: None, apart: vec![], refused: Default::default(), inside: None, runtime: None })
         }
     }
 
@@ -379,20 +393,28 @@ impl Seen {
     }
 
     /// The type of a control of .NET, `System.Windows.Forms.RadioButton`. One of WinForms says it to who asks its window; WPF only says the last part of its name.
-    fn clr(e: &IUIAutomationElement) -> Option<String> {
-        match unsafe { e.CurrentFrameworkId() }.ok()?.to_string().as_str() {
-            "WinForm" => clr_of_window(HWND(unsafe { e.CurrentNativeWindowHandle() }.ok().filter(|h| !h.is_invalid())?.0)),
+    /// An error when its window has not answered in time.
+    pub fn clr(e: &IUIAutomationElement) -> Result<Option<String>, ()> {
+        // Neither of them changes: what has been read with all the others is not asked again.
+        Ok(match unsafe { e.CachedFrameworkId().or_else(|_| e.CurrentFrameworkId()) }.unwrap_or_default().to_string().as_str() {
+            "WinForm" => return window_of(e).map_or(Ok(None), clr_of_window),
             "WPF" => unsafe { e.CurrentClassName() }.ok().map(|c| c.to_string()).filter(|c| !c.is_empty() && !c.starts_with("HwndWrapper")),
             _ => None,
-        }
+        })
+    }
+
+    /// Whether it is one of those that `property` answers.
+    pub fn knows(name: &str) -> bool {
+        PROPERTIES.iter().any(|p| p.0.eq_ignore_ascii_case(name))
     }
 
     pub fn property(e: &IUIAutomationElement, name: &str) -> Option<String> {
         if name.eq_ignore_ascii_case("ClrClassName") {
-            return Self::clr(e).map(|t| t.rsplit(['.', '+']).next().unwrap_or_default().to_string());
+            return Self::clr(e).ok()?.map(|t| last_part(&t).to_string());
         }
         if name.eq_ignore_ascii_case("ClrFullClassName") {
-            return Self::clr(e).filter(|t| t.contains('.'));
+            // WPF does not say the whole of it here. One of WinForms may have no space.
+            return Self::clr(e).ok()?.filter(|t| t.contains('.') || unsafe { e.CachedFrameworkId().or_else(|_| e.CurrentFrameworkId()) }.is_ok_and(|f| f == "WinForm"));
         }
         let p = PROPERTIES.iter().find(|p| p.0.eq_ignore_ascii_case(name))?;
         let v = unsafe { e.GetCurrentPropertyValueEx(p.1, true) }.ok()?;
@@ -755,6 +777,7 @@ mod tests {
     #[test]
     fn a_type_goes_without_its_library() {
         assert_eq!(plain_type("System.Windows.Forms.UpDownBase+UpDownEdit, System.Windows.Forms, Version=4.0.0.0, Culture=neutral"), "System.Windows.Forms.UpDownBase+UpDownEdit");
+        assert_eq!(["System.Windows.Forms.UpDownBase+UpDownEdit", "Shop.List`1[[System.Int32, mscorlib]]", "MainForm"].map(last_part), ["UpDownEdit", "List`1", "MainForm"]);
         assert_eq!((plain_type("A.B`1[[System.Int32, mscorlib]], Lib, Version=1"), plain_type("")), ("A.B`1[[System.Int32, mscorlib]]", ""));
     }
 }

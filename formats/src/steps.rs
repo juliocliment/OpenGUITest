@@ -567,6 +567,35 @@ pub fn most_parameters(object: &str, method: &str) -> Option<usize> {
     ALL.get(&(object.to_lowercase(), method.to_lowercase())).copied()
 }
 
+/// How many parameters the methods of the objects of the scripts need at least, in TestComplete 15.86. Those with a star are measured; of the rest it is
+/// what nobody leaves out, and it may be one less than what they need: a call that is right is never taken for a wrong one.
+const NEEDED: &[(&str, &str)] = &[
+    ("aqString", "AddListItem:2* ChangeListItem:3* Compare:3* Concat:2* Contains:2* DeleteListItem:2* Find:2* FindLast:2* Format:1 GetChar:2* GetLength:1* GetListItem:2* GetListLength:1 Insert:3* Quote:1 Remove:3* Replace:3* \
+        StrMatches:2* SubString:3* ToLower:1 ToUpper:1* Trim:1 Unquote:1"),
+    ("aqConvert", "CurrencyToFormatStr:5* CurrencyToStr:1 DateTimeToFormatStr:2* DateTimeToStr:1* FloatToStr:1 IntToStr:1 StrToCurrency:1 StrToDate:1 StrToDateTime:1 StrToFloat:1 StrToInt:1* StrToInt64:1 StrToTime:1 \
+        TimeIntervalToStr:1 VarToBool:1 VarToFloat:1 VarToInt:1 VarToStr:1*"),
+    ("aqDateTime", "AddDays:2* AddHours:2 AddMinutes:2 AddMonths:2 AddSeconds:2 AddTime:5* Compare:2* GetDay:1 GetDayOfWeek:1 GetDayOfYear:1 GetHours:1 GetMinutes:1 GetMonth:1 GetSeconds:1 GetYear:1* IsLeapYear:1* \
+        SetDateElements:3* SetDateTimeElements:6* SetTimeElements:3* TimeInterval:2*"),
+    ("aqFile", "Compare:2 Copy:2 Create:1 Delete:1 Exists:1* GetCreationTime:1 GetFileAttributes:1 GetLastAccessTime:1 GetLastWriteTime:1 GetSize:1 Move:2 OpenBinaryFile:1 OpenTextFile:1 ReadWholeTextFile:2* Rename:2 \
+        SetCreationTime:2 SetFileAttributes:2 SetLastAccessTime:2 SetLastWriteTime:2 WriteToTextFile:2"),
+    ("aqFileSystem", "ChangeAttributes:2 CheckAttributes:2* CopyFile:2 CopyFolder:2 CreateFolder:1 DeleteFile:1 DeleteFolder:1 Exists:1* ExpandFileName:1 FindFiles:2* FindFolders:2* GetFileDrive:1 GetFileExtension:1 GetFileFolder:1 \
+        GetFileInfo:1 GetFileName:1* GetFileNameWithoutExtension:1 GetFolderInfo:1 MoveFile:2 MoveFolder:2 RenameFile:2 RenameFolder:2 SetCurrentFolder:1 GetRelativePath:2*"),
+    ("aqObject", "CheckProperty:4* CompareProperty:3* GetPropertyValue:2 GetVarType:1* IsSupported:2* SetPropertyValue:2*"),
+    ("aqUtils", "Delay:1* IsValidIdent:1* SysErrorMessage:1*"),
+    ("aqEnvironment", "GetEnvironmentVariable:1* GetLocaleInfo:2*"),
+];
+
+/// How many parameters a method of one of those objects needs, as far as it is known.
+pub fn fewest_parameters(object: &str, method: &str) -> usize {
+    static ALL: std::sync::LazyLock<std::collections::HashMap<(String, String), usize>> = std::sync::LazyLock::new(|| {
+        NEEDED.iter().flat_map(|(o, all)| all.split_whitespace().filter_map(move |m| {
+            let (name, n) = m.trim_end_matches('*').split_once(':')?;
+            Some(((o.to_lowercase(), name.to_lowercase()), n.parse().ok()?))
+        })).collect()
+    });
+    ALL.get(&(object.to_lowercase(), method.to_lowercase())).copied().unwrap_or(0)
+}
+
 /// The objects whose methods are known.
 pub fn callable() -> Vec<&'static str> {
     let mut out: Vec<&str> = CALLS.lines().filter_map(|l| l.split('\t').next()).filter(|o| !["*", "Sys.Process"].contains(o)).collect();

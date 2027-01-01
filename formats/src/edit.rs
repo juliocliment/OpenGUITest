@@ -572,7 +572,7 @@ pub fn add_data(doc: &Doc, name: &str, data: &Data, id: &str) -> P<Vec<Edit>> {
 pub fn set_data(doc: &Doc, index: usize, data: &Data) -> P<Vec<Edit>> {
     read(doc, |root, lines| {
         let list = variables(root).and_then(|s| child(s, "Items")).ok_or(t!("that variable is no longer there"))?;
-        let value = elements(list).nth(index).filter(|n| n.attribute("Type") == Some("DB Table")).and_then(|n| child(n, "DefValue")).ok_or(t!("that variable is no longer there"))?;
+        let value = elements(list).nth(index).filter(|n| crate::keyword::has_data(*n)).and_then(|n| child(n, "DefValue")).ok_or(t!("that variable is no longer there"))?;
         Ok(vec![Edit { range: lines.of(value), text: indented(&data_value(data)?, lines.depth(value), doc.new_line()) }])
     })
 }
@@ -729,6 +729,9 @@ pub fn retype_parameter(doc: &Doc, index: usize, kind: Type, old: &str) -> P<Vec
 pub fn retype_variable(doc: &Doc, index: usize, kind: Type, old: &str) -> P<Vec<Edit>> {
     read(doc, |root, lines| {
         let n = *declared(root, true)?.get(index).ok_or(t!("that variable is no longer there"))?;
+        if crate::keyword::has_rows(n) {
+            return Err(t!("a table is not changed into something else: its rows would be lost").into());
+        }
         let value = child(n, "DefValue").ok_or(t!("variable with an unknown form"))?;
         let new = converted(old, kind);
         let written = match kind {

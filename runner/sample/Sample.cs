@@ -1,5 +1,5 @@
 // A program that is not of Delphi, for the tests of the runner: the same window made with WinForms or with WPF. sample.ps1 compiles it.
-//   openguitest-sample.exe forms|wpf|classic|task|columns|drawn      classic: as forms, with a menu of those that Windows draws; task: only a dialog of Windows, that ends with 1 with its OK
+//   openguitest-sample.exe forms|wpf|classic|task|columns|drawn|many      classic: as forms, with a menu of those that Windows draws; task: only a dialog of Windows, that ends with 1 with its OK
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -25,6 +25,7 @@ static class Sample {
         if (args.Length > 0 && args[0] == "task") { Environment.ExitCode = Task(); return; }
         if (args.Length > 0 && args[0] == "columns") { Columns(); return; }
         if (args.Length > 0 && args[0] == "drawn") { Drawn(); return; }
+        if (args.Length > 0 && args[0] == "many") { Many(); return; }
         if (args.Length > 0 && args[0] == "wpf") Wpf(); else Forms(args.Length > 0 && args[0] == "classic");
     }
 
@@ -52,6 +53,10 @@ static class Sample {
         };
         drawn.MouseClick += (s, e) => where.Text = "row " + (e.Y - 10) / 40;
         f.Controls.Add(drawn); f.Controls.Add(where);
+        // Two that are called the same. The first one is hidden once it has its window: before, it would have none.
+        var hidden = new WF.Button { Text = "Same", Left = 330, Top = 230 };
+        f.Controls.Add(hidden); f.Controls.Add(new WF.Button { Text = "Same", Left = 330, Top = 230 });
+        f.Shown += (s, e) => hidden.Visible = false;
         WF.Application.Run(f);
     }
 
@@ -134,6 +139,15 @@ static class Sample {
         list.DoubleClick += (o, e) => said.Text = list.SelectedItems.Count == 0 ? "no one" : "opened " + list.SelectedItems[0].Text;
         form.Controls.Add(list); form.Controls.Add(said);
         System.Windows.Forms.Application.Run(form);
+    }
+
+    // Two thousand controls, to see how long it takes to look for one.
+    static void Many() {
+        var panel = new WC.WrapPanel();
+        for (int i = 0; i < 2000; i++) panel.Children.Add(new WC.Button { Name = "b" + i, Content = i.ToString(), Width = 30, Height = 14, FontSize = 8 });
+        // Another one before all of them, in the same window.
+        ((WC.Button)panel.Children[0]).Click += (s, e) => panel.Children.Insert(0, new WC.Button { Content = "new", Width = 30, Height = 14, FontSize = 8 });
+        new Application().Run(new Window { Title = "Sample (Many)", Name = "MainForm", Width = 1000, Height = 700, Content = new WC.ScrollViewer { Content = panel } });
     }
 
     static void Wpf() {

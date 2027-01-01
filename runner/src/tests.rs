@@ -512,6 +512,12 @@ fn conditions_of_steps_are_as_in_testcomplete() {
             assert_eq!(said, match told { '=' => "=gl", '>' => "!>g", '<' => "!<l", _ => "!" }, "{left:?} and {right:?}");
         }
     }
+    // A null, as that of an empty field of a database, is only different. On the right it is not measured.
+    for other in &right {
+        for (a, b) in [(&Value::Null, other), (other, &Value::Null)] {
+            assert_eq!((0..6).filter(|c| crate::host::holds(*c, a, b).unwrap()).collect::<Vec<_>>(), [1], "{a:?} and {b:?}");
+        }
+    }
 }
 
 /// Values of different kinds in DelphiScript, from 2,500 operations asked to TestComplete 15.86: the kind of what they give, and how it is written.
@@ -1638,6 +1644,7 @@ fn programs_that_are_not_of_delphi() {
         rt.config.auto_wait = Duration::from_secs(5).into();
         let mut open = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
         let routine = rt.find_routine(Some("u"), "f").unwrap();
+        rt.log.start("p", "t");
         let begun = std::time::Instant::now();
         let r = rt.call(&routine, vec![]);
         let window = crate::process::find("openguitest-sample").map(crate::app::first_window);
@@ -1645,6 +1652,11 @@ fn programs_that_are_not_of_delphi() {
         let _ = open.kill();
         let _ = open.wait();
         assert!(r.is_ok(), "{kind}: {:?}", r.err());
+        // The menu is said by whose it is: in WinForms the accessibility gives it the text of the label before it.
+        let member = if kind == "forms" { "Main.StripMainMenu" } else { ".WPFMenu" };
+        let said: Vec<_> = rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.text.contains("Menu.Click(")).map(|e| (e.text.clone(), e.detail.clone())).collect();
+        println!("{said:?}");
+        assert!(!said.is_empty() && said.iter().all(|(t, d)| t.contains(&format!("{member}.Click(")) && d.contains("Sys.Process(") && d.trim_end_matches(')').ends_with(member.trim_start_matches("Main"))), "{kind}: {said:?}");
     }
 }
 
@@ -2157,6 +2169,184 @@ fn two_copies_of_a_program_are_told_apart() {
         let _ = (p.kill(), p.wait());
     }
     assert_eq!(said.unwrap(), "Sys.Process('openguitest-sample') Sys.Process('openguitest-sample', 2) 12false truefalsetrue true Sys.Process('openguitest-sample', 2).UIAObject('Sample_WPF_').UIAObject('Save') falsetrue");
+}
+
+/// Controls of .NET that the map tells by their type, and those without a name of WinForms, that are called by their class and their caption.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn controls_are_told_by_their_type() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    const FORMS: &str = "w := Sys.Process('openguitest-sample').WinFormsObject('MainForm'); w.WaitProperty('Exists', true, 5000); c := w.WinFormsObject('count');
+        Check('the edit', a.Inner.Name, 'WinFormsObject(\"UpDownEdit\", \"\")'); Check('its text', a.Inner.wText, 1); a.Inner.SetText('3'); Check('it is that one', c.wValue, 3);
+        Check('whole', a.Inner.FullName, 'Sys.Process(\"openguitest-sample\").WinFormsObject(\"MainForm\").WinFormsObject(\"count\").WinFormsObject(\"UpDownEdit\", \"\")');
+        Check('by the last part', a.Short.Name, 'WinFormsObject(\"UpDownButtons\", \"\")'); Check('with its caption', a.Page.Name, 'WinFormsObject(\"TabPage\", \"Lines\")');
+        Check('another caption', a.NoPage.Exists, false); Check('the second one', a.Second.Name <> a.First.Name, true); Check('there is no third one', a.Third.Exists, false);
+        Check('another type', a.Lost.Exists, false); Check('what is not known', a.Odd.Exists, false); Check('with a name', a.Grid.Name, 'WinFormsObject(\"lines\")');
+        for i := 0 to c.ChildCount - 1 do names := names + c.Child(i).Name; Check('inside', names, 'WinFormsObject(\"UpDownButtons\", \"\")WinFormsObject(\"UpDownEdit\", \"\")');
+        Check('from a script', w.WinFormsObject('UpDownEdit', '').wText, 3); Check('waited', w.WaitWinFormsObject('TabPage', 'L*', 1, 1000).Exists, true); Check('another', w.WinFormsObject('TabPage', 'Nothing').Exists, false);
+        Check('as before', w.UIAObject('Count').Exists, true); Check('its form', w.ClrFullClassName, 'System.Windows.Forms.Form'); Check('found', w.FindChild('ClrFullClassName', '*UpDownEdit', 9).wText, 3);";
+    const WPF: &str = "w := Sys.Process('openguitest-sample').WaitWindow('*', 'Sample (WPF)', 1, 5000); Check('the box', a.Box.wState, 0); Check('of the program', a.Asker.ObjectIdentifier, 'Ask');
+        Check('another type', a.Lost.Exists, false); Check('found', w.FindChild('ClrFullClassName', 'WpfAsker', 20).ObjectIdentifier, 'Ask'); Check('not found', w.FindChild('ClrFullClassName', 'Button', 20).Exists, false);";
+    let forms: [(&str, &[(&str, &str)]); 11] = [
+        ("Inner", &[("ClrFullClassName", "System.Windows.Forms.UpDownBase+UpDownEdit")]), ("Short", &[("ClrClassName", "UpDownButtons"), ("WndCaption", "")]),
+        ("Page", &[("ClrClassName", "TabPage"), ("WndCaption", "Lines")]), ("NoPage", &[("ClrClassName", "TabPage"), ("WndCaption", "Other")]),
+        ("First", &[("ClrFullClassName", "System.Windows.Forms.TextBox"), ("WndCaption", ""), ("Index", "1")]), ("Second", &[("ClrFullClassName", "System.Windows.Forms.TextBox"), ("WndCaption", ""), ("Index", "2")]),
+        ("Third", &[("ClrFullClassName", "System.Windows.Forms.TextBox"), ("WndCaption", ""), ("Index", "3")]), ("Lost", &[("ClrFullClassName", "System.Windows.Forms.ListView")]),
+        ("Odd", &[("ClrFullClassName", "System.Windows.Forms.UpDownBase+UpDownEdit"), ("Unheard", "1")]), ("Grid", &[("ClrFullClassName", "System.Windows.Forms.DataGridView")]), ("Box", &[("ClrClassName", "CheckBox")]),
+    ];
+    let wpf: [(&str, &[(&str, &str)]); 3] = [("Box", &[("ClrFullClassName", "System.Windows.Controls.CheckBox")]), ("Asker", &[("ClrFullClassName", "WpfAsker")]), ("Lost", &[("ClrFullClassName", "Button")])];
+    for (kind, window, controls, script) in [("forms", "MainForm", &forms[..], FORMS), ("wpf", "HwndWrapper*", &wpf[..], WPF)] {
+        let list = |all: &[(&str, &str)]| all.iter().map(|(k, v)| format!(r#"<Property Name="{k}"><Value Value="{v}"/></Property>"#)).collect::<String>();
+        let nodes: String = controls.iter().map(|(n, all)| format!(r#"<Child ExtendedFind="True" Name="{n}" Key="{{{n}}}"><Properties>{}</Properties></Child>"#, list(all))).collect();
+        let aliases: String = controls.iter().map(|(n, _)| format!(r#"<Child Name="{n}" Owner="{{{n}}}"/>"#)).collect();
+        let own = if kind == "forms" { "WinFormsControlName" } else { "WndClass" };
+        let map = format!(r#"<Root><Nodes><Child Name="Sys" Key="{{0}}"><Child Name="App" Key="{{1}}"><Properties>{}</Properties><Child Name="Main" Key="{{2}}"><Properties>{}</Properties>{nodes}</Child></Child></Child></Nodes>
+            <LogicalNodes Name="Aliases"><Child Name="App" Owner="{{1}}"><Child Name="Main" Owner="{{2}}">{aliases}</Child></Child></LogicalNodes></Root>"#, list(&[("ProcessName", "openguitest-sample")]), list(&[(own, window)]));
+        let mut rt = runtime(&[("U", &format!("procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
+            function f; var w, a, c, i, names; begin a := Aliases.App.Main; a.WaitProperty('Exists', true, 10000); names := ''; {script} end;"))]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
+        rt.config.auto_wait = Duration::from_secs(5).into();
+        let mut open = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
+        let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+        let _ = (open.kill(), open.wait());
+        assert!(done.is_ok(), "{kind}: {:?}", done.err());
+    }
+}
+
+/// What the map has around a control and the accessibility does not show is passed through; what comes later is found at once, and what cannot be checked is said.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn what_cannot_be_seen_around_a_control_does_not_hide_it() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let node = |name: &str, all: &[(&str, &str)], inside: &str| format!(r#"<Child Name="{name}" Key="{{{name}}}"><Properties>{}</Properties>{inside}</Child>"#, all.iter().map(|(k, v)| format!(r#"<Property Name="{k}"><Value Value="{v}"/></Property>"#)).collect::<String>());
+    let wpf = |n: &str| format!("System.Windows.Controls.{n}");
+    let (stack, border) = (wpf("StackPanel"), wpf("Border"));
+    let inner = node("Save", &[("WPFControlName", "save")], "") + &node("Several", &[("WPFControlName", "c*")], "");
+    let main = node("Panel", &[("ClrFullClassName", &stack)], &node("Edge", &[("ClrFullClassName", &border), ("WPFControlOrdinalNo", "2")], &inner))
+        + &node("Tabs", &[("ClrFullClassName", &wpf("TabControl"))], &(node("Outside", &[("WPFControlName", "save")], "") + &node("Box", &[("ClrFullClassName", &wpf("TextBox"))], "")))
+        + &node("Grid", &[("ClrFullClassName", &wpf("DataGrid"))], "") + &node("Odd", &[("ClrFullClassName", &wpf("Button")), ("Unheard", "1")], "")
+        + &node("Card", &[("ClrFullClassName", &wpf("RadioButton")), ("WPFControlOrdinalNo", "2")], "") + &node("NoCard", &[("ClrFullClassName", &wpf("RadioButton")), ("WPFControlIndex", "3")], "")
+        + &node("Tab", &[("ClrFullClassName", &wpf("TabItem")), ("WPFControlText", "Notes"), ("WPFControlOrdinalNo", "2")], "")
+        + &node("Row", &[("ClrFullClassName", &wpf("DataGridRow")), ("WPFControlOrdinalNo", "2")], &node("InRow", &[("ClrFullClassName", &wpf("DataGridCell")), ("WPFControlOrdinalNo", "1")], ""))
+        + &node("Row9", &[("ClrFullClassName", &wpf("DataGridRow")), ("WPFControlOrdinalNo", "9")], &node("NoRow", &[("WPFControlName", "ask")], ""))
+        + &node("Away", &[("ClrFullClassName", &wpf("Expander"))], &node("Moved", &[("WPFControlName", "vip")], ""))
+        + &node("Rows", &[("ClrFullClassName", &wpf("DataGridRow"))], &node("Each", &[("ClrFullClassName", &wpf("DataGridCell")), ("WPFControlOrdinalNo", "1")], ""));
+    let settings = node("Settings", &[("RootVisual.ClrClassName", "Window"), ("WndCaption", "Settings")], &node("View2", &[("ClrFullClassName", "System.Windows.Window")], &node("Closed", &[("WPFControlName", "save")], "")))
+        + &node("Other", &[("RootVisual.ClrClassName", "SettingsWindow"), ("WndCaption", "Sample (WPF)")], &node("View3", &[("ClrFullClassName", "System.Windows.Window")], &node("Strange", &[("WPFControlName", "save")], "")));
+    let program = [("ProcessName", "openguitest-sample")];
+    let top = node("Root", &[("RootVisual.ClrClassName", "Window"), ("WndCaption", "Sample (WPF)")], &node("View", &[("ClrFullClassName", "System.Windows.Window")], &main)) + &settings;
+    let alias = |name: &str, inside: &str| format!(r#"<Child Name="{name}" Owner="{{{name}}}">{inside}</Child>"#);
+    let aliases = ["Save", "Several", "Outside", "Box", "Card", "NoCard", "Tab", "InRow", "NoRow", "Moved", "Each", "Closed", "Strange", "Root", "Settings", "Grid", "Odd"].map(|n| alias(n, "")).concat();
+    let drawn = node("Form", &[("WinFormsControlName", "MainForm")], &(node("Second", &[("ClrClassName", "Button"), ("WndCaption", "Same"), ("Index", "2")], "") + &node("First", &[("ClrClassName", "Button"), ("WndCaption", "Same"), ("Index", "1")], "")));
+    for (kind, tree, names, script, warnings) in [
+        ("wpf", top, aliases, "a.Save.WaitProperty('Exists', true, 10000); Check('behind the panels', a.Save.wText + a.Save.ObjectIdentifier, 'SaveSave'); Check('not in the tabs', a.Outside.Exists, false);
+            Check('several', a.Several.Exists, true); Check('again', a.Several.Exists, true); Check('not known', a.Odd.Exists, false); Check('nor again', a.Odd.Exists, false);
+            Check('its place', a.Card.ObjectIdentifier, 'Card'); Check('it says it', VarToStr(a.Card.WPFControlOrdinalNo) + VarToStr(a.Card.WPFControlIndex), '22'); Check('another place', a.NoCard.Exists, false); Check('by its text', a.Tab.Exists, true);
+            Check('a level in its place', a.InRow.Exists, true); Check('a level in no place', a.NoRow.Exists, true);
+            Check('moved', a.Moved.Exists, true); Check('moved again', a.Moved.Exists, true); Check('in each one', a.Each.Exists, true); Check('in each one again', a.Each.Exists, true);
+            Check('another window', a.Closed.Exists, false); Check('another kind of window', a.Strange.Exists, false); Check('the window', a.Root.Exists, true); Check('no window', a.Settings.Exists, false);
+            w := Sys.Process('openguitest-sample').Window('*', 'Sample (WPF)'); Check('the grid', a.Grid.Exists, true); Check('not yet', a.Box.Exists, false); w.WPFObject('tabs').ClickTab('Notes'); Check('it has come', a.Box.Exists, true);
+            Check('away', a.Grid.Exists, false);", vec!["Several is in ", "Odd is taken as not there: the name mapping tells it by Unheard", "NoRow is used, although Row9 is not there", "Moved is used, although Away is not there", "Each is in 2 places"]),
+        ("drawn", drawn, alias("Second", "") + &alias("First", ""), "a.Second.WaitProperty('Exists', true, 10000); Check('called', a.Second.Name, 'WinFormsObject(\"Button\", \"Same\", 2)'); Check('the hidden one', a.First.Exists, true); Check('is not shown', a.First.VisibleOnScreen, false);
+            w := Sys.Process('openguitest-sample').WinFormsObject('MainForm'); Check('by its name', w.WinFormsObject('Button', 'Same', 2).Handle, a.Second.Handle); 
+            // As TestComplete 15.86 said it: those that are not shown count, and go first.
+            Check('without a number', w.WinFormsObject('Button', 'Same').Name, 'WinFormsObject(\"Button\", \"Same\", 1)'); Check('the first one', w.WinFormsObject('Button', 'Same', 1).Visible, false);
+            Check('there is no third one', w.WinFormsObject('Button', 'Same', 3).Exists, false);
+            Check('its children', w.ChildCount, 4); Check('in their order', w.Child(0).Name + w.Child(1).Name + w.Child(2).Name + w.Child(3).Name, 'WinFormsObject(\"drawn\")WinFormsObject(\"where\")WinFormsObject(\"Button\", \"Same\", 1)WinFormsObject(\"Button\", \"Same\", 2)');
+            Check('the hidden child', VarToStr(w.Child(2).Visible) + VarToStr(w.Child(3).Visible), 'falsetrue'); Check('no more', w.Child(4).Exists, false);
+            // As TestComplete 15.86 said it: all of them give the hidden ones, in the order of the children.
+            c := w.FindAllChildren('WndCaption', 'Same', 1); Check('all of them', VarToStr(VarArrayHighBound(c, 1)) + c[0].Name + c[1].Name, '1' + 'WinFormsObject(\"Button\", \"Same\", 1)' + 'WinFormsObject(\"Button\", \"Same\", 2)');
+            c := w.FindAll('WndCaption', 'Same', 1); Check('all of them', VarToStr(VarArrayHighBound(c, 1)) + c[0].Name + c[1].Name, '1' + 'WinFormsObject(\"Button\", \"Same\", 1)' + 'WinFormsObject(\"Button\", \"Same\", 2)');
+            c := Sys.Process('openguitest-sample').FindAllChildren('WndCaption', 'Same', 2); Check('all of them', VarToStr(VarArrayHighBound(c, 1)) + c[0].Name + c[1].Name, '1' + 'WinFormsObject(\"Button\", \"Same\", 1)' + 'WinFormsObject(\"Button\", \"Same\", 2)');
+            Check('each one', w.Find('WndCaption', 'Same', 1).Name + w.FindEx('WndCaption', 'Same', 1, true, 1000).Name + w.FindChildEx('WndCaption', 'Same', 1, true, 1000).Name + w.WaitWinFormsObject('Button', 'Same', 1, 1000).Name, 'WinFormsObject(\"Button\", \"Same\", 1)' + 'WinFormsObject(\"Button\", \"Same\", 1)' + 'WinFormsObject(\"Button\", \"Same\", 1)' + 'WinFormsObject(\"Button\", \"Same\", 1)');
+            Check('kept with what it has', Objects.Save(w, 'form', 'ChildCount;Visible', '', true), true); Check('the same', Objects.form.Check(w), true);
+            Check('with the hidden one', Objects.form.ChildCount, 4); Check('that is hidden', Objects.form.Children(2).PropertyByName('Visible').Value, false); Check('found', w.FindChild('WndCaption', 'Same', 1).Visible, false);
+            Check('the only one', w.FindChild('WndCaption', 'nothing', 1).Exists, false);", vec![]),
+    ] {
+        let map = format!(r#"<Root><Nodes>{}</Nodes><LogicalNodes Name="Aliases">{}</LogicalNodes></Root>"#, node("Sys", &[], &node("App", &program, &tree)), alias("App", &names));
+        let mut rt = runtime(&[("U", &format!("procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
+            function f; var w, a, c; begin a := Aliases.App; {script} end;"))]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
+        rt.config.auto_wait = Duration::from_secs(5).into();
+        let home = std::env::temp_dir().join(format!("openguitest-hidden-{}", std::process::id()));
+        rt.project.dir = home.clone();
+        let mut open = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
+        rt.log.start("p", "t");
+        let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+        rt.log.finish();
+        let _ = (open.kill(), open.wait(), std::fs::remove_dir_all(home));
+        let said: Vec<String> = rt.log.results.borrow()[0].entries.iter().filter(|e| e.level == Level::Warning).map(|e| e.text.clone()).collect();
+        assert!(done.is_ok(), "{kind}: {:?} {said:?}", done.err());
+        assert!(said.len() == warnings.len() && warnings.iter().all(|w| said.iter().any(|s| s.contains(w))), "{kind}: {said:?}");
+    }
+}
+
+/// A step on a control of a big window, when the map has around it something that is not there: the window is not read again in each one.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_level_that_is_not_there_does_not_make_each_step_slow() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let node = |name: &str, what: &str, value: &str, inside: &str| format!(r#"<Child Name="{name}" Key="{{{name}}}"><Properties><Property Name="{what}"><Value Value="{value}"/></Property></Properties>{inside}</Child>"#);
+    let level = |name: &str, kind: &str, inside: &str| node(name, "ClrFullClassName", kind, &node(inside, "WPFControlName", "b1500", ""));
+    let map = format!(r#"<Root><Nodes>{}</Nodes><LogicalNodes Name="Aliases"><Child Name="App" Owner="{{App}}"><Child Name="Plain" Owner="{{Plain}}"/><Child Name="Behind" Owner="{{Behind}}"/><Child Name="Gone" Owner="{{Gone}}"/></Child></LogicalNodes></Root>"#,
+        node("Sys", "Name", "Sys", &node("App", "ProcessName", "openguitest-sample", &node("Main", "WndClass", "HwndWrapper*", &(node("Plain", "WPFControlName", "b1500", "") + &level("Panel", "System.Windows.Controls.WrapPanel", "Behind") + &level("Lost", "System.Windows.Controls.Expander", "Gone"))))));
+    let time = |name: &str| format!("x := Aliases.App.{name}.Exists; if not x then raise '{name}'; x := Aliases.App.{name}.Exists; aqPerformance.Start('t'); for i := 1 to 10 do x := Aliases.App.{name}.Exists; result := result + VarToStr(aqPerformance.Value('t') / 10) + ' ';");
+    let mut rt = runtime(&[("U", &format!("function f; var i, x; begin Aliases.App.Plain.WaitProperty('Exists', true, 20000); result := ''; {} end;", ["Plain", "Behind", "Gone"].map(time).concat()))]);
+    rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
+    rt.config.auto_wait = Duration::from_secs(5).into();
+    let mut open = std::process::Command::new(&exe).arg("many").spawn().unwrap();
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    let _ = (open.kill(), open.wait());
+    println!("plain, behind a panel and in one that is not there, ms: {said:?}");
+    assert!(said.is_ok());
+}
+
+/// One that is told by its place is another one when something comes before it, in a window that had already been read.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_place_is_that_of_now() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let node = |name: &str, all: &[(&str, &str)], inside: &str| format!(r#"<Child Name="{name}" Key="{{{name}}}"><Properties>{}</Properties>{inside}</Child>"#, all.iter().map(|(k, v)| format!(r#"<Property Name="{k}"><Value Value="{v}"/></Property>"#)).collect::<String>());
+    for place in ["WPFControlOrdinalNo", "WPFControlIndex", "Index"] {
+        let inside = node("First", &[("WPFControlName", "b0")], "") + &node("Third", &[("ClrFullClassName", "System.Windows.Controls.Button"), (place, "3")], "");
+        let map = format!(r#"<Root><Nodes>{}</Nodes><LogicalNodes Name="Aliases"><Child Name="App" Owner="{{App}}"><Child Name="First" Owner="{{First}}"/><Child Name="Third" Owner="{{Third}}"/></Child></LogicalNodes></Root>"#,
+            node("Sys", &[], &node("App", &[("ProcessName", "openguitest-sample")], &node("Main", &[("WndClass", "HwndWrapper*")], &inside))));
+        let mut rt = runtime(&[("U", "function f; var a; begin a := Aliases.App; a.First.WaitProperty('Exists', true, 20000); result := a.Third.wText + a.Third.ObjectIdentifier; a.First.Click; result := result + ' ' + a.Third.ObjectIdentifier; end;")]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
+        // The first time the program and what asks it for the types begin slowly.
+        rt.config.auto_wait = Duration::from_secs(20).into();
+        rt.log.start("P", "T");
+        let mut open = std::process::Command::new(&exe).arg("many").spawn().unwrap();
+        let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+        let _ = (open.kill(), open.wait());
+        let log: Vec<String> = rt.log.results.borrow().iter().flat_map(|r| &r.entries).map(|e| format!("{:?} {} {}", e.level, e.text, e.detail)).collect();
+        assert_eq!(said.map_err(|e| format!("{e:?}")).as_deref(), Ok("22 1"), "{place} {log:#?}");
+    }
+}
+
+/// How long it takes to look at a whole window for something, by its name and by its type: what is not there is looked for everywhere.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn looking_by_type_does_not_take_long() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    for (kind, own, named) in [("forms", "WinFormsObject('Sample*')", "WinFormsControlName"), ("wpf", "Window('*', 'Sample (WPF)')", "WPFControlName")] {
+        let node = |name: &str, key: u8, what: &str, value: &str| format!(r#"<Child Name="{name}" Key="{{{key}}}"><Properties><Property Name="{what}"><Value Value="{value}"/></Property></Properties></Child>"#);
+        let map = format!(r#"<Root><Nodes><Child Name="Sys" Key="{{0}}"><Child Name="App" Key="{{1}}"><Properties><Property Name="ProcessName"><Value Value="openguitest-sample"/></Property></Properties>{}{}</Child></Child></Nodes>
+            <LogicalNodes Name="Aliases"><Child Name="App" Owner="{{1}}"><Child Name="ByName" Owner="{{2}}"/><Child Name="ByType" Owner="{{3}}"/></Child></LogicalNodes></Root>"#,
+            node("ByName", 2, named, "lost"), node("ByType", 3, "ClrFullClassName", "Nothing.Lost"));
+        let time = |what: &str| format!("aqPerformance.Start('t'); for i := 1 to 20 do begin {what} end; result := result + VarToStr(aqPerformance.Value('t') / 20) + ' ';");
+        let all = [time("x := Aliases.App.ByName.Exists;"), time("x := Aliases.App.ByType.Exists;"), time("x := w.FindChild('ControlName', 'lost', 20).Exists;"), time("x := w.FindChild('ClrClassName', 'Lost', 20).Exists;"),
+            time("x := w.FindChild('ClrFullClassName', 'Nothing.Lost', 20).Exists;")].concat();
+        let mut rt = runtime(&[("U", &format!("function f; var w, i, x; begin w := Sys.Process('openguitest-sample').{own}; w.Exists; result := ''; {all} end;"))]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
+        rt.config.auto_wait = Duration::from_secs(5).into();
+        let mut open = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(2500));
+        let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+        let _ = (open.kill(), open.wait());
+        println!("{kind}, ms: {said:?}");
+        assert!(said.is_ok());
+    }
 }
 
 /// What the inspector says of each control is enough to find that very one through the map.
@@ -3737,6 +3927,73 @@ fn check_says_which_steps_of_the_scenarios_have_no_function() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Each run of a test begins at the first row, and not where the one before got to. The rows are not asked for again unless the test does it.
+#[test]
+fn the_rows_of_a_file_begin_again_in_each_run() {
+    let folder = std::env::temp_dir().join(format!("openguitest-again-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("people.csv");
+    std::fs::write(&file, "Name\nAna\nLuis\n").unwrap();
+    let code = |c: &str| format!(r#"<Operation Type="{{DCEB53DA-0}}"><Data CodeExpression="{c}" /></Operation>"#);
+    let row = code("Log.Message(VarToStr(KeywordTests.T.Variables.V.IsEOF) + KeywordTests.T.Variables.V.Value('Name'))") + &code("KeywordTests.T.Variables.V.Next");
+    let text = format!(r#"<Root><TestData><Children>{row}{row}{}</Children></TestData><Variables><Items><Variable Name="V" Type="DB Table" Local="False"><DefValue Kind="{{CE6E0605-AE4F-45D5-8174-7C99555F214B}}"><ConnectionInfo FileName="{}" Delimiters="," HasColumnNames="True" /></DefValue></Variable></Items></Variables><Parameters /></Root>"#,
+        code("Log.Message(KeywordTests.T.Variables.V.IsEOF)"), file.display());
+    std::fs::write(folder.join("T.tcKDTest"), text).unwrap();
+    let mut rt = runtime(&[]);
+    rt.project.keywords.insert("t".into(), Rc::new(crate::project::load_keyword("T", &folder.join("T.tcKDTest")).unwrap()));
+    rt.log.start("p", "t");
+    crate::keyword::run(&rt, "t", vec![]).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    crate::keyword::run(&rt, "t", vec![]).unwrap();
+    rt.log.finish();
+    let said: Vec<String> = rt.log.results.borrow()[0].entries.iter().filter(|e| e.level == Level::Message).map(|e| e.text.to_lowercase()).collect();
+    assert_eq!(said, ["falseana", "falseluis", "true"].repeat(2));
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// A table that has its rows in the test: the loop did nothing, and the test was right. In the older versions, it was not taken as a table.
+#[test]
+fn rows_come_from_the_variable_itself() {
+    let folder = std::env::temp_dir().join(format!("openguitest-inside-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let code = |c: &str| format!(r#"<Operation Type="{{DCEB53DA-0}}"><Data CodeExpression="{c}" /></Operation>"#);
+    let each = format!(r#"<Operation Type="{{94838C49-0}}"><Data VariableType="4" VariableName="V"><Records FromBegin="True" ToEnd="True" StartRecord="1" StopIndex="1" /></Data><Children>{}</Children></Operation>"#,
+        code("Log.Message(KeywordTests.T.Variables.V.Value('Name') + VarToStr(KeywordTests.T.Variables.V.Value('Age')))"));
+    let ops = each.clone() + &code("KeywordTests.T.Variables.V.Item('Name', 0) := 'Eva'") + &each;
+    for (kind, names) in [("Table", ["Ann", "Bob"]), ("{4AD4881B-176C-4C96-8288-FBBB7E3D1FE3}", ["41006E006E00", "42006F006200"])] {
+        let variable = format!(r#"<Variable Name="V" Type="{kind}" Local="False"><DefValue RowCount="2" ColumnCount="2"><Columns ColumnName0="Name" ColumnName1="Age" /><Row No="0" Cell0="{}" Cell1Type="3" Cell1="30" /><Row No="1" Cell0="{}" Cell1Type="3" Cell1="7" /></DefValue></Variable>"#, names[0], names[1]);
+        let r = keyword_test(&folder, &variable, &ops);
+        assert_eq!((r.0.iter().map(|e| e.1.as_str()).collect::<Vec<_>>(), &r.1), (vec!["Ann30", "Bob7", "Eva30", "Bob7"], &None), "{kind}");
+        // A type that is not known is said, once.
+        let r = keyword_test(&folder, &variable.replace("Cell1Type=\"3\"", "Cell1Type=\"7\""), &each);
+        let warned: Vec<_> = r.0.iter().filter(|e| e.0 == Level::Warning).collect();
+        assert!(warned.len() == 1 && warned[0].1.contains("table V") && warned[0].1.contains("7 in Age"), "{r:?}");
+        let _ = keyword_test(&folder, &variable, &ops);
+        // A cell that is not written is an empty text, and not nothing. What a script changes while the test does not run is there when it runs, and not in the value of its file.
+        let cells = code("Log.Message(IntToStr(VarType(KeywordTests.T.Variables.V.Item('Age', 0))) + IntToStr(VarType(KeywordTests.T.Variables.V.Item('Age', 1))))");
+        let r = keyword_test(&folder, &variable.replace(" Cell1Type=\"3\" Cell1=\"30\"", "").replace("Cell1Type=\"3\" Cell1=\"7\"", "Cell1Type=\"0\""), &cells);
+        assert_eq!((r.0.iter().map(|e| e.1.as_str()).collect::<Vec<_>>(), &r.1), (vec!["80"], &None));
+        let _ = keyword_test(&folder, &variable, &cells);
+        let mut rt = runtime(&[("U", "function f; var v; begin v := KeywordTests.T.Variables; v.V.Item('Name', 0) := 'Eva'; v.GetVariableDefaultValue('V').Item('Name', 1) := 'Zoe';
+            result := v.V.Item('Name', 0) + v.GetVariableDefaultValue('v').Item('Name', 0) + v.GetVariableDefaultValue(0).Item('Name', 1) + v.V.Item('Name', 1); end;
+            procedure g; begin KeywordTests.T.Variables.GetVariableDefaultValue('None'); end;
+            function h; begin Project.Variables.V.Item('Name', 0) := 'Eva'; result := Project.Variables.V.Item('Name', 0) + Project.Variables.GetVariableDefaultValue('V').Item('Name', 0); end;")]);
+        rt.project.keywords.insert("t".into(), Rc::new(crate::project::load_keyword("T", &folder.join("T.tcKDTest")).unwrap()));
+        let own = crate::project::load_keyword("T", &folder.join("T.tcKDTest")).unwrap().variables;
+        rt.variables.borrow_mut().insert("v".into(), own[0].1.clone());
+        rt.project.variables = own;
+        let call = |name: &str| rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]).map(|v| v.text());
+        assert_eq!((call("f").unwrap(), call("h").unwrap(), call("g").is_err()), ("EvaAnnBobBob".into(), "EvaAnn".into(), true));
+        // What a run changes in it is not there in the next one.
+        let test = crate::project::load_keyword("T", &folder.join("T.tcKDTest")).unwrap();
+        let first = |v: &Value| if let Value::Obj(o) = v { o.invoke(&runtime(&[]), "Item", &[Value::str("Name"), Value::Int(0)]).unwrap().text() } else { String::new() };
+        let Value::Obj(mine) = crate::data::begun(&test.variables[0].1) else { panic!() };
+        mine.assign(&runtime(&[]), "Item", &[Value::str("Name"), Value::Int(0)], Value::str("Eva")).unwrap();
+        assert_eq!((first(&Value::Obj(mine)), first(&test.variables[0].1)), ("Eva".into(), "Ann".into()));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// As TestComplete 15.86 takes them from the same files: numbers of Excel are decimals, dates are dates and what is empty is Null.
 #[test]
 fn rows_come_from_excel_and_from_a_database() {
@@ -3758,10 +4015,16 @@ fn rows_come_from_excel_and_from_a_database() {
     assert_eq!((texts(&r), &r.1), (["Ann", "Ann", "30", "5", "1,5", "8", "Bob", "", "1", "x", "8"].map(String::from).to_vec(), &None));
     let r = keyword_test(&folder, &sheet("people.xlsx", "False"), &each(&of("F1")));
     assert_eq!(texts(&r), ["Name", "Ann", "Bob"]);
+    // The older versions wrote its type in another way: it was not taken as data, and the loop failed without saying why.
+    let r = keyword_test(&folder, &sheet("people.xlsx", "True").replace("DB Table", "{8ECBD24A-6DA1-4476-A473-EE3A52F06A83}"), &each(&of("Name")));
+    assert_eq!((texts(&r), &r.1), (vec!["Ann".to_string(), "Bob".into()], &None));
     // After the last one there is no row, and what is not there is said.
     for (variables, ops, why) in [
         (sheet("people.xlsx", "True"), each("") + &of("Name"), "has no row"), (sheet("people.xlsx", "True"), of("Lost"), "there is no column 'Lost'"),
-        (sheet("lost.xlsx", "True"), each(""), "lost.xlsx"), (variable("V", excel, r#"FileName="a.xls" Table="A$" HasColumnNames="True" Secret="x""#), each(""), "not known here: Secret"),
+        (sheet("lost.xlsx", "True"), each(""), "the rows of the variable 'V' cannot be read: the file "), (sheet("lost.xlsx", "True"), of("Name"), "lost.xlsx does not exist"),
+        (variable("V", "{CE6E0605-AE4F-45D5-8174-7C99555F214B}", r#"FileName="C:\Nowhere\lost.csv" Delimiters="," HasColumnNames="True""#), each(""), r"variable 'V' cannot be read: the file C:\Nowhere\lost.csv does not exist"),
+        (variable("V", "{E41F84FB-BBB7-46FA-9587-43A7135BCA8D}", r#"ConnectionString="Provider=Any;Data Source=C:\Nowhere\lost.mdb;Mode=Read" Table="T""#), each(""), r"variable 'V' cannot be read: the file C:\Nowhere\lost.mdb does not exist"),
+        (r#"<Variable Name="V" Type="Integer"><DefValue IntValue="1" /></Variable>"#.into(), each(""), "needs a variable that is a table, and 'V' is not"), (variable("V", excel, r#"FileName="a.xls" Table="A$" HasColumnNames="True" Secret="x""#), each(""), "not known here: Secret"),
         (r#"<Variable Name="V" Type="DB Table" Local="False"><DefValue /></Variable>"#.into(), each(""), "not said where"),
     ] {
         let r = keyword_test(&folder, &variables, &ops);
@@ -4516,7 +4779,7 @@ fn classes_of_java_are_used_from_the_scripts() {
     let good = [
         ("r(b.size) + r(B.newInstance_2(7).size()) + r(B.newInstance_3('abc').size) + r(B.made)", "1733"), ("B.of_2(o).OleValue + B.of_3('x').OleValue + B.of_5(1, 2).OleValue + B.of_3(1, 2).OleValue", "filetexttwotwo"),
         ("b.znote.OleValue + r(B.BIG) + b.color('red').OleValue + b.color(0).name.OleValue + r(b.color(1) = nil)", "n5000000000GREENGREENtrue"),
-        ("r(b.grid.Length) + r(b.grid.Items(1).Items(0)) + r(b.half(5)) + r(b.half('3,5' = ''))", "232,50"), ("b.kind(1).OleValue + b.kind('a').OleValue + b.kind(1.5).OleValue + b.kind(true).OleValue + b.kind(5000000000).OleValue", "IntegerStringDoubleBooleanLong"),
+        ("r(b.grid.Length) + r(b.grid.Items(1).Items(0)) + r(b.half(5)) + r(b.half('3,5' = ''))", "232,50"), ("b.kind(1).OleValue + b.kind('a').OleValue + b.kind(1.5).OleValue + b.kind(true).OleValue + b.kind(B.BIG).OleValue", "IntegerStringDoubleBooleanLong"),
         ("VarToStr(b.day(aqConvert.StrToDate('01/02/2024')).OleValue)", "02/02/2024"), ("r(b.price.OleValue) + b.price.toString.OleValue + b.nothing + B.Lid.name.OleValue", "12,512.50lid"),
         ("r(l.add(b)) + r(l.add('x')) + r(l.size) + r(l.get(0).size) + l.get(1).OleValue + l.iterator.next.JavaClassName", "truetrue21xBox"), ("l.JavaFullClassName + r(aqObject.GetPropertyValue(l, 'JavaClassName'))", "java.util.ArrayListArrayList"),
     ];
@@ -5123,23 +5386,68 @@ fn a_file_that_is_added_does_not_take_the_place_of_another_one() {
     assert_eq!((said.as_str(), old.unwrap().as_str(), copy), ("truetruetruetrue", "old", false));
 }
 
-/// What a `None` of Python changes ends with its comparison, also when it fails, and is the same in each try of one that waits.
+/// How a value goes with others in each language, from 13,000 questions to TestComplete 15.86: a null is one more value, and what has no value is a zero or an empty text. In
+/// DelphiScript, and in a step, neither of them is equal to anything.
 #[test]
-fn a_none_of_python_is_forgotten_after_its_comparison() {
-    use crate::host::{WithNone, checked_condition};
-    let rt = runtime(&[("U", "procedure f; begin end;")]);
-    let same = || checked_condition(&rt, 0, &Value::Null, &Value::Null, true).unwrap();
-    assert!(!same());
-    {
-        let _none = WithNone::new(true);
-        assert!(same() && same());
-        {
-            let _other = WithNone::new(false);
-            assert!(!same());
+fn nothing_and_nulls_are_compared_by_each_language() {
+    use openguitest_formats::languages::Language;
+    // The value, with what it is compared, and which conditions are met, of 0 to 3, 6 and 7.
+    let asked = [
+        ("null", "null", "0"), ("null", "5", "1"), ("null", "''", "1"), ("null", "nothing", "1"), ("5", "null", "1"), ("''", "null", "1"), ("nothing", "null", "1"),
+        ("0", "nothing", "0"), ("''", "nothing", "0"), ("no", "nothing", "0"), ("nothing", "nothing", "0"), ("5", "nothing", "12"), ("2.5", "nothing", "12"), ("'5'", "nothing", "12"), ("'abc'", "nothing", "12"), ("yes", "nothing", "13"),
+        ("nothing", "0", "0"), ("nothing", "''", "07"), ("nothing", "5", "13"),
+    ];
+    for (file, nothing, yes, no) in [("U.sj", "undefined", "true", "false"), ("U.js", "undefined", "true", "false"), ("U.svb", "Empty", "True", "False")] {
+        let own = |v: &str| match v { "nothing" => nothing.into(), "yes" => yes.into(), "no" => no.into(), v => v.replace('\'', "\"") };
+        for (actual, expected, told) in asked {
+            let (a, b) = (own(actual), own(expected));
+            let calls: Vec<String> = [0, 1, 2, 3, 6, 7].iter().map(|c| format!("aqObject.CompareProperty({a}, {c}, {b}, {yes}, 0)")).collect();
+            let code = if nothing == "Empty" {
+                format!("Function f\n f = \"\"\n{}End Function", calls.iter().zip("012367".chars()).map(|(c, n)| format!(" If {c} Then f = f & \"{n}\"\n")).collect::<String>())
+            } else {
+                format!("function f() {{ var s = ''; {} return s; }}", calls.iter().zip("012367".chars()).map(|(c, n)| format!("if ({c}) s += '{n}';")).collect::<String>())
+            };
+            let rt = runtime_of(&[(file, &code)]);
+            assert_eq!(rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).unwrap().text(), told, "{file}: {a} and {b}");
         }
-        assert!(same());
     }
-    assert!(!same());
+    // The same is asked by nobody else.
+    let rt = runtime(&[("U", "procedure f; begin end;")]);
+    let met = |a: &Value, b: &Value| crate::host::checked_condition(&rt, 0, a, b, true).unwrap();
+    assert!(!met(&Value::Null, &Value::Null) && !met(&Value::Int(0), &Value::Empty));
+    {
+        let _script = crate::host::Caller::new(Some(Language::JScript));
+        assert!(met(&Value::Null, &Value::Null) && met(&Value::Int(0), &Value::Empty));
+        let _step = crate::host::Caller::new(None);
+        assert!(!met(&Value::Null, &Value::Null) && !met(&Value::Int(0), &Value::Empty));
+    }
+    assert!(!met(&Value::Null, &Value::Null));
+}
+
+/// What cannot be a text or a number is an error in the languages that are not DelphiScript, and each one writes a true in its way.
+#[test]
+fn what_is_converted_by_each_language() {
+    for (file, nothing, yes) in [("U.sj", "undefined", "true"), ("U.js", "undefined", "true"), ("U.svb", "Empty", "True")] {
+        let basic = file == "U.svb";
+        let ask = |call: &str| {
+            let code = if basic { format!("Function f\n f = {call}\nEnd Function") } else { format!("function f() {{ return {call}; }}") };
+            let rt = runtime_of(&[(file, &code)]);
+            match rt.call(&rt.find_routine(None, "f").unwrap(), vec![]) { Ok(v) => v.text(), Err(Flow::Error(e)) => format!("! {e}"), Err(_) => "stopped".into() }
+        };
+        for v in [yes, nothing] {
+            assert!(ask(&format!("aqConvert.StrToFloat({v})")).contains("! The argument is not a number."), "{file} {v}");
+        }
+        assert!(ask("aqConvert.VarToBool(null)").contains("! The argument cannot be converted."), "{file}");
+        let mismatch = windows::core::HRESULT(0x8002_0005_u32 as i32).message().trim_end().to_string();
+        for call in ["aqConvert.IntToStr(null)", "aqString.GetLength(null)", "aqString.Concat(null, \"x\")", "aqString.Find(\"a5b\", null)", &format!("aqString.Compare(null, \"5\", {yes})")] {
+            assert!(ask(call).contains(&format!("! {mismatch}")), "{file} {call}: {}", ask(call));
+        }
+        assert_eq!([ask(&format!("aqConvert.VarToStr({yes})")), ask("aqConvert.VarToStr(null)"), ask(&format!("aqConvert.IntToStr({nothing})")), ask(&format!("aqString.Concat({nothing}, \"x\")"))], [if basic { "True" } else { "true" }, "", "0", "x"], "{file}");
+        if basic {
+            assert_eq!([ask("TypeName(aqConvert.StrToCurrency(\"12\"))"), ask("aqObject.GetVarType(5)"), ask("aqObject.GetVarType(70000)"), ask("aqObject.GetVarType(CCur(5))"), ask("aqObject.GetVarType(\"a\")")], ["Currency", "2", "3", "6", "8"]);
+        }
+    }
+    assert_eq!(ok("function f; begin result := aqConvert.VarToStr(true) + VarToStr(aqConvert.StrToFloat(true)); end;"), "true-1");
 }
 
 /// An expression that is not understood here may be right there: it is an error, and not that the text does not have it.
@@ -5152,4 +5460,24 @@ fn an_expression_that_is_not_supported_has_no_answer() {
             assert!(format!("{e:?}").contains("is not supported"), "{pattern}: {e:?}");
         }
     }
+}
+
+/// From what TestComplete 15.86 answers: an empty field does not say whether a condition of DelphiScript is met, and the rest of the condition may.
+#[test]
+fn a_null_decides_nothing_in_delphiscript() {
+    const EMPTY: &str = "a := Sys.OleObject('ADODB.Recordset'); a.Fields.Append('T', 200, 50, 32); a.Open; a.AddNew; b := a.Fields.Item('T').Value; c := 5;";
+    let run = |code: &str| {
+        let rt = runtime(&[("U", &format!("function f; var a, b, c; begin {EMPTY} result := ''; {code} end;"))]);
+        rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text()).map_err(|e| format!("{e:?}"))
+    };
+    for code in ["if b then result := 'in';", "if not b then result := 'in';", "if b and (c = 5) then result := 'in';", "if b xor (c = 5) then result := 'in';", "while b do result := 'in';", "repeat result := 'in'; until b;"] {
+        assert!(run(code).is_err_and(|e| e.contains("Could not convert variant of type (Null) into type (Boolean)")), "{code}");
+    }
+    for code in ["if b or (c = 5) then result := 'in';", "if not (b = 5) then result := 'in';", "if not (b and false) then result := 'in';"] {
+        assert_eq!(run(code).as_deref(), Ok("in"), "{code}");
+    }
+    for (code, kind) in [("b and true", 1), ("true and b", 1), ("b or false", 1), ("b xor true", 1), ("b and 5", 1), ("b or 5", 3), ("b and 0", 3), ("0 or b", 1), ("not b", 1), ("b and b", 1), ("b xor 'a'", 1), ("true or b", 11), ("b and false", 11)] {
+        assert_eq!(run(&format!("result := aqObject.GetVarType({code});")), Ok(kind.to_string()), "{code}");
+    }
+    assert!(run("result := b and 'a';").is_err_and(|e| e.contains("(OleStr) into type (Boolean)")));
 }

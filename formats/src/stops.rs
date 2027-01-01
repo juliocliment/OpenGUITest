@@ -563,6 +563,16 @@ mod tests {
         assert_eq!(all, [(3, 9, "One".into()), (10, 11, "Two".into())]);
     }
 
+    /// What is put goes to the same place with letters of several bytes in the texts and in the comments before it.
+    #[test]
+    fn letters_of_several_bytes_move_nothing() {
+        let code = |t: &str| format!("Sub One\n  a = \"{t}\" ' {t}\n  Say \"{t}\" & a : Two \"{t}\"\n  If a = \"{t}\" Then Exit Sub\nEnd Sub\n");
+        let (plain, own) = (code("XX"), code("ñ€"));
+        let same = |f: &dyn Fn(&str) -> String| assert_eq!(f(&own).replace("ñ€", "XX"), f(&plain));
+        same(&|t| traced(t, |w| w == "two").0);
+        same(&|t| marked(Language::VBScript, "U", t));
+    }
+
     #[test]
     fn the_names_of_a_line() {
         let code = "var a = 1, b = [2, c],\n  d;\nconst { e, f: g = 1, h: [i] } = z;\nclass K {}\nfunction one(x, y = 2) {\n  let m = n\n  p = 1;\n  for (const q of r) { var s; }\n}\nfunction two() {}";

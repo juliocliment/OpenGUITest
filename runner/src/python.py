@@ -11,6 +11,7 @@ import importlib.util
 import inspect
 import io
 import json
+import math
 import os
 import sys
 
@@ -46,7 +47,7 @@ def _give(v):
     if isinstance(v, float):
         return v if v == v and abs(v) != float("inf") else {"f": str(v)}
     if isinstance(v, datetime.datetime):
-        return {"d": (v.replace(tzinfo=None) - _ZERO) / _DAY}
+        return {"d": _days((v.replace(tzinfo=None) - _ZERO) / _DAY)}
     if isinstance(v, datetime.date):
         return {"d": float((v - _ZERO.date()).days)}
     if isinstance(v, (list, tuple)):
@@ -62,13 +63,19 @@ def _give(v):
 _ZERO, _DAY = datetime.datetime(1899, 12, 30), datetime.timedelta(days=1)
 
 
+def _days(n):
+    """Before the first day, the whole part is negative and the time still goes forward: -1.25 is the 29th at 6:00."""
+    return n if n >= 0 else 2 * math.floor(n) - n
+
+
 def _read(v):
     if not isinstance(v, dict):
         return v
     if "o" in v:
         return _Object(v["o"])
     if "d" in v:
-        return _ZERO + datetime.timedelta(milliseconds=round(v["d"] * 86400000))
+        whole = math.trunc(v["d"])
+        return _ZERO + datetime.timedelta(days=whole, milliseconds=round(abs(v["d"] - whole) * 86400000))
     if "f" in v:
         return float(v["f"])
     if "l" in v:

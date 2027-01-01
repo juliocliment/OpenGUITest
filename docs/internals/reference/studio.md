@@ -1348,6 +1348,7 @@ Where the rows of a variable come from: the window that asks for one of the four
 **`Studio`**
 
 - `fn known_columns(&self, list: &[openguitest_studio::keyword::Declared], of: Source) -> Vec<String>`: The columns that some data have, when they can be known without asking a database: `People.Name`, `People.Age`…
+- `fn rows_window(&mut self, ctx: &egui::Context)`: The rows that a variable has inside. They are only seen.
 - `fn data_window(&mut self, ctx: &egui::Context)`
 
 ## ui_databases.rs

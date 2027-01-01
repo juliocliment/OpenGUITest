@@ -10,7 +10,7 @@ use crate::host::matches_pattern;
 use crate::process;
 use crate::project::Playback;
 use crate::settings::expanded;
-use openguitest_formats::names::MapNode;
+use openguitest_formats::names::{MapNode, TYPES};
 use crate::report::Level;
 use crate::runtime::Runtime;
 use crate::value::{Flow, Object, Res, Value, fail};
@@ -1250,35 +1250,71 @@ impl Alias {
         if java {
             return fx::find(rt, nodes);
         }
+        let nodes = &worth(nodes)[..];
         let cut = nodes.iter().position(|n| n.get("WndClass").is_some() || n.accessible().is_some()).unwrap_or(nodes.len());
         let step = |n: &MapNode| (n.get("ClassName").unwrap_or("").to_string(), n.component().unwrap_or("").to_string());
         let steps: Vec<_> = nodes[..cut].iter().map(|n| step(n)).collect();
+        // In a program that is not of Delphi, as the window of WPF that is told by what it shows: what it has is looked for in all the windows.
+        let after = seen_from(nodes);
+        let strange = cut > 0 && (cut == nodes.len() || after < nodes.len()) && foreign(rt) && steps.iter().all(|s| s.0.is_empty() && s.1.is_empty());
+        if strange {
+            // It is one of these windows, or it is not there: what it has is not looked for in others.
+            let windows = seen::told_windows(rt, nodes[0])?;
+            if nodes.len() == 1 {
+                return Ok(windows.first().map(|h| plain(rt, *h)));
+            }
+            if cut == nodes.len() {
+                seen::not_told(rt, nodes);
+                return Ok(None);
+            }
+            let mut found = None;
+            for h in windows {
+                match (Alias::within(rt, Some(h), &nodes[cut..], &nodes[1..cut])?, found) {
+                    (Some(_), Some(_)) => {
+                        let name = nodes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>().join(".");
+                        if rt.told.borrow_mut().insert(format!("{name}: windows")) {
+                            rt.log.add(Level::Warning, format!("{name} is in several windows: the first one is used"), "They have the title and the type that the name mapping says.");
+                        }
+                        break;
+                    }
+                    (p, None) => found = p,
+                    _ => {}
+                }
+            }
+            return Ok(found);
+        }
         let at = if steps.is_empty() { None } else { search(rt, None, steps)? };
         if cut == nodes.len() || at.is_none() && cut > 0 {
             return Ok(at);
         }
         let inside = at.map(|p| describe(rt, p).map(|s| s.window)).transpose()?;
+        Alias::within(rt, inside, &nodes[cut..], &[])
+    }
+
+    /// The rest of a chain, from its first window or control that is not of Delphi, in a window or in all of them. `outside` are those that are between and cannot be told.
+    fn within(rt: &Runtime, inside: Option<HWND>, nodes: &[&MapNode], outside: &[&MapNode]) -> Res<Option<Place>> {
+        let step = |n: &MapNode| (n.get("ClassName").unwrap_or("").to_string(), n.component().unwrap_or("").to_string());
+        let after = seen_from(nodes);
         // A window inside of a control: all of it is looked for in the same way.
         if window_in_control(nodes) {
-            let known: Vec<&MapNode> = nodes[cut..].iter().copied().filter(|n| n.accessible().is_some() || n.get("WndClass").is_some()).collect();
-            return seen::find(rt, inside, &known);
+            let known: Vec<&MapNode> = nodes.iter().copied().filter(|n| n.accessible().is_some() || n.get("WndClass").is_some()).collect();
+            return seen::find(rt, inside, &known, outside);
         }
         // What comes after the last window, when it is seen through the accessibility.
-        let after = nodes.iter().rposition(|n| n.accessible().is_none()).map_or(0, |i| i + 1);
         if after < nodes.len() {
-            let windows: Vec<&MapNode> = nodes[cut..after.max(cut)].iter().copied().filter(|n| n.get("WndClass").is_some()).collect();
+            let windows: Vec<&MapNode> = nodes[..after].iter().copied().filter(|n| n.get("WndClass").is_some()).collect();
             let from = if windows.is_empty() { inside } else {
                 match window_chain(rt, inside, &windows) {
                     Some(h) => Some(h),
                     None => return Ok(None),
                 }
             };
-            return seen::find(rt, from, &nodes[after..]);
+            return seen::find(rt, from, &nodes[after..], outside);
         }
         // A control without a window of its own, inside a window that is of Delphi too.
-        let drawn = nodes[cut..].iter().position(|n| n.is_drawn_control()).map_or(nodes.len(), |i| cut + i);
+        let drawn = nodes.iter().position(|n| n.is_drawn_control()).unwrap_or(nodes.len());
         // Levels without a window class are parts that Windows draws itself: nothing to look for.
-        let windows: Vec<&MapNode> = nodes[cut..drawn].iter().copied().filter(|n| n.get("WndClass").is_some()).collect();
+        let windows: Vec<&MapNode> = nodes[..drawn].iter().copied().filter(|n| n.get("WndClass").is_some()).collect();
         let Some(h) = window_chain(rt, inside, &windows) else { return Ok(None) };
         if drawn == nodes.len() {
             return Ok(Some(plain(rt, h)));
@@ -1288,11 +1324,24 @@ impl Alias {
     }
 }
 
+/// The levels of a map that are looked for. One that is only told by its type in .NET says something when what is looked for is seen through the accessibility, and nothing of a
+/// window that is found by its class.
+fn worth<'a>(nodes: &[&'a MapNode]) -> Vec<&'a MapNode> {
+    let seen = nodes.last().is_some_and(|n| n.accessible().is_some());
+    nodes.iter().copied().filter(|n| seen || !n.is_by_type() || n.get("WndClass").is_some()).collect()
+}
+
+/// From which level on all of it is looked for through the accessibility: after the last window. A window that also has its type is a window, unless it is what is looked for.
+fn seen_from(nodes: &[&MapNode]) -> usize {
+    let last = nodes.len().saturating_sub(1);
+    nodes.iter().enumerate().rposition(|(i, n)| n.accessible().is_none() || n.is_by_type() && n.get("WndClass").is_some() && i < last).map_or(0, |i| i + 1)
+}
+
 /// Whether the map has a window inside of a control that is seen through the accessibility. The panels that Windows draws in its own dialogs, as the one of a
 /// `TaskDialog`, do not count: its buttons are windows of the dialog, and are found by their classes.
 fn window_in_control(nodes: &[&MapNode]) -> bool {
-    let first = nodes.iter().position(|n| n.accessible().is_some() && n.get("FrameworkId") != Some("DirectUI"));
-    first.is_some_and(|f| nodes[f..].iter().any(|n| n.accessible().is_none() && n.get("WndClass").is_some()))
+    let first = nodes.iter().position(|n| n.accessible().is_some() && !n.is_by_type() && n.get("FrameworkId") != Some("DirectUI"));
+    first.is_some_and(|f| nodes[f..].iter().any(|n| (n.accessible().is_none() || n.is_by_type()) && n.get("WndClass").is_some()))
 }
 
 /// A window that has been found. In a program that is not of Delphi it is one more of its controls.
@@ -1437,6 +1486,35 @@ fn below(rt: &Runtime, at: Option<Place>) -> Res<Vec<Place>> {
         Some(Place::Java(n)) => fx::below(rt, n),
         Some(Place::Window(h)) => Ok(windows_of(rt, Some(hwnd(h))).into_iter().filter(|w| unsafe { GetParent(*w) }.is_ok_and(|p| p == hwnd(h))).map(|w| plain(rt, w)).collect()),
     }
+}
+
+/// What is inside of something as `Child` and `ChildCount` count it.
+fn counted(rt: &Runtime, at: Place) -> Res<Vec<Place>> {
+    if let Place::Seen(n) = at { seen::all_children(rt, n) } else { below(rt, Some(at)) }
+}
+
+/// What is inside of an object, as `Child` counts it.
+pub fn children_of(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>> {
+    if !of_program(&**o) || is_process(&**o) {
+        return inside(rt, o);
+    }
+    Ok(counted(rt, locate(rt, o)?)?.into_iter().filter_map(object_of).collect())
+}
+
+/// What is inside of an object, to look for something in it.
+fn searched(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>> {
+    if !of_program(&**o) || is_process(&**o) {
+        return inside(rt, o);
+    }
+    Ok(searched_in(rt, locate(rt, o)?)?.into_iter().filter_map(object_of).collect())
+}
+
+fn searched_in(rt: &Runtime, at: Place) -> Res<Vec<Place>> {
+    if let Place::Seen(n) = at { seen::searched(rt, n) } else { below(rt, Some(at)) }
+}
+
+fn object_of(p: Place) -> Option<Rc<dyn Object>> {
+    if let Value::Obj(o) = made(p) { Some(o) } else { None }
 }
 
 /// The same, of any object: the programs that are open, for `Sys`.
@@ -1906,11 +1984,16 @@ fn hides(rt: &Runtime, p: Place) -> bool {
 
 /// The alias of an object and how it is reached without it, as TestComplete says it.
 fn full_name(rt: &Runtime, me: &dyn Object) -> String {
-    let path = path_of(rt, me).map(|p| format!("Sys.{}", p.join(".")));
+    name_with(rt, me, "")
+}
+
+/// The same with what goes after it, as `.StripMainMenu`.
+fn name_with(rt: &Runtime, me: &dyn Object, member: &str) -> String {
+    let path = path_of(rt, me).map(|p| format!("Sys.{}{member}", in_the_same_quotes(p).join(".")));
     match path {
-        Some(p) if me.as_any().is::<Alias>() => format!("{}\n({p})", me.describe()),
+        Some(p) if me.as_any().is::<Alias>() => format!("{}{member}\n({p})", me.describe()),
         Some(p) => p,
-        None => me.describe(),
+        None => me.describe() + member,
     }
 }
 
@@ -1929,12 +2012,17 @@ pub fn shown(rt: &Runtime, me: &dyn Object) -> String {
 fn path_of(rt: &Runtime, me: &dyn Object) -> Option<Vec<String>> {
     let any = me.as_any();
     if let Some(alias) = any.downcast_ref::<Alias>() {
+        // The map says the type of one, and not how it is called: that is known once it is found.
+        let chain = rt.project.map.chain(alias.0);
+        if chain.iter().any(|n| n.is_by_type()) && let Ok(Some(Place::Seen(n))) = alias.find(rt) && let Some(path) = path_of(rt, &seen::Control(n)) {
+            return Some(path);
+        }
         return Some(rt.project.map.chain(alias.0).iter().map(|n| match (n.get("ProcessName"), n.component(), n.get("WndClass")) {
             (Some(p), ..) => format!("Process('{p}')"),
             _ if n.is_java() => fx::named_in_map(rt, n),
             _ if n.accessible().is_some() => {
                 let (kind, id) = n.accessible().unwrap();
-                format!("{}('{id}')", match kind { "WinFormsControlName" => "WinFormsObject", "ObjectIdentifier" => "UIAObject", _ => "WPFObject" })
+                format!("{}('{id}')", match kind { "WinFormsControlName" => "WinFormsObject", "ObjectIdentifier" => "UIAObject", k if TYPES.contains(&k) => "Control", _ => "WPFObject" })
             }
             (_, Some(c), _) => format!("VCLObject('{c}')"),
             (_, _, Some(w)) => format!("Window('{w}', '{}', {})", n.get("WndCaption").unwrap_or(""), n.get("Index").unwrap_or("1")),
@@ -1996,9 +2084,18 @@ fn path_of(rt: &Runtime, me: &dyn Object) -> Option<Vec<String>> {
     Some(path)
 }
 
+/// Those of WinForms come as TestComplete writes them, `WinFormsObject("save")`: then, all that contains them goes in the same way.
+fn in_the_same_quotes(mut path: Vec<String>) -> Vec<String> {
+    let in_forms = |p: &String| p.starts_with("WinFormsObject(\"");
+    if path.iter().any(in_forms) {
+        path.iter_mut().filter(|p| !in_forms(p)).for_each(|p| *p = in_its_quotes(p));
+    }
+    path
+}
+
 /// `Name` and `FullName`, that a test can write in its log or compare.
 fn name_of(rt: &Runtime, me: &dyn Object, full: bool) -> Option<String> {
-    let path = path_of(rt, me)?;
+    let path = in_the_same_quotes(path_of(rt, me)?);
     if full { Some(format!("Sys.{}", path.join("."))) } else { path.last().cloned() }
 }
 
@@ -2093,13 +2190,14 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         // One of Delphi has its own.
         "handle" if !matches!(p, Place::Delphi(_)) => return describe(rt, p).map(|s| Value::Int(s.window.0 as i64)),
         "findall" | "findallchildren" | "findex" | "findchildex" | "waitchild" => {
-            let of = |p: Place| if let Value::Obj(o) = made(p) { Some(o) } else { None };
-            return looking::looked(rt, &low, a, || of(p), || Ok(below(rt, Some(p))?.into_iter().filter_map(of).collect())).unwrap_or(Ok(Value::Empty));
+            // How `WaitChild` finds one that is not shown has not been measured.
+            let all = || if low == "waitchild" { below(rt, Some(p)) } else { searched_in(rt, p) };
+            return looking::looked(rt, &low, a, || object_of(p), || Ok(all()?.into_iter().filter_map(object_of).collect())).unwrap_or(Ok(Value::Empty));
         }
-        "childcount" => return below(rt, Some(p)).map(|all| Value::Int(all.len() as i64)),
+        "childcount" => return counted(rt, p).map(|all| Value::Int(all.len() as i64)),
         "child" => {
             let i = a.first().map_or(Ok(0), Value::to_int)?;
-            let all = below(rt, Some(p))?;
+            let all = counted(rt, p)?;
             return Ok(usize::try_from(i).ok().and_then(|i| all.get(i).copied()).map_or_else(|| missing(format!("{}.Child({i})", me.describe())), made));
         }
         "mappedname" => return Ok(Value::str(me.describe())),
@@ -2267,7 +2365,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         }
         low if AWAITED.contains(&low) => return awaited(rt, me, low, a),
         "uiaobject" | "winformsobject" | "wpfobject" => {
-            return Ok(match seen::child(rt, Some(p), &arg(0).text())? {
+            return Ok(match seen::child(rt, Some(p), &low, a)? {
                 Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
                 _ => missing(format!("{}.{}", me.describe(), arg(0).text())),
             });
@@ -2275,7 +2373,8 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         // The one of a form of WinForms, and a menu of WPF.
         "stripmainmenu" | "wpfmenu" if matches!(p, Place::Seen(_)) => {
             let Place::Seen(n) = p else { unreachable!() };
-            return Ok(seen::menu(rt, n, low == "wpfmenu")?.map_or_else(|| missing(format!("{}.{name}", me.describe())), Value::obj));
+            let owner: Rc<dyn Object> = if let Some(a) = me.as_any().downcast_ref::<Alias>() { Rc::new(Alias(a.0, a.1.clone())) } else { Rc::new(seen::Control(n)) };
+            return Ok(seen::menu(rt, owner, n, low == "wpfmenu")?.map_or_else(|| missing(format!("{}.{name}", me.describe())), Value::obj));
         }
         // Of a form of Delphi, the one that it has; of others, the one that Windows draws under the title.
         "mainmenu" => {
@@ -2896,7 +2995,7 @@ impl Object for Process {
             low if AWAITED.contains(&low) => return awaited(rt, self, low, a),
             "uiaobject" | "winformsobject" | "wpfobject" => {
                 self.reach(rt)?;
-                return Ok(match seen::child(rt, None, &arg(0).text())? {
+                return Ok(match seen::child(rt, None, &low, a)? {
                     Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
                     _ => not_yet(Asked::Process(self.name.clone(), self.own()), &low, a),
                 });
