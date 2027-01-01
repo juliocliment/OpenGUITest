@@ -104,7 +104,7 @@ pub(super) fn show(ctx: &Context, v: &mut LogView) {
                 }
                 if line.mark.is_some() {
                     ui.separator();
-                    ui.checkbox(&mut viewer.marks, t!("Point out the control"));
+                    theme::check(ui, &mut viewer.marks, t!("Point out the control"));
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     ui.add(egui::Label::new(RichText::new(log_ui::first_line(&line.text)).color(look().text)).truncate()).on_hover_text(&line.text);

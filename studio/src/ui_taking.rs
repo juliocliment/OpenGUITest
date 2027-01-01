@@ -183,7 +183,7 @@ impl Studio {
             ui.label(RichText::new(t!("Only these first ones will be compared: the control can have more")).small().color(look().dim));
         }
         if let Some(test) = self.test_open() {
-            ui.checkbox(&mut t.step, tf!("Add to {} the step that compares it", name_of(&test))).on_hover_text(t!("Below the chosen step"));
+            theme::check(ui, &mut t.step, tf!("Add to {} the step that compares it", name_of(&test))).on_hover_text(t!("Below the chosen step"));
         }
     }
 

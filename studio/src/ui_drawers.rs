@@ -74,18 +74,21 @@ impl Drawer {
     }
 
     fn symbol(self) -> &'static str {
-        match self { Drawer::Projects => icon::SUITE, Drawer::Operations => icon::TOOLBOX, Drawer::Values => icon::SLIDERS }
+        match self { Drawer::Projects => icon::SUITE, Drawer::Operations => icon::TOOLBOX, Drawer::Values => icon::EDIT }
     }
 }
 
 impl Studio {
     /// How the projects and the values are in this frame. `values` is whether they have something to say of what is chosen.
-    pub(super) fn fit_drawers(&mut self, window: f32, values: bool) -> (Fit, Fit) {
+    pub(super) fn fit_drawers(&mut self, window: f32, values: bool, idle: bool) -> (Fit, Fit) {
         let width = |which: Drawer, i: usize| self.drawers.left[i].unwrap_or(which.measures().1);
         let (no_projects, no_values) = (self.recent.no_projects, self.recent.no_values);
         let projects = (!no_projects).then(|| width(Drawer::Projects, 0));
-        let strips = STRIP * (u8::from(no_projects) + u8::from(values && no_values)) as f32;
-        let fit = fitted(window, projects, (values && !no_values).then(|| width(Drawer::Values, 1)), strips);
+        let strips = STRIP * (u8::from(no_projects) + u8::from(values && (no_values || idle))) as f32;
+        let mut fit = fitted(window, projects, (values && !no_values && !idle).then(|| width(Drawer::Values, 1)), strips);
+        if idle {
+            fit.1 = Fit::Away;
+        }
         self.drawers.folded = [!no_projects && fit.0 == Fit::Away, values && !no_values && fit.1 == Fit::Away];
         fit
     }
@@ -160,7 +163,7 @@ impl Studio {
     fn drawer_head(&mut self, ui: &mut Ui, which: Drawer, fixed: bool, fits: bool) {
         let mut toggle = false;
         ui.horizontal(|ui| {
-            ui.label(RichText::new(which.name()).font(FontId::new(12.5, theme::bold())).color(look().dim));
+            ui.label(RichText::new(which.name()).font(FontId::new(13.0, theme::bold())).color(look().dim));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let name = match (which, fixed) {
                     (Drawer::Projects, true) => t!("Hide the projects"),
@@ -188,7 +191,7 @@ impl Studio {
         let shade = if open || r.hovered() { look().strong } else { look().text };
         theme::paint_symbol(ui.painter(), pos2(rect.center().x, rect.top() + 16.0), which.symbol(), 13.0, shade);
         // Read from the bottom to the top.
-        let text = ui.painter().layout_no_wrap(which.name().into(), FontId::proportional(12.5), shade);
+        let text = ui.painter().layout_no_wrap(which.name().into(), FontId::proportional(13.0), shade);
         let at = pos2(rect.center().x - text.size().y / 2.0, rect.top() + 32.0 + text.size().x);
         ui.painter().add(egui::epaint::TextShape::new(at, text, shade).with_angle(-std::f32::consts::FRAC_PI_2));
         ui.painter().vline(if which == Drawer::Values { rect.left() } else { rect.right() }, rect.y_range(), Stroke::new(1.0, look().line));

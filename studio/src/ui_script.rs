@@ -951,7 +951,7 @@ impl Studio {
                     }
                     if r.ends_with_newline {
                         let end = glyphs.last().map_or(left, |g| left + g.pos.x + g.advance_width);
-                        painter.text(pos2(end + 3.0, middle), egui::Align2::LEFT_CENTER, "¶", FontId::monospace(11.5), shade);
+                        painter.text(pos2(end + 3.0, middle), egui::Align2::LEFT_CENTER, "¶", FontId::monospace(12.0), shade);
                     }
                 }
                 // Line numbers stay when the text goes to the sides.
@@ -988,7 +988,7 @@ impl Studio {
                     }).clicked() {
                         stop = Some(i);
                     }
-                    painter.text(pos2(clip.left() + GUTTER - ARROW - 4.0, r.center().y), egui::Align2::RIGHT_CENTER, i + 1, FontId::monospace(11.5), if bad.is_empty() { look().faint } else { look().bad });
+                    painter.text(pos2(clip.left() + GUTTER - ARROW - 4.0, r.center().y), egui::Align2::RIGHT_CENTER, i + 1, FontId::monospace(12.0), if bad.is_empty() { look().faint } else { look().bad });
                     if !v.folds.iter().any(|f| f.head == i) {
                         continue;
                     }
@@ -1003,7 +1003,7 @@ impl Studio {
                     if let Some(h) = below {
                         // How much is there, at the end of the line.
                         let end = rows[i].row.glyphs.last().map_or(0.0, |g| g.pos.x + g.advance_width);
-                        let text = painter.layout_no_wrap(format!("… {}", plan_ui::count(h.len(), t!("line¦count"), t!("lines"))), FontId::proportional(11.5), look().dim);
+                        let text = painter.layout_no_wrap(format!("… {}", plan_ui::count(h.len(), t!("line¦count"), t!("lines"))), FontId::proportional(12.0), look().dim);
                         let tag = Rect::from_min_size(pos2(out.galley_pos.x + end + if invisibles { 18.0 } else { 8.0 }, r.top() + 2.0), vec2(text.size().x + 12.0, r.height() - 4.0));
                         let open = ui.interact(tag, id.with(("folded", i)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                         painter.rect_filled(tag, 4.0, if open.hovered() { look().hover } else { look().raised });

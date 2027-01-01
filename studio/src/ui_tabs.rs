@@ -27,6 +27,8 @@ pub(super) struct Tab {
     file: PathBuf,
     /// Its place in the tree.
     place: Identity,
+    /// It is one of the files of its list, and not the list.
+    feature: bool,
     name: String,
     /// To open it again another time; empty when it is not.
     saved: String,
@@ -73,6 +75,9 @@ impl Studio {
             return Some(LIVE.into());
         }
         let project = |p: &usize| self.session.suite.as_ref()?.projects.get(*p);
+        if let Some(f) = self.feature_seen() {
+            return Some(file_id(&f));
+        }
         file.or_else(|| match self.chosen.as_ref()? {
             Chosen::Suite => Some(&self.session.suite.as_ref()?.path),
             Chosen::Project(p) | Chosen::Item(p, _) => Some(&project(p)?.path),
@@ -190,7 +195,7 @@ impl Studio {
         } else {
             // The inspector works with the test that was being seen: it does not take its place.
             let own = matches!(place, Identity::Map(_) | Identity::Live);
-            let tab = Tab { file, place, name, saved, icon, fixed: own, view: View::default() };
+            let tab = Tab { feature: self.feature_seen().is_some(), file, place, name, saved, icon, fixed: own, view: View::default() };
             let session = &self.session;
             match self.tabs.list.iter().position(|t| !own && !t.fixed && !session.is_modified(&t.file)) {
                 Some(i) => self.tabs.list[i] = tab,
@@ -215,6 +220,7 @@ impl Studio {
             Chosen::Keyword(p, i) => (project(p)?.keywords.get(*i)?.name.clone(), icon::TEST),
             Chosen::Part(p, ListKind::Scripts, i) => (project(p)?.scripts.get(*i)?.name.clone(), icon::CODE),
             Chosen::Part(p, kind, i) => (project(p)?.files(*kind).get(*i)?.name.clone(), icon::TABLE),
+            Chosen::Extra(..) if self.feature_seen().is_some() => (name_of(&self.feature_seen()?), icon::LIST),
             Chosen::Extra(p, e) => {
                 let (name, icon) = plan_ui::extra_name(project(p)?.extras.get(*e)?.kind);
                 (name.to_string(), icon)
@@ -230,6 +236,7 @@ impl Studio {
             Chosen::Log(_) | Chosen::Live => String::new(),
             Chosen::Project(_) | Chosen::Item(..) => format!("@{name}"),
             Chosen::Part(_, ListKind::Scripts, _) => format!("{name}."),
+            Chosen::Extra(p, _) if self.feature_seen().is_some() => format!("@{}/Scenarios/{name}", project(p)?.name),
             Chosen::Extra(p, _) | Chosen::Map(p) => format!("@{}/{name}", project(p)?.name),
             _ => name.clone(),
         };
@@ -238,6 +245,11 @@ impl Studio {
 
     /// Where a tab is now in the tree: a test taken out of the list may still be in the project.
     fn place_of(&self, tab: &Tab) -> Option<Chosen> {
+        if tab.feature {
+            let Chosen::Extra(p, e) = self.chosen_at(&tab.place)? else { return None };
+            let there = self.projects()[p].extras[e].entries.iter().any(|x| x.file.as_ref().is_some_and(|f| file_id(f) == tab.file));
+            return there.then_some(Chosen::Extra(p, e));
+        }
         self.chosen_at(&tab.place).or_else(|| {
             let projects = self.session.suite.iter().flat_map(|s| &s.projects).enumerate();
             projects.into_iter().find_map(|(p, x)| Some(Chosen::Keyword(p, x.keywords.iter().position(|k| file_id(&k.path) == tab.file)?)))
@@ -280,7 +292,8 @@ impl Studio {
     }
 
     pub(super) fn show_tab(&mut self, i: usize) {
-        if let Some(c) = self.tabs.list.get(i).and_then(|t| self.place_of(t)) {
+        if let Some((c, file)) = self.tabs.list.get(i).and_then(|t| Some((self.place_of(t)?, t.feature.then(|| t.file.clone())))) {
+            self.head_for(&c, file.as_deref());
             self.choose(c);
         }
     }
@@ -331,8 +344,11 @@ impl Studio {
             match self.tabs.list.len() {
                 0 => self.show_nothing(),
                 n => {
-                    if let Some(c) = self.place_of(&self.tabs.list[i.min(n - 1)].clone()) {
+                    let to = self.tabs.list[i.min(n - 1)].clone();
+                    if let Some(c) = self.place_of(&to) {
+                        self.head_for(&c, to.feature.then_some(&to.file));
                         self.put(c);
+                        self.land();
                     }
                 }
             }
@@ -359,7 +375,9 @@ impl Studio {
         while let Some(to) = if back { self.tabs.back.pop() } else { self.tabs.forward.pop() } {
             // It may have been removed.
             let Some(place) = self.place_of(&to) else { continue };
+            self.head_for(&place, to.feature.then_some(&to.file));
             self.put(place);
+            self.land();
             self.arrive(None);
             self.see_as(to.view);
             break;

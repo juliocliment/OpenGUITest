@@ -12,6 +12,7 @@ use std::time::Duration;
 fn runtime(units: &[(&str, &str)]) -> Runtime {
     let units = units.iter().map(|(n, s)| (n.to_lowercase(), Rc::new(parse_unit(n, s).unwrap()))).collect();
     let project = Project {
+        kept: vec![],
         name: "p".into(), dir: "C:\\p".into(), items: vec![], loose: vec![], variables: vec![], notes: Default::default(), units, key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
         keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], java: Default::default(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, objects: vec![], objects_list: None, images: HashMap::new(), xmls_list: None, map: Default::default(), map_file: None, wait: None, playback: Default::default(), problems: vec![],
     };
@@ -1056,6 +1057,43 @@ fn the_scripts_of_other_languages_stop_at_their_lines() {
             ("out", at(vec![("U.f", first + 1), ("U.g", stop)])),
             ("go", at(vec![("U.f", end)])),
         ], |rt| assert_eq!(rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).unwrap().text(), "8", "{file}"));
+    }
+}
+
+/// Told to end while it goes step by step, what cleans up runs without stopping.
+#[test]
+fn what_cleans_up_after_a_stop_does_not_stop() {
+    let rt = runtime(&[("U", "function f;\nbegin\n  try\n    Project.Variables.A := 1;\n    Project.Variables.A := 2;\n  finally\n    Project.Variables.B := 1;\n    Project.Variables.B := 2;\n  end;\nend;")]);
+    rt.variables.borrow_mut().extend([("a".into(), Value::Int(0)), ("b".into(), Value::Int(0))]);
+    let d = crate::debug::Debugger::new();
+    for line in ["breaks\tline|U|7", "pause"] {
+        d.tell(Some(line));
+    }
+    let at = |n| crate::debug::Place::Line("u".into(), n);
+    let mut rt = rt;
+    rt.debug = Some(std::sync::Arc::new(d));
+    assert!(crate::debug::may_stop(&rt, &at(4)) && crate::debug::may_stop(&rt, &at(7)));
+    rt.debug.as_ref().unwrap().end_for_tests();
+    assert!(!crate::debug::may_stop(&rt, &at(4)) && !crate::debug::may_stop(&rt, &at(7)));
+    assert!(rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).is_ok());
+}
+
+/// One with a condition only stops when it is true, and when it cannot be known.
+#[test]
+fn a_place_with_a_condition_stops_when_it_is_true() {
+    let js = "function f() {\n  var s = 0;\n  for (var i = 1; i <= 9; i++) {\n    s = s + i;\n  }\n  return s;\n}";
+    let vb = "Function f\r\n  s = 0\r\n  For i = 1 To 9\r\n    s = s + i\r\n  Next\r\n  f = s\r\nEnd Function";
+    let own = "function f;\nvar i, s;\nbegin\n  s := 0;\n  for i := 1 to 9 do\n    s := s + i;\n  result := s;\nend;";
+    for (file, code, line, equal) in [("U.js", js, 4, "=="), ("U.sj", js, 4, "=="), ("U.svb", vb, 4, "="), ("U.sd", own, 6, "=")] {
+        let value = |p: &crate::debug::Paused, name: &str| p.values.iter().find(|v| v.name == name).map(|v| v.value.clone());
+        let whole = |rt: &mut Runtime| assert_eq!(rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).unwrap().text(), "45", "{file}");
+        debugged_in(runtime_of(&[(file, code)]), &format!("breaks\tline|U|{line}|i {equal} 7"), vec![
+            ("go", Box::new(move |p| assert_eq!((value(p, "i"), p.answer.is_none()), (Some("7".into()), true), "{file}: {:?}", p.values))),
+        ], whole);
+        let each = |n: usize| -> (&'static str, Box<dyn Fn(&crate::debug::Paused) + Send>) {
+            ("go", Box::new(move |p| assert!(value(p, "i") == Some(n.to_string()) && p.answer.as_ref().is_some_and(|a| a.0 == "lost.x" && a.2), "{file}: {:?}", p.answer)))
+        };
+        debugged_in(runtime_of(&[(file, code)]), &format!("breaks\tline|U|{line}|lost.x"), (1..=9).map(each).collect(), whole);
     }
 }
 
@@ -3971,6 +4009,62 @@ fn keyword_test(folder: &std::path::Path, variables: &str, ops: &str) -> (Vec<(L
 }
 
 const SAY_LAST: &str = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" /></Parameters></Data></Operation>"#;
+
+/// What a test writes in the log is the same when it is a script, in every language.
+fn a_test_is_the_same_as_a_script(python: bool) {
+    use openguitest_formats::{keyword::KeywordTest, languages::{self, Language}, to_script, xml::Doc};
+    let folder = std::env::temp_dir().join(format!("openguitest-to-script-{}-{python}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let say = |t: &str| format!(r#"<Operation Type="{{BFB3C418-0}}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ValueType="6" ValueValue="{t}" /></Parameters></Data></Operation>"#);
+    let own = r#"ParamType="{83D6F80C-4323-4034-92E3-FD2A65D2E6FC}" VariableType="4" VariableName="N""#;
+    let n = format!(r#"<Operation Type="{{BFB3C418-0}}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" {own} /></Parameters></Data></Operation>"#);
+    let turns = |from: i32, to: i32, by: i32, inside: &str| format!(r#"<Operation Type="{{60B8EBE8-0}}"><Data><Parameters><Parameter Name="Loop Variable" {own} /><Parameter Name="Start Value" ValueType="1" ValueValue="{from}" /><Parameter Name="End Value" ValueType="1" ValueValue="{to}" /><Parameter Name="Step" ValueType="1" ValueValue="{by}" /></Parameters></Data><Children>{inside}</Children></Operation>"#);
+    let cond = |kind: &str, operator: i32, inside: &str| format!(r#"<Operation Type="{{{kind}-0}}"><Data><Root Type="1" Operator="{operator}"><Left {own} /><Right ValueType="1" ValueValue="5" /></Root></Data><Children>{inside}</Children></Operation>"#);
+    let set = |code: &str| format!(r#"<Operation Type="{{6F20B0D8-0}}"><Data VariableType="4" VariableName="N"><Parameters><Parameter Name="NewValue" ParamType="{{2B146992-A675-4CF3-9B71-7EE4A1CA11B2}}" Expression="{code}" /></Parameters></Data></Operation>"#);
+    let off = |step: String| step.replacen("</Data>", "<CommonData Disabled=\"True\" /></Data>", 1);
+    let other = |inside: &str| format!(r#"<Operation Type="{{92F2155F-0}}"><Data /><Children>{inside}</Children></Operation>"#);
+    let compare = r#"<Operation Type="{CDD7459C-0}"><Data><Parameters><Parameter Name="Property" ValueType="1" ValueValue="3" /><Parameter Name="Condition" ValueType="1" ValueValue="0" /><Parameter Name="Value" ValueType="1" ValueValue="3" /></Parameters></Data></Operation>"#;
+    // To what the step before it gives, with something inside that gives another thing; and one that fails, with a condition of code.
+    let give = r#"<Operation Type="{DCEB53DA-0}"><Data CodeExpression="aqConvert.StrToInt(SAID)" /></Operation>"#;
+    let asked = turns(1, 77, 1, &(n.clone() + &give.replace("SAID", "0"))).replace(r#"ValueType="1" ValueValue="77""#, r#"ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}""#);
+    let code = r#"<Operation Type="{EEDC9229-0}"><Data><Root Type="1" Operator="0"><Left ParamType="{2B146992-A675-4CF3-9B71-7EE4A1CA11B2}" Expression="KeywordTests.T.Variables.N &gt; 1" /><Right ValueType="7" ValueValue="True" /></Root></Data><Children>SAY</Children></Operation>"#.replace("SAY", &say("more than one"));
+    let steps = [
+        give.replace("SAID", "3"), asked, code, compare.replacen(r#"ValueValue="3""#, r#"ValueValue="4""#, 1),
+        n.clone(), turns(1, 5, 2, &n), turns(3, 1, -1, &n), turns(1, 0, 1, &say("never")), set("KeywordTests.T.Variables.N + 2"), n.clone(),
+        cond("EEDC9229", 0, &say("is five")), other(&say("is not five")), cond("BE98E2BD", 2, &(set("KeywordTests.T.Variables.N - 1") + &n)),
+        cond("EEDC9229", 4, &say("is less")), other(&say("is not less")), off(say("off")), off(turns(1, 2, 1, &say("off"))), compare.into(), SAY_LAST.into(), say("it's \\ &quot;this&quot;"),
+    ].concat();
+    let variable = r#"<Variable Name="N" Type="Integer"><DefValue IntValue="7" /></Variable>"#;
+    let (said, wrong) = keyword_test(&folder, variable, &steps);
+    assert!(wrong.is_none() && said.len() > 12, "{said:?} {wrong:?}");
+    let doc = Doc::open(&folder.join("T.tcKDTest")).unwrap();
+    let test = KeywordTest::read(&doc).unwrap();
+    for l in Language::ALL.into_iter().filter(|l| (*l == Some(Language::Python)) == python) {
+        let made = to_script::write(&test, "T", "T", "U", l, &HashMap::new());
+        assert!(made.left.is_empty(), "{:?}", made.left);
+        let text = to_script::joined("", l, &made).unwrap();
+        let rt = runtime_of(&[(&format!("U.{}", Language::ending(l)), &text)]);
+        rt.log.start("p", "t");
+        let done = rt.call(&rt.find_routine(Some("u"), "T").unwrap(), vec![]).map(|v| v.text());
+        rt.log.finish();
+        let now: Vec<(Level, String)> = rt.log.results.borrow()[0].entries.iter().map(|e| (e.level, e.text.clone())).collect();
+        assert!(done.is_ok(), "{} {done:?}\n{text}", languages::Language::called(l));
+        let low = |all: &[(Level, String)]| all.iter().map(|e| (e.0, e.1.to_lowercase())).collect::<Vec<_>>();
+        assert_eq!(low(&now), low(&said), "{}\n{text}", languages::Language::called(l));
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_test_as_a_script_writes_the_same() {
+    a_test_is_the_same_as_a_script(false);
+}
+
+#[test]
+#[ignore = "needs Python"]
+fn a_test_as_a_script_of_python_writes_the_same() {
+    a_test_is_the_same_as_a_script(true);
+}
 
 /// With a table that was never filled, any control would be right: it is an error, that says why.
 #[test]

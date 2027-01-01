@@ -317,6 +317,8 @@ The part of the editor that does not need a window. How the files are is in `ope
 The log of a run that has ended, and those of before.
 
 - `struct Past`: A run, by what its results say at the beginning.
+- `type Results = HashMap<(String, String), (u8, SystemTime)>`: How each keyword test went the last time that it ran, by its project and its name, in lower case: the worst that it had, and when it began. Only the last runs are looked at, and the last one goes first.
+- `fn last_results(past: &[Past]) -> Results`
 - `const RESULTS: &str`: File with the results of a run, in its folder.
 
 **`Past`**
@@ -353,7 +355,7 @@ The log of a run that has ended, and those of before.
 - `fn new(log: &[Line]) -> Outline`
 - `fn quiet(&self, log: &[Line]) -> HashSet<usize>`: Folders where nothing went wrong: they begin closed.
 - `fn above(&self, line: usize) -> Vec<usize>`: Folders that a line is in, the nearest first.
-- `fn shown(&self, log: &[Line], filter: &Filter, looking: Option<&dyn Fn(&str) -> bool>, closed: &HashSet<usize>) -> Vec<usize>`: Lines to be shown. Looking for something, or without some kinds, everything that is left is seen, whatever is closed.
+- `fn shown(&self, log: &[Line], filter: &Filter, looking: Option<&dyn Fn(&Line) -> bool>, closed: &HashSet<usize>) -> Vec<usize>`: Lines to be shown. Looking for something, or without some kinds, everything that is left is seen, whatever is closed.
 
 ## main.rs
 
@@ -473,7 +475,8 @@ Only one run fits in the computer, whoever started it.
 - `fn port(&self) -> Option<u16>`: Where its status is, when it is not in the usual port.
 - `fn begun(&self) -> bool`: Whether the launcher has found the way clear and begun.
 - `fn poll(&mut self) -> Option<&End>`: Looks whether it has ended.
-- `fn stop(&mut self)`: Stops the runner. What the tests have opened stays as it is.
+- `fn stop(&mut self)`: Stops the run: the runner ends it where it is and writes its results, as with the button of its window. The second time, when it does not answer or if it had not begun, it is closed.
+- `fn stopping(&self) -> bool`: Whether it is ending, and has not done it yet.
 
 **In the file**
 
@@ -558,6 +561,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn data_path(&self, own: &Path, data: &Path) -> String`: A file of data as it is written: from the one that has the variable when both are of the same project, so that they can be taken to another place.
 - `fn add_data(&mut self, file: &Path, data: &Data) -> Result<String, String>`: A variable with the rows of a file or of a database, called as the file, the sheet or the table. Returns its name.
 - `fn set_data(&mut self, file: &Path, index: usize, data: &Data) -> Result<(), String>`: Another place for the rows of one of the variables.
+- `fn set_rows(&mut self, file: &Path, index: usize, columns: &[(Option<usize>, String)], rows: &[(Option<usize>, Vec<crate::keyword::Cell>)]) -> Result<(), String>`: Other columns and rows for a variable that has them inside. Each one says which one it was, if it was there.
 - `fn set_process_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: Something else for a step on a process: another method, or a property.
 - `fn set_image_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: The same for a step on a control that is found by its picture.
 - `fn set_ocr_action(&mut self, file: &Path, path: &[usize], action: &str) -> Result<(), String>`: The same for a step on a text that is read.
@@ -646,6 +650,16 @@ What is open and what has been changed: everything the window does, without the 
 - `fn same_keys(&self, project: &Path, others: &[&Path]) -> Vec<(usize, Vec<String>)>`: Elements of a project whose key is also in some of the others: which one, and their names. TestComplete does not open a suite with them.
 - `fn remove_project(&mut self, index: usize) -> Result<(), String>`: Takes a project out of the suite. Its files stay.
 - `fn reload(&mut self, path: &Path) -> Result<(), String>`: Reads a file again from the disk, losing its changes.
+
+## session_convert.rs
+
+A keyword test made a routine of a script, see `to_script`.
+
+**`Session`**
+
+- `fn routine_names(&self, script: &Path) -> Vec<String>`: The names of the routines of a script, as it is now.
+- `fn free_unit(&self, p: usize) -> String`: A name for a script that the project does not have: `Unit1`, as TestComplete calls it.
+- `fn convert(&mut self, p: usize, test: &Path, script: Result<&Path, &str>, name: &str) -> Result<(PathBuf, Vec<String>), String>`: Writes a test as a routine at the end of a script, or of a new one when `script` is only a name. The test stays as it is, and so does the plan. The script, and what could not be written.
 
 ## session_db.rs
 
@@ -1054,6 +1068,16 @@ Colours, fonts and the row that the tree and the steps share.
 - `fn symbol(icon: &str, size: f32, color: Color32) -> RichText`
 - `fn paint_symbol(painter: &egui::Painter, at: egui::Pos2, icon: &str, size: f32, color: Color32)`
 - `fn button<'a>(icon: &'a str, text: &'a str) -> Button<'a>`: A button with an icon and a text.
+- `fn keyboard_at(ui: &Ui, rect: Rect)`: Where the keyboard is, when it is not one of egui.
+- `struct Check<'a>`: A box that is checked or not, with its text: the same as in the rows.
+
+**`Check<'a>`**
+
+- `fn new(on: &'a mut bool, text: impl Into<egui::WidgetText>) -> Check<'a>`
+
+**In the file**
+
+- `fn check(ui: &mut Ui, on: &mut bool, text: impl Into<egui::WidgetText>) -> Response`: The same, in its place.
 - `fn main_button<'a>(icon: &'a str, text: &'a str) -> Button<'a>`: The button that is expected to be pressed.
 - `fn tool(ui: &mut Ui, icon: &str, name: &str, keys: &str, on: bool) -> bool`: A button with only an icon: its name and its keys are said on top of it.
 - `fn sign_tool(ui: &mut Ui, sign: &str, name: &str, keys: &str, on: bool, pressed: bool) -> bool`: The same, with a sign instead of an icon. `pressed` is for the ones that stay so.
@@ -1065,6 +1089,7 @@ Colours, fonts and the row that the tree and the steps share.
 - `fn box_tool(ui: &mut Ui, field: Rect, icon: &str, name: &str, said: &str) -> bool`: The same, inside a box of text, at its right.
 - `fn paint_target(painter: &egui::Painter, at: egui::Pos2, shade: Color32)`: A circle with a cross, that no font has.
 - `fn target(ui: &mut Ui, text: &str, name: &str, said: &str, on: bool) -> Response`: A target that is dragged and not pressed. With a text, it is seen next to it.
+- `fn told(_ui: &Ui, r: Response, _name: &str, said: &str, keys: &str) -> bool`: Says what a button is, and its keys, on top of it.
 - `fn bold() -> FontFamily`
 - `fn apply(ctx: &egui::Context)`
 - `fn paint(ctx: &egui::Context, light: bool)`: Puts one of the two sets of colours.
@@ -1305,7 +1330,7 @@ The steps in columns, as in TestComplete: object, operation, value and descripti
 
 **`Studio`**
 
-- `fn columns_head(&mut self, ui: &mut Ui) -> Vec<f32>`: Names of the columns, that can be made wider. Returns where they begin.
+- `fn columns_head(&mut self, ui: &mut Ui, file: &Path) -> Vec<f32>`: Names of the columns, that can be made wider. Returns where they begin.
 
 ## ui_convert.rs
 
@@ -1356,6 +1381,11 @@ depend on where it is asked for.
 Where the rows of a variable come from: the window that asks for one of the four places that TestComplete knows, with what each one needs.
 
 - `struct AskingData`: The window, while it is open. What is typed for a place stays there when another one is looked at.
+- `struct Rows`: The rows of a variable that has them inside, while they are changed.
+
+**`Rows`**
+
+- `fn of(file: &Path, index: usize) -> Rows`
 
 **`AskingData`**
 
@@ -1368,7 +1398,7 @@ Where the rows of a variable come from: the window that asks for one of the four
 **`Studio`**
 
 - `fn known_columns(&self, list: &[openguitest_studio::keyword::Declared], of: Source) -> Vec<String>`: The columns that some data have, when they can be known without asking a database: `People.Name`, `People.Age`…
-- `fn rows_window(&mut self, ctx: &egui::Context)`: The rows that a variable has inside. They are only seen.
+- `fn rows_window(&mut self, ctx: &egui::Context)`: The rows that a variable has inside, to change them.
 - `fn data_window(&mut self, ctx: &egui::Context)`
 
 ## ui_databases.rs
@@ -1414,6 +1444,8 @@ Stopping a run between two steps, or two lines of a script: where it stops, how 
 - `fn run_stopped(&mut self)`: Runs what the button of the bar says, stopping at its first step.
 - `fn run_step_by_step(&mut self)`: The same, for the captures.
 - `fn follow_halt(&mut self)`: Goes to where it has stopped, once for each time.
+- `fn stops_panel(&mut self, ui: &mut Ui)`: All the places where a run stops: each one leads to its own, and may have a condition.
+- `fn how_many_stops(&self) -> usize`
 - `fn go_on_buttons(&mut self, ui: &mut Ui)`: The buttons to go on, instead of the one to run.
 - `fn halt_next(&mut self, ui: &mut Ui)`: What it is going to do, how to go on and, when there is more than one, the calls that have led there.
 - `fn halt_done(&self, ui: &mut Ui)`: What the log has since the last time that it stopped.
@@ -1483,7 +1515,7 @@ name is left, that unfolds it over the rest until something else is clicked.
 
 **`Studio`**
 
-- `fn fit_drawers(&mut self, window: f32, values: bool) -> (Fit, Fit)`: How the projects and the values are in this frame. `values` is whether they have something to say of what is chosen.
+- `fn fit_drawers(&mut self, window: f32, values: bool, idle: bool) -> (Fit, Fit)`: How the projects and the values are in this frame. `values` is whether they have something to say of what is chosen.
 - `fn values_are_folded(&self) -> bool`: Whether the values are only a strip, because somebody has put them away or because there is no room.
 - `fn toggle_drawer(&mut self, which: Drawer)`: Fixed if it was put away, and the other way round.
 - `fn drawer(&mut self, ui: &mut Ui, which: Drawer, fit: Fit)`: One of the columns, as it was left or as it fits.
@@ -1749,6 +1781,14 @@ The log of a run that has ended: its totals, what each test said, and its pictur
 
 **In the file**
 
+- `struct Last`: How each test went the last time: the logs are read apart, that may be long.
+
+**`Last`**
+
+- `fn follow(&mut self, ctx: &egui::Context)`: Every frame.
+
+**In the file**
+
 - `fn part_row(p: &trace::Part) -> Row`: A scenario in a list, with how it went.
 
 ## ui_log_summary.rs
@@ -2001,6 +2041,7 @@ somebody does, it says where and asks again.
 
 Running tests from the window: what to run, how it goes and what went wrong.
 
+- `struct Later`: A run that waits for the changes to be saved.
 - `struct Running`
 - `const ON_ERROR: [(&str, &str); 5]`: What the runner can do when a test fails, and how it is said. Without choosing, the first one: it is not said to the runner.
 - `const PARTS: [(&str, &str, bool); 2]`: What can be done with the chosen step: its name, its keys and whether it stops there.
@@ -2014,8 +2055,10 @@ Running tests from the window: what to run, how it goes and what went wrong.
 
 - `fn run_setup(&self) -> (u16, u32, PathBuf)`: Port, seconds of calm and folder of the runs: next to the suite, as TestComplete.
 - `fn names_of(&self, chosen: &Chosen) -> Option<(usize, Vec<String>, bool)>`: Names of the groups and of the test, and whether it is enabled.
+- `fn stopping(&self) -> bool`: It has been told to end, and has not done it yet.
 - `fn busy(&self) -> bool`
 - `fn chosen_names_for_tests(&self) -> Scope`
+- `fn begun_for_tests(&self) -> bool`
 - `fn last_status(&mut self, s: Status)`
 - `fn results_in_progress(&self) -> Option<PathBuf>`: Where the run in progress leaves its results.
 - `fn running_end(&self) -> Option<End>`
@@ -2037,6 +2080,7 @@ Running tests from the window: what to run, how it goes and what went wrong.
 - `fn start_run(&mut self, scope: Scope, title: String)`
 - `fn ran(&self) -> (u16, Option<openguitest_studio::agents::Ran>)`: The last run of here, for the agents.
 - `fn launch(&mut self, options: Result<(Vec<String>, Vec<String>), String>, whole: bool, project: Option<usize>, title: String, first: &[String])`: Runs what those options say: some go before those of the settings, and the others, after them, count more. `whole`, whole tests; `project`, when it is only of one; `first`, its first orders.
+- `fn later_window(&mut self, ctx: &egui::Context)`: What runs is what is on the disk: with changes, it is asked whether they are saved.
 - `fn follow_run(&mut self, ctx: &egui::Context)`: Every frame: what the thread has found out, and whether the run has ended.
 - `fn run_panel(&mut self, ui: &mut Ui)`
 - `fn go_to_line(&mut self, result: &TestResult, line: usize) -> Result<(), String>`: The step that a line of the log of a test is about.
@@ -2053,7 +2097,11 @@ The scenarios of a project: its files, what is written in one of them, and the s
 - `fn open_scenarios(&mut self, p: usize)`: Makes the list of a project that does not have it, and shows it.
 - `fn scenarios_at(&self, p: usize) -> Option<usize>`
 - `fn see_scenario(&mut self, p: usize, feature: &str, one: Option<&str>)`: Shows what an entry of the plan runs.
-- `fn see_line_of_scenarios(&mut self, file: &Path, line: Option<usize>)`: One of the files of the list that is being seen, and one of its lines.
+- `fn are_scenarios(&self, p: usize, e: usize) -> bool`
+- `fn feature_seen(&self) -> Option<PathBuf>`: The file of scenarios that is being seen.
+- `fn land(&mut self)`: After going to the scenarios of a project: one of its files, or all of them.
+- `fn head_for(&mut self, chosen: &Chosen, feature: Option<&Path>)`: Before going to a tab: its file, when it is one of scenarios. Nothing if it is no longer in the list.
+- `fn see_line_of_scenarios(&mut self, p: usize, e: usize, file: &Path, line: Option<usize>)`: One of the files of a list, and one of its lines.
 - `fn scenarios_view(&mut self, ui: &mut Ui, p: usize, e: usize)`
 
 ## ui_script.rs

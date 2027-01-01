@@ -21,6 +21,8 @@ pub mod objects;
 pub mod near;
 #[path = "session_remove.rs"]
 pub mod remove;
+#[path = "session_convert.rs"]
+mod session_convert;
 #[path = "session_scenarios.rs"]
 pub mod scenarios;
 #[path = "session_disk.rs"]
@@ -705,6 +707,13 @@ impl Session {
     pub fn set_data(&mut self, file: &Path, index: usize, data: &Data) -> Result<(), String> {
         self.open_declaring(file)?;
         let edits = edit::set_data(self.doc(file)?, index, data)?;
+        self.apply(vec![(file.into(), edits)])
+    }
+
+    /// Other columns and rows for a variable that has them inside. Each one says which one it was, if it was there.
+    pub fn set_rows(&mut self, file: &Path, index: usize, columns: &[(Option<usize>, String)], rows: &[(Option<usize>, Vec<crate::keyword::Cell>)]) -> Result<(), String> {
+        self.open_declaring(file)?;
+        let edits = edit::set_rows(self.doc(file)?, index, columns, rows)?;
         self.apply(vec![(file.into(), edits)])
     }
 

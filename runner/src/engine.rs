@@ -1056,9 +1056,19 @@ struct Still {
     got: std::collections::HashMap<i64, Res<Value>>,
     /// The code or the variable that was asked for.
     doing: Option<(String, bool)>,
+    /// The condition that it is calculating, to know whether it stops.
+    when: Option<String>,
 }
 
 impl Still {
+    /// What it has to be asked before stopping.
+    fn wonder(&mut self, code: String) {
+        self.code = format!("On Error Resume Next{}", question(0, &code, true));
+        self.got.clear();
+        self.when = Some(code);
+        self.pause.asking(true);
+    }
+
     /// The values of everything that is shown.
     fn look(&mut self) {
         self.watched = self.pause.watched();
@@ -1097,14 +1107,27 @@ fn basic_at(rt: &Runtime, unit: &str, line: u32) -> Res<Value> {
         if !debug::may_stop(rt, &at) {
             return Ok(Value::Bool(false));
         }
-        let Some(pause) = Pause::begin(rt, || at, false) else { return Ok(Value::Bool(false)) };
+        let Some(mut pause) = Pause::begin(rt, || at, false) else { return Ok(Value::Bool(false)) };
+        let when = pause.when.take();
         let names = text_of(rt, unit).map(|(l, t)| stops::names_at(l, &t, line)).unwrap_or_default();
-        let mut still = Still { pause, names, watched: vec![], code: String::new(), got: Default::default(), doing: None };
-        still.look();
+        let mut still = Still { pause, names, watched: vec![], code: String::new(), got: Default::default(), doing: None, when: None };
+        match when {
+            Some(code) => still.wonder(code),
+            None => still.look(),
+        }
         STILL.set(Some(still));
         return Ok(Value::Bool(true));
     };
     still.pause.asking(false);
+    if let Some(code) = still.when.take() {
+        let v = still.got.remove(&0).unwrap_or_else(|| fail("it could not be calculated"));
+        if !still.pause.holds(code, v)? {
+            return Ok(Value::Bool(false));
+        }
+        still.look();
+        STILL.set(Some(still));
+        return Ok(Value::Bool(true));
+    }
     if let Some((code, set)) = still.doing.take() {
         let v = still.got.remove(&0).unwrap_or_else(|| fail("it could not be done"));
         if set {

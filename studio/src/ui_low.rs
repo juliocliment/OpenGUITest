@@ -7,6 +7,7 @@ pub(super) enum Low {
     Run,
     Problems,
     Search,
+    Stops,
 }
 
 /// Which one is seen, and where `F4` goes.
@@ -35,7 +36,7 @@ impl Studio {
     /// Puts one in front of the others.
     pub(super) fn show_low(&mut self, which: Low) {
         self.lows.now = Some(which);
-        if which != Low::Run {
+        if matches!(which, Low::Problems | Low::Search) {
             self.lows.found = Some(which);
         }
     }
@@ -65,7 +66,11 @@ impl Studio {
                     0 => t!("Problems").to_string(),
                     n => format!("{} ({n})", t!("Problems")),
                 };
-                let all = [(Low::Run, icon::ACTIVITY, t!("Run¦noun").to_string()), (Low::Problems, icon::WARNING, problems), (Low::Search, icon::SEARCH, t!("Search¦noun").to_string())];
+                let stops = match self.how_many_stops() {
+                    0 => t!("Breakpoints").to_string(),
+                    n => format!("{} ({n})", t!("Breakpoints")),
+                };
+                let all = [(Low::Run, icon::ACTIVITY, t!("Run¦noun").to_string()), (Low::Problems, icon::WARNING, problems), (Low::Search, icon::SEARCH, t!("Search¦noun").to_string()), (Low::Stops, icon::RECORD, stops)];
                 let pressed = ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     theme::sides(ui, &all.each_ref().map(|(which, symbol, name)| (*symbol, name.clone(), *which == now)))
@@ -78,6 +83,7 @@ impl Studio {
                 Low::Run => self.run_panel(ui),
                 Low::Problems => self.health_panel(ui),
                 Low::Search => self.search_panel(ui),
+                Low::Stops => self.stops_panel(ui),
             });
         });
     }

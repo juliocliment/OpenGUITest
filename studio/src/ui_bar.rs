@@ -23,6 +23,19 @@ fn size(ctx: &egui::Context) -> Size {
 /// From this width of the window, also the buttons that are hardly missed: they are in the menus too. That of the settings is always there.
 const ALL: f32 = 1000.0;
 
+/// From this one, with a name also those that an icon does not explain.
+const NAMED: f32 = 1500.0;
+
+/// A button that has its name beside it when there is room to spare.
+fn wide_tool(ui: &mut Ui, size: Size, what: Tool, name: &str, on: bool) -> bool {
+    if ui.ctx().content_rect().width() < NAMED {
+        return tool(ui, size, what, on);
+    }
+    let button = Button::new((theme::symbol(what.icon, size.icon, if on { what.shade } else { look().off }), RichText::new(name).color(if on { look().text } else { look().off }))).min_size(vec2(size.height, size.height));
+    let r = theme::flat(ui, false, |ui| ui.add_enabled(on, button));
+    theme::told(ui, r, what.name, what.name, what.keys)
+}
+
 /// What is said of a button.
 struct Tool<'a> {
     icon: &'a str,
@@ -116,13 +129,13 @@ impl Studio {
             if suite {
                 ui.separator();
                 self.play_button(ui, said.play);
-                if all && !self.busy() && tool(ui, size, Tool { icon: icon::WALK, shade: look().good, name: t!("Run step by step"), keys: "F11" }, true) {
+                if all && !self.busy() && wide_tool(ui, size, Tool { icon: icon::WALK, shade: look().good, name: t!("Run step by step"), keys: "F11" }, t!("Step by step"), true) {
                     self.run_stopped();
                 }
                 self.record_button(ui, size);
                 // The last run: its report or, when it is only the log, the log.
                 let past = self.running_end().is_some() || !self.past.is_empty();
-                if all && tool(ui, size, Tool { icon: icon::REPORT, shade: look().violet, name: t!("Last report"), keys: "" }, past) {
+                if all && wide_tool(ui, size, Tool { icon: icon::REPORT, shade: look().violet, name: t!("Last report"), keys: "" }, t!("Report¦button"), past) {
                     let what = if self.last_report().is_some() { menu_ui::Do::Report } else { menu_ui::Do::LastLog };
                     self.menu_done(ui.ctx(), what);
                 }
@@ -203,7 +216,8 @@ impl Studio {
         let size = size(ui.ctx());
         // Each button is as wide as it is high, at least.
         let buttons = if window >= ALL { 15.0 } else { 13.0 };
-        let fixed = 205.0 + buttons * (size.height + 5.0);
+        let named = if window >= NAMED { width_of(ui, t!("Step by step")) + width_of(ui, t!("Report¦button")) + 12.0 } else { 0.0 };
+        let fixed = 205.0 + buttons * (size.height + 5.0) + named;
         let suite = self.session.suite.as_ref().map(|s| width_of(ui, &short(&s.name, 28))).unwrap_or_default();
         let play = if self.busy() { width_of(ui, t!("Stop")) } else { self.target().map(|t| width_of(ui, &short(&self.target_name(&t).0, 34))).unwrap_or_default() };
         said(ui.available_width() - fixed, width_of(ui, t!("Open")), width_of(ui, "Inspector"), suite, play)
@@ -375,7 +389,7 @@ impl Studio {
             }
             let red = look().bad;
             let stop = Button::new((theme::symbol(icon::STOP, 13.0, red), RichText::new(t!("Stop")).color(red))).fill(red.gamma_multiply(0.14)).stroke(Stroke::NONE).min_size(vec2(0.0, size.height));
-            if ui.add(stop).on_hover_text(t!("Shift+F5. Stops the run and closes the application of the tests")).clicked() {
+            if ui.add(stop).on_hover_text(if self.stopping() { t!("It is ending. Once more closes it at once, without its log") } else { t!("Shift+F5. Stops the run and closes the application of the tests") }).clicked() {
                 self.stop_run();
             }
             return;
@@ -520,7 +534,7 @@ fn paint_box(ui: &Ui, rect: Rect, r: &Response) {
     }
     theme::paint_symbol(&p, pos2(rect.left() + 16.0, rect.center().y), icon::SEARCH, 12.0, look().dim);
     p.text(pos2(rect.left() + 32.0, rect.center().y), egui::Align2::LEFT_CENTER, t!("Go to a test, script, object…"), FontId::proportional(13.0), look().dim);
-    p.text(pos2(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, "Ctrl+P", FontId::proportional(11.5), look().faint);
+    p.text(pos2(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, "Ctrl+P", FontId::proportional(12.0), look().faint);
 }
 
 #[cfg(test)]

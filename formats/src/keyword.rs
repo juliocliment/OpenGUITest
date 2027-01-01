@@ -693,6 +693,8 @@ pub struct Inside {
     pub rows: Vec<Vec<Cell>>,
     /// The types of its cells that TestComplete does not read either, and where: `7 in Born`. Those are a text, as it is written.
     pub unknown: Vec<String>,
+    /// As TestComplete writes it now: its rows can be changed one by one.
+    pub editable: bool,
     /// Why it cannot be read: it has no rows then, and whoever uses it has to fail.
     pub wrong: Option<String>,
 }
@@ -720,6 +722,34 @@ impl Cell {
             Cell::Bool(b) => if *b { "True" } else { "False" }.into(),
         }
     }
+
+    /// The same cell with another text: of the type that it had, when it can be, or a text.
+    pub fn with(&self, text: &str) -> Cell {
+        if text == self.shown() {
+            return self.clone();
+        }
+        let number = text.trim();
+        match self {
+            Cell::Int(_) => number.parse().ok().map(Cell::Int).or_else(|| crate::objects::decimal(number).map(Cell::Float)),
+            Cell::Float(_) => crate::objects::decimal(number).map(Cell::Float),
+            Cell::Bool(_) => number.to_ascii_lowercase().parse().ok().map(Cell::Bool),
+            _ => None,
+        }.unwrap_or_else(|| Cell::Text(text.into()))
+    }
+
+    /// Its attributes in its row. An empty text is not written.
+    pub(crate) fn written(&self, i: usize) -> String {
+        let typed = |kind: u8, value: &str| format!(" Cell{i}Type=\"{kind}\" Cell{i}=\"{value}\"");
+        match self {
+            Cell::Text(t) if t.is_empty() => String::new(),
+            Cell::Text(t) => format!(" Cell{i}=\"{}\"", xml::escape(t)),
+            Cell::Null => format!(" Cell{i}Type=\"1\""),
+            Cell::Empty => format!(" Cell{i}Type=\"0\""),
+            Cell::Int(n) => typed(3, &n.to_string()),
+            Cell::Float(n) => typed(5, &n.to_string()),
+            Cell::Bool(b) => typed(11, if *b { "True" } else { "False" }),
+        }
+    }
 }
 
 /// Whether a variable is a table, with its rows inside or from somewhere else.
@@ -727,7 +757,7 @@ pub(crate) fn has_rows(n: Node) -> bool {
     has_data(n) || matches!(n.attribute("Type"), Some("Table" | TABLE_TYPE))
 }
 
-fn inside_of(n: Node) -> Option<Inside> {
+pub(crate) fn inside_of(n: Node) -> Option<Inside> {
     let old = n.attribute("Type") == Some(TABLE_TYPE);
     if !old && n.attribute("Type") != Some("Table") {
         return None;
@@ -787,7 +817,7 @@ fn inside_of(n: Node) -> Option<Inside> {
         out[place] = (0..width).map(|i| cell(*r, i)).collect();
     }
     out.resize(high, vec![Cell::Text(String::new()); width]);
-    Some(Inside { columns, rows: out, unknown, wrong: None })
+    Some(Inside { columns, rows: out, unknown, editable: !old, wrong: None })
 }
 
 fn data_of(n: Node) -> Option<Data> {
@@ -1293,8 +1323,51 @@ mod tests {
             assert_eq!((all[0].kind, &t.columns[..]), ("Table", &["Name", "Age", "Column2"].map(String::from)[..]));
             assert_eq!(t.rows, [vec![Cell::Text("Ann".into()), Cell::Int(30), Cell::Null], vec![Cell::Text(String::new()), Cell::Float(1.5), Cell::Bool(true)], vec![Cell::Text(String::new()); 3]]);
             assert!(t.unknown.is_empty());
-            assert_eq!((all[1].inside.as_ref(), all[0].field.editable()), (Some(&Inside::default()), false));
+            assert_eq!((all[1].inside.as_ref(), all[0].field.editable()), (Some(&Inside { editable: kind == "Table", ..Inside::default() }), false));
         }
+    }
+
+    /// Only what changes is written: a row that is as it was stays byte by byte.
+    #[test]
+    fn the_rows_of_a_table_are_changed_in_their_place() {
+        let text = "<Root>\r\n\t<Variables Version=\"4\">\r\n\t\t<Items>\r\n\t\t\t<Variable Name=\"V\" Type=\"Table\" Local=\"False\">\r\n\t\t\t\t<DefValue RowCount=\"3\" ColumnCount=\"2\">\r\n\t\t\t\t\t<Columns ColumnName0=\"Name\" ColumnName1=\"Age\" />\r\n\t\t\t\t\t<Row No=\"0\" Cell0=\"Ann\"  Cell1Type=\"3\" Cell1=\"30\" />\r\n\t\t\t\t\t<Row No=\"2\" Cell1=\"3\" />\r\n\t\t\t\t</DefValue>\r\n\t\t\t</Variable>\r\n\t\t</Items>\r\n\t</Variables>\r\n</Root>\r\n";
+        let doc = || {
+            let mut d = Doc::create(std::path::Path::new("a.tcKDTest"));
+            d.apply(vec![Edit { range: 0..0, text: text.into() }]).unwrap();
+            d
+        };
+        let rows = |d: &Doc| variables(roxmltree::Document::parse(d.text()).unwrap().root_element(), 0)[0].inside.clone().unwrap();
+        let columns = |names: &[&str]| names.iter().enumerate().map(|(i, n)| (Some(i), n.to_string())).collect::<Vec<_>>();
+        let of = |t: &Inside| t.rows.iter().cloned().enumerate().map(|(i, r)| (Some(i), r)).collect::<Vec<_>>();
+        let (mut d, t) = (doc(), rows(&doc()));
+        d.apply(crate::edit::set_rows(&d, 0, &columns(&["Name", "Age"]), &of(&t)).unwrap()).unwrap();
+        assert_eq!(d.text(), text);
+        let mut all = of(&t);
+        (all[1].1[0], all[1].1[1]) = (Cell::Text("Zoë & <b>".into()), Cell::Int(7).with("7,5"));
+        all.push((None, vec![Cell::Text("x".into()), Cell::Text(String::new())]));
+        d.apply(crate::edit::set_rows(&d, 0, &columns(&["Name", "Age"]), &all).unwrap()).unwrap();
+        assert!(d.text().contains("RowCount=\"4\"") && d.text().contains("Cell0=\"Ann\"  Cell1Type") && d.text().contains("<Row No=\"1\" Cell0=\"Zoë &amp; &lt;b&gt;\" Cell1Type=\"5\" Cell1=\"7.5\" />") && d.text().contains("<Row No=\"3\" Cell0=\"x\" />"), "{}", d.text());
+        assert_eq!(rows(&d).rows, all.iter().map(|r| r.1.clone()).collect::<Vec<_>>());
+        // A row less, and another column.
+        let less: Vec<_> = of(&t).into_iter().skip(1).map(|(w, mut r)| { r.push(Cell::Null); (w, r) }).collect();
+        let mut three = columns(&["Name", "Age", "More"]);
+        three[2].0 = None;
+        let mut d = doc();
+        d.apply(crate::edit::set_rows(&d, 0, &three, &less).unwrap()).unwrap();
+        assert_eq!((rows(&d).columns.len(), rows(&d).rows), (3, less.iter().map(|r| r.1.clone()).collect::<Vec<_>>()));
+        assert!(crate::edit::set_rows(&d, 0, &columns(&["A", "a", "b"]), &less).is_err() && crate::edit::set_rows(&d, 4, &[], &[]).is_err());
+        // A type that is not known here goes with its row and its column, though others are taken away.
+        let odd = text.replace("<Row No=\"2\" Cell1=\"3\" />", "<Row No=\"2\" Cell0=\"x\" Cell1Type=\"7\" Cell1=\"40000\" />");
+        let mut d = Doc::create(std::path::Path::new("a.tcKDTest"));
+        d.apply(vec![Edit { range: 0..0, text: odd }]).unwrap();
+        let only: Vec<_> = of(&rows(&d)).into_iter().skip(2).map(|(w, r)| (w, vec![r[1].clone()])).collect();
+        d.apply(crate::edit::set_rows(&d, 0, &[(Some(1), "Age".to_string())], &only).unwrap()).unwrap();
+        assert!(d.text().contains("RowCount=\"1\" ColumnCount=\"1\"") && d.text().contains("<Row No=\"0\" Cell0Type=\"7\" Cell0=\"40000\" />"), "{}", d.text());
+        // One that never had any.
+        let mut d = Doc::create(std::path::Path::new("a.tcKDTest"));
+        d.apply(vec![Edit { range: 0..0, text: "<Root>\n\t<Variables Version=\"4\">\n\t\t<Items>\n\t\t\t<Variable Name=\"V\" Type=\"Table\" />\n\t\t</Items>\n\t</Variables>\n</Root>\n".into() }]).unwrap();
+        d.apply(crate::edit::set_rows(&d, 0, &[(None, "A".to_string())], &[(None, vec![Cell::Int(2)])]).unwrap()).unwrap();
+        assert!(d.text().contains("Type=\"Table\">\n\t\t\t\t<DefValue RowCount=\"1\" ColumnCount=\"1\">") && rows(&d).rows == [[Cell::Int(2)]], "{}", d.text());
     }
 
     /// The rows that are only said are there, empty: a loop goes through them in TestComplete. A size that cannot be true is an error, and not fewer rows.

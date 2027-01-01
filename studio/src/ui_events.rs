@@ -114,11 +114,13 @@ impl Studio {
         if names.is_empty() {
             ui.label(RichText::new(t!("There are no events yet. Add those that have to call a test or a routine")).color(look().dim));
         } else {
-            let (rect, _) = line(ui, 26.0);
+            // The same band as the other tables.
+            let (rect, _) = line(ui, 22.0);
+            ui.painter().rect_filled(rect, 0.0, look().raised);
             for (i, title) in [t!("Event"), t!("When it happens"), t!("What answers it")].into_iter().enumerate() {
                 inside(ui, cell(rect, i), &mut |ui| drop(ui.label(RichText::new(title).small().color(look().dim))));
             }
-            ui.painter().hline(rect.x_range(), rect.bottom(), Stroke::new(1.0, look().line));
+            [first, first + second].into_iter().for_each(|x| { ui.painter().vline(rect.left() + x - 6.0, rect.y_range(), Stroke::new(1.0, look().line)); });
         }
         ScrollArea::vertical().id_salt(("events", &list)).auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;

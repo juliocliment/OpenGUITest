@@ -112,7 +112,7 @@ impl Studio {
             }
             let bad = !project.problems.is_empty();
             TreeRow {
-                node: Node::Project(p), depth: 0, fold: None, line, icon: icon::PROJECT, mark: if bad { look().bad } else if project.enabled { look().warn } else { look().faint },
+                node: Node::Project(p), depth: 0, fold: None, line, icon: icon::PROJECT, mark: if bad { look().bad } else if project.enabled { look().warn } else { look().off },
                 hint: if bad { project.problems.join("\n") } else { noted(project) }, check: Some(project.enabled), right: limited(project), tag: None,
                 second: Some(project.stops_field.as_ref().is_some_and(|f| f.value == "True")), cells: {
                     let mut place = Line::default();
@@ -320,10 +320,10 @@ impl Studio {
     pub(super) fn project_side(&mut self, ui: &mut Ui, p: usize) {
         let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
         ui.label(RichText::new(t!("Project")).small().color(look().dim));
-        ui.label(RichText::new(&project.name).font(FontId::new(15.0, theme::bold())).color(look().strong));
+        ui.label(RichText::new(&project.name).font(FontId::new(16.0, theme::bold())).color(look().strong));
         let mut on = project.enabled;
         let locked = self.session.suite.as_ref().is_none_or(|s| self.session.locked(&s.path));
-        let changed = ui.add_enabled(!locked, egui::Checkbox::new(&mut on, t!("It runs with the suite"))).changed();
+        let changed = ui.add_enabled(!locked, theme::Check::new(&mut on, t!("It runs with the suite"))).changed();
         if project.limit_field.is_some() {
             self.limit_box(ui, &Place::ProjectLimit(p), t!("For the whole project, when it runs with its suite. 0, without it"));
         }
@@ -412,11 +412,11 @@ impl Studio {
             let Some(item) = project.item(path) else { continue };
             let on = (1..=path.len()).all(|n| project.item(&path[..n]).is_some_and(|i| i.is_enabled()));
             let mut line = Line::default();
-            line.plain(&item.name, if on { look().text } else { look().faint });
+            line.plain(&item.name, if on { look().text } else { look().off });
             if !on {
                 line.small(t!("   disabled"), look().faint);
             }
-            if theme::row(ui, Row::flat(icon::PROJECT, if on { look().warn } else { look().faint }, line)).response.on_hover_text(t!("See it in the plan, with the values with which it runs")).clicked() {
+            if theme::row(ui, Row::flat(icon::TEST, if on { look().accent } else { look().off }, line)).response.on_hover_text(t!("See it in the plan, with the values with which it runs")).clicked() {
                 go = Some(path.clone());
             }
         }

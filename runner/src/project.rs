@@ -290,6 +290,8 @@ pub struct Project {
     /// All its tests and routines, in the order of the project and of their files.
     pub loose: Vec<Loose>,
     pub variables: Vec<(String, Value)>,
+    /// Which ones keep their value from a run to the next one.
+    pub kept: Vec<crate::kept::One>,
     pub notes: Notes,
     pub units: HashMap<String, Rc<Unit>>,
     /// Its key in the suites.
@@ -502,6 +504,9 @@ pub struct Suite {
     /// Its projects, also those that do not run.
     pub plan: Vec<SuiteItem>,
     pub variables: std::cell::RefCell<HashMap<String, Value>>,
+    /// Which ones keep their value, and what is known of it in a run.
+    pub kept: Vec<crate::kept::One>,
+    pub keeper: std::cell::RefCell<crate::kept::Keeper>,
 }
 
 impl Suite {
@@ -509,7 +514,7 @@ impl Suite {
         let read = suite::variables(&Doc::open(path)?);
         let list = declared(&read, path);
         let now: HashMap<_, _> = list.iter().map(|(n, v)| (n.to_lowercase(), v.clone())).collect();
-        Ok(Suite { file: Some(path.into()), declared: list, notes: notes(&read), plan: load_suite(path)?, variables: now.into() })
+        Ok(Suite { file: Some(path.into()), declared: list, notes: notes(&read), plan: load_suite(path)?, variables: now.into(), kept: crate::kept::all(&read), keeper: Default::default() })
     }
 }
 
@@ -610,7 +615,7 @@ impl Project {
     pub fn empty() -> Project {
         Project {
             name: String::new(), dir: PathBuf::new(),
-            items: vec![], loose: vec![], variables: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
+            items: vec![], loose: vec![], variables: vec![], kept: vec![], notes: HashMap::new(), units: HashMap::new(), key: String::new(), unit_keys: HashMap::new(), keywords: HashMap::new(),
             keyword_keys: HashMap::new(), apps: Default::default(), handlers: vec![], xmls: HashMap::new(), databases: HashMap::new(), features: vec![], stops_outlines: false, examples_are_tests: false, unit_names: vec![], chosen: None, libraries: vec![], java: Default::default(), tables: HashMap::new(), pictures: HashMap::new(), files: vec![], files_list: None, regions: vec![], regions_list: None, objects: vec![], objects_list: None, images: HashMap::new(), xmls_list: None, map: NameMap::default(), map_file: None, wait: None, playback: Playback::default(), problems: vec![],
         }
     }
@@ -625,7 +630,7 @@ impl Project {
         let on = |id: &str| read.properties.iter().any(|p| p.known.id == id && p.field.value == "True");
         let mut p = Project {
             name: read.name, dir: path.parent().unwrap_or(Path::new("")).into(), items: read.items.iter().map(test_item).collect(),
-            variables: declared(&read.variables, path), notes: notes(&read.variables), key, wait, playback, libraries, java, problems: read.problems,
+            variables: declared(&read.variables, path), kept: crate::kept::all(&read.variables), notes: notes(&read.variables), key, wait, playback, libraries, java, problems: read.problems,
             stops_outlines: on(openguitest_formats::properties::STOP_OUTLINE), examples_are_tests: on(openguitest_formats::properties::EXAMPLES_ARE_TESTS), ..Project::empty()
         };
         let loose = |path: String, name: String, moniker: String, tags, needs| Loose {

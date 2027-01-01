@@ -23,6 +23,15 @@ impl Studio {
     pub(super) fn see_stored(&mut self, p: usize, e: usize, i: usize) {
         let Some(extra) = self.projects().get(p).and_then(|x| x.extras.get(e)) else { return };
         let (list, kind) = (extra.path.clone(), extra.kind);
+        if kind == suite::ExtraKind::Scenarios {
+            // In its tab.
+            self.stored.follow = true;
+            if self.chosen != Some(Chosen::Extra(p, e)) || self.stored_at != Some((p, e, i)) {
+                self.going = Some((p, e, i));
+                self.choose(Chosen::Extra(p, e));
+            }
+            return;
+        }
         self.stored_at = Some((p, e, i));
         self.stored.follow = true;
         if kind == suite::ExtraKind::Regions {
@@ -114,6 +123,12 @@ impl Studio {
                 let there = file.is_file();
                 let seen = self.stored_at == Some((p, e, i));
                 let border = if seen && only.is_none() { egui::Stroke::new(1.5, look().accent) } else { egui::Stroke::NONE };
+                // All the card leads to what it has. It is below what is in it, that has its own clicks: that is why it has to be before, where it was painted.
+                let back = ui.scope_id().with(("card", i));
+                if let Some(rect) = ui.data(|d| d.get_temp::<egui::Rect>(back)).filter(|_| only.is_none() && there)
+                    && ui.interact(rect, back.with("click"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    see = Some(i);
+                }
                 let card = Frame::new().fill(look().panel).stroke(border).corner_radius(6.0).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
@@ -148,7 +163,7 @@ impl Studio {
                             for (n, text) in [t!("In any order"), t!("Without attributes"), t!("Without namespace declarations"), t!("Without prefixes"), t!("Only a part of the other one")].into_iter().enumerate() {
                                 let Some(o) = options.get(n) else { continue };
                                 let mut on = o.value == "True";
-                                if ui.add_enabled(o.editable() && !self.session.locked(&checkpoint), egui::Checkbox::new(&mut on, text)).changed() {
+                                if ui.add_enabled(o.editable() && !self.session.locked(&checkpoint), theme::Check::new(&mut on, text)).changed() {
                                     change = Some((checkpoint.clone(), n, on));
                                 }
                             }
@@ -163,9 +178,9 @@ impl Studio {
                                 let locked = session.locked(file);
                                 for (n, e) in content.entries.iter().enumerate() {
                                     let mut on = !e.ignored;
-                                    let text = RichText::new(&e.text).color(if on { look().text } else { look().faint });
+                                    let text = RichText::new(&e.text).color(if on { look().text } else { look().off });
                                     ui.horizontal(|ui| {
-                                        if ui.add_enabled(!locked, egui::Checkbox::new(&mut on, text)).on_hover_text(t!("If not checked, it may be another one")).changed() {
+                                        if ui.add_enabled(!locked, theme::Check::new(&mut on, text)).on_hover_text(t!("If not checked, it may be another one")).changed() {
                                             ignore = Some((file.clone(), n, !on));
                                         }
                                         ui.label(RichText::new(tf!("page {}, ({}, {})", e.page, e.x, e.y)).small().color(look().faint));
@@ -186,6 +201,7 @@ impl Studio {
                         }
                     });
                 });
+                ui.data_mut(|d| d.insert_temp(ui.scope_id().with(("card", i)), card.response.rect));
                 if seen && std::mem::take(&mut self.stored.follow) && only.is_none() {
                     card.response.scroll_to_me(Some(Align::Center));
                 }

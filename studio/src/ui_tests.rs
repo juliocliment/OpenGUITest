@@ -434,11 +434,11 @@ fn the_tree_and_the_plans_are_like_those_of_testcomplete() {
     s.click("Helper");
     known(&mut s);
     assert!(s.sees("sin usar") && s.sees("Nadie lo usa en P"));
-    // By itself it cannot: the button still has the last one that can.
+    // Nobody runs it, but it can be run by itself; the button still has the last one of the plan.
     let shown = Chosen::Keyword(0, s.app.session.suite.as_ref().unwrap().projects[0].keywords.iter().position(|k| k.name == "Helper").unwrap());
     s.app.run_this(&shown);
     s.frame(vec![]);
-    assert!(s.sees("no está en el plan"));
+    assert!(!s.sees("no está en el plan"));
     assert_eq!(s.app.target(), Some(Chosen::Keyword(0, 0)));
     s.click("TestedApps   1");
     assert!(s.sees("C:\\Bin\\My.exe") && s.sees("/fast") && !s.sees("secret") && !s.sees("someone"), "{:?}", s.texts);
@@ -1461,6 +1461,200 @@ fn fake_runner(s: &mut Screen, run: impl Fn(Playing) -> i32 + Send + Sync + 'sta
     status
 }
 
+/// What the plan does not run is run by itself; and a run that is stopped keeps what it had done.
+#[test]
+fn a_test_out_of_the_plan_runs_and_one_that_is_stopped_keeps_its_log() {
+    let mut s = Screen::new("alone");
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<String>>::new()));
+    let (own, deaf) = (asked.clone(), std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let hears = deaf.clone();
+    fake_runner(&mut s, move |mut r| {
+        own.lock().unwrap().push(r.rest.clone());
+        writeln!(r.talk.output, "── S").unwrap();
+        let mut line = String::new();
+        while r.talk.input.read_line(&mut line).is_ok_and(|n| n > 0) {
+            if std::mem::take(&mut line).trim_end() == "stop" && !hears.load(std::sync::atomic::Ordering::SeqCst) {
+                r.junit(r#"<testsuite name="S" tests="1" failures="1"><testcase classname="S.P" name="Helper" time="1"><failure message="x"/><system-out>    0.10  Event: Aliases.Shop.Main.drink.ClickItem(Latte)
+    0.20    Error: aborted by the user</system-out></testcase></testsuite>"#);
+                return 1;
+            }
+        }
+        1
+    });
+    let begun = |s: &mut Screen| for _ in patience() {
+        s.frame(vec![]);
+        if s.app.begun_for_tests() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    s.app.session.create_test(0, "Helper", &s.dir.join("P/K"), None, None).unwrap();
+    s.app.save_all(None);
+    let helper = Chosen::Keyword(0, s.app.projects()[0].keywords.iter().position(|k| k.name == "Helper").unwrap());
+    s.app.run_this(&helper);
+    begun(&mut s);
+    s.key(Key::F5, Modifiers::SHIFT);
+    wait_for(&mut s, "Solo Helper: parado");
+    assert!(asked.lock().unwrap()[0].windows(2).any(|a| a == ["--item", "KeywordTests|Helper"]) && matches!(s.app.chosen, Some(Chosen::Log(_))), "{asked:?}");
+    // Its actions are told as the steps, and are found in both ways.
+    s.frame(vec![]);
+    s.click("Detalles");
+    s.app.log.as_mut().unwrap().see(Some(0), Some(0));
+    s.frame(vec![]);
+    assert!(s.sees("Elegir «Latte» en drink (Main)") && s.sees("aborted by the user"), "{:?}", s.texts);
+    // One that is disabled in the plan, and that does not hear: the second time it is closed, and there is no log to open.
+    deaf.store(true, std::sync::atomic::Ordering::SeqCst);
+    s.app.session.set(&Place::ItemEnabled(0, vec![0, 0]), "False").unwrap();
+    s.app.save_all(None);
+    s.app.go_to("First", None);
+    s.key(Key::F5, Modifiers::NONE);
+    begun(&mut s);
+    s.app.stop_run();
+    s.frame(vec![]);
+    assert!(s.app.busy() && s.sees("Parando"), "{:?}", s.texts);
+    s.app.stop_run();
+    wait_for(&mut s, "parado antes de tener ningún resultado");
+    assert!(asked.lock().unwrap()[1].windows(2).any(|a| a == ["--item", "KeywordTests|First"]) && matches!(s.app.chosen, Some(Chosen::Keyword(..))) && s.app.message.as_ref().is_none_or(|m| m.0), "{:?}", s.app.message);
+}
+
+/// With changes, a run asks whether to save them, and then runs with what was asked for.
+#[test]
+fn what_is_not_saved_is_saved_to_run() {
+    let mut s = Screen::new("save and run");
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let own = asked.clone();
+    fake_runner(&mut s, move |r| {
+        own.lock().unwrap().extend(r.rest.clone());
+        r.junit(r#"<testsuite name="S" tests="1"><testcase classname="S.P" name="Group / First" time="1"/></testsuite>"#);
+        0
+    });
+    s.click("First");
+    s.app.session.set(&Place::ItemEnabled(0, vec![0]), "True").unwrap();
+    s.app.session.insert_steps(&s.dir.join(FILES[3].0), &[], 0, r#"<Operation Type="{5B065688}"><Data Comment="x" /></Operation>"#).unwrap();
+    s.key(Key::F5, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(s.sees("¿Guardar y ejecutar?") && asked.lock().unwrap().is_empty());
+    // The keyboard is not for what is behind.
+    let steps = |s: &Screen| s.app.session.test(&s.dir.join(FILES[3].0)).unwrap().steps.len();
+    let all = steps(&s);
+    s.app.step = Some(vec![0]);
+    s.key(Key::Delete, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(steps(&s) == all && s.sees("¿Guardar y ejecutar?") && asked.lock().unwrap().is_empty());
+    s.click("Guardar y ejecutar");
+    wait_for(&mut s, "todo correcto, 1 test");
+    assert!(s.app.session.modified().is_empty() && asked.lock().unwrap().iter().any(|a| a == "--exact"), "{asked:?}");
+}
+
+/// The tree with the keyboard, and what is looked for in it.
+#[test]
+fn the_tree_goes_with_the_keyboard() {
+    let mut s = Screen::new("tree keys");
+    let first = s.dir.join(FILES[3].0);
+    s.app.session.open_test(&first).unwrap();
+    s.app.session.set(&Place::Tags(first), "@smoke").unwrap();
+    s.key(Key::F6, Modifiers::NONE);
+    let at = |s: &Screen| s.app.tree_cursor();
+    assert!(at(&s) == Some(Node::Suite), "{:?}", at(&s).is_some());
+    s.key(Key::ArrowDown, Modifiers::NONE);
+    assert!(at(&s) == Some(Node::Project(0)) && s.app.chosen != Some(Chosen::Project(0)));
+    let open = s.app.open_nodes.contains(&Node::Project(0));
+    if !open {
+        s.key(Key::ArrowRight, Modifiers::NONE);
+    }
+    assert!(s.app.open_nodes.contains(&Node::Project(0)));
+    s.key(Key::ArrowRight, Modifiers::NONE);
+    assert!(at(&s) == Some(Node::Tests(0)));
+    s.key(Key::Enter, Modifiers::NONE);
+    if !s.app.open_nodes.contains(&Node::Tests(0)) {
+        s.key(Key::Enter, Modifiers::NONE);
+    }
+    s.key(Key::ArrowDown, Modifiers::NONE);
+    s.key(Key::Enter, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(s.app.chosen == Some(Chosen::Keyword(0, 0)) && s.app.test.is_some(), "{:?}", s.app.chosen);
+    // Out of it, and back: the steps, the values and the tree again.
+    s.key(Key::ArrowLeft, Modifiers::NONE);
+    assert!(at(&s) == Some(Node::Tests(0)));
+    s.key(Key::ArrowLeft, Modifiers::NONE);
+    assert!(!s.app.open_nodes.contains(&Node::Tests(0)));
+    s.key(Key::F6, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(at(&s).is_none() && s.app.step == Some(vec![0]));
+    s.key(Key::ArrowDown, Modifiers::NONE);
+    assert!(s.app.step.is_some() && at(&s).is_none());
+    s.key(Key::F6, Modifiers::NONE);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.ctx.memory(|m| m.focused().is_some()) && at(&s).is_none());
+    s.key(Key::F6, Modifiers::NONE);
+    assert!(at(&s).is_some());
+    // By a tag, and by how it went.
+    s.app.filter = "@smoke".into();
+    s.frame(vec![]);
+    assert!(s.sees("KeywordTests   1") && s.sees("First"), "{:?}", s.texts);
+    s.app.filter = "@other".into();
+    s.frame(vec![]);
+    assert!(!s.sees("KeywordTests") && !s.sees("First   "), "{:?}", s.texts);
+}
+
+/// All the places where a run stops, with their conditions; and each file of scenarios in its tab.
+#[test]
+fn the_breakpoints_are_listed_and_each_feature_has_its_tab() {
+    use openguitest_studio::languages::Language;
+    let mut s = Screen::new("stops");
+    s.click("First");
+    s.click("Esperar 2 s");
+    s.key(Key::F9, Modifiers::NONE);
+    s.app.show_low(low_ui::Low::Stops);
+    s.frame(vec![]);
+    assert!(s.sees("First · paso 1") && s.sees("Puntos de parada (1)"), "{:?}", s.texts);
+    s.click("Solo si… por ejemplo, i = 50");
+    s.frame(vec![Event::Text("i = 7".into())]);
+    s.frame(vec![]);
+    assert_eq!(s.app.stops_told(), "breaks\tstep|first|0|i = 7");
+    s.app.choose(Chosen::Suite);
+    s.frame(vec![]);
+    s.click("First · paso 1");
+    s.frame(vec![]);
+    assert!(s.app.test.is_some() && s.app.step == Some(vec![0]), "{:?}", s.app.step);
+    s.click("Quitar todos");
+    s.frame(vec![]);
+    assert!(s.sees("No hay puntos de parada") && s.app.stops_told() == "breaks");
+    // Two files, two tabs, and back from one to the other.
+    let project = s.app.session.create_project_in(None, "Js", None, Some(Language::JavaScript)).unwrap();
+    let p = s.app.projects().iter().position(|x| file_id(&x.path) == file_id(&project)).unwrap();
+    s.app.session.create_scenarios(p).unwrap();
+    for n in ["Login", "Orders"] {
+        s.app.session.add_feature(p, n, None).unwrap();
+    }
+    let e = s.app.scenarios_at(p).unwrap();
+    for i in [0, 1] {
+        s.app.see_stored(p, e, i);
+        s.app.fix_tab();
+        s.frame(vec![]);
+    }
+    assert_eq!(s.app.tabs_for_tests().iter().filter(|t| ["Login", "Orders", "Scenarios"].iter().any(|n| t.contains(n))).count(), 2, "{:?}", s.app.tabs_for_tests());
+    s.app.go_back(true);
+    assert_eq!(s.app.stored_at, Some((p, e, 0)));
+    s.app.next_tab(1);
+    assert_eq!(s.app.stored_at, Some((p, e, 1)));
+    // The list is another tab, and removing a file takes its own away.
+    s.frame(vec![]);
+    s.click("Todos");
+    s.frame(vec![]);
+    assert!(s.app.stored_at.is_none() && s.sees("Nombre del nuevo"), "{:?}", s.texts);
+    s.app.rearrange(|s| s.session.remove_feature(p, 0)).unwrap();
+    s.app.see_scenario(p, "Orders", None);
+    assert!(s.app.stored_at == Some((p, e, 0)) && !s.app.tabs_for_tests().iter().any(|t| t.contains("Login")), "{:?}", s.app.tabs_for_tests());
+    // The next time they are open again.
+    let saved = s.app.recent.tabs.clone();
+    assert!(saved.contains(&"@Js/Scenarios/Orders".to_string()), "{saved:?}");
+    s.app.choose(Chosen::Suite);
+    s.app.go_to("@Js/Scenarios/Orders", None);
+    assert_eq!(s.app.stored_at, Some((p, e, 0)));
+}
+
 /// The arrow of a project runs it, and the bin of the logs asks which ones. Only the row of all the logs has it.
 #[test]
 fn the_tree_runs_a_project_and_deletes_the_logs() {
@@ -1492,7 +1686,10 @@ fn a_run_stops_and_goes_on_step_by_step() {
         while r.talk.input.read_line(&mut line).is_ok_and(|n| n > 0) {
             let order = std::mem::take(&mut line).trim_end().to_string();
             let over = order == "over";
-            own.lock().unwrap().push(order);
+            // Always the same.
+            if order != "aside" {
+                own.lock().unwrap().push(order);
+            }
             if over {
                 break;
             }
@@ -1638,7 +1835,10 @@ fn an_error_of_a_run_leads_to_its_step() {
     s.click("Ejecutar");
     s.click("Solo First");
     s.frame(vec![]);
-    assert!(s.sees("Guarda antes los cambios"));
+    assert!(s.sees("¿Guardar y ejecutar?") && !s.app.busy());
+    s.click("Cancelar");
+    s.frame(vec![]);
+    assert!(!s.app.session.modified().is_empty() && !s.app.busy());
     s.key(Key::S, Modifiers::CTRL);
     let at = s.texts.iter().find(|(t, r)| t == "Ejecutar" && r.top() < 30.0).unwrap().1.center();
     s.click_at(at);
@@ -1759,7 +1959,7 @@ second line
     assert_eq!(s.app.past.len(), 1);
     s.click("Registros de la suite");
     // Below its project, that begins unfolded.
-    let row = s.texts.iter().find(|(t, _)| t.len() == 19 && t.contains("/20")).unwrap().1.center();
+    let row = s.texts.iter().find(|(t, _)| t.chars().filter(|c| *c == '/').count() == 2 && t.contains(":") && !t.contains('\\')).unwrap().1.center();
     s.click_at(row);
     assert!(s.app.open_nodes.contains(&Node::LogsOf("P".into())));
     let named = |s: &Screen| s.texts.iter().map(|t| t.0.clone()).filter(|t| ["Good", "Later"].contains(&t.as_str()) || t.starts_with("Group / First")).collect::<Vec<_>>();
@@ -3429,7 +3629,7 @@ fn the_keyboard_is_for_what_was_clicked_last() {
     in_tree(&mut s, "First");
     s.key(Key::Delete, Modifiers::NONE);
     s.frame(vec![]);
-    assert!(s.sees("también de la lista de ejecución") && s.app.removing.is_some(), "{:?}", s.texts);
+    assert!(s.sees("también del plan de ejecución") && s.app.removing.is_some(), "{:?}", s.texts);
     s.click("Cancelar");
     in_tree(&mut s, "First");
     // And with a step clicked last, the step.
@@ -3529,6 +3729,63 @@ fn a_test_is_created_filled_and_saved() {
     s.app.go_to("Second", None);
     s.frame(vec![]);
     assert_eq!(told(&s), ["Esperar 1 s"]);
+}
+
+#[test]
+fn a_test_is_converted_to_a_script() {
+    let mut s = Screen::new("to_script");
+    s.click("First");
+    let before = (s.file(1), s.file(2));
+    s.app.change_list(&Node::Item(0, vec![0, 0]), lists_ui::Change::ToScript);
+    s.frame(vec![]);
+    let Some(lists_ui::Asking::Script { into, unit, .. }) = &mut s.app.asking else { panic!() };
+    assert_eq!(unit, "Unit1");
+    *into = None;
+    s.frame(vec![]);
+    s.click("Convertir");
+    s.frame(vec![]);
+    assert!(matches!(&s.app.message, Some((true, m)) if m.contains("First") && m.contains("Unit1")), "{:?}", s.app.message);
+    let file = s.app.script.as_ref().unwrap().file.clone();
+    assert_eq!(s.app.session.script(&file).unwrap().trim_start_matches('\u{feff}'), "procedure First(who : OleVariant);\nbegin\n  Delay(2000);\nend;\n");
+    // Again in the same one: the name is taken.
+    s.app.change_list(&Node::Item(0, vec![0, 0]), lists_ui::Change::ToScript);
+    let Some(lists_ui::Asking::Script { into, .. }) = &mut s.app.asking else { panic!() };
+    *into = Some(file.clone());
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Convertir");
+    assert!(matches!(&s.app.asking, Some(lists_ui::Asking::Script { error: Some(_), .. })));
+    s.click("Cancelar");
+    // All of it is undone at once, and the test was never touched.
+    s.key(Key::S, Modifiers::CTRL);
+    assert!(file.is_file());
+    s.key(Key::Z, Modifiers::CTRL);
+    s.key(Key::S, Modifiers::CTRL);
+    assert!(!file.exists());
+    assert_eq!((s.file(1), s.file(2)), before);
+}
+
+/// A routine has no variables with rows: they go to the project, with their file as it is seen from there.
+#[test]
+fn the_rows_of_a_converted_test_go_to_the_project() {
+    let mut s = Screen::new("to_script_rows");
+    s.click("First");
+    let test = s.app.test.as_ref().unwrap().0.clone();
+    let project = s.app.projects()[0].path.clone();
+    std::fs::write(test.with_file_name("people.csv"), "Name\nAna\n").unwrap();
+    let data = openguitest_studio::keyword::Data { file: "people.csv".into(), from: openguitest_studio::keyword::Origin::Csv(openguitest_studio::keyword::Csv { separators: ",".into(), united: false, quote: Some('"'), header: true }), more: vec![] };
+    s.app.session.add_data(&project, &data).unwrap();
+    s.app.session.add_data(&test, &data).unwrap();
+    // One that nobody uses stays where it is.
+    let done = s.app.session.convert(0, &test, Err("Unit1"), "One").unwrap();
+    assert!(done.1.is_empty() && s.app.session.declared(&project, true).unwrap().iter().filter(|v| v.data.is_some()).count() == 1);
+    let inside = r#"<Operation Type="{94838C49-976F-4128-8B05-4E7C3E9C579D}"><Data VariableType="4" VariableName="people"><Records FromBegin="True" ToEnd="True" StartRecord="1" StopIndex="1" /></Data></Operation>"#;
+    s.app.session.insert_steps(&test, &[], 0, inside).unwrap();
+    s.app.session.convert(0, &test, Ok(&done.0), "Two").unwrap();
+    let new = s.app.session.declared(&project, true).unwrap().iter().find(|v| v.name.value == "people1").unwrap().data.clone().unwrap();
+    assert_eq!(new.file.replace('/', "\\"), "K\\people.csv");
+    let text = s.app.session.script(&done.0).unwrap();
+    assert!(text.matches("Project.Variables.people1.Reset;").count() == 1 && text.contains("procedure One(who : OleVariant);"), "{text}");
 }
 
 #[test]
@@ -5257,7 +5514,7 @@ fn the_rows_inside_a_variable_are_seen_and_not_changed() {
     s.click("Variables (1)");
     s.frame(vec![]);
     assert!(s.sees("Table") && s.sees("2 filas, 2 columnas"), "{:?}", s.texts);
-    s.app.seeing_rows = Some((file.clone(), 0));
+    s.app.seeing_rows = Some(data_ui::Rows::of(&file, 0));
     s.frame(vec![]);
     s.frame(vec![]);
     assert!(["Name", "Age", "Ann", "30", "Bob", "7"].iter().all(|t| s.sees(t)), "{:?}", s.texts);
@@ -5271,6 +5528,24 @@ fn the_rows_inside_a_variable_are_seen_and_not_changed() {
     s.app.session.rename_declared(&file, true, 0, "Staff").unwrap();
     s.app.session.save_all().map_err(|_| "not saved").unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before.replace("People", "Staff"));
+    // As TestComplete writes it now, its rows are changed here.
+    let now = before.replace("{4AD4881B-176C-4C96-8288-FBBB7E3D1FE3}", "Table").replace("41006E006E00", "Ann").replace("42006F006200", "Bob");
+    std::fs::write(&file, &now).unwrap();
+    s.app.open_suite(&s.dir.join("S/S.pjs"));
+    s.app.seeing_rows = Some(data_ui::Rows::of(&file, 0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.click("Bob");
+    s.key(Key::End, Modifiers::NONE);
+    s.frame(vec![Event::Text("by".into())]);
+    s.click("Fila");
+    s.frame(vec![]);
+    s.click("Aceptar");
+    s.frame(vec![]);
+    assert!(s.app.seeing_rows.is_none(), "{:?}", s.texts);
+    s.app.save_all(None);
+    let after = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(after, now.replace("RowCount=\"2\"", "RowCount=\"3\"").replace("\"Bob\"", "\"Bobby\""));
 }
 
 /// Rows of a file, labels and jumps: what each step needs is said, and offered when it is there.
@@ -5568,7 +5843,7 @@ fn a_test_is_taken_out_with_its_entries() {
     s.app.ask_to_remove(Node::Keyword(0, i));
     s.frame(vec![]);
     s.frame(vec![]);
-    assert!(s.sees("también de la lista de ejecución") && s.sees("Eliminar también el archivo") && !s.sees("Ctrl+Z vuelve"), "{:?} {:?}", s.app.message, s.texts.iter().rev().take(12).collect::<Vec<_>>());
+    assert!(s.sees("también del plan de ejecución") && s.sees("Eliminar también el archivo") && !s.sees("Ctrl+Z vuelve"), "{:?} {:?}", s.app.message, s.texts.iter().rev().take(12).collect::<Vec<_>>());
     s.click("Cancelar");
     assert_eq!((first(&s), runs(&s)), (Some(i), before));
     s.app.ask_to_remove(Node::Keyword(0, i));
@@ -6532,7 +6807,9 @@ fn everything_fits_in_a_small_window() {
                 assert!(left.right() <= middle.left() + 1.0 && middle.width() >= 459.0, "{what}: {left} {middle}");
                 if let Some(right) = s.place("drawer Valores") {
                     assert!(middle.right() <= right.left() + 1.0 && right.right() <= width + 0.5, "{what}: {middle} {right}");
-                    assert_eq!(right.width() < 30.0, width < 1000.0, "{what}");
+                    // Without a step chosen, the steps have its place.
+                    let idle = s.app.test.is_some() && s.app.step.is_none();
+                    assert_eq!(right.width() < 30.0, width < if idle { 1150.0 } else { 1000.0 }, "{what}");
                 } else {
                     assert!((middle.right() - width).abs() < 1.5, "{what}: {middle}");
                 }

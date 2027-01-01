@@ -206,7 +206,7 @@ unsafe extern "system" fn procedure(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> 
                 LRESULT(0)
             }
             WM_TIMER => {
-                let shown = !status::with(|s| s.hidden).unwrap_or(false);
+                let shown = !status::with(|s| s.hidden).unwrap_or(false) && !crate::debug::current().is_some_and(|d| d.hides());
                 if shown != IsWindowVisible(h).as_bool() {
                     let _ = ShowWindow(h, if shown { SW_SHOWNOACTIVATE } else { SW_HIDE });
                 }

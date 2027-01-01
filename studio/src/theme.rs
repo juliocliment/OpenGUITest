@@ -16,6 +16,10 @@ pub struct Look {
     pub strong: Color32,
     pub dim: Color32,
     pub faint: Color32,
+    /// What cannot be pressed or does not count.
+    pub off: Color32,
+    /// The edge of what is filled in or checked.
+    pub edge: Color32,
     pub accent: Color32,
     pub good: Color32,
     pub warn: Color32,
@@ -50,7 +54,7 @@ const fn rgb(c: u32) -> Color32 {
 
 static DARK: Look = Look {
     dark: true, back: rgb(0x111419), panel: rgb(0x181C23), raised: rgb(0x222832), hover: rgb(0x1F252E), selected: rgb(0x1F3F5C), line: rgb(0x303845),
-    text: rgb(0xD0D6DF), strong: rgb(0xF2F5F9), dim: rgb(0x929DAD), faint: rgb(0x5C6777), accent: rgb(0x66B2F0), good: rgb(0x70C892), warn: rgb(0xE8B45C), alert: rgb(0xF2C744),
+    text: rgb(0xD0D6DF), strong: rgb(0xF2F5F9), dim: rgb(0x929DAD), faint: rgb(0x8490A1), off: rgb(0x5C6777), edge: rgb(0x66758A), accent: rgb(0x66B2F0), good: rgb(0x70C892), warn: rgb(0xE8B45C), alert: rgb(0xF2C744),
     bad: rgb(0xF0766E), violet: rgb(0xBA9CF0), alarm: rgb(0x4A2022), notice: rgb(0x3A3120), found: rgb(0x5A4A12), primary: rgb(0x2369A5), data: rgb(0x78CDD2), comment: rgb(0x86AA8A), value: rgb(0xE6C88C),
     code: rgb(0xBEAFEB), keyword: rgb(0x78AFF5), editor: rgb(0x0D1015), gutter: rgb(0x12161C), field: rgb(0x111419), field_over_back: rgb(0x181C23),
 };
@@ -58,7 +62,7 @@ static DARK: Look = Look {
 /// Like TestComplete: white, light greys and pale blue for what is chosen.
 static LIGHT: Look = Look {
     dark: false, back: rgb(0xFFFFFF), panel: rgb(0xF0F2F5), raised: rgb(0xE1E5EB), hover: rgb(0xE8F1F8), selected: rgb(0xB5DBE8), line: rgb(0xCBD1D9),
-    text: rgb(0x1F252D), strong: rgb(0x0A0E13), dim: rgb(0x55606E), faint: rgb(0x7E8996), accent: rgb(0x0E72B5), good: rgb(0x1B8743), warn: rgb(0xA56200), alert: rgb(0xEDB900),
+    text: rgb(0x1F252D), strong: rgb(0x0A0E13), dim: rgb(0x55606E), faint: rgb(0x5F6A77), off: rgb(0x7E8996), edge: rgb(0x7E8996), accent: rgb(0x0E72B5), good: rgb(0x1B8743), warn: rgb(0xA56200), alert: rgb(0xEDB900),
     bad: rgb(0xC62828), violet: rgb(0x6A3FB5), alarm: rgb(0xFBDAD8), notice: rgb(0xFFF1CC), found: rgb(0xFFE08A), primary: rgb(0x0E72B5), data: rgb(0x087A84), comment: rgb(0x2E7D4F), value: rgb(0x9A3B12),
     code: rgb(0x5B3BA8), keyword: rgb(0x0B3FA8), editor: rgb(0xFFFFFF), gutter: rgb(0xEEF1F4), field: rgb(0xFFFFFF), field_over_back: rgb(0xFFFFFF),
 };
@@ -177,7 +181,72 @@ pub fn paint_symbol(painter: &egui::Painter, at: egui::Pos2, icon: &str, size: f
 
 /// A button with an icon and a text.
 pub fn button<'a>(icon: &'a str, text: &'a str) -> Button<'a> {
-    Button::new((RichText::new(icon).font(FontId::new(14.0, icon_font())), text))
+    Button::new((RichText::new(icon).font(FontId::new(14.0, icon_font())), text)).stroke(Stroke::new(1.0, look().line))
+}
+
+/// Where the keyboard is, when it is not one of egui.
+pub fn keyboard_at(ui: &Ui, rect: Rect) {
+    ui.painter().rect_stroke(rect, 4.0, Stroke::new(2.0, look().accent), egui::StrokeKind::Inside);
+}
+
+/// Where the keyboard is, over what paints itself.
+fn focus(painter: &egui::Painter, r: &Response, rect: Rect) {
+    if r.has_focus() {
+        painter.rect_stroke(rect, 4.0, Stroke::new(2.0, look().accent), egui::StrokeKind::Inside);
+    }
+}
+
+/// What a screen reader says of something that paints itself.
+fn said_of(ui: &Ui, r: &Response, kind: egui::Role, selected: bool, name: &str) {
+    let on = ui.is_enabled();
+    r.widget_info(|| egui::WidgetInfo::selected(kind, on, selected, name));
+}
+
+/// A box that is checked or not, with its text: the same as in the rows.
+pub struct Check<'a> {
+    on: &'a mut bool,
+    text: egui::WidgetText,
+}
+
+impl<'a> Check<'a> {
+    pub fn new(on: &'a mut bool, text: impl Into<egui::WidgetText>) -> Check<'a> {
+        Check { on, text: text.into() }
+    }
+}
+
+/// The same, in its place.
+pub fn check(ui: &mut Ui, on: &mut bool, text: impl Into<egui::WidgetText>) -> Response {
+    ui.add(Check::new(on, text))
+}
+
+fn paint_box(painter: &egui::Painter, area: Rect, on: bool) {
+    painter.rect(area, 3.0, if on { look().primary } else { look().field }, Stroke::new(1.0, if on { look().primary } else { look().edge }), egui::StrokeKind::Inside);
+    if on {
+        paint_symbol(painter, area.center(), icon::TICK, 10.0, Color32::WHITE);
+    }
+}
+
+impl egui::Widget for Check<'_> {
+    fn ui(self, ui: &mut Ui) -> Response {
+        const BOX: f32 = 15.0;
+        const GAP: f32 = 7.0;
+        let text = self.text.into_galley(ui, None, (ui.available_width() - BOX - GAP).max(10.0), egui::TextStyle::Button);
+        let size = vec2(BOX + GAP + text.size().x, text.size().y.max(ui.spacing().interact_size.y.min(22.0)));
+        let (rect, mut r) = ui.allocate_exact_size(size, Sense::click());
+        if r.clicked() {
+            *self.on = !*self.on;
+            r.mark_changed();
+        }
+        said_of(ui, &r, egui::Role::CheckBox, *self.on, text.text());
+        let area = Rect::from_center_size(pos2(rect.left() + BOX / 2.0, rect.center().y), vec2(BOX, BOX));
+        paint_box(ui.painter(), area, *self.on);
+        if r.hovered() {
+            ui.painter().rect_stroke(area, 3.0, Stroke::new(1.0, look().accent), egui::StrokeKind::Inside);
+        }
+        focus(ui.painter(), &r, rect.expand(3.0));
+        ui.painter().galley(pos2(rect.left() + BOX + GAP, rect.center().y - text.size().y / 2.0), text, look().text);
+        r
+    }
 }
 
 /// The button that is expected to be pressed.
@@ -188,20 +257,20 @@ pub fn main_button<'a>(icon: &'a str, text: &'a str) -> Button<'a> {
 
 /// A button with only an icon: its name and its keys are said on top of it.
 pub fn tool(ui: &mut Ui, icon: &str, name: &str, keys: &str, on: bool) -> bool {
-    let shade = if on { look().text } else { look().faint };
+    let shade = if on { look().text } else { look().off };
     tool_with(ui, symbol(icon, 14.0, shade), name, keys, on, false)
 }
 
 /// The same, with a sign instead of an icon. `pressed` is for the ones that stay so.
 pub fn sign_tool(ui: &mut Ui, sign: &str, name: &str, keys: &str, on: bool, pressed: bool) -> bool {
-    let shade = if on { look().text } else { look().faint };
+    let shade = if on { look().text } else { look().off };
     tool_with(ui, RichText::new(sign).font(FontId::monospace(if sign.chars().all(|c| c > '\u{2000}') { 19.0 } else { 14.0 })).color(shade), name, keys, on, pressed)
 }
 
 /// One of the bar at the top: as high as that is, and with its own colour when it can be pressed. `count` is said beside it.
 #[allow(clippy::too_many_arguments)]
 pub fn bar_tool(ui: &mut Ui, (height, big): (f32, f32), icon: &str, shade: Color32, name: &str, said: &str, keys: &str, on: bool, pressed: bool, count: usize) -> bool {
-    let shade = if on { shade } else { look().faint };
+    let shade = if on { shade } else { look().off };
     let picture = symbol(icon, big, shade);
     let button = if count > 0 {
         Button::new((picture, RichText::new(if count > 99 { "99+".into() } else { count.to_string() }).font(FontId::new(12.0, bold())).color(shade)))
@@ -232,7 +301,7 @@ fn tool_with(ui: &mut Ui, text: RichText, name: &str, keys: &str, on: bool, pres
 
 /// The same, for a row of a list.
 pub fn small_tool(ui: &mut Ui, icon: &str, name: &str, on: bool) -> bool {
-    let shade = if on { look().text } else { look().faint };
+    let shade = if on { look().text } else { look().off };
     let r = flat(ui, false, |ui| ui.add_enabled(on, Button::new(symbol(icon, 11.0, shade)).min_size(vec2(22.0, 20.0))));
     told(ui, r, name, name, "")
 }
@@ -250,6 +319,8 @@ pub fn place_tool(ui: &mut Ui, row: Rect, place: u8, icon: &str, shade: Color32,
         ui.painter().rect(area, 4.0, look().raised, Stroke::new(1.0, look().line), egui::StrokeKind::Inside);
     }
     paint_symbol(ui.painter(), area.center(), icon, 11.0, if r.hovered() && shade == look().dim { look().strong } else { shade });
+    focus(ui.painter(), &r, area);
+    said_of(ui, &r, egui::Role::Button, false, name);
     told(ui, r, name, name, "")
 }
 
@@ -275,7 +346,7 @@ pub fn paint_target(painter: &egui::Painter, at: egui::Pos2, shade: Color32) {
 
 /// A target that is dragged and not pressed. With a text, it is seen next to it.
 pub fn target(ui: &mut Ui, text: &str, name: &str, said: &str, on: bool) -> Response {
-    let shade = if on { look().text } else { look().faint };
+    let shade = if on { look().text } else { look().off };
     let add = |ui: &mut Ui| {
         // The room of the target, that is drawn after.
         let room = symbol(icon::STOP, 14.0, Color32::TRANSPARENT);
@@ -290,7 +361,7 @@ pub fn target(ui: &mut Ui, text: &str, name: &str, said: &str, on: bool) -> Resp
 }
 
 /// Says what a button is, and its keys, on top of it.
-fn told(_ui: &Ui, r: Response, _name: &str, said: &str, keys: &str) -> bool {
+pub fn told(_ui: &Ui, r: Response, _name: &str, said: &str, keys: &str) -> bool {
     #[cfg(test)]
     _ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("tool", _name.to_string())), r.rect));
     let hint = |ui: &mut Ui| {
@@ -375,9 +446,12 @@ pub fn paint(ctx: &egui::Context, light: bool) {
     v.widgets.hovered.bg_stroke = Stroke::NONE;
     v.widgets.hovered.expansion = 0.0;
     v.widgets.active.expansion = 0.0;
+    // Also what has the focus of the keyboard.
+    v.widgets.active.weak_bg_fill = c.selected;
+    v.widgets.active.bg_stroke = Stroke::new(1.0, c.accent);
+    // A box where something is written needs its edge; the buttons have another one.
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, c.edge);
     if light {
-        // A white box over white or light grey needs its edge.
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, c.line);
         v.widgets.hovered.bg_stroke = Stroke::new(1.0, c.accent);
     }
     ctx.set_visuals_of(theme, v);
@@ -472,6 +546,8 @@ fn side_or_icon(ui: &mut Ui, icon: &str, name: &str, current: bool, named: bool)
         paint_symbol(ui.painter(), rect.center(), icon, 13.0, look().dim);
         #[cfg(test)]
         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("tool", name.to_string())), rect));
+        focus(ui.painter(), &r, rect);
+        said_of(ui, &r, egui::Role::Tab, false, name);
         return r.on_hover_text(name).clicked();
     }
     let text = ui.painter().layout_no_wrap(name.into(), FontId::proportional(13.0), if current { look().strong } else { look().dim });
@@ -486,6 +562,8 @@ fn side_or_icon(ui: &mut Ui, icon: &str, name: &str, current: bool, named: bool)
     painter.vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, look().line));
     paint_symbol(&painter, pos2(rect.left() + 18.0, rect.center().y), icon, 13.0, if current { look().accent } else { look().dim });
     painter.galley(pos2(rect.left() + 32.0, rect.center().y - text.size().y / 2.0), text, look().text);
+    focus(&painter, &r, rect);
+    said_of(ui, &r, egui::Role::Tab, current, name);
     r.clicked()
 }
 
@@ -497,6 +575,8 @@ pub fn under_tab(ui: &mut Ui, name: &str, current: bool) -> bool {
         ui.painter().hline(rect.x_range(), rect.bottom() + 2.0, Stroke::new(2.0, if current { look().accent } else { look().line }));
     }
     ui.painter().galley(pos2(rect.left() + 4.0, rect.center().y - text.size().y / 2.0), text, look().text);
+    focus(ui.painter(), &r, rect);
+    said_of(ui, &r, egui::Role::Tab, current, name);
     r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
@@ -602,6 +682,10 @@ pub fn fold_mark(painter: &egui::Painter, c: egui::Pos2, open: bool) {
 pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click_and_drag());
     let painter = ui.painter_at(rect);
+    response.widget_info(|| {
+        let text = std::iter::once(&row.line).chain(row.cells.iter().map(|c| &c.1)).map(|l| l.0.text.trim()).filter(|t| !t.is_empty()).chain(Some(row.right.as_str()).filter(|t| !t.is_empty())).collect::<Vec<_>>().join(", ");
+        egui::WidgetInfo::selected(egui::Role::ListBoxOption, true, row.selected, text)
+    });
     let back = if row.halted == Some(true) { Some(look().found) } else if row.halted.is_some() { Some(look().notice) } else if row.wrong { Some(look().alarm) } else if row.selected { Some(look().selected) } else if response.hovered() { Some(look().hover) } else { None };
     if let Some(c) = back {
         painter.rect_filled(rect, 4.0, c);
@@ -624,7 +708,7 @@ pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
         halt_arrow(&painter, pos2(rect.left() + 9.0, rect.center().y));
     }
     if let Some(n) = row.number {
-        painter.text(pos2(x + 28.0, rect.center().y), egui::Align2::RIGHT_CENTER, n, FontId::proportional(11.5), look().faint);
+        painter.text(pos2(x + 28.0, rect.center().y), egui::Align2::RIGHT_CENTER, n, FontId::proportional(12.0), look().faint);
         x += 38.0;
     }
     let mut boxes = [Rect::NOTHING; 2];
@@ -632,10 +716,7 @@ pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
     for (on, area) in [row.check, row.second].into_iter().zip(&mut boxes) {
         let Some(on) = on else { continue };
         *area = Rect::from_center_size(pos2(x + middle, rect.center().y), vec2(15.0, 15.0));
-        painter.rect(*area, 3.0, if on { look().primary } else { look().back }, Stroke::new(1.0, if on { look().primary } else { look().faint }), egui::StrokeKind::Inside);
-        if on {
-            paint_symbol(&painter, area.center(), icon::TICK, 10.0, Color32::WHITE);
-        }
+        paint_box(&painter, *area, on);
         x += width;
     }
     for i in 0..row.depth {
@@ -685,6 +766,7 @@ pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
         }
         painter.galley(pos2(from, rect.center().y - galley.size().y / 2.0), galley, look().text);
     }
+    focus(&painter, &response, rect);
     let on_fold = row.fold.is_some() && response.interact_pointer_pos().is_some_and(|p| hit.contains(p));
     let [on_check, on_second] = [(row.check, boxes[0]), (row.second, boxes[1])].map(|(b, area)| b.is_some() && response.interact_pointer_pos().is_some_and(|p| area.expand(5.0).contains(p)));
     let on_number = row.number.is_some() && response.interact_pointer_pos().is_some_and(|p| p.x < rect.left() + 38.0);

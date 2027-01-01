@@ -142,7 +142,7 @@ impl Studio {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 let mut some = t.only.is_some();
-                if ui.checkbox(&mut some, t!("Only the first rows")).changed() {
+                if theme::check(ui, &mut some, t!("Only the first rows")).changed() {
                     t.only = some.then_some(100);
                 }
                 if let Some(n) = &mut t.only {
@@ -176,7 +176,7 @@ impl Studio {
                 for (i, c) in kept.columns.iter().enumerate() {
                     ui.horizontal(|ui| {
                         let mut key = c.key;
-                        if ui.add_enabled(!locked, egui::Checkbox::new(&mut key, RichText::new(&c.name).strong())).on_hover_text(t!("It tells one row from another")).changed() {
+                        if ui.add_enabled(!locked, theme::Check::new(&mut key, RichText::new(&c.name).strong())).on_hover_text(t!("It tells one row from another")).changed() {
                             let mut new = kept.clone();
                             new.columns[i].key = key;
                             *act = Some(Do::Keep(file.into(), new));

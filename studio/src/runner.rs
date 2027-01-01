@@ -28,6 +28,8 @@ pub enum Scope {
     Scenarios(usize, String, Option<String>),
     /// A routine, that may not be in the plan either: its project, its script and its name.
     Routine(usize, String, String),
+    /// A keyword test that is not in the plan, or that is disabled there: its project and its name.
+    Keyword(usize, String),
     /// Steps of a test, in the program that is already open: its project and names, the first one and the last one, and the
     /// number of the process.
     Part { project: usize, names: Vec<String>, from: Vec<usize>, to: Option<Vec<usize>>, process: u32 },
@@ -51,7 +53,7 @@ pub fn options(suite: &Suite, scope: &Scope) -> Result<Vec<String>, String> {
         }
         return Ok(out);
     }
-    let (Scope::Project(i) | Scope::Test(i, _) | Scope::Scenarios(i, ..) | Scope::Routine(i, ..)) = scope else { return Ok(vec![]) };
+    let (Scope::Project(i) | Scope::Test(i, _) | Scope::Scenarios(i, ..) | Scope::Routine(i, ..) | Scope::Keyword(i, _)) = scope else { return Ok(vec![]) };
     let chosen = suite.projects.get(*i).ok_or(t!("that project is no longer there"))?;
     if !chosen.enabled {
         return Err(tf!("the project {} is disabled in the suite", chosen.name));
@@ -62,6 +64,9 @@ pub fn options(suite: &Suite, scope: &Scope) -> Result<Vec<String>, String> {
     }
     if let Scope::Scenarios(_, feature, one) = scope {
         out.extend(["--item".into(), format!("Scenarios|{feature}{}", one.as_ref().map_or(String::new(), |o| format!("|{o}")))]);
+    }
+    if let Scope::Keyword(_, name) = scope {
+        out.extend(["--item".into(), format!("KeywordTests|{name}")]);
     }
     if let Scope::Routine(_, unit, routine) = scope {
         out.extend(["--item".into(), format!("Script|{unit}|{routine}")]);
@@ -246,8 +251,14 @@ pub struct Run {
     /// When it ended.
     gone: Option<Instant>,
     stopped: bool,
+    /// When it was asked to end by itself, writing what it has.
+    asked: Option<Instant>,
     pub end: Option<End>,
 }
+
+/// How long it has to end by itself before it is closed.
+/// Closing the program and writing the results may take long.
+const PATIENCE: Duration = Duration::from_secs(40);
 
 /// Name of a folder for a run, as those of TestComplete.
 fn stamp() -> String {
@@ -290,7 +301,7 @@ impl Run {
         std::fs::create_dir_all(&results).map_err(|e| format!("{}: {e}", results.display()))?;
         let output = Arc::new(Mutex::new(Vec::new()));
         if let Some(s) = status(port).filter(|s| !s.ended) {
-            return Ok(Run { child: None, orders: None, results, output, reader: None, gone: None, stopped: false, end: Some(End::Busy(tf!("{} is running", s.suite))) });
+            return Ok(Run { child: None, orders: None, results, output, reader: None, gone: None, stopped: false, asked: None, end: Some(End::Busy(tf!("{} is running", s.suite))) });
         }
         let mut child = command.arg("run").arg(suite).arg("--results").arg(&results).args(["--debug", "--no-wait", "--calm", &calm.to_string()]).args(options)
             .open().map_err(|e| tf!("the runner cannot be opened: {e}"; e = e))?;
@@ -303,7 +314,7 @@ impl Run {
             let _ = errors.join();
         });
         let orders = child.input.take();
-        let mut run = Run { child: Some(child), orders, results, output, reader: Some(reader), gone: None, stopped: false, end: None };
+        let mut run = Run { child: Some(child), orders, results, output, reader: Some(reader), gone: None, stopped: false, asked: None, end: None };
         first.iter().for_each(|o| run.tell(o));
         Ok(run)
     }
@@ -332,6 +343,9 @@ impl Run {
     /// Looks whether it has ended.
     pub fn poll(&mut self) -> Option<&End> {
         if self.end.is_none() {
+            if self.asked.is_some_and(|a| a.elapsed() > PATIENCE) {
+                self.close();
+            }
             if let Some(code) = self.child.as_mut().and_then(Opened::code) {
                 let gone = *self.gone.get_or_insert_with(Instant::now);
                 if let Some(r) = self.reader.take_if(|r| r.is_finished()) {
@@ -354,9 +368,24 @@ impl Run {
         self.end.as_ref()
     }
 
-    /// Stops the runner. What the tests have opened stays as it is.
+    /// Stops the run: the runner ends it where it is and writes its results, as with the button of its window. The second time,
+    /// when it does not answer or if it had not begun, it is closed.
     pub fn stop(&mut self) {
         self.stopped = true;
+        if self.asked.is_some() || !self.begun() {
+            return self.close();
+        }
+        self.asked = Some(Instant::now());
+        self.tell("stop");
+    }
+
+    /// Whether it is ending, and has not done it yet.
+    pub fn stopping(&self) -> bool {
+        self.asked.is_some() && self.end.is_none()
+    }
+
+    fn close(&mut self) {
+        self.asked = None;
         if let Some(c) = &mut self.child {
             c.end();
         }
@@ -438,6 +467,7 @@ mod tests {
         assert_eq!(options(&suite, &Scope::Scenarios(2, "F".into(), Some("a b".into()))).unwrap(), ["--project", "One", "--item", "Scenarios|F|a b"]);
         assert_eq!(options(&suite, &Scope::Scenarios(2, "F".into(), None)).unwrap()[3], "Scenarios|F");
         assert_eq!(options(&suite, &Scope::Routine(2, "U".into(), "f".into())).unwrap()[2..], ["--item", "Script|U|f"]);
+        assert_eq!(options(&suite, &Scope::Keyword(2, "T".into())).unwrap()[2..], ["--item", "KeywordTests|T"]);
         let part = Scope::Part { project: 2, names: vec!["G".into(), "T".into()], from: vec![4, 1], to: Some(vec![6]), process: 12 };
         assert_eq!(options(&suite, &part).unwrap(), ["--project", "One", "--exact", "G / T", "--attach", "12", "--from", "4/1", "--to", "6"]);
     }

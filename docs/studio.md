@@ -24,7 +24,7 @@ Each language is a text file of the folder `lang`, next to the program. A transl
 - **Run** (`F5`): it has the name of the last thing opened, whether a test, a project or the whole suite, and runs it. With a script, a table or an auxiliary test in front it keeps the previous one, because those do not run by
   themselves. The arrow has the rest of the **Run** menu.
 - **Run step by step** (`F11`), **Record** in the open test, and the **last report**; when the last run has no report, its log.
-- **Go to…** (`Ctrl+P`): any project, test, script, table, routine or object of the map, by a part of its name. During a run, its progress is shown there; clicking it opens its panel.
+- **Go to…** (`Ctrl+P`): any project, test, script, table, routine, object of the map, scenario, file, picture or program, by a part of its name. During a run, its progress is shown there; clicking it opens its panel.
 - **Inspector**, which shows the controls of the open application, and next to it the same in a small window.
 - **Problems**, with how many there are; the **run** panel, and the **settings** (`Ctrl+,`). The run, the problems and the search in the whole suite share the place below, each one in its tab.
 
@@ -75,6 +75,9 @@ together. Studio does not do it, and says why, if any of those that use it is al
 
 Removing something from a list does not delete its file. The file of a new test is created when saving; if its creation is then undone and saved again, it is deleted.
 
+**Converting a test to a script**, with the right button, writes its steps as a routine at the end of a script of the project, or of a new one. The script is left open, to be saved; the test and the plan stay as they are. What no line of code can do is not
+left out in silence: it is an error that the routine writes in the log, with a comment that says what it was, and Studio tells it. Steps that are disabled are comments. Among others: the steps with their own wait, those of files, OCR and Excel, the labels, and a `Try` with actions of the program inside. The variables with rows go to the project, where a routine can use them.
+
 ### Steps
 
 - **Adding a step** puts it just below the chosen one; if that is an unfolded group or condition, inside it. It takes the object of the previous step, which can be changed with **Search** (the magnifying glass), that lists the objects of the name
@@ -89,7 +92,7 @@ Removing something from a list does not delete its file. The file of a new test 
 
 **Put inside of a new one**, with the right button, puts the chosen steps inside of a new `If`, `While`, `For`, `Data-Driven Loop`, `Try` or *Performance - Group Check*.
 
-In the **Variables** and **Parameters** tabs they are added and removed. **Persistent**, in those of a project and of a suite, says whether TestComplete keeps the last value in the computer; the runner always begins with the initial one. A new parameter is also added to the plan of all the projects that use that test, so saving may write several files.
+In the **Variables** and **Parameters** tabs they are added and removed. **Persistent**, in those of a project and of a suite, says whether its last value is kept in this computer: each run begins with what the one before it left, in TestComplete and in the runner. See [Persistent variables](runner.md#persistent-variables). A new parameter is also added to the plan of all the projects that use that test, so saving may write several files.
 
 ### Scripts and tables
 
@@ -130,14 +133,14 @@ answers an event is taken out, the window says it before, and a handler that no 
 Tests written in Gherkin, with the words of whoever uses the program: `Given`, `When`, `Then`. The language of the project cannot be DelphiScript, as in TestComplete.
 
 - **Write scenarios…**, at the right of a project, gives it its `Scenarios`. There, **Create** makes a file, and **Add one that exists…** copies a `.feature`. Once the project has it, **Scenarios** in the window of adding makes another file.
-- A file is seen with its text, that can be changed, and at its right its scenarios, that go to the plan with their `+`, and **the steps that no function of the scripts does**, or that several do. **Write their functions in …** adds one for each step, with `{arg}` where it has a value, that only says that it is not done yet.
+- Each file opens in its tab. It is seen with its text, that can be changed, and at its right its scenarios, that go to the plan with their `+`, and **the steps that no function of the scripts does**, or that several do. **Write their functions in …** adds one for each step, with `{arg}` where it has a value, that only says that it is not done yet.
 - **Run this scenario**, or **Run this file** when the cursor is out of all of them, runs it without the plan, and **Go to its function** opens the script where the step of the cursor is done. To go step by step, a breakpoint goes in that function: as in TestComplete, the lines of Gherkin do not have them.
 - In the settings of the project, whether each example counts as a test, and whether one that fails stops the others.
 - `Problems` says them too, with the files that are not understood and the entries of the plan whose scenario is no longer there.
 
 ### Running
 
-**Run** launches the chosen test, its project or the whole suite with `OpenGUITestRunner.exe`, which is in the same folder. What is on the disk is what runs, so changes have to be saved first. The application has to be open, or be opened by the test itself.
+**Run** launches the chosen test, its project or the whole suite with `OpenGUITestRunner.exe`, which is in the same folder. What is on the disk is what runs: with changes that are not saved, Studio asks whether to save them and run. The application has to be open, or be opened by the test itself.
 
 - There can only be one run on each computer. If there is another one in progress, whoever launched it, nothing is touched and Studio says so.
 - **Run** opens the panel to follow it: tests, step in progress, picture of the application and log. It also shows a run that was not launched from Studio.
@@ -151,7 +154,7 @@ The log stays in the `Log` folder of the suite or, when only a project or one of
 
 - The variables begin with their initial value. Studio warns about those that the skipped steps filled.
 - If the step is inside an `If`, it goes in without looking at the condition. It is not possible to begin inside a loop, only at the loop itself.
-- The test has to be in the plan of its project. An auxiliary one is run from another one that uses it.
+- A test that is disabled in the plan, or that is not in it, is run from its menu in the tree, as in TestComplete: out of the plan, and its parameters have their default values.
 
 **Accepting the new value.** If a test fails because the application has changed and is now like that, going to its step shows what there was in the run and the button **Accept the new value**. It is also in the log,
 next to **Go to the step**. It works for "equal to" and "contains" checks, and for tables. It should be reviewed first: if the failure is of the application, the test would no longer find it. It is not offered if what is
@@ -196,13 +199,16 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 - **Debugging:** `F9`, or a click on the number, puts a breakpoint in a step or in a line of a script. The run stops before doing it, and the panel below shows what it is going to do, with the buttons to go on; the values, first the watched ones, those that the step uses and those that the last one has changed, with what they were; and what the last step left in the log. A value is changed by clicking it. When a test or a routine has been called, there is also the call stack. `F10` does the next
   step, `F11` goes into the test or routine that it calls, `Shift+F11` leaves it, `F4` goes on to the chosen step and `F5` goes on. Below, an expression is evaluated (`Ctrl+F12`), or watched to see it at each stop. With nothing running,
   `F11` and `F10` run and stop at the first step. Breakpoints are not kept when closing.
+  In each pause Studio comes to the front, and the small window of the run hides. With `front=no`, or in the settings, it stays where it was, and a menu that the program has open does not close.
+  **Breakpoints**, in the panel below, has all of them: each one leads to its place, and may have a condition, such as `i = 50`, that is calculated there each time. If it cannot be calculated, the run stops and says why.
 - **Operations bar**, next to the steps: the kinds of action, in the groups of TestComplete, that fold and unfold with a click and stay so. The first one, **Frequently Used**, always has ten: the last ones that were added and, until there are ten, those that are more times in the open test and in its suite. One is dragged to its place in the test, or double-clicked to put it below the chosen step; what it does in particular, such as `Click` or `SetText`, is chosen
   later in the form. Searching also finds those operations by their name. The bar is put away with the button at its top, and unfolds from its strip; **Add step** has the same operations. A step that has just been added is green for a moment.
 - **Values of a step:** the name is dimmed when the value is the default one. The button on the right (`abc`, `123`, `var.`…) changes where it comes from.
 - **Tree:** like that of TestComplete, and the green arrow of a project runs it. The suite, its projects and, in each one, `KeywordTests` (with its folders), the name mapping, `Script`, `Stores`, `TestedApps` and `Events`. A test with a grey icon and the word **auxiliary** does not
-  run by itself: others call it. With **test**, in green, it is in the plan of the project. With its name in grey and **disabled**, it is in the plan but does not run. With its name in amber and **unused**, nobody uses
-  it in that project: it is not in its plan, not even disabled, and no other test or script calls it. When the mouse is over it, it says whether other projects have it. Searching `unused` in the tree shows only those. In red and with
+  run by itself: others call it. With a green **test**, or the result of its last run, it is in the plan of the project. With its name in grey and **disabled**, it is in the plan but does not run. With its name in amber and **unused**, nobody uses
+  it in that project: it is not in its plan, not even disabled, and no other test or script calls it. When the mouse is over it, it says whether other projects have it. Searching `unused` in the tree shows only those; `it failed`, those that failed the last time that they ran; and `@smoke`, those with that tag. In red and with
   **with errors**, it has something that cannot work. With an amber triangle, something that may fail: for example, a step that calls a missing test, but is inside an `If`; inside the test it is in amber, with the reason.
+  With the keyboard, the arrows go through the tree and fold it, `Enter` opens and `F6` goes from a part of the window to the next one. `tree=name`, in the settings, orders the tests by their name.
   Scripts and tables have the same marks: **unused**, if no step, script, plan or event of the project names them.
 - **Clicking the suite** shows its projects in a table, in the order in which they run: whether each one runs, whether the suite stops when it fails (`Stop on error`), its name, where it is and how many tests it runs. TestComplete and the
   runner follow the stopping, unless something else is chosen in the settings.
@@ -222,10 +228,11 @@ In the menu of one, **Export** writes it in another format, in the file that is 
 - **Steps:** in columns, as in TestComplete: object, operation, value and, if there is room, description. Their width is changed by dragging. Instructions are in English (`If`, `While`, `SetText`…). A button above the steps turns them into sentences.
 - **Variables and parameters:** in the tabs at the bottom of each test, as in TestComplete. The name, type, value, description and whether it is optional are changed in place, and they can be sorted. A new name reaches the steps of the test,
   the plans of the projects and the tests that give it a value. If it is used in the code of another test or of a script, Studio says so and does not change it.
-- **Data for a loop:** **Data…**, in the **Variables** tab of a test, adds a variable with rows, that "Data-Driven Loop" goes through: those of an Excel sheet, a CSV file, a table of a database or a query. The pencil next to its value changes where they come from. A variable of the type `Table`, that has its rows inside, says how many there are and shows them, and they are changed in TestComplete. **Make them up…**, with a CSV file, creates one next to the test with made-up rows: numbers, dates, names, emails, codes as `AA-####` or one of a list, between the limits of each column. The same seed gives the same rows. For any value of a step, **column of some data**, in
+- **Data for a loop:** **Data…**, in the **Variables** tab of a test, adds a variable with rows, that "Data-Driven Loop" goes through: those of an Excel sheet, a CSV file, a table of a database or a query. The pencil next to its value changes where they come from. A variable of the type `Table`, that has its rows inside, says how many there are and shows them, and they are changed there too. **Make them up…**, with a CSV file, creates one next to the test with made-up rows: numbers, dates, names, emails, codes as `AA-####` or one of a list, between the limits of each column. The same seed gives the same rows. For any value of a step, **column of some data**, in
   the button at its right, takes one of its columns; those of a database are typed, as `People.Name`.
 - **File > Discard all the changes…** leaves the whole suite as it is on the disk, after showing which files have changed.
 - **Help > User guide** has this guide, that of the runner and the comparison with TestComplete, in a window, and **Help > What is new** has the changes of each version.
+- **The rows of a `Table` variable** are changed with the button beside its size, in **Variables**: cells, rows and columns. A cell keeps its type when what is typed fits in it. Those of an older version of TestComplete are only seen.
 - **Something half typed**, such as a code without its closing parenthesis, does not stop the rest: it stays in its box, and its step has a warning. Saving, running, undoing or moving the steps of that test leads to it, to finish it or to leave with `Esc` the value that there was.
 - **Narrow windows:** the bar at the top cuts the long names and leaves some buttons only with their icon, whose name is read with the mouse on it.
 - **Values of a call and of the plan:** each one says its kind (`abc`, `123`, `1,5`, yes/no). In the plan, that button also lets take a variable of the project or of the suite, as "Test Parameters" of TestComplete: it is read when the test begins, and keeps its own kind. Those that are the default of their parameter, in the test itself, have an asterisk after their name and are in grey italics, and go away when one goes into the box to type another one. Leaving a text empty gives it empty, and a number goes back to its default; `Esc` leaves it as it was. The cross in the box of the others puts the default again, and says which one it is, also when only a space or a tab at the end is different. They are copies: a new default in the test does not change them, and is seen here at once.

@@ -92,7 +92,7 @@ impl Studio {
             if !p.title.is_empty() {
                 line.small(&format!("   {}", p.title.chars().take(70).collect::<String>()), look().dim);
             }
-            InspectRow { spot: Spot::Process(p.id), depth: 0, fold: p.seen.then_some(false), line, mark: if p.seen { look().accent } else { look().faint }, icon: icon::APPS }
+            InspectRow { spot: Spot::Process(p.id), depth: 0, fold: p.seen.then_some(false), line, mark: if p.seen { look().accent } else { look().off }, icon: icon::APPS }
         }).collect()
     }
 
@@ -289,7 +289,7 @@ impl Studio {
                 for x in &mut c.all {
                     ui.horizontal(|ui| {
                         let name = if x.name.is_empty() { t!("(without a name)") } else { x.name.lines().next().unwrap_or("") };
-                        ui.add_enabled(x.known.is_none(), egui::Checkbox::new(&mut x.chosen, name));
+                        ui.add_enabled(x.known.is_none(), theme::Check::new(&mut x.chosen, name));
                         ui.label(RichText::new(&x.class).small().color(look().faint));
                         if let Some(k) = &x.known {
                             ui.label(RichText::new(k).small().color(if x.failed { look().warn } else { look().dim }));

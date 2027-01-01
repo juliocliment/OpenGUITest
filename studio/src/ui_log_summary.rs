@@ -92,7 +92,7 @@ fn pie(ui: &mut Ui, size: f32, parts: &[(usize, Color32)]) {
 
 pub(super) fn show(ui: &mut Ui, v: &mut LogView) {
     let counts = HOWS.map(|h| v.hows.iter().filter(|x| **x == h).count());
-    ui.label(RichText::new(t!("Summary of the run")).font(FontId::proportional(20.0)).color(look().text));
+    ui.label(RichText::new(t!("Summary of the run")).font(FontId::proportional(18.0)).color(look().text));
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         // From the good ones on, as a clock goes.
@@ -100,7 +100,7 @@ pub(super) fn show(ui: &mut Ui, v: &mut LogView) {
         ui.add_space(14.0);
         ui.vertical(|ui| {
             ui.add_space(12.0);
-            ui.label(RichText::new(&v.title).font(FontId::new(17.0, theme::bold())).color(look().strong));
+            ui.label(RichText::new(&v.title).font(FontId::new(16.0, theme::bold())).color(look().strong));
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
@@ -170,8 +170,8 @@ fn filters(ui: &mut Ui, v: &mut LogView, counts: [usize; 4]) {
             let (chosen, some) = (v.table.only == how, n > 0);
             let of = |text: String, font: FontId, shade: Color32| ui.painter().layout_no_wrap(text, font, shade);
             let texts = [
-                of(format!("{name}: "), FontId::proportional(14.0), if some { look().text } else { look().faint }),
-                of(n.to_string(), FontId::new(14.0, theme::bold()), if some { look().strong } else { look().faint }),
+                of(format!("{name}: "), FontId::proportional(14.0), if some { look().text } else { look().off }),
+                of(n.to_string(), FontId::new(14.0, theme::bold()), if some { look().strong } else { look().off }),
                 of(if some && how.is_some_and(|h| h != How::Skipped) { format!("  ({} %)", (n * 100 + total / 2) / total.max(1)) } else { String::new() }, FontId::proportional(13.0), look().dim),
             ];
             let width: f32 = texts.iter().map(|t| t.size().x).sum();
@@ -179,7 +179,7 @@ fn filters(ui: &mut Ui, v: &mut LogView, counts: [usize; 4]) {
             let painter = ui.painter();
             let back = if chosen { look().selected } else if r.hovered() && some { look().hover } else { Color32::TRANSPARENT };
             painter.rect(rect, 0.0, back, Stroke::new(1.0, if chosen { look().accent } else { look().line }), egui::StrokeKind::Inside);
-            theme::paint_symbol(painter, pos2(rect.left() + 20.0, rect.center().y), symbol, 15.0, if some { shade } else { look().faint });
+            theme::paint_symbol(painter, pos2(rect.left() + 20.0, rect.center().y), symbol, 15.0, if some { shade } else { look().off });
             let mut x = rect.left() + 36.0;
             for t in texts {
                 let size = t.size();

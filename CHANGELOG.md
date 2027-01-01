@@ -18,6 +18,7 @@ Some tests that passed may fail now, as they do in TestComplete:
 - **Arguments:** a call without a required argument, or with more than the method has, is an error.
 - **Data tables:** loops run over the rows kept inside a `Table` variable, and a table with wrong rows is an error.
 - **Python:** an object used as a condition is an error. Ask for its `Exists`.
+- **Persistent variables** begin with the value that the last run left, and not with the initial one. Delete the `.tcLS` file next to the project or the suite to start again.
 - **`RunAs`:** a tested application that has to run as another user is an error, because it is not supported yet.
 
 ### Added
@@ -33,6 +34,11 @@ Some tests that passed may fail now, as they do in TestComplete:
 - **A GitHub action** to run suites, and guides for GitLab, Azure Pipelines and Bamboo.
 - **Studio:** edit the objects of the name mapping and the options of each entry of the plan, record into a script, make up test data, and do more from the context menus.
 - More methods and properties of processes, windows, `DLL`, `Win32API`, `ADO` and pictures.
+- **Breakpoints with a condition**, and a list of all of them in Studio.
+- **Convert a keyword test to a script**, from its menu in Studio, in the language of the project.
+- **Any test runs from its menu in Studio**, also one that is disabled or that the plan does not have.
+- Studio changes the rows of a `Table` variable, and goes to scenarios, files and pictures with `Ctrl+P`.
+- In the tree of Studio: how each test went the last time, the keyboard, searches by tag (`@smoke`) and order by name.
 
 ### Changed
 
@@ -45,6 +51,9 @@ Some tests that passed may fail now, as they do in TestComplete:
 - The log of Studio has the groups of the plan, and how each scenario went with its time.
 - New suites begin with the language of the one that is open, or with JavaScript.
 - The run, the problems and the search of Studio share the place below, in tabs, and files of scenarios are also made from **Add**.
+- Each file of scenarios has its tab, and the actions of a log are told as the steps that did them.
+- In a pause, Studio comes to the front and the window of the run hides. `front=no` leaves it as before.
+- With changes that are not saved, Studio asks whether to save and run.
 - `--retry` works with projects that open and close their own application.
 
 ### Fixed
@@ -56,6 +65,8 @@ Some tests that passed may fail now, as they do in TestComplete:
 - A process kept by a script could be taken for another one with the same name.
 - Lists and menus failed at times with `--input physical`.
 - `check` reported functions of DelphiScript that do exist.
+- Stopping a run from Studio lost its log: now it has what was done until then.
+- Dim texts of Studio had little contrast, and some columns were cut with room to spare.
 
 What is supported, and what is not, is in the [comparison](https://juliocliment.github.io/OpenGUITest/docs/comparison/).
 

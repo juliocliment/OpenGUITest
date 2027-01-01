@@ -91,6 +91,9 @@ enum What {
     Table,
     Routine,
     Object,
+    Scenario,
+    /// What is in one of the other lists of a project: a file, a picture, a program…
+    Stored,
 }
 
 impl What {
@@ -102,6 +105,8 @@ impl What {
             What::Table => (icon::TABLE, look().good, t!("table")),
             What::Routine => (icon::CODE, look().violet, t!("routine")),
             What::Object => (icon::CONTROL, look().accent, t!("object")),
+            What::Scenario => (icon::LIST, look().good, t!("scenario")),
+            What::Stored => (icon::PAGE, look().accent, ""),
         }
     }
 }
@@ -157,7 +162,19 @@ fn files_of(session: &Session) -> Vec<Named> {
             }
         }
     }
+    out.extend(stored_of(session));
     out
+}
+
+/// What is in the other lists of the projects: `Feature`, `Regions.Logo`. Their kind goes before, as in the scripts.
+fn stored_of(session: &Session) -> Vec<Named> {
+    session.suite.iter().flat_map(|s| &s.projects).flat_map(|p| p.extras.iter().flat_map(move |x| {
+        let feature = x.kind == suite::ExtraKind::Scenarios;
+        x.entries.iter().filter(move |_| x.kind != suite::ExtraKind::Events).map(move |e| {
+            let name = if feature { e.name.clone() } else { format!("{}.{}", plan_ui::extra_name(x.kind).0, e.name) };
+            Named::new(if feature { What::Scenario } else { What::Stored }, &name, p, &x.path)
+        })
+    })).collect()
 }
 
 /// Routines and objects: everything has to be read.
@@ -182,6 +199,15 @@ fn insides_of(session: &Session) -> Vec<Named> {
         seen.extend(scripts.values().map(|s| file_id(s)));
     }
     routines.extend(objects);
+    // Each scenario, after its file.
+    for p in session.suite.iter().flat_map(|s| &s.projects) {
+        for x in p.extras.iter().filter(|x| x.kind == suite::ExtraKind::Scenarios) {
+            for e in &x.entries {
+                let feature = e.file.as_ref().and_then(|f| session.feature(f).ok()).unwrap_or_default();
+                routines.extend(feature.scenarios.iter().filter(|s| !s.name.is_empty()).map(|s| Named::new(What::Scenario, &format!("{}.{}", e.name, s.name), p, &x.path)));
+            }
+        }
+    }
     routines
 }
 
@@ -216,7 +242,7 @@ impl Studio {
         }
         let several = self.session.suite.as_ref().is_some_and(|s| s.projects.len() > 1);
         let mut chosen = None;
-        let head = dialog_ui::Head { icon: icon::SEARCH, shade: look().accent, title: t!("Go to…"), about: t!("Projects, tests, scripts, tables, routines and objects of the suite. ↑ ↓ to move, Enter to go") };
+        let head = dialog_ui::Head { icon: icon::SEARCH, shade: look().accent, title: t!("Go to…"), about: t!("Everything that the suite has: tests, scripts, routines, objects, scenarios, files… ↑ ↓ to move, Enter to go") };
         let (_, leave) = dialog_ui::dialog(ctx, "finder", 780.0, head, |ui| {
             // Before the box, that would move its cursor.
             let by = ui.input_mut(|i| i.count_and_consume_key(Modifiers::NONE, Key::ArrowDown) as isize - i.count_and_consume_key(Modifiers::NONE, Key::ArrowUp) as isize);
@@ -236,9 +262,9 @@ impl Studio {
                     let (symbol, shade, kind) = x.what.look();
                     let mut line = Line::default();
                     // What it is, and before it, where it is.
-                    let (before, end) = x.name.rfind('.').filter(|_| matches!(x.what, What::Routine | What::Object)).map_or(("", &x.name[..]), |i| x.name.split_at(i + 1));
+                    let (before, end) = x.name.rfind('.').filter(|_| matches!(x.what, What::Routine | What::Object | What::Stored)).or_else(|| x.name.find('.').filter(|_| x.what == What::Scenario)).map_or(("", &x.name[..]), |i| x.name.split_at(i + 1));
                     line.plain(before, look().dim).plain(end, look().strong);
-                    let right = if several && x.what != What::Project { format!("{kind} · {}", x.of) } else { kind.into() };
+                    let right = if several && x.what != What::Project { if kind.is_empty() { x.of.clone() } else { format!("{kind} · {}", x.of) } } else { kind.into() };
                     if theme::row(ui, Row { selected: n == f.at, right, ..Row::flat(symbol, shade, line) }).response.clicked() {
                         chosen = Some(n);
                     }
@@ -278,6 +304,22 @@ impl Studio {
             What::Routine => {
                 let (unit, routine) = name.split_once('.').unwrap_or((name, ""));
                 self.open_routine(p, unit, routine);
+            }
+            What::Scenario => {
+                let feature = self.projects()[p].extras.iter().flat_map(|x| &x.entries).map(|e| e.name.clone()).filter(|e| name == e || name.strip_prefix(e.as_str()).is_some_and(|r| r.starts_with('.'))).max_by_key(String::len);
+                if let Some(f) = feature {
+                    self.see_scenario(p, &f, name.get(f.len() + 1..));
+                }
+            }
+            What::Stored => {
+                let found = self.projects()[p].extras.iter().enumerate().find(|(_, x)| x.path == file).and_then(|(e, x)| {
+                    let own = name.strip_prefix(plan_ui::extra_name(x.kind).0)?.strip_prefix('.')?;
+                    Some((e, x.kind, x.entries.iter().position(|e| e.name == own)?))
+                });
+                if let Some((e, kind, i)) = found {
+                    self.choose(Chosen::Extra(p, e));
+                    if kind == suite::ExtraKind::Apps { self.app_row = i } else { self.see_stored(p, e, i) }
+                }
             }
             What::Object => {
                 self.choose(Chosen::Map(p));

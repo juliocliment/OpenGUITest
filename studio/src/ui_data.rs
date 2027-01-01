@@ -1,7 +1,7 @@
 //! Where the rows of a variable come from: the window that asks for one of the four places that TestComplete knows, with what each one needs.
 
 use super::*;
-use openguitest_studio::keyword::{Csv, Data, Origin};
+use openguitest_studio::keyword::{Cell, Csv, Data, Origin};
 use openguitest_studio::rows;
 
 /// The window, while it is open. What is typed for a place stays there when another one is looked at.
@@ -30,8 +30,19 @@ type Seen = (Vec<String>, Result<(Vec<String>, Vec<Vec<String>>), String>);
 
 /// The rows of the file that are shown.
 const ROWS: usize = 50;
-/// Those of a variable that are shown.
-const MOST: usize = 300;
+
+/// The rows of a variable that has them inside, while they are changed.
+#[derive(Default)]
+pub(super) struct Rows {
+    pub file: PathBuf,
+    pub index: usize,
+    /// Of the session when they were read.
+    version: Option<u64>,
+    columns: Vec<(Option<usize>, String)>,
+    /// Each one: which one it was, what it had and what is typed.
+    rows: Vec<(Option<usize>, Vec<Cell>, Vec<String>)>,
+    error: Option<String>,
+}
 
 const KINDS: [(&str, &str); 4] = [
     (n!("Excel sheet"), n!("The rows of a sheet of an Excel file")),
@@ -41,6 +52,12 @@ const KINDS: [(&str, &str); 4] = [
 ];
 
 const SEPARATORS: [(&str, &str); 4] = [(",", n!("comma")), (";", n!("semicolon")), ("\t", n!("tab")), ("|", n!("vertical bar"))];
+
+impl Rows {
+    pub fn of(file: &Path, index: usize) -> Rows {
+        Rows { file: file.into(), index, ..Default::default() }
+    }
+}
 
 impl AskingData {
     pub(super) fn new(file: &Path, index: Option<usize>, data: Option<&Data>) -> AskingData {
@@ -153,30 +170,103 @@ impl Studio {
         self.test.as_ref()?.0.parent().map(Into::into)
     }
 
-    /// The rows that a variable has inside. They are only seen.
+    /// The rows that a variable has inside, to change them.
     pub(super) fn rows_window(&mut self, ctx: &egui::Context) {
-        let Some((file, i)) = self.seeing_rows.clone() else { return };
-        let Some((name, t)) = self.session.declared(&file, true).and_then(|l| l.get(i)).and_then(|d| Some((d.field.name.clone(), d.inside.as_ref()?))) else {
-            self.seeing_rows = None;
-            return;
-        };
-        let rows: Vec<Vec<String>> = t.rows.iter().take(MOST).map(|r| r.iter().map(openguitest_studio::keyword::Cell::shown).collect()).collect();
+        let Some(mut r) = self.seeing_rows.take() else { return };
+        let Some((name, t)) = self.session.declared(&r.file, true).and_then(|l| l.get(r.index)).and_then(|d| Some((d.field.name.clone(), d.inside.as_ref()?))) else { return };
+        if r.version != Some(self.session.version) {
+            (r.version, r.columns) = (Some(self.session.version), t.columns.iter().cloned().enumerate().map(|(i, c)| (Some(i), c)).collect());
+            r.rows = t.rows.iter().enumerate().map(|(i, c)| (Some(i), c.clone(), c.iter().map(Cell::shown).collect())).collect();
+        }
         let wrong = t.wrong.clone();
-        let (columns, more) = (t.columns.clone(), t.rows.len().saturating_sub(MOST));
-        let head = dialog_ui::Head { icon: icon::TABLE, shade: look().good, title: &name, about: t!("The rows are in the variable, and here they are only seen: they are changed in TestComplete") };
-        let mut close = false;
-        let (_, leave) = dialog_ui::dialog(ctx, "rows", 620.0, head, |ui| {
-            shown(ui, &columns, &rows);
-            if let Some(why) = &wrong {
-                ui.add(egui::Label::new(RichText::new(tf!("The table is not right: {}", why)).color(look().bad)).wrap());
+        // Those of an older version are only converted whole.
+        let locked = self.session.locked(&r.file) || wrong.is_some() || !t.editable;
+        let about = if locked { t!("The rows are in the variable, and here they are only seen") } else { t!("The rows are in the variable: what is changed here goes to the loops that use it") };
+        let head = dialog_ui::Head { icon: icon::TABLE, shade: look().good, title: &name, about };
+        let (mut close, mut accept, mut drop_row, mut drop_column) = (false, false, None, None);
+        let (_, leave) = dialog_ui::dialog(ctx, "rows", 860.0, head, |ui| {
+            const NUMBER: f32 = 42.0;
+            const WIDE: f32 = 150.0;
+            let (n, high) = (r.columns.len(), ROW + 4.0);
+            egui::ScrollArea::horizontal().id_salt("rows across").auto_shrink([false, true]).show(ui, |ui| {
+                ui.set_min_width(NUMBER + n as f32 * (WIDE + 6.0) + 30.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(NUMBER);
+                    for (i, (_, c)) in r.columns.iter_mut().enumerate() {
+                        let b = ui.add_enabled(!locked, TextEdit::singleline(c).font(FontId::new(14.0, theme::bold())).desired_width(WIDE - 8.0));
+                        b.on_hover_text(t!("Name of the column. With the right button it is removed")).context_menu(|ui| {
+                            if ui.add_enabled(!locked && n > 1, Button::new(t!("Remove the column"))).clicked() {
+                                drop_column = Some(i);
+                                ui.close();
+                            }
+                        });
+                    }
+                });
+                egui::ScrollArea::vertical().id_salt("rows down").max_height(360.0).auto_shrink([false, true]).show_rows(ui, high, r.rows.len(), |ui, range| {
+                    for i in range {
+                        ui.horizontal(|ui| {
+                            ui.add_sized([NUMBER - 22.0, high], egui::Label::new(RichText::new(i.to_string()).small().color(look().faint)));
+                            if theme::small_tool(ui, icon::CLOSE, &tf!("Remove the row {}", i), !locked) {
+                                drop_row = Some(i);
+                            }
+                            for (c, text) in r.rows[i].2.iter_mut().enumerate() {
+                                ui.push_id((i, c), |ui| ui.add_enabled(!locked, TextEdit::singleline(text).desired_width(WIDE - 8.0)));
+                            }
+                        });
+                    }
+                });
+            });
+            if !locked {
+                ui.horizontal(|ui| {
+                    if ui.add(theme::button(icon::ADD, t!("Row"))).clicked() {
+                        r.rows.push((None, vec![Cell::Text(String::new()); n], vec![String::new(); n]));
+                    }
+                    if ui.add(theme::button(icon::ADD, t!("Column¦new"))).clicked() {
+                        let free = (n..).map(|i| format!("Column{i}")).find(|f| !r.columns.iter().any(|c| c.1.eq_ignore_ascii_case(f))).unwrap();
+                        r.columns.push((None, free));
+                        for (_, cells, texts) in &mut r.rows {
+                            cells.push(Cell::Text(String::new()));
+                            texts.push(String::new());
+                        }
+                    }
+                });
             }
-            if more > 0 {
-                dialog_ui::note(ui, &tf!("And {} more", plan_ui::count(more, t!("row"), t!("rows"))));
+            if let Some(why) = wrong.as_ref().map(|w| tf!("The table is not right: {}", w)).or(r.error.clone()) {
+                ui.add(egui::Label::new(RichText::new(why).color(look().bad)).wrap());
             }
-            dialog_ui::foot(ui, |_| {}, |ui| close = ui.add(dialog_ui::other(t!("Close¦button"))).clicked());
+            dialog_ui::foot(ui, |_| {}, |ui| {
+                if !locked {
+                    accept = ui.add(dialog_ui::main(t!("Accept"))).clicked();
+                }
+                close = ui.add(dialog_ui::other(if locked { t!("Close¦button") } else { t!("Cancel") })).clicked();
+            });
         });
-        if close || leave {
-            self.seeing_rows = None;
+        if let Some(i) = drop_row {
+            r.rows.remove(i);
+        }
+        if let Some(i) = drop_column {
+            r.columns.remove(i);
+            for (_, cells, texts) in &mut r.rows {
+                (cells.remove(i), texts.remove(i));
+            }
+        }
+        if accept {
+            // A new cell is as the others of its column, when it can be.
+            let like = |c: usize| r.rows.iter().filter(|x| x.0.is_some()).filter_map(|x| x.1.get(c)).find(|x| matches!(x, Cell::Int(_) | Cell::Float(_) | Cell::Bool(_))).cloned();
+            let rows: Vec<(Option<usize>, Vec<Cell>)> = r.rows.iter().map(|(was, cells, texts)| (*was, cells.iter().zip(texts).enumerate().map(|(i, (c, t))| match like(i).filter(|_| was.is_none() && !t.is_empty()) {
+                Some(l) => l.with(t),
+                None => c.with(t),
+            }).collect())).collect();
+            match self.session.set_rows(&r.file, r.index, &r.columns, &rows) {
+                Ok(()) => {
+                    self.catalog = None;
+                    return self.message = Some((true, t!("Rows changed. It has to be saved").into()));
+                }
+                Err(e) => r.error = Some(e),
+            }
+        }
+        if !close && !leave {
+            self.seeing_rows = Some(r);
         }
     }
 
@@ -234,7 +324,7 @@ impl Studio {
                         }
                     });
                     ui.add_space(8.0);
-                    ui.checkbox(&mut a.header, t!("The first row has the names of the columns"));
+                    theme::check(ui, &mut a.header, t!("The first row has the names of the columns"));
                 }
                 1 => {
                     dialog_ui::label(ui, t!("Separator"));
@@ -245,10 +335,10 @@ impl Studio {
                         }
                     });
                     ui.add_space(8.0);
-                    ui.checkbox(&mut a.csv.header, t!("The first row has the names of the columns"));
-                    ui.checkbox(&mut a.csv.united, t!("Several separators together are only one"));
+                    theme::check(ui, &mut a.csv.header, t!("The first row has the names of the columns"));
+                    theme::check(ui, &mut a.csv.united, t!("Several separators together are only one"));
                     let mut quoted = a.csv.quote.is_some();
-                    if ui.checkbox(&mut quoted, t!("The texts can be between quotes")).changed() {
+                    if theme::check(ui, &mut quoted, t!("The texts can be between quotes")).changed() {
                         a.csv.quote = quoted.then_some('"');
                     }
                 }

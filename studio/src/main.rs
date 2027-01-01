@@ -16,6 +16,22 @@ use eframe::egui::ViewportBuilder;
 use openguitest_studio::lang;
 use openguitest_studio::settings::{Recent, Settings, order};
 
+/// A size that fits in the screen: one that was left nearly as big as it would have a part of the window out of it.
+fn fitting(size: [f32; 2]) -> [f32; 2] {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
+    let mut area = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    // Without knowing it, as it was.
+    if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut area).cast(), 0) } == 0 {
+        return size;
+    }
+    let scale = unsafe { GetDpiForSystem() }.max(96) as f32 / 96.0;
+    // Windows puts a new one some way from the corner.
+    let most = [(area.right - area.left) as f32 / scale - 110.0, (area.bottom - area.top) as f32 / scale - 130.0];
+    [size[0].min(most[0]).max(820.0), size[1].min(most[1]).max(480.0)]
+}
+
 fn main() {
     // OpenGUITestStudio.exe [--key=value]... [suite.pjs [test [step]]], with the keys of its file.
     // With --version nothing is opened: build.ps1 calls it so that the antivirus of Windows looks at the new program before anybody waits for it.
@@ -83,7 +99,7 @@ fn main() {
         viewport: ViewportBuilder::default()
             .with_title(ui::TITLE)
             .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../icon.png")).unwrap_or_default())
-            .with_inner_size(recent.size.unwrap_or([1400.0, 820.0]))
+            .with_inner_size(fitting(recent.size.unwrap_or([1400.0, 820.0])))
             .with_maximized(recent.maximized && !background)
             .with_min_inner_size([820.0, 480.0])
             .with_active(!background),

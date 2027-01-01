@@ -528,7 +528,7 @@ impl Studio {
         }
         if test {
             ui.add_space(6.0);
-            ui.checkbox(&mut a.plan, t!("Add them to the execution plan too")).on_hover_text(t!("If not checked, only other tests can use them"));
+            theme::check(ui, &mut a.plan, t!("Add them to the execution plan too")).on_hover_text(t!("If not checked, only other tests can use them"));
         }
         accept |= r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         a.pointed = found.get(a.at).map(|f| f.1.clone());
@@ -698,19 +698,26 @@ impl Studio {
 /// All the kinds, at the left, with how many are marked of each one. Those that cannot be added here are dimmed. The one that has been chosen, when it
 /// is another.
 fn kinds_column(ui: &mut Ui, a: &Adding, why_not: &dyn Fn(New) -> String) -> Option<New> {
+    /// Of the line between two groups.
+    const GAP: f32 = 9.0;
     let mut out = None;
     let all = [New::Suite, New::Project, New::Test, New::Script, New::Table, New::App, New::Region, New::File, New::Xml, New::Db, New::Object, New::Map, New::Events, New::Scenarios, New::Images];
     // All of them are seen, also in a low window.
-    let high = (ui.available_height() / all.len() as f32 - ui.spacing().item_spacing.y).floor().clamp(18.0, 33.0);
+    let high = ((ui.available_height() - 2.0 * GAP) / all.len() as f32 - ui.spacing().item_spacing.y).floor().clamp(18.0, 33.0);
     for kind in all {
+        // What goes around, what is made every day and the rest.
+        if matches!(kind, New::Test | New::Region) {
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), GAP - ui.spacing().item_spacing.y), egui::Sense::hover());
+            ui.painter().hline(line.x_range().shrink(6.0), line.center().y, egui::Stroke::new(1.0, look().line));
+        }
         let (symbol, shade, name, about, _) = kind.about();
         let (on, now) = (a.kinds.contains(&kind), kind == a.now);
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), high), if on { egui::Sense::click() } else { egui::Sense::hover() });
         if now || on && r.hovered() {
             ui.painter().rect_filled(rect, 5.0, if now { look().selected } else { look().hover });
         }
-        theme::paint_symbol(ui.painter(), rect.left_center() + vec2(18.0, 0.0), symbol, 15.0, if on { shade } else { look().faint });
-        ui.painter().text(rect.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, name, FontId::proportional(14.0), if now { look().strong } else if on { look().text } else { look().faint });
+        theme::paint_symbol(ui.painter(), rect.left_center() + vec2(18.0, 0.0), symbol, 15.0, if on { shade } else { look().off });
+        ui.painter().text(rect.left_center() + vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, name, FontId::proportional(14.0), if now { look().strong } else if on { look().text } else { look().off });
         let marked = a.marked.iter().filter(|f| on && extensions(kind).iter().any(|e| suite::has_extension(f, e))).count();
         if marked > 0 {
             ui.painter().text(rect.right_center() - vec2(10.0, 0.0), egui::Align2::RIGHT_CENTER, marked, FontId::new(12.0, theme::bold()), look().accent);

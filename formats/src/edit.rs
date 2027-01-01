@@ -5,7 +5,7 @@
 //! without steps inside has no `Children`.
 
 use crate::lists::{put, take};
-use crate::keyword::{Data, Format, Kind, ObjectCheck, Source, WHERE, data_value, value_attributes};
+use crate::keyword::{Cell, Data, Format, Kind, ObjectCheck, Source, WHERE, data_value, value_attributes};
 use crate::xml::{Doc, Edit, escape};
 use roxmltree::Node;
 use std::ops::Range;
@@ -567,6 +567,27 @@ pub fn add_variable(doc: &Doc, name: &str, kind: Type, id: &str) -> P<Vec<Edit>>
     put_variable(doc, name, &format!("<Variable Name=\"{name}\" Type=\"{written}\" Local=\"False\">\n\t<DefValue{value} />\n</Variable>"), id)
 }
 
+/// A variable of a file as it is written there, with another name: to have it in another file too.
+pub fn copied_variable(doc: &Doc, index: usize, name: &str) -> P<String> {
+    let name = valid_name(name)?;
+    read(doc, |root, lines| {
+        let own = variables(root).and_then(|s| child(s, "Items")).and_then(|l| elements(l).nth(index)).ok_or(t!("that variable is no longer there"))?;
+        let called = own.attribute_node("Name").ok_or(t!("that variable is no longer there"))?.range_value();
+        let whole = own.range();
+        let text = &doc.text()[whole.start + lines.offset..whole.end + lines.offset];
+        let at = called.start - whole.start..called.end - whole.start;
+        let text = format!("{}{name}{}", &text[..at.start], &text[at.end..]);
+        // Its own margin is not of the other file.
+        let margin = "\t".repeat(lines.depth(own));
+        Ok(text.lines().map(|l| l.strip_prefix(&margin).unwrap_or(l)).collect::<Vec<_>>().join("\n"))
+    })
+}
+
+/// Puts one that `copied_variable` gives.
+pub fn put_copied(doc: &Doc, name: &str, variable: &str, id: &str) -> P<Vec<Edit>> {
+    put_variable(doc, valid_name(name)?, variable, id)
+}
+
 /// Another one, that goes through the rows of a file or of a database.
 pub fn add_data(doc: &Doc, name: &str, data: &Data, id: &str) -> P<Vec<Edit>> {
     let name = valid_name(name)?;
@@ -580,6 +601,69 @@ pub fn set_data(doc: &Doc, index: usize, data: &Data) -> P<Vec<Edit>> {
         let list = variables(root).and_then(|s| child(s, "Items")).ok_or(t!("that variable is no longer there"))?;
         let value = elements(list).nth(index).filter(|n| crate::keyword::has_data(*n)).and_then(|n| child(n, "DefValue")).ok_or(t!("that variable is no longer there"))?;
         Ok(vec![Edit { range: lines.of(value), text: indented(&data_value(data)?, lines.depth(value), doc.new_line()) }])
+    })
+}
+
+/// Other columns and rows for a variable that has them inside. Each column and each row says which one it was, if it was there: what has not changed stays
+/// as it is written, also a cell of a type that is not known here.
+pub fn set_rows(doc: &Doc, index: usize, columns: &[(Option<usize>, String)], rows: &[(Option<usize>, Vec<Cell>)]) -> P<Vec<Edit>> {
+    let lost = || t!("that variable is no longer there").to_string();
+    for (i, (_, c)) in columns.iter().enumerate() {
+        if c.trim().is_empty() {
+            return Err(t!("a column has no name").into());
+        }
+        if columns[..i].iter().any(|o| o.1.eq_ignore_ascii_case(c)) {
+            return Err(tf!("there are two columns called {c}"; c = c));
+        }
+    }
+    read(doc, |root, lines| {
+        let list = variables(root).and_then(|s| child(s, "Items")).ok_or_else(lost)?;
+        let own = elements(list).nth(index).filter(|n| n.attribute("Type") == Some("Table")).ok_or_else(lost)?;
+        let before = crate::keyword::inside_of(own).ok_or_else(lost)?;
+        if let Some(why) = before.wrong {
+            return Err(why);
+        }
+        let value = child(own, "DefValue");
+        let (depth, end) = (lines.depth(own) + 1, doc.new_line());
+        // The columns in their places: only then a whole row can stay.
+        let placed = columns.len() == before.columns.len() && columns.iter().enumerate().all(|(i, c)| c.0 == Some(i));
+        let old: Vec<(usize, Node)> = value.into_iter().flat_map(elements).filter(|n| n.has_tag_name("Row")).enumerate().map(|(i, n)| (n.attribute("No").and_then(|a| a.parse().ok()).unwrap_or(i), n)).collect();
+        let named = placed && columns.iter().zip(&before.columns).all(|(c, b)| c.1 == *b);
+        let names = value.and_then(|v| child(v, "Columns")).filter(|_| named).map(|c| lines.text[lines.of(c)].to_string())
+            .unwrap_or_else(|| indented(&format!("<Columns{} />", columns.iter().enumerate().map(|(i, c)| format!(" ColumnName{i}=\"{}\"", escape(&c.1))).collect::<String>()), depth + 1, end));
+        let mut text = indented(&format!("<DefValue RowCount=\"{}\" ColumnCount=\"{}\">", rows.len(), columns.len()), depth, end) + &names;
+        for (at, (was, cells)) in rows.iter().enumerate() {
+            let written = was.and_then(|w| old.iter().find(|o| o.0 == w)).map(|o| o.1);
+            let had = was.and_then(|w| before.rows.get(w));
+            if placed && *was == Some(at) && had == Some(cells) {
+                text += written.map_or("", |n| &lines.text[lines.of(n)]);
+                continue;
+            }
+            let all: String = cells.iter().enumerate().map(|(i, c)| {
+                let from = columns.get(i).and_then(|c| c.0);
+                match from.zip(had).filter(|(f, had)| had.get(*f) == Some(c)) {
+                    // As it was, with the number of its column now.
+                    Some((f, _)) => ["Type", ""].iter().filter_map(|end| Some(format!(" Cell{i}{end}=\"{}\"", escape(written?.attribute(format!("Cell{f}{end}").as_str())?)))).collect(),
+                    None => c.written(i),
+                }
+            }).collect();
+            // A row with nothing is only counted.
+            if !all.is_empty() {
+                text += &indented(&format!("<Row No=\"{at}\"{all} />"), depth + 1, end);
+            }
+        }
+        text += &indented("</DefValue>", depth, end);
+        if let Some(v) = value {
+            return Ok(vec![Edit { range: lines.of(v), text }]);
+        }
+        // It never had any row: it is closed in its own tag, or has something else.
+        let whole = own.range().start + lines.offset..own.range().end + lines.offset;
+        if lines.text[whole.clone()].ends_with("/>") {
+            let tag = lines.text[..whole.end - 2].trim_end().len();
+            return Ok(vec![Edit { range: tag..whole.end, text: format!(">{end}{text}{}</Variable>", "\t".repeat(depth - 1)) }]);
+        }
+        let at = lines.closing(own);
+        Ok(vec![Edit { range: at..at, text }])
     })
 }
 

@@ -245,7 +245,7 @@ impl Studio {
             for row in &out.galley.rows {
                 let at = out.galley_pos + row.pos.to_vec2();
                 if begins && at.y + height > seen.top() && at.y < seen.bottom() {
-                    ui.painter().text(egui::pos2(out.galley_pos.x - 10.0, at.y), egui::Align2::RIGHT_TOP, line.to_string(), FontId::monospace(11.0), look().faint);
+                    ui.painter().text(egui::pos2(out.galley_pos.x - 10.0, at.y), egui::Align2::RIGHT_TOP, line.to_string(), FontId::monospace(12.0), look().faint);
                 }
                 begins = row.ends_with_newline;
                 line += usize::from(begins);
@@ -395,7 +395,7 @@ fn said(n: &Node, folded: bool) -> Line {
 
 fn node_values(ui: &mut Ui, n: &Node, typed: &mut Option<(String, String)>, locked: bool) -> Option<Act> {
     let mut act = None;
-    ui.label(RichText::new(called(n.sort)).font(FontId::new(15.0, theme::bold())).color(look().strong));
+    ui.label(RichText::new(called(n.sort)).font(FontId::new(16.0, theme::bold())).color(look().strong));
     ui.add_space(4.0);
     let (name, value) = typed.get_or_insert_with(|| (n.name.clone(), n.value.clone()));
     let on = !locked && n.sort != Sort::Head;

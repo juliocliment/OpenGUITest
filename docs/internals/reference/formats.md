@@ -53,6 +53,12 @@ most, in the two above, while there is something there that has to do with it.
 Steps as lines of a script, in the language of a project: what is recorded with a script open. Only the steps that a line of code says the same as; the others
 are an error, and never something that only looks like them.
 
+- `const CONDITIONS: [&str; 8]`: The conditions of a property check, by their number.
+- `fn braces(l: Option<Language>) -> bool`: JavaScript and the three that are JScript.
+- `fn text(l: Option<Language>, t: &str) -> String`: A text, also one of several lines.
+- `fn truth(l: Option<Language>, yes: bool) -> &'static str`
+- `fn value(l: Option<Language>, f: &Field) -> P<String>`
+- `fn call(l: Option<Language>, of: &str, method: &str, args: &[String]) -> String`: A call that is a line of its own.
 - `fn of_xml(l: Option<Language>, xml: &str) -> P<Vec<String>>`: The lines of a step that is written as in the file of a test.
 - `fn free_name(taken: &[String]) -> String`: A name for a new routine that no other one has: `Test1`, as TestComplete calls the first one.
 - `fn lines(l: Option<Language>, s: &Step) -> P<Vec<String>>`: The lines of a step, without what is around them.
@@ -168,6 +174,7 @@ Steps told in Spanish, but for the instructions: `If`, `While`, `SetText`... are
 - `fn category(kind: &Kind) -> Category`
 - `fn plain(parts: &[Part]) -> String`
 - `fn nothing(s: &Step, f: &Field) -> &'static str`: What an action does with a value that is empty: in a list it is the item without text, and not the first one.
+- `fn logged(written: &str) -> Option<String>`: What an action of a log says, as its step is told: `Aliases.Shop.Main.drink.ClickItem(Latte)`. Nothing when it is not one of the usual ones, or cannot be told without losing something: then it stays as it is written.
 - `const OPERATORS: [&str; 16]`: Codes of `cmpEqual`, `cmpNotEqual`..., for the checks of a property (`Condition`).
 - `const CHECK_SIGNS: [&str; 16]`: The same ones, as they are written.
 - `const SIGNS: [&str; 6]`: Those of an `If` and of a `While`, that are numbered in another way.
@@ -241,8 +248,11 @@ without steps inside has no `Children`.
 **In the file**
 
 - `fn add_variable(doc: &Doc, name: &str, kind: Type, id: &str) -> P<Vec<Edit>>`
+- `fn copied_variable(doc: &Doc, index: usize, name: &str) -> P<String>`: A variable of a file as it is written there, with another name: to have it in another file too.
+- `fn put_copied(doc: &Doc, name: &str, variable: &str, id: &str) -> P<Vec<Edit>>`: Puts one that `copied_variable` gives.
 - `fn add_data(doc: &Doc, name: &str, data: &Data, id: &str) -> P<Vec<Edit>>`: Another one, that goes through the rows of a file or of a database.
 - `fn set_data(doc: &Doc, index: usize, data: &Data) -> P<Vec<Edit>>`: Another place for the rows of one that already is.
+- `fn set_rows(doc: &Doc, index: usize, columns: &[(Option<usize>, String)], rows: &[(Option<usize>, Vec<Cell>)]) -> P<Vec<Edit>>`: Other columns and rows for a variable that has them inside. Each column and each row says which one it was, if it was there: what has not changed stays as it is written, also a cell of a type that is not known here.
 - `fn remove_variable(doc: &Doc, index: usize) -> P<Vec<Edit>>`
 - `fn add_parameter(doc: &Doc, name: &str, kind: Type) -> P<Vec<Edit>>`
 - `fn remove_parameter(doc: &Doc, index: usize) -> P<Vec<Edit>>`
@@ -418,6 +428,16 @@ Data that are made up, to feed a test: rows with a kind of value in each column.
 - `fn rows(columns: &[Column], count: usize, seed: u64) -> Result<Vec<Vec<String>>, String>`: The rows, or what is wrong in a column. Those of a person go together: the address of a row is made with its names.
 - `fn csv(columns: &[Column], rows: &[Vec<String>]) -> String`: As a CSV with the names of the columns, as `rows::fields` reads it.
 
+## kept.rs
+
+The values that the persistent variables keep from one run to the next one. TestComplete has them apart from the project and from the suite, in
+`Shop.mds.tcLS` and `Shop.pjs.tcLS`, next to them, that are of each computer.
+
+- `enum Kept`: What one of them keeps. There are no dates nor tables.
+- `fn file_of(own: &Path) -> PathBuf`: Where the values of a project or of a suite are.
+- `fn read(text: &str) -> Vec<(String, Option<Kept>)>`: Their names and what they keep, in their order; nothing for one without a value, as the temporary ones. A file that is not right has none.
+- `fn written(text: Option<&str>, suite: bool, list: &[(String, Option<Kept>)]) -> String`: The file with other values: all the variables, in the order of their list. Only that part of it changes; without a file that can be read, `text` is a new one. `suite`, it is of a suite and not of a project.
+
 ## keys.rs
 
 Names of the keys in what `Keys` types: `[Tab]`, `[Enter]`, `[F5]`... TestComplete looks at their capitals.
@@ -497,10 +517,13 @@ Keyword tests (`.tcKDTest`): their steps, and where each value that can be chang
 **`Cell`**
 
 - `fn shown(&self) -> String`: As it is seen.
+- `fn with(&self, text: &str) -> Cell`: The same cell with another text: of the type that it had, when it can be, or a text.
+- `fn written(&self, i: usize) -> String`: Its attributes in its row. An empty text is not written.
 
 **In the file**
 
 - `fn has_rows(n: Node) -> bool`: Whether a variable is a table, with its rows inside or from somewhere else.
+- `fn inside_of(n: Node) -> Option<Inside>`
 - `fn data_value(data: &Data) -> Result<String, String>`: The initial value of a variable with data, as TestComplete writes it. Without indentation.
 - `struct Declared`: A parameter or a variable of the test.
 - `struct KeywordTest`
@@ -1216,6 +1239,16 @@ Tags of the routines of a script, and the expressions that choose by them: `(@fa
 
 - `fn of_entry(moniker: &str) -> Option<&str>`: What an entry of the plan that chooses by tags has in its `testMoniker`: one of them or, with an expression that goes in its only parameter, nothing. An entry of another kind gives none.
 - `const EXPRESSION: &str`: The parameter of the entry that has the expression.
+
+## to_script.rs
+
+A keyword test as a routine of a script, in the language of its project. What a line of code cannot say the same as is not made up: it is a comment and an
+error in the log, so that nobody takes for right a test that does less than before.
+
+- `struct Written`: A test that has been written as a routine.
+- `fn tables(test: &KeywordTest) -> Vec<usize>`: The variables of a test whose rows are used by something that is written: they have to be somewhere else, because a routine has none.
+- `fn write(test: &KeywordTest, called: &str, name: &str, own: &str, l: Option<Language>, tables: &HashMap<String, String>) -> Written`: A test as a routine of the script `own`. `called` is the name of the test, and `tables`, where the rows of its variables are in the project now.
+- `fn joined(script: &str, l: Option<Language>, new: &Written) -> P<String>`: A script with a new routine at its end, and with the scripts that it uses said at its beginning. Its lines end in `\n`.
 
 ## xml.rs
 

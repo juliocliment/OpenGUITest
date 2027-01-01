@@ -44,7 +44,7 @@ fn show_head(ui: &mut Ui, head: Head) {
             if head.about.is_empty() {
                 ui.add_space(8.0);
             }
-            ui.add(egui::Label::new(RichText::new(head.title).font(FontId::new(17.0, theme::bold())).color(look().strong)).truncate());
+            ui.add(egui::Label::new(RichText::new(head.title).font(FontId::new(16.0, theme::bold())).color(look().strong)).truncate());
             if !head.about.is_empty() {
                 ui.add(egui::Label::new(RichText::new(head.about).color(look().dim)).wrap());
             }

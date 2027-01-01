@@ -256,7 +256,7 @@ impl Studio {
             // One that has been made by hand is not changed for a published one.
             let can = self.updates.folder.is_some() && !own.ends_with("-dev");
             dialog_ui::foot(ui, |ui| {
-                if found.is_some() && ui.checkbox(&mut self.recent.no_update_window, t!("Do not show it again")).on_hover_text(t!("It will only be said at the bottom of the window. It can be changed in the settings")).changed() {
+                if found.is_some() && theme::check(ui, &mut self.recent.no_update_window, t!("Do not show it again")).on_hover_text(t!("It will only be said at the bottom of the window. It can be changed in the settings")).changed() {
                     self.recent.save();
                 }
             }, |ui| {

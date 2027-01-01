@@ -105,7 +105,7 @@ fn value(f: &Field) -> Part {
         Format::Variable => Part::Code(format!("variable {}", f.value)),
         Format::LastResult => text(t!("the last result")),
         Format::Column => Part::Code(tf!("column {}", f.value)),
-        Format::Empty => text("nada"),
+        Format::Empty => text(t!("nothing¦value")),
         Format::Text if f.value.is_empty() => text(t!("an empty text")),
         _ => Part::Value(f.shown()),
     }
@@ -198,7 +198,7 @@ fn action(s: &Step, method: &str, property: bool) -> Vec<Part> {
         "SetText" => vec![text(t!("Type ")), first(), text(t!(" in ")), o],
         "Keys" => vec![text(t!("Press keys ")), first(), text(t!(" in ")), o],
         "KeyPress" => vec![text(t!("Press the key ")), first(), text(t!(" in ")), o],
-        "Clear" => vec![text("Vaciar "), o],
+        "Clear" => vec![text(t!("Empty ")), o],
         "SetFocus" => vec![text(t!("Set the focus on ")), o],
         "RemoveFocus" => vec![text(t!("Remove the focus from ")), o],
         "ClickCell" | "DblClickCell" if args.len() > 1 => {
@@ -207,24 +207,24 @@ fn action(s: &Step, method: &str, property: bool) -> Vec<Part> {
         }
         "ClickColumnHeader" => vec![text(t!("Click the header of the column ")), first(), text(t!(" of ")), o],
         "WaitProperty" if args.len() > 1 => {
-            let mut out = vec![text(t!("Wait until ")), first(), text(t!(" of ")), o, text(" sea "), value(args[1])];
+            let mut out = vec![text(t!("Wait until ")), first(), text(t!(" of ")), o, text(t!(" is¦until ")), value(args[1])];
             if let Some(ms) = args.get(2).filter(|f| f.format == Format::Int) {
                 out.push(text(format!(" ({})", duration(&ms.value))));
             }
             out
         }
-        "Drag" => vec![text("Arrastrar "), o],
+        "Drag" => vec![text(t!("Drag ")), o],
         "MouseWheel" => vec![text(t!("Turn the mouse wheel on ")), o],
         "HoverMouse" => vec![text(t!("Move the mouse over ")), o],
-        "BringToFront" | "Activate" => vec![text("Traer al frente "), o],
+        "BringToFront" | "Activate" => vec![text(t!("Bring to the front ")), o],
         "Close" => vec![text(t!("Close ")), o],
         "SelectAll" => vec![text(t!("Select all in ")), o],
         "SetChecked" | "Checked" | "wState" if !args.is_empty() => vec![text(t!("Put ")), o, text(t!(" in ")), first()],
         "wText" | "Text" if !args.is_empty() => vec![text(t!("Type ")), first(), text(t!(" in ")), o],
         _ if property && !args.is_empty() => vec![text(tf!("Set {method} of "; method = method)), o, text(t!(" in ")), first()],
-        _ if args.is_empty() => vec![text("Hacer "), Part::Code(method.into()), text(t!(" in ")), o],
+        _ if args.is_empty() => vec![text(t!("Do ")), Part::Code(method.into()), text(t!(" in ")), o],
         _ => {
-            let mut out = vec![text("Hacer "), Part::Code(method.into()), text(t!(" in ")), o, text(": ")];
+            let mut out = vec![text(t!("Do ")), Part::Code(method.into()), text(t!(" in ")), o, text(": ")];
             out.extend(listing(&args, true));
             return out;
         }
@@ -233,6 +233,37 @@ fn action(s: &Step, method: &str, property: bool) -> Vec<Part> {
         out.extend([text(t!(" with ")), value(k)]);
     }
     out
+}
+
+/// What an action of a log says, as its step is told: `Aliases.Shop.Main.drink.ClickItem(Latte)`. Nothing when it is not one of the usual ones, or
+/// cannot be told without losing something: then it stays as it is written.
+pub fn logged(written: &str) -> Option<String> {
+    let names = mapped(written)?;
+    let (call, object) = names.split_last().filter(|(_, o)| !o.is_empty())?;
+    let (method, given) = match call.split_once('(') {
+        Some((m, rest)) => (m, Some(rest.strip_suffix(')')?).filter(|a| !a.is_empty())),
+        None => (*call, None),
+    };
+    let o = object_of(object);
+    // Where it was clicked, and not which one: two numbers.
+    let place = |a: &str| a.split(',').count() == 2 && a.split(',').all(|n| n.trim().parse::<i64>().is_ok());
+    let said = |a: &str| if a.is_empty() { text(t!("an empty text")) } else { Part::Value(a.into()) };
+    Some(plain(&match (method, given) {
+        ("Click" | "ClickButton", None) => vec![text(t!("Click ")), o],
+        ("Click", Some(a)) if place(a) => vec![text(t!("Click ")), o],
+        ("Click" | "ClickItem" | "SelectItem", Some(a)) => vec![text(t!("Choose ")), said(a), text(t!(" in ")), o],
+        ("ClickR", None) => vec![text(t!("Right-click ")), o],
+        ("DblClick", None) => vec![text(t!("Double-click ")), o],
+        ("ClickR", Some(a)) if place(a) => vec![text(t!("Right-click ")), o],
+        ("DblClick", Some(a)) if place(a) => vec![text(t!("Double-click ")), o],
+        ("ClickTab", Some(a)) => vec![text(t!("Open the tab ")), said(a), text(t!(" of ")), o],
+        ("SetText", a) => vec![text(t!("Type ")), said(a.unwrap_or("")), text(t!(" in ")), o],
+        ("Keys", Some(a)) => vec![text(t!("Press keys ")), said(a), text(t!(" in ")), o],
+        ("Clear", None) => vec![text(t!("Empty ")), o],
+        ("Close", None) => vec![text(t!("Close ")), o],
+        ("Activate" | "BringToFront", None) => vec![text(t!("Bring to the front ")), o],
+        _ => return None,
+    }))
 }
 
 /// Milliseconds as people say them.
@@ -822,6 +853,19 @@ mod tests {
         assert_eq!(said(4), ("is less than", "is greater than or equal to"));
         assert_eq!(said(5), ("is less than or equal to", "is less than or equal to"));
         assert_eq!((sign(&SIGNS, "3"), sign(&CHECK_SIGNS, "3"), sign(&SIGNS, "7")), (" >= ".into(), " < ".into(), " (comparison 7) ".into()));
+    }
+
+    #[test]
+    fn an_action_of_a_log_is_told_as_its_step() {
+        let told = |t: &str| logged(t).unwrap_or_else(|| "-".into());
+        assert_eq!(told("Aliases.Shop.Main.drink.ClickItem(Latte)"), "Choose 'Latte' in drink (Main)");
+        assert_eq!((told("Aliases.Shop.Main.add.ClickButton"), told("Aliases.Shop.Main.add.Click(10, -5)")), ("Click add (Main)".into(), "Click add (Main)".into()));
+        assert_eq!((told("Aliases.Shop.Main.StripMainMenu.Click(Order|New)"), told("Aliases.Shop.Main.who.SetText")), ("Choose 'Order|New' in StripMainMenu (Main)".into(), "Type an empty text in who (Main)".into()));
+        assert_eq!(told("Aliases.Shop.Main.who.SetText(it's 3.5 \"o'clock\")"), "Type 'it's 3.5 \"o'clock\"' in who (Main)");
+        // What would lose something, or is not known, stays as it is.
+        for text in ["Aliases.Shop.Main.grid.ClickCell(2, 3)", "Aliases.Shop.Main.Position(1, 2, 3, 4)", "Aliases.Shop.Main.a.SetText(x) y", "request GET to http://a.b/c", "", "Aliases", "Aliases.Shop.Close"] {
+            assert!(logged(text).is_none() || text.ends_with("Shop.Close"), "{text}: {:?}", logged(text));
+        }
     }
 
     #[test]

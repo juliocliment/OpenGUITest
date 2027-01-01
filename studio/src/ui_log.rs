@@ -87,10 +87,19 @@ pub(super) fn first_line(text: &str) -> &str {
     text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim()
 }
 
+/// Whether a line has a text, as it is seen or as it was written.
+fn says(l: &trace::Line, wanted: &str) -> bool {
+    matches(&l.text, wanted) || l.told.as_ref().is_some_and(|t| matches(t, wanted))
+}
+
 impl LogView {
     fn open(folder: &Path) -> Result<LogView, String> {
         let past = Past::read(folder).ok_or_else(|| tf!("{}: these are not the results of a run", folder.display()))?;
-        let tests = log::tests(folder)?;
+        let mut tests = log::tests(folder)?;
+        // The actions, as the steps that did them.
+        for l in tests.iter_mut().flat_map(|t| &mut t.log).filter(|l| l.level == "Event") {
+            l.told = openguitest_formats::describe::logged(&l.text);
+        }
         let outlines: Vec<Outline> = tests.iter().map(|t| Outline::new(&t.log)).collect();
         let closed = tests.iter().zip(&outlines).map(|(t, o)| o.quiet(&t.log)).collect();
         let again = log::again(folder, &tests);
@@ -110,7 +119,7 @@ impl LogView {
                 self.closed[t].remove(&i);
             }
             let kind = KINDS.iter().position(|k| *k == self.tests[t].log[l].level);
-            if kind.is_some_and(|k| !self.filter.kinds[k]) || !matches(&self.tests[t].log[l].text, self.find.trim()) {
+            if kind.is_some_and(|k| !self.filter.kinds[k]) || !says(&self.tests[t].log[l], self.find.trim()) {
                 self.filter = Filter::default();
                 self.find.clear();
             }
@@ -158,7 +167,7 @@ impl LogView {
     /// Lines of a test that are seen now.
     fn seen(&self, t: usize) -> Vec<usize> {
         let wanted = self.find.trim();
-        let has = |text: &str| matches(text, wanted);
+        let has = |l: &trace::Line| says(l, wanted);
         self.outlines[t].shown(&self.tests[t].log, &self.filter, if wanted.is_empty() { None } else { Some(&has) }, &self.closed[t])
     }
 
@@ -193,7 +202,7 @@ impl LogView {
         if !wanted.is_empty() || !self.filter.is_whole() {
             let mut left = MOST;
             for (t, r) in self.tests.iter().enumerate() {
-                let one = |l: &trace::Line| KINDS.iter().position(|k| *k == l.level).map_or(self.filter.is_whole(), |k| self.filter.kinds[k]) && matches(&l.text, wanted);
+                let one = |l: &trace::Line| KINDS.iter().position(|k| *k == l.level).map_or(self.filter.is_whole(), |k| self.filter.kinds[k]) && says(l, wanted);
                 let lines: Vec<usize> = (0..r.log.len()).filter(|i| one(&r.log[*i])).take(left).collect();
                 left -= lines.len();
                 with(t, lines);
@@ -253,6 +262,7 @@ impl Studio {
     pub(super) fn note_runs(&mut self) {
         let results = self.run_setup().2;
         self.past = self.session.suite.as_ref().map(|s| log::all_runs(&results, &s.path, &s.projects.iter().map(|p| p.path.as_path()).collect::<Vec<_>>())).unwrap_or_default();
+        self.last.look(self.past.clone());
     }
 
     /// The runs of a node of the tree, the last one first, without the one in progress.
@@ -551,9 +561,9 @@ fn log_filters(ui: &mut Ui, v: &mut LogView) {
                 ui.end_row();
             }
             let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, ui.spacing().interact_size.y), egui::Sense::hover());
-            theme::paint_symbol(ui.painter(), rect.center(), symbol, 13.0, if n > 0 { shade } else { look().faint });
-            let text = RichText::new(name).color(if n > 0 { look().text } else { look().faint });
-            let r = ui.checkbox(&mut on, text).on_hover_text(t!("Double click: only this"));
+            theme::paint_symbol(ui.painter(), rect.center(), symbol, 13.0, if n > 0 { shade } else { look().off });
+            let text = RichText::new(name).color(if n > 0 { look().text } else { look().off });
+            let r = theme::check(ui, &mut on, text).on_hover_text(t!("Double click: only this"));
             if r.double_clicked() {
                 v.filter.kinds = KINDS.map(|k| k == *kind);
             } else if r.changed() {
@@ -563,6 +573,36 @@ fn log_filters(ui: &mut Ui, v: &mut LogView) {
         }
     });
     ui.add_space(4.0);
+}
+
+/// How each test went the last time: the logs are read apart, that may be long.
+#[derive(Default)]
+pub(super) struct Last {
+    pub value: log::Results,
+    work: Option<std::sync::mpsc::Receiver<log::Results>>,
+}
+
+impl Last {
+    fn look(&mut self, past: Vec<Past>) {
+        // In the tests at once: what is seen cannot depend on when it comes.
+        if cfg!(test) {
+            self.value = log::last_results(&past);
+            return;
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(log::last_results(&past)));
+        self.work = Some(receive);
+    }
+
+    /// Every frame.
+    pub fn follow(&mut self, ctx: &egui::Context) {
+        let Some(work) = &self.work else { return };
+        match work.try_recv() {
+            Ok(v) => (self.value, self.work) = (v, None),
+            Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
+            Err(_) => self.work = None,
+        }
+    }
 }
 
 /// What the list of the tests of a log has.
@@ -607,7 +647,7 @@ fn listed(v: &LogView) -> Vec<Listed> {
 
 /// The tests, by the projects that run them.
 fn log_tests(ui: &mut Ui, v: &mut LogView) {
-    ui.checkbox(&mut v.only_bad, t!("Only those with errors"));
+    theme::check(ui, &mut v.only_bad, t!("Only those with errors"));
     let rows = listed(v);
     let mut chosen = None;
     let here = |r: &Listed| match r {
@@ -686,7 +726,7 @@ fn log_row(l: &trace::Line, worst: u8, columns: Option<(&[f32], String, f64)>) -
     }
     let shade = match l.level.as_str() { "Error" => look().bad, "Warning" => look().warn, "Folder" => look().strong, _ => look().text };
     let mut line = Line::default();
-    line.plain(first_line(&l.text), shade);
+    line.plain(l.told.as_deref().unwrap_or(first_line(&l.text)), shade);
     let Some((starts, when, since)) = columns else {
         if l.picture.is_some() {
             line.small(t!("   with picture"), look().faint);
@@ -699,7 +739,7 @@ fn log_row(l: &trace::Line, worst: u8, columns: Option<(&[f32], String, f64)>) -
         picture.add(icon::PICTURE, FontId::new(13.0, theme::icon_font()), look().accent);
     }
     // Where the time goes.
-    past.plain(&openguitest_studio::lang::decimals(format!("{since:.2}")), if since >= 5.0 { look().warn } else { look().faint });
+    past.plain(&openguitest_studio::lang::decimals(format!("{since:.2}")), if since >= 5.0 { look().warn } else { look().off });
     Row { mark, icon: symbol, line, cells: starts.iter().copied().zip([time, picture, past]).collect(), ..Default::default() }
 }
 
@@ -858,6 +898,9 @@ fn log_detail(ui: &mut Ui, v: &mut LogView, go: &mut Option<(usize, usize)>, acc
         return;
     }
     ScrollArea::vertical().id_salt(("log text", t, i)).auto_shrink(false).show(ui, |ui| {
+        if let Some(told) = &l.told {
+            ui.add(egui::Label::new(RichText::new(told).color(look().strong)).selectable(true).wrap());
+        }
         ui.add(egui::Label::new(RichText::new(&l.text).color(look().text)).selectable(true).wrap());
         if v.picture.as_ref().is_some_and(|p| p.1.is_none()) {
             ui.label(RichText::new(t!("Its picture is no longer there")).small().color(look().faint));

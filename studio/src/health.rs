@@ -124,6 +124,16 @@ fn before<'a>(test: &'a KeywordTest, path: &[usize]) -> Option<&'a openguitest_f
     (0..*last).rev().filter_map(|i| test.step(&[parent, &[i]].concat())).find(|s| s.kind != Kind::Comment)
 }
 
+/// Why a file cannot be read: what Windows says or, when it is read, what is wrong in it.
+fn why_not_read(file: &std::path::Path) -> String {
+    let why = match crate::xml::read_text(file) {
+        Err(_) if !file.exists() => t!("the file is not there").to_string(),
+        Err(e) => e,
+        Ok(text) => roxmltree::Document::parse(&text).err().map_or_else(|| t!("it is not what it says to be").into(), |e| e.to_string()),
+    };
+    tf!("It cannot be read: {why}"; why = why)
+}
+
 fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, path: &[usize]) -> Vec<(Level, String)> {
     let mut out = Vec::new();
     let Some(step) = test.step(path) else { return out };
@@ -546,7 +556,7 @@ impl Session {
         let lost_object = |n: &str| crate::objects::is_missing(n, objects.iter().copied(), &stored) == Some(true);
         for (i, (k, test)) in project.keywords.iter().zip(&tests).enumerate() {
             let troubles = match test {
-                None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: t!("It cannot be read").into(), more: vec![] }],
+                None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: why_not_read(&k.path), more: vec![] }],
                 Some(t) => {
                     let mut steps = Vec::new();
                     running(&t.steps, &[], &mut 0, true, &mut steps);
@@ -570,7 +580,7 @@ impl Session {
         let units = self.units(p);
         for (i, s) in project.scripts.iter().enumerate() {
             let troubles = match self.script_text(&s.path) {
-                None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: t!("It cannot be read").into(), more: vec![] }],
+                None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: why_not_read(&s.path), more: vec![] }],
                 Some(text) => {
                     // Of the other languages, only their engine knows.
                     let said = match Language::of(&s.path) {
@@ -601,7 +611,7 @@ impl Session {
         }
         for (i, t) in project.tables.iter().enumerate() {
             let troubles = match self.table_now(&t.path) {
-                None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: t!("It cannot be read").into(), more: vec![] }],
+                None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: why_not_read(&t.path), more: vec![] }],
                 Some(x) => x.object.iter().flat_map(|o| unmapped(&catalog.map, None, &o.value)).map(|(level, a)| Trouble { spot: Spot::Control, level, text: said_unmapped(&a), more: vec![] }).collect(),
             };
             add(Of::List(ListKind::Tables, i), &t.name, &t.path, project.enabled, troubles);
@@ -620,6 +630,11 @@ impl Session {
                     }
                 }
             }
+        }
+        for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Images) {
+            let troubles = self.image_sets(project).into_iter().enumerate().flat_map(|(i, (set, items))| items.into_iter().flat_map(|item| item.looks.into_iter().map(move |l| (item.name.clone(), l.file))).filter(|(_, f)| !f.is_file())
+                .map(move |(item, _)| Trouble { spot: Spot::Program(i), level: Level::Warning, text: tf!("The file of the picture {} is missing. It will not be found on the screen", format!("{set}.{item}")), more: vec![] }).collect::<Vec<_>>()).collect();
+            add(Of::Regions(e), "ImageRepository", &x.path, project.enabled, troubles);
         }
         for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| matches!(x.kind, ExtraKind::Regions | ExtraKind::Files | ExtraKind::Xml)) {
             let (files, xml) = (x.kind != ExtraKind::Regions, x.kind == ExtraKind::Xml);

@@ -435,7 +435,7 @@ impl Studio {
         {
             // It grows with what is recorded.
             let (rows, comment) = self.inspecting.recording.as_ref().map_or((0, 0.0), |r| (r.there().count().min(SEEN), if r.comment.is_some() { 70.0 } else { 0.0 }));
-            let builder = egui::ViewportBuilder::default().with_title(t!("OpenGUITest · Recording")).with_inner_size([520.0, 164.0 + comment + rows as f32 * ROW]).with_resizable(false).with_maximize_button(false);
+            let builder = egui::ViewportBuilder::default().with_title(t!("OpenGUITest · Recording")).with_inner_size([520.0, 184.0 + comment + rows as f32 * ROW]).with_resizable(false).with_maximize_button(false);
             // For the captures, nobody has to be disturbed.
             let builder = if std::env::var_os("OPENGUITEST_STUDIO_BACKGROUND").is_some() { builder.with_active(false) } else { builder.with_always_on_top().with_active(false) };
             let close = ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("recording"), builder, |ui, _| {
@@ -449,7 +449,20 @@ impl Studio {
         }
     }
 
+    /// Where the next step goes: below which one, and in which test.
+    fn recorded_goes(&self) -> String {
+        let Some(r) = &self.inspecting.recording else { return String::new() };
+        let test = name_of(&r.test);
+        let steps = self.session.test(&r.test).map_or(&[][..], |t| if r.parent.is_empty() { &t.steps } else { t.step(&r.parent).map_or(&[], |s| &s.children) });
+        match r.index.checked_sub(1).and_then(|i| steps.get(i)) {
+            Some(s) => tf!("The next step goes in {test}, below «{}»", says(s); test = test),
+            None if r.parent.is_empty() => tf!("The next step goes at the beginning of {test}"; test = test),
+            None => tf!("The next step goes in {test}, inside «{}»", self.session.test(&r.test).and_then(|t| t.step(&r.parent)).map(says).unwrap_or_default(); test = test),
+        }
+    }
+
     fn recording_view(&mut self, ui: &mut Ui) {
+        let goes = self.recorded_goes();
         let Some(r) = &mut self.inspecting.recording else { return };
         let (paused, mut turn, mut stop, mut said, mut drop, mut check) = (r.paused, false, false, None, None, false);
         ui.horizontal(|ui| {
@@ -492,6 +505,10 @@ impl Studio {
             });
         }
         ui.separator();
+        // It is written and not asked: this way it is known before doing anything.
+        if r.code.is_none() {
+            ui.add(egui::Label::new(RichText::new(goes).small().color(look().dim)).truncate());
+        }
         let there = r.there().count();
         let line = match (&r.missed, there) {
             _ if r.checking => RichText::new(t!("Click what has to be checked")).color(look().accent),

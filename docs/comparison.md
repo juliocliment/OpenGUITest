@@ -17,7 +17,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Steps: creating them in the editor | 59 | 0 | 23 | 82 | **72 %** | 72 % | ███████░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
 | Script objects | 30 | 8 | 7 | 45 | **67 %** | 84 % | ███████▒░░ |
-| Everyday work ◦ | 15 | 6 | 2 | 23 | **65 %** | 91 % | ███████▒▒░ |
+| Everyday work ◦ | 16 | 6 | 2 | 24 | **67 %** | 92 % | ███████▒▒░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
 | Command line | 24 | 6 | 8 | 38 | **63 %** | 79 % | ██████▒▒░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
@@ -273,12 +273,13 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Recording a test | 🟡 | Clicking, typing, choosing, dragging, menus, dialogs of Windows and checkpoints. Partly tested |
 | Recording scripts | ✅ | With a script open, what is done is a new routine at its end, in its language. The same that is recorded in a keyword test |
 | Object Browser and Object Spy | ✅ | The inspector: all the programs that are open, their tree, properties, fields, methods and picture, pointing, highlighting, and mapping a control or what it has inside |
-| Debugging | ✅ | Breakpoints, step by step, call stack, changing values, evaluating and watching, in tests and in scripts |
+| Debugging | ✅ | Breakpoints, with a condition or without it, step by step, call stack, changing values, evaluating and watching, in tests and in scripts |
 | Running from a step | ✅ | To the end, or only some steps. Not inside a loop |
 | Script editor | ✅ | Colours, errors, routines, who uses them, folding and code completion, in every language, also of what a call gives. Of a control it offers what the open program says of it, and otherwise what is usual in its class |
+| Converting a test to a script | 🟡 | From its menu in the tree, in the language of the project. What has no line of code that does the same, such as the steps of files, OCR, Excel or labels, is written as an error and told |
 | Find and replace in the whole suite | ✅ | Shows each change before making it |
 | Variables and parameters of a test | ✅ | Each entry of the plan gives its values to the parameters, or a variable of the project or of the suite |
-| Project variables | 🟡 | Also `Password`. The persistent ones are told apart, but their value is not kept from a run to the next one: each run begins with the initial one |
+| Project variables | ✅ | Also `Password`, and the persistent ones, that keep their value from a run to the next one in the same files as TestComplete. What TestComplete kept of a password is not read |
 | Suite variables | 🟡 | The same. Edited in Studio, and shared by the projects of a run. Chosen as the value of a step, or as where it stores something |
 | Data from Excel, CSV and databases | ✅ | With a variable and a "Data-Driven Loop", whose columns are the value of any step, or from a script |
 | Generating test data | 🟡 | In a CSV file, that feeds a Data-Driven Loop. Not in a Table variable |

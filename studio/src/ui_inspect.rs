@@ -1191,14 +1191,15 @@ impl Studio {
             ui.separator();
             if self.inspecting.live {
                 if self.inspecting.link.is_some() {
-                    let pointing = self.pointing_buttons(ui);
+                    // In the place of the one that connected: what is dragged does not take it, or a second click would be for it.
                     if ui.add(theme::button(icon::REPEAT, t!("Read again"))).on_hover_text(t!("Also the programs opened afterwards")).clicked() {
                         self.connect(ui.ctx());
                         if let Some((o, title)) = self.inspecting.seen.clone() {
                             self.see(o, title);
                         }
                     }
-                    if ui.checkbox(&mut self.inspecting.hidden, t!("Hidden")).on_hover_text(t!("Those that are not visible are read when each control is unfolded. The search only looks at those already read")).changed() {
+                    let pointing = self.pointing_buttons(ui);
+                    if theme::check(ui, &mut self.inspecting.hidden, t!("Hidden")).on_hover_text(t!("Those that are not visible are read when each control is unfolded. The search only looks at those already read")).changed() {
                         self.read_tree();
                     }
                     if pointing {
@@ -1224,12 +1225,12 @@ impl Studio {
     /// Whether the programs that are not of the suite are seen too.
     fn all_boxes(&mut self, ui: &mut Ui) {
         let b = &mut self.inspecting.browser;
-        if ui.checkbox(&mut b.on, t!("All the programs")).on_hover_text(t!("Everything that is open in this computer. A program is only looked into when it is unfolded")).changed() && b.on {
+        if theme::check(ui, &mut b.on, t!("All the programs")).on_hover_text(t!("Everything that is open in this computer. A program is only looked into when it is unfolded")).changed() && b.on {
             self.inspecting.message = None;
         }
         let b = &mut self.inspecting.browser;
         if b.on {
-            ui.checkbox(&mut b.all, t!("Without windows")).on_hover_text(t!("Also those that show nothing"));
+            theme::check(ui, &mut b.all, t!("Without windows")).on_hover_text(t!("Also those that show nothing"));
         }
     }
 
@@ -1314,13 +1315,13 @@ impl Studio {
         if !aside.is_empty() {
             let mut names: Vec<_> = aside.into_iter().collect();
             names.sort();
-            ui.checkbox(&mut self.inspecting.others, tf!("Other programs ({})", names.len())).on_hover_text(tf!("No project of the suite opens them, and no test or script names them: {}", names.join(", ")));
+            theme::check(ui, &mut self.inspecting.others, tf!("Other programs ({})", names.len())).on_hover_text(tf!("No project of the suite opens them, and no test or script names them: {}", names.join(", ")));
         }
     }
 
     fn unused_box(&mut self, ui: &mut Ui) {
         let hint = t!("Those that do not appear in any test, script or table of the folder of the suites");
-        ui.checkbox(&mut self.inspecting.only_unused, t!("Only the unused ones")).on_hover_text(hint);
+        theme::check(ui, &mut self.inspecting.only_unused, t!("Only the unused ones")).on_hover_text(hint);
         if !self.inspecting.only_unused {
             return;
         }
@@ -1405,7 +1406,7 @@ impl Studio {
                     line.small(&tf!("   '{}'", c.text.chars().take(60).collect::<String>()), look().value);
                 }
                 if !words || fits(&format!("{} {} {}", c.name, c.class, c.text)) {
-                    out.push(InspectRow { spot, depth: if words { 0 } else { depth }, fold: (!words && (!c.children.is_empty() || (s.inspecting.hidden && c.more))).then_some(open), line, mark: if c.visible { look().good } else { look().faint }, icon: icon::CONTROL });
+                    out.push(InspectRow { spot, depth: if words { 0 } else { depth }, fold: (!words && (!c.children.is_empty() || (s.inspecting.hidden && c.more))).then_some(open), line, mark: if c.visible { look().good } else { look().off }, icon: icon::CONTROL });
                 }
                 if words || open {
                     walk(s, &c.children, depth + 1, words, fits, out);

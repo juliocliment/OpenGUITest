@@ -291,6 +291,8 @@ pub struct Studio {
     /// The log shown, and the runs of the suite.
     log: Option<log_ui::LogView>,
     past: Vec<openguitest_studio::log::Past>,
+    /// How each test went the last time.
+    last: log_ui::Last,
     inspecting: inspect_ui::Inspecting,
     updating: Option<mapping_ui::Updating>,
     taking: Option<taking_ui::Taking>,
@@ -349,7 +351,7 @@ pub struct Studio {
     attention: Option<Place>,
     asking_data: Option<data_ui::AskingData>,
     /// The variable whose rows are seen: its file and its place.
-    seeing_rows: Option<(PathBuf, usize)>,
+    seeing_rows: Option<data_ui::Rows>,
     /// Columns of the files with data, as they were when they were looked at.
     columns_seen: std::cell::RefCell<HashMap<String, Vec<String>>>,
     completing: offers_ui::Completing,
@@ -376,6 +378,12 @@ pub struct Studio {
     removing: Option<remove_ui::Removing>,
     /// Which one of the pictures, files or documents has been chosen in the tree.
     stored_at: Option<(usize, usize, usize)>,
+    /// The file of scenarios that is going to be seen: each one has its own tab.
+    going: Option<(usize, usize, usize)>,
+    /// The keyboard goes to the values.
+    to_values: bool,
+    /// Where the columns of a test begin: its file, its version, the width and whether there is a description.
+    step_columns: Option<((PathBuf, u64, u32, bool), Vec<f32>)>,
     /// What uses the map or the programs that are going to be taken out.
     /// The logs that are going to be deleted, while it is asked: which ones, and how many of the last ones stay.
     erasing: Option<(Node, usize)>,
@@ -565,6 +573,8 @@ fn folded(text: &str) -> String {
 
 /// How a test that nobody uses is marked, and what is looked for in the tree to see only those.
 const IDLE: &str = n!("unused");
+/// The same, for those that failed the last time that they ran.
+const FAILED: &str = n!("it failed");
 
 fn matches(text: &str, wanted: &str) -> bool {
     wanted.is_empty() || folded(text).contains(&folded(wanted))
@@ -580,7 +590,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            objects: Default::default(), in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), tagged: Default::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, converting: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), lows: Default::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, seeing_rows: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(), table_name: None,
+            objects: Default::default(), in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, going: None, to_values: false, step_columns: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], last: Default::default(), inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), tagged: Default::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, converting: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), lows: Default::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, seeing_rows: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(), table_name: None,
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], examples: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -667,6 +677,10 @@ impl Studio {
     }
 
     fn open_suite(&mut self, path: &Path) {
+        if !path.exists() {
+            self.message = Some((false, tf!("The suite {} is not in {}: it may have been moved or deleted", name_of(path), path.parent().unwrap_or(path).display())));
+            return;
+        }
         match self.session.open_suite(path) {
             Ok(()) => {
                 self.recent.add(path);
@@ -1022,6 +1036,7 @@ impl Studio {
         }
         let from = self.leave();
         self.put(chosen);
+        self.land();
         self.arrive(from);
     }
 
@@ -1118,6 +1133,11 @@ impl Studio {
         // `@` is the suite, and `@Name` what a project runs.
         if let Some(project) = name.strip_prefix('@') {
             let (project, part) = project.split_once('/').map_or((project, None), |(p, x)| (p, Some(x)));
+            // `@Name/Scenarios/File`.
+            if let Some(feature) = part.and_then(|p| p.strip_prefix("Scenarios/")) {
+                let p = projects().find(|(_, p)| p.name.eq_ignore_ascii_case(project)).map(|(p, _)| p);
+                return if let Some(p) = p { self.see_scenario(p, feature, None) };
+            }
             let extra = |p: &Project| p.extras.iter().position(|x| part == Some(plan_ui::extra_name(x.kind).0));
             let map = |p: &Project| part.is_some() && p.maps.last().map(|m| name_of(m)).as_deref() == part;
             let of_map = projects().find(|(_, p)| p.name.eq_ignore_ascii_case(project) && map(p)).map(|(p, _)| Chosen::Map(p));
@@ -1228,6 +1248,13 @@ impl Studio {
         theme::title_bar();
         self.follow_run(&ctx);
         self.follow_halt();
+        self.last.follow(&ctx);
+        // What stops is the run, and what has to be seen is where.
+        if std::mem::take(&mut self.debugging.comes) {
+            for order in [egui::ViewportCommand::Minimized(false), egui::ViewportCommand::Focus] {
+                ctx.send_viewport_cmd(order);
+            }
+        }
         self.follow_program(&ctx);
         if self.session.suite.is_some() && self.health.known.follow(&self.session, &ctx, Session::troubles) {
             ctx.request_repaint();
@@ -1244,8 +1271,10 @@ impl Studio {
         }
         let steps = self.side == declared_ui::Side::Steps;
         // Of the suite there is nothing to say: its table needs the room. The other parts have everything in the middle.
+        // Without any step chosen they hardly say anything: in a small window the steps need the room more.
+        let idle = self.test.is_some() && self.step.is_none() && ui.available_width() < 1150.0;
         let values = suite && steps && !matches!(self.chosen, Some(Chosen::Suite | Chosen::Extra(..) | Chosen::Log(_) | Chosen::Map(_) | Chosen::Live));
-        let (left, right) = self.fit_drawers(ui.available_width(), values);
+        let (left, right) = self.fit_drawers(ui.available_width(), values, idle);
         if suite {
             self.drawer(ui, Drawer::Projects, left);
         }
@@ -1287,6 +1316,7 @@ impl Studio {
         self.add_events_window(&ctx);
         self.data_window(&ctx);
         self.rows_window(&ctx);
+        self.later_window(&ctx);
         self.region_window(&ctx);
         self.image_window(&ctx);
         self.remove_window(&ctx);
@@ -1309,7 +1339,7 @@ impl Studio {
 impl Studio {
     /// Whether there is a small window that takes the keyboard.
     fn is_asking(&self) -> bool {
-        self.removing.is_some() || self.objects.is_asking() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.regions.is_asking() || self.images.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.converting.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
+        self.running.later.is_some() || self.seeing_rows.is_some() || self.asking_data.is_some() || self.removing.is_some() || self.objects.is_asking() || self.erasing.is_some() || self.ask.is_some() || self.inspecting.clean || self.app_ask.is_some() || self.regions.is_asking() || self.images.is_asking() || self.answers.is_asking() || self.finder.is_some() || self.which.is_some() || self.picker.is_some() || self.asking.is_some() || self.creating.is_some() || self.converting.is_some() || self.menus.help.is_some() || self.reading.is_some() || self.options.is_some() || self.log.as_ref().is_some_and(|v| v.viewer.is_some())
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
@@ -1395,6 +1425,9 @@ impl Studio {
         } else if pressed(Modifiers::NONE, Key::F5) {
             self.run_target();
         }
+        if pressed(Modifiers::NONE, Key::F6) {
+            self.next_place(ctx);
+        }
         if ctx.memory(|m| m.focused().is_some()) {
             // The box being typed in has its own undo and its own arrows.
             return;
@@ -1410,6 +1443,9 @@ impl Studio {
             _ => {}
         }
         self.step_keys(ctx, &pressed);
+        if self.tree_keys(&pressed) {
+            return;
+        }
         let by = i32::from(pressed(Modifiers::NONE, Key::ArrowDown)) - i32::from(pressed(Modifiers::NONE, Key::ArrowUp));
         if by != 0 {
             self.in_tree = None;
@@ -1472,6 +1508,7 @@ impl Studio {
             Chosen::Log(folder) => Some(folder.clone()),
             Chosen::Project(p) | Chosen::Item(p, _) => suite.projects.get(*p).map(|p| p.path.clone()),
             Chosen::Part(p, kind, i) => suite.projects.get(*p)?.files(*kind).get(*i).map(|f| f.path.clone()),
+            Chosen::Extra(..) if self.feature_seen().is_some() => self.feature_seen(),
             Chosen::Extra(p, e) => suite.projects.get(*p)?.extras.get(*e).map(|e| e.path.clone()),
         }
     }
@@ -1497,6 +1534,14 @@ impl Studio {
                         self.ask_for_new_suite();
                     }
                 });
+                // Next to what can be done about it, and not only at the bottom.
+                if let Some((false, why)) = &self.message {
+                    ui.add_space(10.0);
+                    Frame::new().fill(look().alarm).corner_radius(6.0).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(egui::Label::new(RichText::new(why).color(look().text)).wrap());
+                    });
+                }
                 ui.add_space(18.0);
                 ScrollArea::vertical().id_salt("start").auto_shrink(false).show(ui, |ui| {
                     let known: HashSet<PathBuf> = self.recent.suites.iter().map(|s| file_id(s)).collect();
@@ -1573,7 +1618,8 @@ impl Studio {
         let mut clicked = None;
         let mut action = None;
         ui.spacing_mut().item_spacing.y = 0.0;
-        let at = rows.iter().position(|r| self.is_chosen(&r.node)).filter(|_| self.follow_tree);
+        let cursor = self.tree_cursor();
+        let at = rows.iter().position(|r| cursor.as_ref().map_or_else(|| self.is_chosen(&r.node), |c| *c == r.node)).filter(|_| self.follow_tree);
         self.follow_tree = false;
         ScrollArea::vertical().auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, range| {
             if let Some(at) = at {
@@ -1584,6 +1630,9 @@ impl Studio {
                 let node = r.node.clone();
                 let done = theme::row(ui, Row { depth: r.depth, fold: r.fold, selected, mark: r.mark, icon: r.icon, line: r.line, right: r.right, tag: r.tag, buttons: self.buttons_of(&node), ..Default::default() });
                 done.response.context_menu(|ui| action = action.take().or(self.node_menu(ui, &node)));
+                if cursor.as_ref() == Some(&node) {
+                    theme::keyboard_at(ui, done.response.rect);
+                }
                 let button = self.row_buttons(ui, &node, done.response.rect);
                 if let Some(change) = button {
                     action = Some((node, change));
@@ -1607,15 +1656,7 @@ impl Studio {
             }
         });
         if let Some(n) = fold {
-            if !self.open_nodes.remove(&n) {
-                if n == Node::Logs {
-                    self.note_runs();
-                    // The last run, at a glance.
-                    let last = self.past.first().and_then(|p| p.of_project()).map(|p| Node::LogsOf(p.into()));
-                    self.open_nodes.extend(last);
-                }
-                self.open_nodes.insert(n);
-            }
+            self.turn_fold(n);
         }
         if let Some(n) = choose {
             self.choose_node(&n, fix);
@@ -1642,6 +1683,13 @@ impl Studio {
             Node::Live => Chosen::Live,
             Node::Tests(_) | Node::Folder(..) | Node::Parts(..) | Node::Stores(_) | Node::Logs | Node::LogsOf(_) => return,
         };
+        if let Node::Stored(p, e, i) = node && self.are_scenarios(*p, *e) {
+            self.see_stored(*p, *e, *i);
+            if fix {
+                self.fix_tab();
+            }
+            return;
+        }
         self.choose(chosen);
         self.stored_at = None;
         if let Node::Stored(p, e, i) = node && matches!(self.chosen, Some(Chosen::Extra(q, f)) if (q, f) == (*p, *e)) {
@@ -1649,6 +1697,92 @@ impl Studio {
         }
         if fix {
             self.fix_tab();
+        }
+    }
+
+    /// Where the keyboard is in the tree, when it is there: after clicking in it, or with F6.
+    fn tree_cursor(&self) -> Option<Node> {
+        self.in_tree.as_ref().filter(|(_, test, step)| (test, step) == (&self.test, &self.step)).map(|t| t.0.clone())
+    }
+
+    fn put_cursor(&mut self, node: Node) {
+        self.in_tree = Some((node, self.test.clone(), self.step.clone()));
+        self.follow_tree = true;
+    }
+
+    /// The arrows and Enter in the tree. Whether the keyboard is there: then they do nothing else.
+    fn tree_keys(&mut self, pressed: &impl Fn(Modifiers, Key) -> bool) -> bool {
+        let Some(now) = self.tree_cursor().filter(|_| !self.recent.no_projects) else { return false };
+        let down = |k: Key| pressed(Modifiers::NONE, k);
+        let (by, left, right, enter) = (i32::from(down(Key::ArrowDown)) - i32::from(down(Key::ArrowUp)), down(Key::ArrowLeft), down(Key::ArrowRight), down(Key::Enter));
+        if by == 0 && !left && !right && !enter {
+            return true;
+        }
+        let rows = self.tree_rows();
+        let Some(at) = rows.iter().position(|r| r.node == now).or_else(|| rows.iter().position(|r| self.is_chosen(&r.node))) else { return true };
+        let row = &rows[at];
+        let to = match row.fold {
+            _ if by != 0 => Some(at.saturating_add_signed(by as isize).min(rows.len() - 1)),
+            Some(open) if left && open || right && !open => {
+                let node = row.node.clone();
+                self.turn_fold(node.clone());
+                self.put_cursor(node);
+                return true;
+            }
+            // Out of what has it.
+            _ if left => rows[..at].iter().rposition(|r| r.depth < row.depth),
+            Some(_) if right => (at + 1 < rows.len()).then_some(at + 1),
+            _ => None,
+        };
+        if let Some(to) = to {
+            let node = rows[to].node.clone();
+            self.put_cursor(node);
+        } else if enter {
+            let node = row.node.clone();
+            match node {
+                Node::Tests(_) | Node::Folder(..) | Node::Parts(..) | Node::Stores(_) | Node::Logs | Node::LogsOf(_) => self.turn_fold(node.clone()),
+                _ => self.choose_node(&node, false),
+            }
+            self.put_cursor(node);
+        }
+        true
+    }
+
+    /// From the tree to the middle, from there to the values, and back.
+    fn next_place(&mut self, ctx: &egui::Context) {
+        if let Some(id) = ctx.memory(|m| m.focused()) {
+            ctx.memory_mut(|m| m.surrender_focus(id));
+        } else if self.tree_cursor().is_some() {
+            self.in_tree = None;
+            if let Some(v) = &self.script {
+                let id = egui::Id::unique(("script", &v.file));
+                ctx.memory_mut(|m| m.request_focus(id));
+            }
+            if self.test.is_some() && self.step.is_none() {
+                self.step = self.step_rows().first().map(|r| r.path.clone());
+                self.follow = true;
+            }
+            return;
+        } else if self.test.is_some() && self.step.is_some() && !self.values_are_folded() {
+            self.to_values = true;
+            return;
+        }
+        let rows = self.tree_rows();
+        if let Some(r) = rows.iter().find(|r| self.is_chosen(&r.node)).or(rows.first()) {
+            let node = r.node.clone();
+            self.put_cursor(node);
+        }
+    }
+
+    fn turn_fold(&mut self, n: Node) {
+        if !self.open_nodes.remove(&n) {
+            if n == Node::Logs {
+                self.note_runs();
+                // The last run, at a glance.
+                let last = self.past.first().and_then(|p| p.of_project()).map(|p| Node::LogsOf(p.into()));
+                self.open_nodes.extend(last);
+            }
+            self.open_nodes.insert(n);
         }
     }
 
@@ -1699,7 +1833,7 @@ impl Studio {
             }
             let bad = !project.problems.is_empty();
             out.push(TreeRow {
-                icon: icon::PROJECT, node: Node::Project(p), depth: 1, fold: Some(open), line, mark: if bad { look().bad } else if project.enabled { look().warn } else { look().faint },
+                icon: icon::PROJECT, node: Node::Project(p), depth: 1, fold: Some(open), line, mark: if bad { look().bad } else if project.enabled { look().warn } else { look().off },
                 hint: if bad { project.problems.join("\n") } else if project.enabled { project.path.display().to_string() } else { tf!("It does not run with the suite\n{}", project.path.display()) },
                 check: None, second: None, cells: vec![], right: String::new(), tag: None,
             });
@@ -1722,7 +1856,17 @@ impl Studio {
         let run = |p: &openguitest_studio::log::Past, depth| {
             let mut line = Line::default();
             // Those of a project are below its name, that would leave no place for the date.
-            line.plain(&if depth > 1 { p.when() } else { format!("{} {}", p.suite, p.when()) }, look().text);
+            // Without the century and the seconds, what ran has room; the hint has all of it.
+            let when = p.when();
+            let when = if when.len() == 19 { format!("{}{}", &when[..6], &when[8..16]) } else { when };
+            line.plain(&if depth > 1 { when } else { format!("{} {when}", p.suite) }, look().text);
+            // What ran: a date alone does not say which one it is.
+            let ran = match &p.only {
+                Some(name) => name.rsplit(" / ").next().unwrap_or(name).to_string(),
+                None if p.failed > 0 => tf!("{}, {} with errors", plan_ui::count(p.tests, "test", "tests"), p.failed),
+                None => plan_ui::count(p.tests, "test", "tests"),
+            };
+            line.small(&format!("   {ran}"), look().dim);
             let (symbol, mark) = [(icon::WELL, look().good), (icon::WARNED, look().alert), (icon::BADLY, look().bad)][usize::from(p.status.min(2))];
             let hint = tf!("{} {}\n{}, {} with errors\n{}", p.of_project().unwrap_or(&p.suite), p.when(), plan_ui::count(p.tests, "test", "tests"), p.failed, p.folder.display());
             row(Node::Log(p.folder.clone()), depth, None, line, mark, symbol, &hint, String::new())
@@ -1742,7 +1886,7 @@ impl Studio {
             let mut line = Line::default();
             line.plain(&tf!("Logs of {name}"; name = name), if runs.is_empty() { look().faint } else { look().text });
             let some = !runs.is_empty();
-            out.push(row(node, 1, some.then_some(open), line, if some { look().accent } else { look().faint }, icon::REPORT, &tf!("Runs of {name}"; name = name), if some { runs.len().to_string() } else { String::new() }));
+            out.push(row(node, 1, some.then_some(open), line, if some { look().accent } else { look().off }, icon::REPORT, &tf!("Runs of {name}"; name = name), if some { runs.len().to_string() } else { String::new() }));
             out.extend(runs.into_iter().filter(|_| open).map(|p| run(p, 2)));
         }
         out.extend(self.past.iter().rev().filter(|p| p.of_project().is_none()).map(|p| run(p, 1)));
@@ -1797,8 +1941,17 @@ impl Studio {
         let idle = |k: &suite::Listed| self.idle.value.contains(&(p, file_id(&k.path)));
         // Looking for this, those that nobody uses.
         let only_idle = folded(wanted) == folded(t!(IDLE));
-        let fits = |k: &suite::Listed| only_idle && idle(k) || matches(&k.name, wanted) || runs.get(&k.key).is_some_and(|r| r.0.iter().any(|n| matches(n, wanted)));
-        let tests: Vec<usize> = (0..project.keywords.len()).filter(|&i| fits(&project.keywords[i])).collect();
+        // `@smoke`: those that have that tag, and the scripts with a routine that has it.
+        let tagged = wanted.trim().strip_prefix('@').filter(|t| !t.is_empty()).map(|_| self.tagged(project).with(wanted.trim()).unwrap_or_default());
+        let has_tag = |name: &str| tagged.as_ref().is_some_and(|all| all.iter().any(|t| t == name || t.split_once('.').is_some_and(|(unit, _)| unit == name)));
+        // How each one went the last time; and looking for this, those that failed.
+        let last = |k: &suite::Listed| self.last.value.get(&(project.name.to_lowercase(), k.name.to_lowercase())).copied();
+        let only_failed = folded(wanted) == folded(t!(FAILED));
+        let fits = |k: &suite::Listed| only_failed && last(k).is_some_and(|l| l.0 == 2) || has_tag(&k.name) || only_idle && idle(k) || matches(&k.name, wanted) || runs.get(&k.key).is_some_and(|r| r.0.iter().any(|n| matches(n, wanted)));
+        let mut tests: Vec<usize> = (0..project.keywords.len()).filter(|&i| fits(&project.keywords[i])).collect();
+        if self.recent.by_name {
+            tests.sort_by_key(|&i| folded(&project.keywords[i].name));
+        }
         if !tests.is_empty() || !looking && project.list(ListKind::Keywords).is_some() {
             let node = Node::Tests(p);
             let open = is_open(&node);
@@ -1806,7 +1959,7 @@ impl Studio {
             let test = |i: usize, depth: usize| {
                 let k = &project.keywords[i];
                 let run = runs.get(&k.key);
-                let mut r = leaf(Node::Keyword(p, i), depth, &k.name, &k.path, icon::TEST, if run.is_some_and(|r| r.1) { look().accent } else { look().faint });
+                let mut r = leaf(Node::Keyword(p, i), depth, &k.name, &k.path, icon::TEST, if run.is_some_and(|r| r.1) { look().accent } else { look().off });
                 let (said, hint) = match run {
                     None if idle(k) => {
                         r.mark = look().warn;
@@ -1820,12 +1973,21 @@ impl Studio {
                         (t!("disabled"), tf!("In the plan, disabled: {}", names.join(", ")))
                     }
                     Some((names, true)) => {
-                        r.tag = Some(look().good);
                         ("test", tf!("In the plan: {}", names.join(", ")))
                     }
                 };
                 r.right = said.into();
                 r.hint = format!("{hint}\n{}", r.hint);
+                if let Some((worst, when)) = last(k) {
+                    // One that has changed since then may be right now.
+                    let changed = self.session.is_modified(&k.path) || k.path.metadata().and_then(|m| m.modified()).is_ok_and(|m| m > when);
+                    if worst == 2 {
+                        r.right = t!(FAILED).into();
+                        r.tag = Some(if changed { look().dim } else { look().bad });
+                    }
+                    let went = [t!("Last run: it went well, {}"), t!("Last run: with warnings, {}"), t!("Last run: it failed, {}")][usize::from(worst.min(2))].replace("{}", &openguitest_studio::log::date(when));
+                    r.hint = format!("{went}{}\n{}", if changed { t!(". It has changed since then") } else { "" }, r.hint);
+                }
                 sick(&mut r, k);
                 r
             };
@@ -1859,7 +2021,14 @@ impl Studio {
                 out.push(TreeRow { hint: tf!("Name mapping\n{}", map.display()), ..leaf(Node::Map(p), 2, &name, map, icon::CONTROL, look().accent) });
             }
         }
-        let found = |kind: ListKind| -> Vec<usize> { (0..project.files(kind).len()).filter(|&i| matches(&project.files(kind)[i].name, wanted) || only_idle && idle(&project.files(kind)[i])).collect() };
+        let found = |kind: ListKind| -> Vec<usize> {
+            let files = project.files(kind);
+            let mut out: Vec<usize> = (0..files.len()).filter(|&i| matches(&files[i].name, wanted) || only_idle && idle(&files[i]) || kind == ListKind::Scripts && has_tag(&files[i].name)).collect();
+            if self.recent.by_name {
+                out.sort_by_key(|&i| folded(&files[i].name));
+            }
+            out
+        };
         let list = |kind: ListKind, name: &str, depth: usize, symbol: &'static str, mark: Color32, out: &mut Vec<TreeRow>| {
             let files = found(kind);
             if files.is_empty() {
@@ -1927,12 +2096,12 @@ impl Studio {
             let on = above && item.is_enabled();
             let target = project.target(item);
             let mut line = Line::default();
-            if item.group { line.strong(&item.name, if on { look().strong } else { look().faint }) } else { line.plain(&item.name, if on { look().text } else { look().faint }) };
+            if item.group { line.strong(&item.name, if on { look().strong } else { look().off }) } else { line.plain(&item.name, if on { look().text } else { look().off }) };
             // What it runs, as TestComplete writes it: where it is, when there is room to say it, and its name.
             let mut entity = Line::default();
             let room = starts.get(1).zip(starts.first()).is_some_and(|(b, a)| b - a > 260.0);
             let mut runs = |kind: &str, name: &str| {
-                entity.small(if room { kind } else { "" }, look().faint).plain(name, if on { look().text } else { look().faint });
+                entity.small(if room { kind } else { "" }, look().faint).plain(name, if on { look().text } else { look().off });
             };
             let (mark, symbol, hint) = match &target {
                 Some(Target::Keyword(k)) => {
@@ -1967,10 +2136,10 @@ impl Studio {
             };
             // What is not usual is said: otherwise it would not be known why it runs several times, or why the others do not run.
             if item.count > 1 {
-                line.strong(&format!("  ×{}", item.count), if on { look().warn } else { look().faint });
+                line.strong(&format!("  ×{}", item.count), if on { look().warn } else { look().off });
             }
             if let Some((_, what)) = item.failing.as_ref().filter(|_| item.on_error.is_some()).and_then(|f| f.choices.iter().find(|c| c.0 == f.value)) {
-                line.small(&format!("  {what}"), if on { look().warn } else { look().faint });
+                line.small(&format!("  {what}"), if on { look().warn } else { look().off });
             }
             let hint = match item.description.trim() {
                 "" => hint,
@@ -1981,7 +2150,7 @@ impl Studio {
                 given.small(&format!("{}{} = ", if i > 0 { ";  " } else { "" }, f.name), look().faint);
                 // What somebody has chosen stands out from what the test has by itself.
                 let own = if let Some(Target::Keyword(k)) = &target { self.default_of(&k.path, &f.name).is_none_or(|d| !is_default(f, &d)) } else { true };
-                if f.format == Format::Variable { given.plain(&f.shown(), if on { look().violet } else { look().faint }) } else if own { given.strong(&f.shown(), if on { look().strong } else { look().faint }) } else { given.plain(&f.shown(), if on { look().dim } else { look().faint }) };
+                if f.format == Format::Variable { given.plain(&f.shown(), if on { look().violet } else { look().off }) } else if own { given.strong(&f.shown(), if on { look().strong } else { look().off }) } else { given.plain(&f.shown(), if on { look().dim } else { look().off }) };
             }
             if item.parameters.is_empty() && target.is_some() {
                 given.small(t!("none"), look().faint);
@@ -1989,7 +2158,7 @@ impl Studio {
             let cells = starts.iter().copied().zip([entity, given]).collect();
             let node = Node::Item(p, path.clone());
             let open = self.open_nodes.contains(&node);
-            out.push(TreeRow { depth: at.len(), node, fold: (!item.children.is_empty()).then_some(open), line, mark: if on { mark } else { look().faint }, icon: symbol, hint, check: Some(item.is_enabled()), second: None, cells, right: String::new(), tag: None });
+            out.push(TreeRow { depth: at.len(), node, fold: (!item.children.is_empty()).then_some(open), line, mark: if on { mark } else { look().off }, icon: symbol, hint, check: Some(item.is_enabled()), second: None, cells, right: String::new(), tag: None });
             if open {
                 self.item_rows(p, project, &item.children, &path, on, starts, out);
             }
@@ -2126,7 +2295,7 @@ impl Studio {
         let chosen = self.selection();
         let (mut start_drag, mut menu, mut visible) = (None, None, Vec::new());
         let wide = ui.input(|i| i.modifiers.shift);
-        let starts = if self.recent.phrases { None } else { Some(self.columns_head(ui)) };
+        let starts = if self.recent.phrases { None } else { Some(self.columns_head(ui, file)) };
         let fresh = self.just_recorded(ui, file);
         let area = ScrollArea::vertical().id_salt(file).auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, range| {
             if let Some(at) = at.filter(|_| follow) {
@@ -2301,6 +2470,14 @@ fn told(s: &Step, parts: &[Part]) -> Line {
 
 impl Studio {
     fn values(&mut self, ui: &mut Ui) {
+        // Where the keyboard comes in: from here, Tab goes to the first value.
+        let r = ui.interact(egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), 1.0)), ui.scope_id().with("values begin"), egui::Sense::focusable_noninteractive());
+        if std::mem::take(&mut self.to_values) {
+            r.request_focus();
+        }
+        if r.has_focus() {
+            theme::keyboard_at(ui, ui.max_rect());
+        }
         if self.script.is_some() {
             return self.script_side(ui);
         }
@@ -2367,10 +2544,10 @@ impl Studio {
         let Some(item) = project.item(path).cloned() else { return };
         let file = project.path.clone();
         ui.label(RichText::new(tf!("In the plan of {}", project.name)).small().color(look().dim));
-        ui.label(RichText::new(&item.name).font(FontId::new(15.0, theme::bold())).color(look().strong));
+        ui.label(RichText::new(&item.name).font(FontId::new(16.0, theme::bold())).color(look().strong));
         let mut on = item.is_enabled();
         let editable = !self.session.locked(&file);
-        if ui.add_enabled(editable, egui::Checkbox::new(&mut on, t!("Enabled"))).changed() && self.set_aside() {
+        if ui.add_enabled(editable, theme::Check::new(&mut on, t!("Enabled"))).changed() && self.set_aside() {
             if let Err(e) = self.set(&Place::ItemEnabled(p, path.into()), if on { "True" } else { "False" }) {
                 self.message = Some((false, e));
             }

@@ -9,6 +9,9 @@ const LEAST: f32 = 0.08;
 /// With less room there is no description: it is also said when the mouse is on the step.
 const ROOM: f32 = 760.0;
 
+/// Most steps that are measured to know how wide the columns have to be.
+const MEASURED: usize = 200;
+
 /// Where the second column and the following ones begin, as parts of the width.
 fn shares(saved: &[f32], wide: bool) -> Vec<f32> {
     let given = match (wide, saved) {
@@ -152,12 +155,43 @@ pub(super) fn head(ui: &mut Ui, id: &str, fixed: &[Fixed], names: &[(&str, &str)
 }
 
 impl Studio {
+    /// Where the columns of a test begin while nobody has moved them: by what its steps say.
+    fn by_steps(&mut self, ui: &Ui, file: &Path, width: f32, described: bool) -> Option<Vec<f32>> {
+        let now = (file.to_path_buf(), self.session.version, width as u32, described);
+        if let Some((of, parts)) = self.step_columns.as_ref().filter(|c| c.0 == now) {
+            debug_assert!(*of == now);
+            return Some(parts.clone());
+        }
+        let mut all = Vec::new();
+        fn add<'a>(steps: &'a [Step], depth: usize, out: &mut Vec<(usize, &'a Step)>) {
+            for s in steps {
+                if out.len() < MEASURED {
+                    out.push((depth, s));
+                    add(&s.children, depth + 1, out);
+                }
+            }
+        }
+        add(&self.session.test(file)?.steps, 0, &mut all);
+        // One that is whole goes over the other columns: it does not ask for room.
+        let cells: Vec<(f32, Line, Vec<(f32, Line)>)> = all.iter().map(|(d, s)| (theme::before_name(*d) + 38.0, s)).filter(|(_, s)| !describe::columns(s).whole)
+            .map(|(b, s)| { let (first, rest) = cells(s, &describe::step(s), &[0.0, 0.0, 0.0][..if described { 3 } else { 2 }]); (b, first, rest) }).collect();
+        let mut wanted = vec![widest(ui, cells.iter().map(|c| (c.0 + 12.0, &c.1)))];
+        for i in 0..if described { 3 } else { 2 } {
+            // The description is the one that can be cut: it is also said with the mouse on the step.
+            wanted.push(widest(ui, cells.iter().filter_map(|c| Some((16.0, &c.2.get(i)?.1)))).min(if i == 2 { 420.0 } else { f32::INFINITY }));
+        }
+        let parts = by_content(width, &wanted, &[190.0, 90.0, 110.0, 120.0][..wanted.len()]);
+        self.step_columns = Some((now, parts.clone()));
+        Some(parts)
+    }
+
     /// Names of the columns, that can be made wider. Returns where they begin.
-    pub(super) fn columns_head(&mut self, ui: &mut Ui) -> Vec<f32> {
+    pub(super) fn columns_head(&mut self, ui: &mut Ui, file: &Path) -> Vec<f32> {
         let width = ui.available_width() - ui.spacing().scroll.bar_width - ui.spacing().scroll.bar_inner_margin;
         let end = Rect::from_min_size(ui.cursor().min, vec2(width, 22.0));
         let described = width >= ROOM && !self.recent.no_description;
-        let mut parts = shares(&self.recent.columns, described);
+        let own = if self.recent.columns.is_empty() { self.by_steps(ui, file, width, described) } else { None };
+        let mut parts = own.unwrap_or_else(|| shares(&self.recent.columns, described));
         let (starts, moved) = head(ui, "steps", &[], &NAMES.map(|n| (t!(n), "")), &mut parts);
         if moved {
             self.recent.columns = match (parts.as_slice(), self.recent.columns.as_slice()) {
@@ -165,6 +199,7 @@ impl Studio {
                 ([a, b], _) => vec![a * 0.7, b * 0.7, 0.7],
                 (all, _) => all.to_vec(),
             };
+            self.step_columns = None;
         }
         if described && theme::end_tool(ui, end, icon::CLOSE, t!("Hide the description")) {
             self.recent.no_description = true;

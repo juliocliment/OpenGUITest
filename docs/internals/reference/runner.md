@@ -734,9 +734,11 @@ OLE dates: days since 1899-12-30. Before that day the whole part is negative and
 Stops a run between two steps, or two lines of a script, and lets whoever launched it look and go on. Orders come through the
 standard input, one per line with tabulators between its parts, and how it is comes out in `/status` of the local API:
 
-  breaks [step|<test>|4/1] [line|<unit>|33]...   where it stops: all of them each time
+  breaks [step|<test>|4/1] [line|<unit>|33|<code>]...   where it stops: all of them each time. With code, only when it gives true
   to     step|<test>|4/1                         goes on up to there
   go, into, over, out, pause
+  stop                                          ends the run there, with its results
+  aside                                         in a pause, the window of the run hides: whoever gives the orders shows the same
   set    <parameter|variable|project|local> <name> <value>
   eval   <code>
 
@@ -759,6 +761,8 @@ nobody would let it go on.
 - `fn is_asking(&self) -> bool`: Whether something that was asked for in a pause is running.
 - `fn paused(&self) -> Option<Paused>`
 - `fn listens(&self) -> bool`: Whether somebody is still at the other side: if not, it does not stop.
+- `fn end_for_tests(&self)`: As the order, without ending the run of all the tests, that are at the same time.
+- `fn hides(&self) -> bool`: Whether the window of the run is not to be seen now.
 - `fn now(&self) -> Now`: How it is, for the window of the run.
 - `fn turn(&self)`: The button of that window: whoever is at the other side sees the same pause as if it were theirs, and either of both can go on.
 - `fn tell(&self, line: Option<&str>)`: A line of the input; `None`, that it has ended.
@@ -775,6 +779,7 @@ nobody would let it go on.
 **`Pause`**
 
 - `fn begin(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool) -> Option<Pause>`: It stops before a step or a line, if it has to.
+- `fn holds(&mut self, code: String, v: Res<Value>) -> Res<bool>`: Whether it stops, with what its condition has given. One that cannot be calculated also stops, and says why: going past it would hide it.
 - `fn watched(&self) -> Vec<String>`: What is calculated each time.
 - `fn asking(&self, yes: bool)`: While something is calculated, it does not stop inside.
 - `fn watch(name: &str, v: Res<Value>) -> Shown`
@@ -1085,6 +1090,20 @@ program is opened, and the program does not have to be prepared.
 - `fn connected(pipe: OwnedHandle, time: Duration) -> Option<File>`: The pipe, once the program is at the other end.
 - `fn module_of(process: HANDLE, small: bool, wanted: &str) -> Option<usize>`: Where a library is in the program, when it has loaded it.
 - `fn entry_of(process: HANDLE, small: bool, library: &str, wanted: &[u8]) -> Result<usize, Trouble>`: Where one of the functions that a library offers is, by its name, that ends in 0.
+
+## kept.rs
+
+The persistent variables of a project and of a suite: they begin with what they kept, and what has changed is written when the run ends, however it ends.
+
+- `struct One`: A variable, as its file declares it.
+- `fn all(list: &[Declared]) -> Vec<One>`
+- `struct Keeper`: Those of a file while the run goes on.
+
+**`Keeper`**
+
+- `fn begin(own: &Path, suite: bool, list: &[One], now: &mut HashMap<String, Value>) -> Keeper`: Gives the variables what they kept. `own` is the project or the suite.
+- `fn given(&mut self, names: impl Iterator<Item = String>, now: &HashMap<String, Value>)`: After the command line has given some of them.
+- `fn end(&mut self, now: &HashMap<String, Value>)`: Writes what has changed since the last time. Without any change the file is not touched.
 
 ## keyword.rs
 

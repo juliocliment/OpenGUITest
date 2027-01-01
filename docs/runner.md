@@ -372,6 +372,12 @@ Invoke-RestMethod "http://localhost:11437/log?level=error" | % messages      # w
 - In `Keys`, `^` is Ctrl, `~` is Alt and `!` is Shift, with whatever follows: `^a`, `![End]`, `^![F4]`.
 - The names of the keys are case-sensitive, as in TestComplete: `[Tab]` is sent; `[TAB]` and `[tab]` are not, and a warning is logged. `check` and the problems of Studio also say so, without running.
 
+### Persistent variables
+
+A variable of a project or of a suite that is **persistent** begins each run with the value that the last one left, as in TestComplete. They are in `Shop.mds.tcLS` and `Shop.pjs.tcLS`, next to the project and the suite: the same files as TestComplete, that
+are of each computer and are usually not in the repository. Without the file, or without the variable in it, it begins with its initial value, that is also what to do for starting again: delete the file. They are written when each project ends, however it ends, and only if something has changed.
+What TestComplete keeps of a password is encrypted and is not read.
+
 ### Scenarios
 
 The scenarios written in Gherkin run as in TestComplete: the entries of the plan with a feature or with one of its scenarios, those with tags, and `Features` in the scripts.

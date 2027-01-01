@@ -679,7 +679,7 @@ in {} that the suite does not have	que hay en {} y la suite no tiene
 that other projects of {} have and this one does not	que tienen otros proyectos de {} y este no
 There is none nearby. Choose it from disk	No hay ninguno cerca. Elígelo del disco
 {} of {}, {what}	{} de {}, {what}
-Add them to the execution plan too	Añadirlos también a la lista de ejecución
+Add them to the execution plan too	Añadirlos también al plan de ejecución
 If not checked, only other tests can use them	Sin marcar, solo los pueden usar otros tests
 Add a picture	Añadir una imagen
 Projects	Proyectos
@@ -753,19 +753,18 @@ have changed on the disk: read again	han cambiado en el disco: leídos otra vez
 is no longer on the disk	ya no está en el disco
 are no longer on the disk	ya no están en el disco
 Go to…	Ir a…
-Projects, tests, scripts, tables, routines and objects of the suite. ↑ ↓ to move, Enter to go	Proyectos, tests, scripts, tablas, rutinas y objetos de la suite. ↑ ↓ para moverse, Intro para ir
 Part of the name: several words, in any order	Parte del nombre: varias palabras, en cualquier orden
  · reading routines and objects…	 · leyendo rutinas y objetos…
 step {n}	paso {n}
 line {n}¦place	línea {n}
-execution plan¦place	lista de ejecución
+execution plan¦place	plan de ejecución
 {} and {n} more	{} y {n} más
 Nothing that the suite runs has problems	Nada de lo que ejecuta la suite tiene problemas
 {} and {}	{} y {}
 Warnings	Avisos
 They may work, such as the objects that are not in the name mapping	Puede que funcionen, como los objetos que no están en el mapa de nombres
 Also what does not run ({idle})	También lo que no se ejecuta ({idle})
-Disabled tests and projects, or those that nothing of the execution plan reaches	Tests y proyectos desactivados, o a los que no llega nada de la lista de ejecución
+Disabled tests and projects, or those that nothing of the execution plan reaches	Tests y proyectos desactivados, o a los que no llega nada del plan de ejecución
 Close the problems	Cerrar los problemas
 F4 to go to the next one	F4 para ir al siguiente
 Those that there are, are hidden by the check boxes above	Los que hay están ocultos por las casillas de arriba
@@ -864,7 +863,7 @@ Rename…	Cambiar el nombre…
 New table like this one…	Tabla nueva como esta…
 New script like this one…	Script nuevo como este…
 Remove from the project	Quitar del proyecto
-Add to the execution plan	Añadir a la lista de ejecución
+Add to the execution plan	Añadir al plan de ejecución
 Nothing to change here	Nada que cambiar aquí
 from the project {}	del proyecto {}
 from the suite	de la suite
@@ -905,7 +904,7 @@ Control to compare with	Control con el que se compara
 Rows	Filas
 Folder of the file	Carpeta del archivo
 Choose…	Elegir…
-Add it to the execution plan	Añadirlo a la lista de ejecución
+Add it to the execution plan	Añadirlo al plan de ejecución
 If not checked, only other tests can use it	Sin marcar, solo lo pueden usar otros tests
 Project created. The suite has to be saved	Proyecto creado. Falta guardar la suite
 Suite created. Add the tested program in TestedApps	Suite creada. Añade en TestedApps el programa que se prueba
@@ -1369,10 +1368,8 @@ Only {}	Solo {}
 It is disabled: enable it to run it	Está desactivado: actívalo para ejecutarlo
 The whole suite	Toda la suite
 The project {name}	El proyecto {name}
-It is an auxiliary test: it is not in the plan. Run one that uses it	Es un test auxiliar: no está en el plan. Ejecuta uno que lo use
 open a test first	abre antes un test
 choose a step first	elige antes un paso
-It is an auxiliary test: it is not in the plan. Do it from one that uses it	Es un test auxiliar: no está en el plan. Hazlo desde uno que lo use
 It is inside a loop: begin at the loop	Está dentro de un bucle: empieza por el bucle
 It is inside a disabled step	Está dentro de un paso desactivado
 That step is disabled	Ese paso está desactivado
@@ -2453,7 +2450,7 @@ It has it in its list	Lo tiene en su lista
 It is removed from Events in {project}. What answers it stays in the project.	Se quita de Events en {project}. Lo que lo responde sigue en el proyecto.
 It is removed from TestedApps in {project}. The program is not touched.	Se quita de TestedApps en {project}. El programa no se toca.
 It is removed from the execution plan of {project}. What it runs stays in the project.	Se quita del plan de ejecución de {project}. Lo que ejecuta sigue en el proyecto.
-It is removed {from}, and also from its execution plan. Its file stays on the disk.	Se quita {from}, y también de la lista de ejecución. Su archivo sigue en el disco.
+It is removed {from}, and also from its execution plan. Its file stays on the disk.	Se quita {from}, y también del plan de ejecución. Su archivo sigue en el disco.
 It is removed {from}. Its file stays on the disk.	Se quita {from}. Su archivo sigue en el disco.
 It is removed {from}. Its files stay on the disk.	Se quita {from}. Sus archivos siguen en el disco.
 It is used in this place:	Se usa en este sitio:
@@ -2724,8 +2721,6 @@ values change	valores cambian
 Read a stored object	Leer un objeto guardado
 Change a stored object	Cambiar un objeto guardado
 a table is not changed into something else: its rows would be lost	una tabla no se cambia por otra cosa: se perderían sus filas
-The rows are in the variable, and here they are only seen: they are changed in TestComplete	Las filas están en la variable, y aquí solo se ven: se cambian en TestComplete
-And {} more	Y {} más
 Variables/Type {}, that stays as it was	Variables/Type {}, que se queda como estaba
 it has something that is not known: {}	tiene algo que no se conoce: {}
 the low-level procedures are not supported	los procedimientos de bajo nivel no se admiten
@@ -2756,7 +2751,6 @@ Unfold all	Desplegar todo
 Fold all	Plegar todo
 It is not in the disk yet: it is when the changes are saved	Todavía no está en el disco: lo estará al guardar los cambios
 Persistent	Persistente
-TestComplete keeps its last value in this computer, and the next run begins with it. Here each run begins with the initial value	TestComplete guarda su último valor en este equipo, y la siguiente ejecución empieza con él. Aquí cada ejecución empieza con el valor inicial
 that step cannot have others inside	ese paso no puede tener otros dentro
 Put inside of a new one	Meter dentro de uno nuevo
 It needs the parameter {n}: it is run by a test that calls it	Necesita el parámetro {n}: la ejecuta un test que la llame
@@ -2799,3 +2793,99 @@ Copies	Copias
 How many are opened each time that a test runs it	Cuántas se abren cada vez que un test lo ejecuta
 TestComplete opens it in the mode {mode}, that is changed there	TestComplete lo abre en el modo {mode}, que se cambia allí
 TestedApps.RunAll does not open it	TestedApps.RunAll no lo abre
+Do 	Hacer 
+Drag 	Arrastrar 
+Empty 	Vaciar 
+Bring to the front 	Traer al frente 
+ is¦until 	 sea 
+nothing¦value	nada
+Come to the front in each pause	Ponerse delante en cada pausa
+When a run stops at a step, instead of the tested program. If not, a menu that it has open stays so.	Cuando una ejecución se para en un paso, en lugar del programa que se prueba. Si no, un menú que tenga abierto sigue así.
+There are no breakpoints	No hay puntos de parada
+breakpoint	punto de parada
+breakpoints	puntos de parada
+Breakpoints	Puntos de parada
+Remove all	Quitar todos
+F9, or a click on the number of a step or of a line, puts one there: the run stops before doing it	F9, o un clic en el número de un paso o de una línea, pone uno ahí: la ejecución se para antes de hacerlo
+Remove the breakpoint of {name}	Quitar el punto de parada de {name}
+Only if… for example, i = 50	Solo si… por ejemplo, i = 50
+What is written is calculated there each time, and it stops when it is true. If it cannot be calculated it also stops, and says why	Lo que se escribe se calcula ahí cada vez, y se para cuando es cierto. Si no se puede calcular también se para, y dice por qué
+{} · line {}	{} · línea {}
+{} · step {}	{} · paso {}
+It runs out of the plan: its parameters have their default values	Se ejecuta fuera del plan: sus parámetros tienen sus valores por defecto
+{}: stopped before it had any result	{}: parado antes de tener ningún resultado
+Stopping: it writes what it has…	Parando: escribe lo que lleva…
+It is ending. Once more closes it at once, without its log	Está terminando. Otra vez la cierra al momento, sin su registro
+The next step goes in {test}, below «{}»	El próximo paso va en {test}, debajo de «{}»
+The next step goes at the beginning of {test}	El próximo paso va al principio de {test}
+The next step goes in {test}, inside «{}»	El próximo paso va en {test}, dentro de «{}»
+It is an auxiliary test: it is not in the plan. Do it from one that uses it	Es un test auxiliar: no está en el plan. Hazlo desde uno que lo use
+Step by step	Paso a paso
+Report¦button	Informe
+Order of the tests in the tree	Orden de los tests en el árbol
+It does not change the order in which they run.	No cambia el orden en que se ejecutan.
+As in their list	Como en su lista
+By name	Por nombre
+Tests of the tree by name	Tests del árbol por nombre
+From the projects to the middle, and from there to the values	De los proyectos al centro, y de ahí a los valores
+In the projects, after clicking in them: move, fold and unfold. Enter opens	En los proyectos, tras pulsar en ellos: moverse, plegar y desplegar. Intro abre
+it failed	falló
+Last run: it went well, {}	Última ejecución: fue bien, {}
+Last run: with warnings, {}	Última ejecución: con avisos, {}
+Last run: it failed, {}	Última ejecución: falló, {}
+. It has changed since then	. Ha cambiado desde entonces
+{}, {} with errors	{}, {} con errores
+Everything that the suite has: tests, scripts, routines, objects, scenarios, files… ↑ ↓ to move, Enter to go	Todo lo que tiene la suite: tests, scripts, rutinas, objetos, escenarios, archivos… ↑ ↓ para moverse, Intro para ir
+The rows are in the variable, and here they are only seen	Las filas están en la variable, y aquí solo se ven
+The rows are in the variable: what is changed here goes to the loops that use it	Las filas están en la variable: lo que se cambie aquí llega a los bucles que la usan
+Name of the column. With the right button it is removed	Nombre de la columna. Con el botón derecho se quita
+Remove the row {}	Quitar la fila {}
+Column¦new	Columna
+Rows changed. It has to be saved	Filas cambiadas. Hay que guardar
+See and change its rows	Ver y cambiar sus filas
+The rows are in the variable	Las filas están en la variable
+there are two columns called {c}	hay dos columnas que se llaman {c}
+The file of the picture {} is missing. It will not be found on the screen	Falta el archivo de la imagen {}. No se encontrará en la pantalla
+the file is not there	el archivo no está
+it is not what it says to be	no es lo que dice ser
+It cannot be read: {why}	No se puede leer: {why}
+Save and run?	¿Guardar y ejecutar?
+What is on the disk is run, and there are changes that are not there	Se ejecuta lo que hay en el disco, y hay cambios que no están ahí
+Save and run	Guardar y ejecutar
+The suite {} is not in {}: it may have been moved or deleted	La suite {} no está en {}: puede que se haya movido o borrado
+Its last value is kept in this computer, and the next run begins with it	Su último valor se guarda en este equipo, y la siguiente ejecución empieza con él
+Not converted ({why}): {told}	Sin convertir ({why}): {told}
+This step could not be converted to script: {}	Este paso no se pudo convertir a script: {}
+Group: {name}	Grupo: {name}
+End of the group: {name}	Fin del grupo: {name}
+a Try without what goes with it	un Try sin lo que va con él
+a condition that is not known	una condición que no se conoce
+a loop without its variable	un bucle sin su variable
+a message of a kind that is not known	un mensaje de una clase que no se conoce
+a row that is not a number	una fila que no es un número
+a step without its object	un paso sin su objeto
+a variable without its value	una variable sin su valor
+an empty condition	una condición vacía
+how much it goes up each time is not a number	lo que sube cada vez no es un número
+what the step before it gives is not known	no se sabe qué da el paso anterior
+its code uses the test in a way that is not known	su código usa el test de una forma que no se conoce
+an action that fails inside of it would be caught	capturaría una acción que falle dentro
+it has its own wait for the object	tiene su propia espera para el objeto
+it has no line of code that does the same	no hay una línea de código que haga lo mismo
+its routine is called {name} too	su rutina también se llama {name}
+the default value of {}	el valor por defecto de {}
+the initial value of {}	el valor inicial de {}
+the rows of {base} have something that is not understood, and their file cannot be said from the project	las filas de {base} tienen algo que no se entiende, y no se puede decir su archivo desde el proyecto
+the rows of {} are not there	no están las filas de {}
+{told}, with {} steps inside	{told}, con {} pasos dentro
+{} already has a routine called {name}	{} ya tiene una rutina llamada {name}
+the name can only have letters without accents, numbers and _, and cannot begin with a number	el nombre solo puede tener letras sin acentos, números y _, y no puede empezar por un número
+Convert to script…	Convertir en script…
+Convert to script	Convertir en script
+Convert	Convertir
+Name of the routine	Nombre de la rutina
+Script	Script
+A new one: {unit}	Uno nuevo: {unit}
+It goes at the end of the script. The test and the plan stay as they are. What no line of code can do is written as an error, with what it was	Va al final del script. El test y el plan se quedan como están. Lo que no puede hacer ninguna línea de código se escribe como un error, con lo que era
+{name} is at the end of {}. It has to be saved	{name} está al final de {}. Hay que guardarlo
+{name} is at the end of {}, without {n} things that could not be converted: {}. It has to be saved	{name} está al final de {}, sin {n} cosas que no se han podido convertir: {}. Hay que guardarlo

@@ -124,7 +124,7 @@ fn list(ui: &mut Ui, kept: &Kept, s: &mut Seeing, locked: bool, high: f32) -> Op
     let mut act = None;
     ui.horizontal(|ui| {
         ui.add(TextEdit::singleline(&mut s.search).hint_text(t!("Search a property or a value")).margin(Margin::symmetric(8, 5)).desired_width(260.0));
-        ui.checkbox(&mut s.chosen, t!("Only what is compared"));
+        theme::check(ui, &mut s.chosen, t!("Only what is compared"));
         ui.label(RichText::new(tf!("{}, {} compared", plan_ui::count(kept.count(), t!("control"), t!("controls")), plan_ui::count(kept.compared(), t!("property"), t!("properties")))).small().color(look().dim));
     });
     ui.add_space(6.0);
@@ -146,11 +146,11 @@ fn list(ui: &mut Ui, kept: &Kept, s: &mut Seeing, locked: bool, high: f32) -> Op
                     if ui.add_enabled(!locked, egui::Checkbox::without_text(&mut on)).on_hover_text(t!("Whether this control is compared. What it has inside has its own boxes")).changed() {
                         act = Some(Act::Select(row.spot.clone(), on));
                     }
-                    ui.add(egui::Label::new(RichText::new(&k.name).strong().color(if k.selected { look().strong } else { look().faint })).truncate()).on_hover_text(&k.class);
+                    ui.add(egui::Label::new(RichText::new(&k.name).strong().color(if k.selected { look().strong } else { look().off })).truncate()).on_hover_text(&k.class);
                     return;
                 };
                 let counts = on && k.selected;
-                if ui.add_enabled(!locked && k.selected, egui::Checkbox::new(&mut on, RichText::new(&p.name).color(if counts { look().text } else { look().faint }))).changed() {
+                if ui.add_enabled(!locked && k.selected, theme::Check::new(&mut on, RichText::new(&p.name).color(if counts { look().text } else { look().off }))).changed() {
                     act = Some(Act::Select(row.spot.clone(), on));
                 }
                 if let Some((_, text)) = s.typing.as_mut().filter(|t| t.0 == row.spot) {
@@ -168,7 +168,7 @@ fn list(ui: &mut Ui, kept: &Kept, s: &mut Seeing, locked: bool, high: f32) -> Op
                 let first = p.value.lines().next().unwrap_or_default();
                 let shown = if p.sort == sort::OBJECT { t!("an object, that is not compared").into() } else if first.len() < p.value.len() { format!("{first}…") } else { first.to_string() };
                 let editable = !locked && p.sort != sort::OBJECT;
-                let r = ui.add(egui::Label::new(RichText::new(if shown.is_empty() { t!("(empty)").into() } else { shown }).monospace().color(if counts && !p.value.is_empty() { look().dim } else { look().faint })).truncate().sense(egui::Sense::click()));
+                let r = ui.add(egui::Label::new(RichText::new(if shown.is_empty() { t!("(empty)").into() } else { shown }).monospace().color(if counts && !p.value.is_empty() { look().dim } else { look().off })).truncate().sense(egui::Sense::click()));
                 let r = if editable { r.on_hover_text(format!("{}\n{}", p.value, t!("Click to change it"))) } else { r.on_hover_text(&p.value) };
                 if r.clicked() && editable {
                     s.typing = Some((row.spot.clone(), p.value.clone()));
@@ -411,7 +411,7 @@ impl Studio {
             accept = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                again = ui.add_enabled(!s.reading, egui::Checkbox::new(&mut s.inside, t!("With what it has inside"))).changed();
+                again = ui.add_enabled(!s.reading, theme::Check::new(&mut s.inside, t!("With what it has inside"))).changed();
                 if s.reading {
                     ui.spinner();
                 }

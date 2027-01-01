@@ -213,8 +213,8 @@ impl Studio {
             if ui.button(label).on_hover_text(t!("Ctrl+Shift+H")).clicked() {
                 self.searching.replacing ^= true;
             }
-            ui.checkbox(&mut self.searching.query.whole, t!("Whole word"));
-            ui.checkbox(&mut self.searching.query.exact, t!("Case and accents"));
+            theme::check(ui, &mut self.searching.query.whole, t!("Whole word"));
+            theme::check(ui, &mut self.searching.query.exact, t!("Case and accents"));
             // With results on the screen, they follow the boxes.
             go |= before != self.searching.query && self.searching.done.is_some();
             go |= ui.add_enabled(!self.searching.query.text.is_empty(), Button::new(t!("Search"))).clicked();
@@ -402,11 +402,10 @@ impl Studio {
             self.message = Some((false, tf!("{} is no longer there: search again", group.name)));
             return;
         };
-        self.choose(chosen);
-        if let Of::Scenarios(..) = group.of {
-            self.see_line_of_scenarios(&group.file, if let Spot::Line(n) = spot { Some(*n) } else { None });
-            return;
+        if let (Of::Scenarios(..), Chosen::Extra(p, e)) = (&group.of, &chosen) {
+            return self.see_line_of_scenarios(*p, *e, &group.file, if let Spot::Line(n) = spot { Some(*n) } else { None });
         }
+        self.choose(chosen);
         match spot.clone() {
             Spot::Step(path, _) => {
                 let there = self.test.as_ref().and_then(|(f, _)| self.session.test(f)).is_some_and(|t| t.step(&path).is_some());

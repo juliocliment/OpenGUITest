@@ -382,7 +382,13 @@ fn stop(desk: Desk, _: &Given) -> Answer {
     match desk.host.ran()?.1 {
         Some(own) if own.end.is_none() && own.agent => {
             desk.host.stop()?;
-            text(format!("{} is stopped.", own.title))
+            // It ends by itself, and writes what it had done.
+            let until = Instant::now() + Duration::from_secs(20);
+            while Instant::now() < until && desk.host.ran()?.1.is_some_and(|r| r.end.is_none()) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let ended = desk.host.ran()?.1.is_none_or(|r| r.end.is_some());
+            text(if ended { format!("{} is stopped.", own.title) } else { format!("{} is ending: run_status says when it has. Another run_stop closes it at once, without its log.", own.title) })
         }
         _ => Err("no run that an agent began is in progress. That of a person is only stopped by them".into()),
     }

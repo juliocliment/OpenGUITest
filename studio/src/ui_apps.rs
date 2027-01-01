@@ -227,7 +227,7 @@ impl Studio {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(SIDE, SIDE), egui::Sense::hover());
             picture(ui, rect, seen);
-            ui.add(egui::Label::new(RichText::new(name).font(FontId::new(17.0, theme::bold())).color(look().strong)).truncate());
+            ui.add(egui::Label::new(RichText::new(name).font(FontId::new(16.0, theme::bold())).color(look().strong)).truncate());
         });
         ui.add_space(8.0);
         for (n, label, hint) in VALUES {

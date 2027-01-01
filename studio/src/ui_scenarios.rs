@@ -100,15 +100,38 @@ impl Studio {
     pub(super) fn see_scenario(&mut self, p: usize, feature: &str, one: Option<&str>) {
         let Some(e) = self.scenarios_at(p) else { return };
         let Some((i, file)) = self.projects()[p].extras[e].entries.iter().enumerate().find(|(_, x)| x.name.eq_ignore_ascii_case(feature)).and_then(|(i, x)| Some((i, x.file.clone()?))) else { return };
-        self.choose(Chosen::Extra(p, e));
         self.see_stored(p, e, i);
         let line = one.and_then(|n| self.session.feature(&file).ok()?.scenarios.iter().find(|s| s.name == n).map(|s| s.line));
         self.stored.go = line.map(|l| (file, l));
     }
 
-    /// One of the files of the list that is being seen, and one of its lines.
-    pub(super) fn see_line_of_scenarios(&mut self, file: &Path, line: Option<usize>) {
-        let Some(Chosen::Extra(p, e)) = self.chosen else { return };
+    pub(super) fn are_scenarios(&self, p: usize, e: usize) -> bool {
+        self.projects().get(p).and_then(|x| x.extras.get(e)).is_some_and(|x| x.kind == ExtraKind::Scenarios)
+    }
+
+    /// The file of scenarios that is being seen.
+    pub(super) fn feature_seen(&self) -> Option<PathBuf> {
+        let (Some(Chosen::Extra(p, e)), Some((q, f, i))) = (&self.chosen, self.stored_at) else { return None };
+        ((p, e) == (&q, &f) && self.are_scenarios(q, f)).then(|| self.projects()[q].extras[f].entries.get(i)?.file.clone())?
+    }
+
+    /// After going to the scenarios of a project: one of its files, or all of them.
+    pub(super) fn land(&mut self) {
+        let going = self.going.take();
+        if let Some(Chosen::Extra(p, e)) = self.chosen && self.are_scenarios(p, e) {
+            self.stored_at = going.filter(|g| (g.0, g.1) == (p, e));
+        }
+    }
+
+    /// Before going to a tab: its file, when it is one of scenarios. Nothing if it is no longer in the list.
+    pub(super) fn head_for(&mut self, chosen: &Chosen, feature: Option<&Path>) {
+        let Chosen::Extra(p, e) = *chosen else { return };
+        let at = feature.and_then(|f| self.projects().get(p)?.extras.get(e)?.entries.iter().position(|x| x.file.as_ref().is_some_and(|x| file_id(x) == f)));
+        self.going = at.map(|i| (p, e, i));
+    }
+
+    /// One of the files of a list, and one of its lines.
+    pub(super) fn see_line_of_scenarios(&mut self, p: usize, e: usize, file: &Path, line: Option<usize>) {
         let Some(i) = self.projects()[p].extras[e].entries.iter().position(|x| x.file.as_ref().is_some_and(|f| file_id(f) == file_id(file))) else { return };
         self.see_stored(p, e, i);
         self.stored.go = line.map(|l| (file.into(), l));
@@ -131,11 +154,15 @@ impl Studio {
         }
         let all = self.scenarios.read.as_ref().map(|r| r.2.clone()).unwrap_or_default();
         let (locked, modified) = (self.session.locked(&list), self.session.is_modified(&list));
-        let about = plan_ui::count(all.len(), t!("file"), t!("files"));
-        heading(ui, icon::LIST, look().accent, "Scenarios", modified, &about, |ui| {
+        let only = self.stored_at.filter(|s| (s.0, s.1) == (p, e) && s.2 < all.len()).map(|s| s.2);
+        let about = match only.map(|i| &all[i]) {
+            None => plan_ui::count(all.len(), t!("file"), t!("files")),
+            Some(r) => r.feature.as_ref().map(|f| plan_ui::count(f.scenarios.len(), t!("scenario"), t!("scenarios"))).unwrap_or_default(),
+        };
+        let (name, modified) = only.map_or(("Scenarios", modified), |i| (all[i].name.as_str(), self.session.is_modified(&all[i].file)));
+        heading(ui, icon::LIST, look().accent, name, modified, &about, |ui| {
             beside(ui, &about, look().dim).map(|r| r.on_hover_text(t!("Tests written in Gherkin")));
         });
-        let only = self.stored_at.filter(|s| (s.0, s.1) == (p, e) && s.2 < all.len()).map(|s| s.2);
         let act = match only {
             Some(i) => self.scenario_file(ui, p, &all[i], i),
             None => self.scenario_files(ui, &list, &all, locked),
@@ -170,7 +197,7 @@ impl Studio {
                 Frame::new().fill(look().panel).corner_radius(6.0).inner_margin(Margin::symmetric(12, 8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        if ui.link(RichText::new(&r.name).font(FontId::new(15.0, theme::bold()))).on_hover_text(r.file.display().to_string()).clicked() {
+                        if ui.link(RichText::new(&r.name).font(FontId::new(16.0, theme::bold()))).on_hover_text(r.file.display().to_string()).clicked() {
                             act = Some(Act::See(i));
                         }
                         if let Ok(f) = &r.feature {
@@ -208,15 +235,10 @@ impl Studio {
 
     /// One of the files: its text, and at its right what it has and what it lacks.
     fn scenario_file(&mut self, ui: &mut Ui, p: usize, r: &Read, i: usize) -> Option<Act> {
-        let mut act = None;
+        let (mut act, mut back) = (None, false);
         ui.horizontal(|ui| {
             if ui.add(theme::button(icon::LEFT, t!("All of them"))).clicked() {
-                self.commit_document();
-                self.stored_at = None;
-            }
-            ui.label(RichText::new(&r.name).font(FontId::new(15.0, theme::bold())).color(look().strong));
-            if self.session.is_modified(&r.file) {
-                ui.label(RichText::new("●").color(look().accent));
+                back = true;
             }
             let Ok(feature) = &r.feature else { return };
             ui.add_space(12.0);
@@ -231,6 +253,10 @@ impl Studio {
                 act = function.map(|(unit, line)| Act::Function(unit, line));
             }
         });
+        if back && self.commit_document() && let Some(all) = self.chosen.clone() {
+            self.choose(all);
+            return None;
+        }
         ui.add_space(6.0);
         let project = &self.projects()[p];
         let (language, planned) = (project.language, !self.session.locked(&project.path));

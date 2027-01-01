@@ -45,7 +45,9 @@ Our objects are given as `IDispatch` (`Bridge`), and come back as they were. The
 their variables as at the beginning.
 
 **Pauses.** Those engines do not say where they are either. With `--debug`, `stops.rs` of `formats` puts a call before each statement, in the same line so that the errors say theirs. In JavaScript and JScript the call carries a function that calculates something there. VBScript cannot give that: while the call says so, the script itself executes what the
-runner leaves in `$code` and asks again (`basic_at`). If the changed code cannot be read, the script runs as it is, without pauses. Python has its own way, `sys.settrace`. `debug::Pause` is what they share with DelphiScript.
+runner leaves in `$code` and asks again (`basic_at`). If the changed code cannot be read, the script runs as it is, without pauses. Python has its own way, `sys.settrace`. `debug::Pause` is what they share with DelphiScript. A breakpoint with a condition begins a pause that nobody sees, calculates it in the same way and goes on when it is false: in VBScript that is one more turn of `basic_at` (`Still::wonder`).
+
+**Stopping from Studio.** The order `stop` does the same as the button of the window of the run: it ends at the next step, or cuts what a script is doing in a second, and the results are written. Studio only closes the runner when it had not begun, when it is asked twice or after 40 seconds.
 
 **Where a script of VBScript is.** Its engine does not say it either, and the messages of the log need it, with who called whom. Without `--debug`, `stops::traced` puts `[$l]=12:` before the statements that may call something: only a variable of the script gets a value, that costs some 30 ns in each line. `$in` and `$out` ask the runner for something when a
 procedure begins and ends, some 5 µs each time. The runner reads `$l` when somebody has to know it, when a message is written or another routine is called (`engine::here`); a procedure that ended with an error that the script caught did not say that it was over, and it goes away when the line is of another one.

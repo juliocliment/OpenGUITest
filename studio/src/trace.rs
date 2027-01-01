@@ -35,6 +35,8 @@ pub struct Line {
     pub new: Option<PathBuf>,
     /// The line of a script that wrote it, from 1, and the key of the script in its project.
     pub code: Option<(String, usize)>,
+    /// An action, as its step is told.
+    pub told: Option<String>,
     /// A file or an address that it points to.
     pub link: Option<String>,
 }

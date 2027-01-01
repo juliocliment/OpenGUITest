@@ -11,6 +11,7 @@ pub(super) enum Do {
     Updates,
     Drawer(Drawer),
     Description,
+    ByName,
     ChooseSuite,
     Everything,
     NewSuite,
@@ -99,7 +100,7 @@ const KEYS: [(&str, &[(&str, &str)]); 5] = [
     (n!("File"), &[("Ctrl+O", n!("Open a suite or a project")), ("Ctrl+S", n!("Save all")), ("F2", n!("Rename a test, script or table")), ("Ctrl+W", n!("Close the tab")), ("Ctrl+,", n!("Settings"))]),
     (n!("Moving around"), &[
         ("Ctrl+P", n!("Go to a test, script, table, routine or object")), ("Ctrl+F", n!("Search in the steps or in the script")), (n!("Ctrl+Shift+F"), n!("Search in the whole suite")), (n!("Ctrl+Shift+H"), n!("Replace in the whole suite")), (n!("F4  Shift+F4"), n!("Next or previous result or problem")), (n!("F8  Shift+F8"), n!("Next or previous error of a log")), ("Ctrl+Tab", n!("Next tab")), (n!("Ctrl+Shift+Tab"), n!("Previous tab")),
-        ("Ctrl+B", n!("Hide or show the projects")), ("Ctrl+Alt+←", n!("Back")), ("Ctrl+Alt+→", n!("Forward")), ("↑  ↓", n!("Previous or next step, or message of a log")),
+        ("Ctrl+B", n!("Hide or show the projects")), ("F6", n!("From the projects to the middle, and from there to the values")), ("↑  ↓  ←  →", n!("In the projects, after clicking in them: move, fold and unfold. Enter opens")), ("Ctrl+Alt+←", n!("Back")), ("Ctrl+Alt+→", n!("Forward")), ("↑  ↓", n!("Previous or next step, or message of a log")),
     ]),
     (n!("Steps"), &[
         (n!("Insert"), n!("Add below")), ("Ctrl+D", n!("Duplicate")), ("Ctrl+E", n!("Enable or disable")), (n!("Del"), n!("Delete")), ("Alt+↑  Alt+↓", n!("Move up or down")),
@@ -119,7 +120,7 @@ pub(super) fn entry(ui: &mut Ui, symbol: &str, name: &str, keys: &str, on: bool)
 }
 
 pub(super) fn entry_of(ui: &mut Ui, symbol: &str, name: &str, keys: &str, on: bool) -> egui::Response {
-    let shade = if on { look().dim } else { look().faint };
+    let shade = if on { look().dim } else { look().off };
     let picture = if symbol.is_empty() { icon::CLOSE } else { symbol };
     let button = Button::new((theme::symbol(picture, 13.0, if symbol.is_empty() { Color32::TRANSPARENT } else { shade }), name)).shortcut_text(RichText::new(keys).small().color(look().faint));
     ui.add_enabled(on, button)
@@ -266,6 +267,7 @@ impl Studio {
             Some((tick(self.low() == Some(low_ui::Low::Problems)), t!("Problems of the suite"), "", self.session.suite.is_some(), Do::ShowHealth)),
             Some((tick(matches!(self.chosen, Some(Chosen::Map(_) | Chosen::Live))), "Inspector", "", suite, Do::ShowInspector)),
             Some((tick(!self.recent.no_projects), t!("Projects"), "Ctrl+B", suite, Do::Drawer(Drawer::Projects))),
+            Some((tick(self.recent.by_name), t!("Tests of the tree by name"), "", suite, Do::ByName)),
             Some((tick(!self.recent.no_palette), t!("Operations"), "", suite, Do::Drawer(Drawer::Operations))),
             Some((tick(!self.recent.no_values), t!("Values panel"), "", suite, Do::Drawer(Drawer::Values))),
             Some((tick(!self.recent.phrases), t!("Steps in columns"), "", suite, Do::Phrases)),
@@ -466,6 +468,10 @@ impl Studio {
                 self.recent.phrases = !self.recent.phrases;
                 self.recent.save();
             }
+            Do::ByName => {
+                self.recent.by_name = !self.recent.by_name;
+                self.recent.save();
+            }
             Do::Description => {
                 self.recent.no_description = !self.recent.no_description;
                 self.recent.save();
@@ -548,7 +554,7 @@ impl Studio {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 ui.image(logo);
                 ui.add_space(6.0);
-                ui.label(RichText::new("OpenGUITest Studio").font(FontId::new(23.0, theme::bold())).color(look().strong));
+                ui.label(RichText::new("OpenGUITest Studio").font(FontId::new(28.0, theme::bold())).color(look().strong));
                 ui.add(egui::Label::new(RichText::new(tf!("Version {}", env!("OPENGUITEST_VERSION"))).color(look().dim)).selectable(true));
                 ui.add_space(8.0);
                 ui.label(t!("Opens, edits and records TestComplete suites, without TestComplete."));

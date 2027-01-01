@@ -67,6 +67,7 @@ const PAGES: [Page; 8] = [
         own("values", n!("Values always in view"), n!("Those of the chosen step, at the right. If not, they unfold from a strip or with a double click on the step."), "yes", How::Yes),
         own("operations", n!("Operations always in view"), n!("Next to the steps, to drag them to the test. If not, they unfold from a strip."), "yes", How::Yes),
         own("description", n!("Column with the description of the steps"), n!("Without it, the others have more room, and it is said when the mouse is on the step."), "yes", How::Yes),
+        own("tree", n!("Order of the tests in the tree"), n!("It does not change the order in which they run."), "list", How::Choice(&[("list", n!("As in their list")), ("name", n!("By name"))])),
         own("projects", n!("Projects always in view"), n!("If not, they unfold from a strip at the left."), "yes", How::Yes),
         run("Window", "position", n!("Status window of a run"), n!("Says which test is running and how many errors it has. With Ctrl pressed it is dragged to another place."), "top-right", How::Choice(&[
             ("top-right", n!("Top right")), ("top-left", n!("Top left")), ("bottom-right", n!("Bottom right")), ("bottom-left", n!("Bottom left")), ("no", n!("Do not show it"))])),
@@ -74,6 +75,7 @@ const PAGES: [Page; 8] = [
     Page { icon: icon::EDIT, name: "Editor", about: "", list: &[
         own("open", n!("Open at the start"), n!("A suite or a project."), "", How::Suite(n!("The last thing that was open"))),
         own("invisibles", n!("Show the spaces and line breaks of the scripts"), "", "no", How::Yes),
+        own("front", n!("Come to the front in each pause"), n!("When a run stops at a step, instead of the tested program. If not, a menu that it has open stays so."), "yes", How::Yes),
         own("program", n!("Program that the inspector looks at"), n!("Hardly ever needed: it is the one that TestedApps opens and is in the name mapping."), "", How::Text(n!("That of TestedApps"))),
         own("updates", n!("Say when there is a later version"), n!("When Studio is opened, once a day at most, it asks GitHub. Nothing is said of this computer or of the suites, and nothing is downloaded."), "yes", How::Yes),
         own("update_window", n!("Show what is new in a later version when Studio is opened"), n!("If not, it is only said at the bottom of the window."), "yes", How::Yes),
@@ -238,7 +240,7 @@ impl Studio {
         let height = (ctx.content_rect().height() - 190.0).clamp(260.0, 520.0);
         let (_, leave) = dialog_ui::bare(ctx, "options", 860.0, |ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(t!("Settings")).font(FontId::new(20.0, theme::bold())).color(look().strong));
+                ui.label(RichText::new(t!("Settings")).font(FontId::new(18.0, theme::bold())).color(look().strong));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add(TextEdit::singleline(&mut w.search).id(egui::Id::unique("options search")).hint_text(t!("Search for a setting")).margin(Margin::symmetric(8, 6)).desired_width(230.0));
                 });
@@ -361,7 +363,7 @@ impl Studio {
 /// One of them: its name, its value and what it does.
 fn option(ui: &mut Ui, w: &mut Options, o: &'static Opt, file: &Choices, physical: &mut bool, changes: &mut Vec<Change>) {
     if let How::RealInput = o.how {
-        ui.checkbox(physical, t!(o.name));
+        theme::check(ui, physical, t!(o.name));
         note(ui, t!(o.about), 24.0);
         return;
     }
@@ -372,7 +374,7 @@ fn option(ui: &mut Ui, w: &mut Options, o: &'static Opt, file: &Choices, physica
     ui.horizontal(|ui| {
         if let How::Yes = o.how {
             let mut on = now.eq_ignore_ascii_case("yes");
-            if ui.add_enabled(!given, egui::Checkbox::new(&mut on, t!(o.name))).changed() {
+            if ui.add_enabled(!given, theme::Check::new(&mut on, t!(o.name))).changed() {
                 new = Some(if on { "yes" } else { "no" }.into());
             }
         } else {
@@ -430,7 +432,7 @@ fn option(ui: &mut Ui, w: &mut Options, o: &'static Opt, file: &Choices, physica
                 let mut chosen = on.contains(&value);
                 // Something has to be left.
                 let only = chosen && on.len() == 1;
-                if ui.add_enabled(!only, egui::Checkbox::new(&mut chosen, t!(name))).changed() {
+                if ui.add_enabled(!only, theme::Check::new(&mut chosen, t!(name))).changed() {
                     let list: Vec<&str> = FORMATS.iter().map(|f| f.0).filter(|f| if *f == value { chosen } else { on.contains(f) }).collect();
                     new = Some(list.join(","));
                 }

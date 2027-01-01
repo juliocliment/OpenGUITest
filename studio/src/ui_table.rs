@@ -128,16 +128,20 @@ impl Studio {
                 if y + ROW < clip.top() || y > clip.bottom() {
                     continue;
                 }
-                painter.text(pos2(all.left() + GUTTER - 10.0, y + ROW / 2.0), Align2::RIGHT_CENTER, r, FontId::proportional(11.5), look().faint);
+                painter.text(pos2(all.left() + GUTTER - 10.0, y + ROW / 2.0), Align2::RIGHT_CENTER, r, FontId::proportional(12.0), look().faint);
                 for (c, cell_now) in row.iter().enumerate() {
                     let rect = Rect::from_min_size(pos2(all.left() + left[c], y), vec2(widths[c], ROW));
                     let selected = cell == (r, c);
                     painter.rect_filled(rect, 0.0, if selected { look().selected } else if r % 2 == 0 { look().panel } else { look().back });
                     painter.rect_stroke(rect, 0.0, Stroke::new(1.0, look().line), egui::StrokeKind::Inside);
                     if cell_now.ignored {
-                        text(rect, &tf!("{} (any)", cell_now.text), look().faint, FontId::proportional(13.0));
+                        // It is not compared: crossed out, and not only dimmed.
+                        if !selected {
+                            painter.rect_filled(rect.shrink(1.0), 0.0, look().raised);
+                        }
+                        text(rect, &tf!("{} (any)", cell_now.text), look().dim, FontId::new(13.0, theme::bold()));
                     } else if !(selected && !locked) {
-                        text(rect, &cell_now.text, if cell_now.kind == "String" { look().text } else { look().code }, FontId::proportional(13.5));
+                        text(rect, &cell_now.text, if cell_now.kind == "String" { look().text } else { look().code }, FontId::proportional(14.0));
                     }
                 }
             }
@@ -147,7 +151,7 @@ impl Studio {
                 let rect = Rect::from_min_size(pos2(all.left() + left[c], top), vec2(widths[c], HEAD));
                 painter.rect_filled(rect, 0.0, look().raised);
                 painter.rect_stroke(rect, 0.0, Stroke::new(1.0, look().line), egui::StrokeKind::Inside);
-                text(rect, &if column.key { tf!("{} · key", column.name) } else { column.name.clone() }, if column.key { look().warn } else { look().strong }, FontId::new(13.5, theme::bold()));
+                text(rect, &if column.key { tf!("{} · key", column.name) } else { column.name.clone() }, if column.key { look().warn } else { look().strong }, FontId::new(14.0, theme::bold()));
             }
             if let Some(p) = response.interact_pointer_pos().filter(|p| response.clicked() && p.y > top + HEAD) {
                 let r = ((p.y - all.top() - HEAD) / ROW) as usize;
@@ -163,7 +167,7 @@ impl Studio {
                 let mine = self.typing.as_ref().filter(|t| t.place == place);
                 let (mut typed, error) = mine.map_or_else(|| (now.text.clone(), None), |t| (t.text.clone(), t.error.clone()));
                 let id = Id::unique(("cell", file, cell));
-                let edit = TextEdit::singleline(&mut typed).id(id).font(FontId::proportional(13.5)).margin(Margin::symmetric(6, 3)).background_color(look().selected).text_color(if error.is_some() { look().bad } else { look().strong });
+                let edit = TextEdit::singleline(&mut typed).id(id).font(FontId::proportional(14.0)).margin(Margin::symmetric(6, 3)).background_color(look().selected).text_color(if error.is_some() { look().bad } else { look().strong });
                 let r = ui.put(rect, edit);
                 if fresh {
                     r.request_focus();
@@ -265,7 +269,7 @@ impl Studio {
         ui.add_space(8.0);
         let mut check = |ui: &mut Ui, on: bool, text: &str, hint: &str, make: fn(bool) -> Change| {
             let mut now = on;
-            if ui.add_enabled(editable, egui::Checkbox::new(&mut now, text)).on_hover_text(hint).changed() {
+            if ui.add_enabled(editable, theme::Check::new(&mut now, text)).on_hover_text(hint).changed() {
                 change = Some(make(now));
             }
         };

@@ -353,6 +353,9 @@ impl Studio {
         if self.busy() {
             return Err("a run is in progress: run_status says how it goes".into());
         }
+        if !self.commit_all() || !self.session.modified().is_empty() {
+            return Err(t!("Save the changes first: what is on the disk is run").into());
+        }
         self.message = None;
         // Where the person wants to stop is not for the agent: nobody would let it go on.
         self.launch(Ok((vec![], options)), true, project, title, first);

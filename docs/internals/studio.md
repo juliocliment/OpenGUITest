@@ -79,3 +79,6 @@ When the DirectX adapter is the processor, `plain.rs` paints in the place of `eg
 
 `formats/src/code.rs` writes a step as a line of a script. It is what recording in a script uses: `ui_record.rs` gets from the runner the same steps as always, and `put_at` turns each one into lines, that wait in `Recording::code` until the end.
 Only what a line says the same as is written: any other step is an error, that the small window shows. In C#Script and C++Script the members go in brackets, `Aliases["App"]["Form"]`, as TestComplete writes them.
+
+`formats/src/to_script.rs` does it with a whole test, with its conditions, its loops and its variables. `LastResult` is only written where somebody uses it: `uses_last` goes back to the steps that may have given it. What has no line of code leaves `Log.Error` in its place, so that the
+routine cannot pass having done less than the test. `session_convert.rs` puts it in the script and copies to the project the variables with rows.

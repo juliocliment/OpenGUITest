@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 const RUN: &[&str] = &["settings", "on_error", "close_windows", "retry", "fill_map", "any_scale", "heal", "max_test", "pictures"];
 
 const KEYS: [(&str, &[&str]); 4] = [
-    ("Editor", &["open", "runner", "program", "language", "theme", "steps", "description", "operations", "projects", "values", "invisibles", "zoom", "graphics", "updates", "update_window"]),
+    ("Editor", &["open", "runner", "program", "language", "theme", "steps", "description", "operations", "projects", "values", "tree", "invisibles", "front", "zoom", "graphics", "updates", "update_window"]),
     ("Agents", &["agents", "agent_run", "agent_edit", "agent_save", "agent_folders", "agent_read_folders", "agent_options"]),
     ("Run", RUN),
     ("State", &["suite", "tab", "test", "window", "maximized", "columns", "suite_columns", "plan_columns", "folded_operations", "used_operations", "checked", "newest"]),
@@ -198,6 +198,10 @@ pub struct Recent {
     pub no_values: bool,
     /// The spaces, the tabs and the ends of the lines of a script are seen.
     pub invisibles: bool,
+    /// In a pause of a run, the window stays where it was.
+    pub no_front: bool,
+    /// The tests and the scripts of the tree by their names, and not as they are in their lists.
+    pub by_name: bool,
     /// Its code, such as `es`; without it, the one of Windows.
     pub language: Option<String>,
     /// Light colours or dark ones; without it, those of Windows.
@@ -237,6 +241,8 @@ impl Recent {
                 "plan_columns" => out.plan_columns = value.split_whitespace().filter_map(|n| n.parse().ok()).collect(),
                 "values" => out.no_values = value == "no",
                 "invisibles" => out.invisibles = yes(value),
+                "tree" => out.by_name = value == "name",
+                "front" => out.no_front = value == "no",
                 "language" => out.language = Some(value.to_lowercase()).filter(|v| v == "en" || lang::all().iter().any(|l| l.code == *v)),
                 "theme" => out.light = match value { "light" => Some(true), "dark" => Some(false), _ => None },
                 "zoom" => out.zoom = value.parse().ok().filter(|z| (60..=250).contains(z)),
@@ -291,7 +297,7 @@ impl Recent {
         let Some(file) = &self.file else { return };
         let now = Recent::load(file.clone(), self.order.clone(), false);
         (self.no_palette, self.no_projects, self.no_description) = (now.no_palette, now.no_projects, now.no_description);
-        (self.phrases, self.no_values, self.invisibles, self.light) = (now.phrases, now.no_values, now.invisibles, now.light);
+        (self.phrases, self.no_values, self.invisibles, self.light, self.no_front, self.by_name) = (now.phrases, now.no_values, now.invisibles, now.light, now.no_front, now.by_name);
         (self.updates, self.no_update_window) = (now.updates, now.no_update_window);
         (self.zoom, self.language) = (now.zoom, now.language);
     }
@@ -303,7 +309,7 @@ impl Recent {
         let columns = |c: &[f32]| text(&c.iter().map(|c| format!("{c:.3}")).collect::<Vec<_>>().join(" "));
         vec![
             ("language", self.language.clone().into_iter().collect()),
-            ("theme", self.light.map(|l| if l { "light" } else { "dark" }.to_string()).into_iter().collect()), ("steps", when(self.phrases, "sentences")), ("description", when(self.no_description, "no")), ("operations", when(self.no_palette, "no")), ("projects", when(self.no_projects, "no")), ("values", when(self.no_values, "no")), ("invisibles", when(self.invisibles, "yes")),
+            ("theme", self.light.map(|l| if l { "light" } else { "dark" }.to_string()).into_iter().collect()), ("steps", when(self.phrases, "sentences")), ("description", when(self.no_description, "no")), ("operations", when(self.no_palette, "no")), ("projects", when(self.no_projects, "no")), ("values", when(self.no_values, "no")), ("invisibles", when(self.invisibles, "yes")), ("tree", when(self.by_name, "name")), ("front", when(self.no_front, "no")),
             ("zoom", self.zoom.filter(|z| *z != 100).map(|z| z.to_string()).into_iter().collect()),
             ("updates", when(!self.updates, "no")), ("update_window", when(self.no_update_window, "no")), ("checked", self.checked.clone().into_iter().collect()), ("newest", self.newest.clone().into_iter().collect()),
             ("suite", self.suites.iter().map(|s| s.display().to_string()).collect()), ("tab", self.tabs.clone()), ("test", self.test.clone().into_iter().collect()),
@@ -463,7 +469,7 @@ mod tests {
         (r.size, r.maximized) = (Some([1200.0, 800.5]), false);
         (r.light, r.zoom) = (Some(true), Some(120));
         (r.phrases, r.no_values, r.columns) = (true, true, vec![0.25, 0.5, 0.75]);
-        (r.invisibles, r.updates, r.no_update_window) = (true, false, true);
+        (r.invisibles, r.updates, r.no_update_window, r.no_front, r.by_name) = (true, false, true, true, true);
         (r.suite_columns, r.plan_columns) = (vec![0.5], vec![0.25, 0.75]);
         r.save();
         // What was written by hand stays, and saving again changes nothing.
@@ -477,7 +483,7 @@ mod tests {
         assert_eq!((again.tabs.join(" "), again.zoom, again.light), ("Ñ Tools.".into(), Some(120), Some(true)));
         assert_eq!((again.phrases, again.no_values, again.columns.as_slice()), (true, true, &[0.25, 0.5, 0.75][..]));
         assert_eq!((again.suite_columns.as_slice(), again.plan_columns.as_slice()), (&[0.5][..], &[0.25, 0.75][..]));
-        assert!(again.invisibles && !again.updates && again.no_update_window && text.contains("\r\nupdates=no\r\nupdate_window=no\r\n"));
+        assert!(again.invisibles && again.no_front && again.by_name && !again.updates && again.no_update_window && text.contains("\r\nupdates=no\r\nupdate_window=no\r\n"));
         // Another suite: that test is not of it. This one is not written.
         let mut again = again;
         again.add(&suite(3));

@@ -42,7 +42,7 @@ impl Studio {
         let band = rect.shrink2(vec2(0.0, 1.0));
         ui.painter().rect_filled(band, 4.0, if r.hovered() { look().hover } else { look().raised });
         theme::fold_mark(ui.painter(), pos2(rect.left() + 12.0, rect.center().y), open);
-        ui.painter().text(pos2(rect.left() + 24.0, rect.center().y), egui::Align2::LEFT_CENTER, name, FontId::new(12.5, theme::bold()), look().text);
+        ui.painter().text(pos2(rect.left() + 24.0, rect.center().y), egui::Align2::LEFT_CENTER, name, FontId::new(13.0, theme::bold()), look().text);
         r.clicked()
     }
 

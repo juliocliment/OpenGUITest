@@ -66,7 +66,8 @@ impl Studio {
         let (errors, warnings) = (self.health.count(Level::Error, true), self.health.count(Level::Warning, true));
         let idle = self.health.count(Level::Error, false) + self.health.count(Level::Warning, false);
         ui.horizontal(|ui| {
-            ui.label(theme::symbol(icon::WARNING, 14.0, if errors > 0 { look().bad } else { look().good }));
+            let (symbol, shade) = if errors > 0 { (icon::FAILED, look().bad) } else if warnings > 0 { (icon::WARNED, look().warn) } else { (icon::WELL, look().good) };
+            ui.label(theme::symbol(symbol, 14.0, shade));
             let said = match (errors, warnings) {
                 (0, 0) => t!("Nothing that the suite runs has problems").to_string(),
                 (e, 0) => plan_ui::count(e, t!("problem"), t!("problems")),
@@ -75,9 +76,9 @@ impl Studio {
             ui.label(RichText::new(said).color(look().strong));
             ui.add_space(10.0);
             let mut warn = !self.health.no_warnings;
-            ui.checkbox(&mut warn, t!("Warnings")).on_hover_text(t!("They may work, such as the objects that are not in the name mapping"));
+            theme::check(ui, &mut warn, t!("Warnings")).on_hover_text(t!("They may work, such as the objects that are not in the name mapping"));
             self.health.no_warnings = !warn;
-            ui.add_enabled(idle > 0, egui::Checkbox::new(&mut self.health.idle, tf!("Also what does not run ({idle})"; idle = idle))).on_hover_text(t!("Disabled tests and projects, or those that nothing of the execution plan reaches"));
+            ui.add_enabled(idle > 0, theme::Check::new(&mut self.health.idle, tf!("Also what does not run ({idle})"; idle = idle))).on_hover_text(t!("Disabled tests and projects, or those that nothing of the execution plan reaches"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::tool(ui, icon::CLOSE, t!("Close the problems"), "", true) {
                     self.close_low();
@@ -115,9 +116,9 @@ impl Studio {
                         Row { fold: Some(!self.health.folded.contains(&s.file)), mark, icon: symbol, line, right: n.to_string(), ..Default::default() }
                     }
                     Some(t) => {
-                        let shade = if t.level == Level::Error { look().bad } else { look().warn };
+                        let (icon, shade) = if t.level == Level::Error { (icon::FAILED, look().bad) } else { (icon::WARNED, look().warn) };
                         line.plain(&t.text, look().text);
-                        Row { depth: 1, selected: is_at(s, t), mark: shade, line, right: places_of(t), ..Default::default() }
+                        Row { depth: 1, selected: is_at(s, t), mark: shade, icon, line, right: places_of(t), ..Default::default() }
                     }
                 };
                 let done = theme::row(ui, row);

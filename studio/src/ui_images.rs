@@ -273,7 +273,7 @@ impl Studio {
             }
             None => {
                 let said = if l.file.is_file() { t!("The file is there, but it is not a .png picture that can be read") } else { t!("The file of this picture is missing") };
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, said, FontId::proportional(15.0), look().warn);
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, said, FontId::proportional(16.0), look().warn);
             }
         }
         ui.add_space(8.0);

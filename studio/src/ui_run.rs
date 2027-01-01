@@ -20,14 +20,27 @@ struct Failure {
     line: usize,
 }
 
+/// A run that waits for the changes to be saved.
+pub(super) struct Later {
+    options: Result<(Vec<String>, Vec<String>), String>,
+    whole: bool,
+    project: Option<usize>,
+    title: String,
+    first: Vec<String>,
+}
+
 #[derive(Default)]
 pub(super) struct Running {
+    /// There is something to save first.
+    pub(super) later: Option<Later>,
     /// With the real mouse and keyboard. It is not remembered: nobody can use the computer meanwhile.
     pub physical: bool,
     run: Option<Run>,
     /// Suite of the run, and what was asked for.
     suite: PathBuf,
     title: String,
+    /// It has ended, and its results can be read.
+    left: bool,
     pub(super) status: Option<Status>,
     picture: Option<egui::TextureHandle>,
     results: Vec<TestResult>,
@@ -92,6 +105,9 @@ pub(super) fn log_line(ui: &mut Ui, l: &str, whole: bool) {
     // `15.2 Message Wait for the object`: seconds, kind and text.
     let mut parts = l.splitn(3, ' ');
     let (at, kind, text) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next());
+    // An action, as its step is told.
+    let told = text.filter(|_| kind == "Event").and_then(openguitest_formats::describe::logged);
+    let text = told.as_deref().or(text);
     let shade = match kind {
         "Error" => look().bad,
         "Warning" => look().warn,
@@ -212,6 +228,33 @@ impl Studio {
         Some((*p, items.iter().map(|i| i.name.clone()).collect(), items.iter().all(|i| i.is_enabled())))
     }
 
+    /// A test that the plan does not run, by itself: what runs, its name and whether it has parameters.
+    fn alone(&self, chosen: &Chosen) -> Option<(Scope, String, bool)> {
+        let projects = &self.session.suite.as_ref()?.projects;
+        let test = |p: usize, l: &suite::Listed| {
+            let given = self.session.test_now(&l.path).is_some_and(|t| !t.parameters.is_empty());
+            (Scope::Keyword(p, l.name.clone()), l.name.clone(), given)
+        };
+        match chosen {
+            Chosen::Keyword(p, i) => Some(test(*p, projects.get(*p)?.keywords.get(*i)?)),
+            Chosen::Item(p, path) => {
+                let project = projects.get(*p)?;
+                match project.target(project.item(path)?)? {
+                    suite::Target::Keyword(l) => Some(test(*p, l)),
+                    suite::Target::Routine(l, name) => Some((Scope::Routine(*p, l.name.clone(), name.into()), name.into(), false)),
+                    suite::Target::Scenarios(f, one) => Some((Scope::Scenarios(*p, f.into(), one.map(Into::into)), one.unwrap_or(f).into(), false)),
+                    suite::Target::Tags(_) => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// It has been told to end, and has not done it yet.
+    pub(super) fn stopping(&self) -> bool {
+        self.running.run.as_ref().is_some_and(Run::stopping)
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.running.run.as_ref().is_some_and(|r| r.end.is_none())
     }
@@ -220,6 +263,11 @@ impl Studio {
     pub(super) fn chosen_names_for_tests(&self) -> Scope {
         let (p, names, _) = self.chosen_names().unwrap();
         Scope::Test(p, names)
+    }
+
+    #[cfg(test)]
+    pub(super) fn begun_for_tests(&self) -> bool {
+        self.running.run.as_ref().is_some_and(Run::begun)
     }
 
     #[cfg(test)]
@@ -280,6 +328,14 @@ impl Studio {
                 let title = tf!("Only {}", names.last().map_or("", |n| n));
                 self.start_run(Scope::Test(p, names), title);
             }
+            // Out of the plan, as TestComplete does with any test of its tree.
+            _ if self.alone(chosen).is_some() => {
+                let Some((scope, name, given)) = self.alone(chosen) else { return };
+                self.start_run(scope, tf!("Only {}", name));
+                if given && (self.busy() || self.running.later.is_some()) {
+                    self.message = Some((true, t!("It runs out of the plan: its parameters have their default values").into()));
+                }
+            }
             Some(_) => self.message = Some((false, t!("It is disabled: enable it to run it").into())),
             None if *chosen == Chosen::Suite => self.start_run(Scope::Suite, t!("The whole suite").into()),
             None if matches!(chosen, Chosen::Project(_)) => {
@@ -287,7 +343,6 @@ impl Studio {
                 let name = self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).map(|p| p.name.clone()).unwrap_or_default();
                 self.start_run(Scope::Project(*p), tf!("The project {name}"; name = name));
             }
-            None if matches!(chosen, Chosen::Keyword(..)) => self.message = Some((false, t!("It is an auxiliary test: it is not in the plan. Run one that uses it").into())),
             None => self.message = Some((false, t!(NOTHING_TO_RUN).into())),
         }
     }
@@ -386,7 +441,7 @@ impl Studio {
 
     /// Folder of the last run made from here, when it has left something.
     pub(super) fn last_log(&self) -> Option<PathBuf> {
-        self.running.run.as_ref().filter(|r| r.end.is_some()).map(|r| r.results.clone()).filter(|r| r.join(openguitest_studio::log::RESULTS).is_file())
+        self.running.run.as_ref().filter(|r| r.end.is_some()).map(|r| r.results.clone()).filter(|_| self.running.left)
     }
 
     /// Report of the last run made from here.
@@ -401,8 +456,8 @@ impl Studio {
 
     pub(super) fn start_run(&mut self, scope: Scope, title: String) {
         let Some(suite) = &self.session.suite else { return };
-        let project = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Scenarios(p, ..) | Scope::Routine(p, ..) | Scope::Part { project: p, .. } => Some(*p) };
-        let first: Vec<String> = [Some(self.stops_told()), self.running.stopped.then(|| "pause".into())].into_iter().flatten().collect();
+        let project = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Scenarios(p, ..) | Scope::Routine(p, ..) | Scope::Keyword(p, _) | Scope::Part { project: p, .. } => Some(*p) };
+        let first: Vec<String> = [Some(self.stops_told()), self.running.stopped.then(|| "pause".into()), (!self.recent.no_front).then(|| "aside".into())].into_iter().flatten().collect();
         let last = if self.running.physical && scope.of_tests() { vec!["--input".into(), "physical".into()] } else { vec![] };
         let options = runner::options(suite, &scope).map(|o| (o, last));
         self.launch(options, scope.of_tests(), project, title, &first);
@@ -424,7 +479,7 @@ impl Studio {
         }
         // What runs is what is on the disk.
         if !self.session.modified().is_empty() {
-            self.message = Some((false, t!("Save the changes first: what is on the disk is run").into()));
+            self.running.later = Some(Later { options, whole, project, title, first: first.to_vec() });
             return;
         }
         let Some(suite) = &self.session.suite else { return };
@@ -460,8 +515,41 @@ impl Studio {
                 self.running.picture = None;
                 self.running.results.clear();
                 self.running.failures.clear();
+                self.running.left = false;
             }
             Err(e) => self.message = Some((false, tf!("Not run: {e}"; e = e))),
+        }
+    }
+
+    /// What runs is what is on the disk: with changes, it is asked whether they are saved.
+    pub(super) fn later_window(&mut self, ctx: &egui::Context) {
+        let Some(later) = self.running.later.take() else { return };
+        let files = self.session.modified();
+        let home = self.session.home();
+        // With the keyboard on a button, it is of that one.
+        let enter = ctx.input(|i| i.key_pressed(egui::Key::Enter)) && ctx.memory(|m| m.focused().is_none());
+        let (mut save, mut cancel) = (enter, false);
+        let head = dialog_ui::Head { icon: icon::SAVE, shade: look().accent, title: t!("Save and run?"), about: t!("What is on the disk is run, and there are changes that are not there") };
+        let (_, leave) = dialog_ui::dialog(ctx, "save and run", 520.0, head, |ui| {
+            dialog_ui::files(ui, &files, home.as_deref());
+            dialog_ui::foot(ui, |_| {}, |ui| {
+                save |= ui.add(dialog_ui::main(t!("Save and run"))).clicked();
+                cancel |= ui.add(dialog_ui::other(t!("Cancel"))).clicked();
+            });
+        });
+        if save && !cancel {
+            // What was going to be said of the run.
+            let said = self.message.take().filter(|m| m.0);
+            self.save_all(None);
+            // If it could not be saved, that is what is said.
+            if self.session.modified().is_empty() {
+                self.launch(later.options, later.whole, later.project, later.title, &later.first);
+                if self.busy() {
+                    self.message = self.message.take().or(said);
+                }
+            }
+        } else if !cancel && !leave {
+            self.running.later = Some(later);
         }
     }
 
@@ -537,6 +625,8 @@ impl Studio {
                 if !matches!(end, End::Busy(_)) {
                     self.running.status = None;
                 }
+                // One that is closed while it runs may leave nothing that can be read.
+                self.running.left = openguitest_studio::log::Past::read(&run.results).is_some();
                 let file = run.results.join("junit.xml");
                 self.running.results = if file.is_file() { trace::read(&file).unwrap_or_default() } else { vec![] };
                 self.running.failures = self.running.results.iter().enumerate()
@@ -559,6 +649,7 @@ impl Studio {
         let mine = self.busy() && self.running.run.as_ref().is_some_and(|r| r.begun());
         let live = self.running.status.clone().filter(|s| !s.ended);
         let (state, shade) = match (&self.running.run, &live) {
+            (Some(r), _) if r.stopping() => (t!("Stopping: it writes what it has…").into(), look().warn),
             (Some(r), _) if r.end.is_none() && !r.begun() && self.halted().is_none() => (t!("Checking that there is no other run…").to_string(), look().dim),
             (Some(r), None) if r.end.is_none() => (t!("Starting…").into(), look().dim),
             (_, Some(s)) => {
@@ -582,12 +673,13 @@ impl Studio {
                 }
                 End::Busy(why) => (tf!("Not launched: {why}. Nothing was touched"; why = why), look().warn),
                 End::Failed(why) => (tf!("It could not be run: {why}"; why = why), look().bad),
+                End::Stopped if !self.running.left => (tf!("{}: stopped before it had any result", self.running.title), look().warn),
                 End::Stopped => (tf!("{}: stopped", self.running.title), look().warn),
             },
             (None, None) => (t!("There is no run in progress").into(), look().dim),
         };
         ui.horizontal(|ui| {
-            ui.label(RichText::new(state).font(FontId::new(15.0, theme::bold())).color(shade));
+            ui.label(RichText::new(state).font(FontId::new(16.0, theme::bold())).color(shade));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::tool(ui, icon::CLOSE, t!("Close¦button"), "", true) {
                     self.close_low();

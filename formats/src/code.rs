@@ -8,15 +8,15 @@ use crate::xml::{Doc, Edit};
 type P<T> = Result<T, String>;
 
 /// The conditions of a property check, by their number.
-const CONDITIONS: [&str; 8] = ["cmpEqual", "cmpNotEqual", "cmpGreater", "cmpLess", "cmpGreaterOrEqual", "cmpLessOrEqual", "cmpContains", "cmpNotContains"];
+pub(crate) const CONDITIONS: [&str; 8] = ["cmpEqual", "cmpNotEqual", "cmpGreater", "cmpLess", "cmpGreaterOrEqual", "cmpLessOrEqual", "cmpContains", "cmpNotContains"];
 
 /// JavaScript and the three that are JScript.
-fn braces(l: Option<Language>) -> bool {
+pub(crate) fn braces(l: Option<Language>) -> bool {
     matches!(l, Some(Language::JavaScript | Language::JScript | Language::CSharpScript | Language::CppScript))
 }
 
 /// A text, also one of several lines.
-fn text(l: Option<Language>, t: &str) -> String {
+pub(crate) fn text(l: Option<Language>, t: &str) -> String {
     if !t.contains(['\r', '\n', '\t']) {
         return quoted(l, t);
     }
@@ -56,7 +56,7 @@ fn object(l: Option<Language>, name: &str) -> String {
     all.next().unwrap_or("").to_string() + &all.map(|p| format!("[\"{p}\"]")).collect::<String>()
 }
 
-fn truth(l: Option<Language>, yes: bool) -> &'static str {
+pub(crate) fn truth(l: Option<Language>, yes: bool) -> &'static str {
     match (l, yes) {
         (None | Some(Language::VBScript | Language::Python), true) => "True",
         (None | Some(Language::VBScript | Language::Python), false) => "False",
@@ -65,7 +65,7 @@ fn truth(l: Option<Language>, yes: bool) -> &'static str {
     }
 }
 
-fn value(l: Option<Language>, f: &Field) -> P<String> {
+pub(crate) fn value(l: Option<Language>, f: &Field) -> P<String> {
     Ok(match f.source() {
         Some(Source::Text) => text(l, &f.value),
         Some(Source::Int) => f.value.clone(),
@@ -85,7 +85,7 @@ fn arguments(l: Option<Language>, s: &Step) -> P<Vec<String>> {
 }
 
 /// A call that is a line of its own.
-fn call(l: Option<Language>, of: &str, method: &str, args: &[String]) -> String {
+pub(crate) fn call(l: Option<Language>, of: &str, method: &str, args: &[String]) -> String {
     let (of, args) = (object(l, &if of.is_empty() { method.to_string() } else { format!("{of}.{method}") }), args.join(", "));
     match l {
         None if args.is_empty() => format!("{of};"),
@@ -140,7 +140,9 @@ pub fn lines(l: Option<Language>, s: &Step) -> P<Vec<String>> {
 /// A comment, that may have several lines.
 pub fn comment(l: Option<Language>, text: &str) -> Vec<String> {
     let mark = match l { Some(Language::VBScript) => "'", Some(Language::Python) => "#", _ => "//" };
-    text.lines().map(|t| format!("{mark} {t}").trim_end().to_string()).collect()
+    // A lone return ends a line too, and what comes after it would be code.
+    let text = text.replace("\r\n", "\n");
+    text.split(['\r', '\n', '\u{2028}', '\u{2029}']).map(|t| format!("{mark} {t}").trim_end().to_string()).collect()
 }
 
 /// A routine without parameters with those lines, to go at the end of a script.

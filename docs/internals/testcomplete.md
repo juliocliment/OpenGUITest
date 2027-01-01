@@ -52,6 +52,18 @@ When the documents are not the same it does not fail at once: it looks at the fi
 The kind of a value depends on its column. When all its numbers are whole they are integers, and if not, all of them are decimals; what is not a number is a text. With Windows in Spanish, `0900` is 900, `5,5` is a decimal, `5.5` is 55, `1e3` is 1000 and `+3` is 3; `true` and
 the dates are texts. Without a mark at its beginning, the file is read as ANSI. A whole number that does not fit in 32 bits is a text, and the others of its column go on being numbers; with `DDT.CSVDriver` the whole column is of decimals. *Here the numbers are always read as with Windows in Spanish.*
 
+## Persistent variables
+
+They are kept apart from the project: `Shop.mds.tcLS` for those of the project and `Shop.pjs.tcLS` for those of the suite, in `variables/datav4`, as `intvalue`, `boolvalue` (-1 and 0), `floatvalue` and `strvalue`, in hexadecimal UTF-16; an empty text is a space. All of them are written
+when one changes, and nothing when none has changed. TestComplete writes them when it saves, when it begins another run and when it closes, also after an error or a stop, but not when its process is killed. Without the file, without the variable or with a file that is not XML, they begin
+with their initial value, and nothing is said. *Here they are written when each project ends.*
+
+## A test as a script
+
+*Convert to Script* puts the routine at the end of a script, and leaves the test. Its variables and parameters are of the routine, its tables go to the project, and a step leaves its result in `LastResult` only when the next one uses it. It writes `Try`, `Catch`, `Finally` and the labels as
+*Unable to convert the Try operation*, with what they have inside below, without protection; a loop that goes down never runs, because it always compares with `<=`; and a disabled `If` leaves a brace that closes nothing. *Here those loops and `Try` are written as they work, and what
+cannot be written is an error when the routine runs.*
+
 ## Variables with Excel or a database
 
 Measured with files of Jet. The numbers of Excel are always decimals (type 5), also the whole ones; dates are dates (7), booleans are booleans (11) and an empty cell is Null (1), that is seen as an empty text. Those of a database have the kind of their column, and money is

@@ -47,6 +47,7 @@ mod host;
 mod inspect;
 mod java;
 mod jvm;
+mod kept;
 mod keyword;
 mod limit;
 mod listed;
@@ -602,7 +603,11 @@ fn suites(o: &Options, chosen: &[SuiteItem]) -> Result<Suites, String> {
             continue;
         }
         let suite = i.suite.as_ref().map_or_else(|| Ok(project::Suite::default()), |f| project::Suite::load(f))?;
+        if let Some(f) = &i.suite {
+            *suite.keeper.borrow_mut() = kept::Keeper::begin(f, true, &suite.kept, &mut suite.variables.borrow_mut());
+        }
         o.suite_variables.iter().try_for_each(|(n, v)| project::put_variable(&mut suite.variables.borrow_mut(), n, v))?;
+        suite.keeper.borrow_mut().given(o.suite_variables.iter().map(|v| v.0.clone()), &suite.variables.borrow());
         out.insert(i.suite.clone(), suite.into());
     }
     Ok(out)
@@ -862,7 +867,9 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
         let _ = std::env::set_current_dir(&project.dir);
         let mut rt = Runtime::new(project, config, log);
         rt.suite = shared[&of].clone();
+        let mut keeper = kept::Keeper::begin(&path, false, &rt.project.kept, &mut rt.variables.borrow_mut());
         o.variables.iter().try_for_each(|(n, v)| project::put_variable(&mut rt.variables.borrow_mut(), n, v))?;
+        keeper.given(o.variables.iter().map(|v| v.0.clone()), &rt.variables.borrow());
         // The program stays open from one project to the next, as in a TestExecute run.
         *rt.agent.borrow_mut() = open_app.take();
         // What the plan gives, when the settings of the projects are followed.
@@ -972,6 +979,9 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
         for said in filling::fill(&rt) {
             println!("name mapping: {said}");
         }
+        // However it has gone. Those of the suite too: the next project may not end.
+        keeper.end(&rt.variables.borrow());
+        rt.suite.keeper.borrow_mut().end(&rt.suite.variables.borrow());
         open_app = rt.agent.borrow_mut().take();
         log = rt.log;
     }

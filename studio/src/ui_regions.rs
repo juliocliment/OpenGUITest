@@ -251,7 +251,7 @@ impl Studio {
                     Some(f) if !f.there => (t!("The file of this picture is missing"), look().warn),
                     _ => (t!("The file is there, but it is not a .png picture that can be read"), look().warn),
                 };
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, said, FontId::proportional(15.0), shade);
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, said, FontId::proportional(16.0), shade);
             }
         }
         ui.add_space(8.0);

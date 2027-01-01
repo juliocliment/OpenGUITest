@@ -15,6 +15,8 @@ struct Stop {
     file: PathBuf,
     at: At,
     text: String,
+    /// What has to be true for it to stop; empty, always.
+    when: String,
 }
 
 #[derive(Default)]
@@ -32,6 +34,8 @@ pub(super) struct Debugging {
     before: Option<(Halt, Vec<String>)>,
     /// When it went on: until it stops again, that is usually at once, the panel stays as it was.
     left: Option<std::time::Instant>,
+    /// It has just stopped: the window has to come to the front.
+    pub(super) comes: bool,
 }
 
 /// The lines of the log that were not there. It only keeps the last ones, so the first ones of before may have gone.
@@ -107,7 +111,7 @@ impl Studio {
         if let Some(i) = self.debugging.stops.iter().position(|s| s.file == id && s.at == at) {
             self.debugging.stops.remove(i);
         } else if let Some(text) = self.text_at(file, &at) {
-            self.debugging.stops.push(Stop { file: id, at, text });
+            self.debugging.stops.push(Stop { file: id, at, text, when: String::new() });
         }
         self.tell_stops();
     }
@@ -194,7 +198,7 @@ impl Studio {
 
     /// What the runner is told before it begins: it waits for it.
     pub(super) fn stops_told(&self) -> String {
-        std::iter::once("breaks".to_string()).chain(self.debugging.stops.iter().map(|s| Self::told_place(&s.file, &s.at))).collect::<Vec<_>>().join("\t")
+        std::iter::once("breaks".to_string()).chain(self.debugging.stops.iter().map(|s| Self::told_place(&s.file, &s.at) + &if s.when.trim().is_empty() { String::new() } else { format!("|{}", escaped(s.when.trim())) })).collect::<Vec<_>>().join("\t")
     }
 
     fn watched_told(&self) -> String {
@@ -255,6 +259,7 @@ impl Studio {
             let told = self.watched_told();
             self.tell_run(&told);
         }
+        self.debugging.comes = !self.recent.no_front;
         if !self.lows.typing {
             self.show_low(low_ui::Low::Run);
         }
@@ -278,8 +283,14 @@ impl Studio {
             }))
         });
         let Some((_, chosen)) = found else { return };
-        match here {
-            Here::Step(_, path) => {
+        self.show_at(chosen, match here { Here::Step(_, path) => At::Step(path), Here::Line(_, line) => At::Line(line.saturating_sub(1) as usize) });
+    }
+
+    /// A step of a test, or a line of a script.
+    fn show_at(&mut self, chosen: Chosen, at: At) {
+        match at {
+            At::Step(path) => {
+                self.side = declared_ui::Side::Steps;
                 let same = |t: &Chosen| *t == chosen && self.test.is_some() && self.script.is_none() && self.side == declared_ui::Side::Steps;
                 if !self.chosen.as_ref().is_some_and(same) {
                     self.choose(chosen);
@@ -288,15 +299,102 @@ impl Studio {
                 self.search.clear();
                 (self.step, self.anchor, self.follow) = (Some(path), None, true);
             }
-            Here::Line(_, line) => {
+            At::Line(line) => {
                 if self.chosen.as_ref() != Some(&chosen) || self.script.is_none() {
                     self.choose(chosen);
                 }
                 if let Some(v) = &mut self.script {
-                    let at = v.text.split_inclusive('\n').take(line.saturating_sub(1) as usize).map(str::len).sum();
+                    let at = v.text.split_inclusive('\n').take(line).map(str::len).sum();
                     v.show_place(at);
                 }
             }
+        }
+    }
+
+    /// All the places where a run stops: each one leads to its own, and may have a condition.
+    pub(super) fn stops_panel(&mut self, ui: &mut Ui) {
+        self.settle_stops();
+        let n = self.debugging.stops.len();
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(if n == 0 { t!("There are no breakpoints").to_string() } else { plan_ui::count(n, t!("breakpoint"), t!("breakpoints")) }).color(look().strong));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if theme::tool(ui, icon::CLOSE, t!("Close¦button"), "", true) {
+                    self.close_low();
+                }
+                if ui.add_enabled(n > 0, theme::button(icon::DELETE, t!("Remove all"))).clicked() {
+                    self.drop_stops();
+                }
+            });
+        });
+        ui.add_space(4.0);
+        if n == 0 {
+            ui.label(RichText::new(t!("F9, or a click on the number of a step or of a line, puts one there: the run stops before doing it")).color(look().dim));
+            return;
+        }
+        let names: Vec<(String, String)> = self.debugging.stops.iter().map(|s| (self.name_of_stop(s), s.text.clone())).collect();
+        let (mut go, mut remove, mut changed) = (None, None, false);
+        ScrollArea::vertical().id_salt("stops").auto_shrink(false).show(ui, |ui| {
+            for (i, (stop, (name, text))) in self.debugging.stops.iter_mut().zip(&names).enumerate() {
+                ui.push_id(i, |ui| ui.horizontal(|ui| {
+                    if theme::small_tool(ui, icon::CLOSE, &tf!("Remove the breakpoint of {name}"; name = name), true) {
+                        remove = Some(i);
+                    }
+                    let (width, height) = (ui.available_width(), ui.spacing().interact_size.y);
+                    let first = ui.allocate_ui_with_layout(egui::vec2(width * 0.24, height), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_min_width(width * 0.24);
+                        ui.add(egui::Label::new(RichText::new(name).color(look().accent)).truncate().sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand)
+                    }).inner;
+                    if first.on_hover_text(t!("Go there")).clicked() {
+                        go = Some(i);
+                    }
+                    ui.allocate_ui_with_layout(egui::vec2(width * 0.4, height), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_min_width(width * 0.4);
+                        ui.add(egui::Label::new(RichText::new(text).color(look().text)).truncate()).on_hover_text(text);
+                    });
+                    let box_ = TextEdit::singleline(&mut stop.when).hint_text(t!("Only if… for example, i = 50")).font(egui::TextStyle::Monospace).desired_width(f32::INFINITY);
+                    changed |= ui.add(box_).on_hover_text(t!("What is written is calculated there each time, and it stops when it is true. If it cannot be calculated it also stops, and says why")).lost_focus();
+                }));
+            }
+        });
+        if changed {
+            self.tell_stops();
+        }
+        if let Some(i) = remove {
+            self.debugging.stops.remove(i);
+            self.tell_stops();
+        } else if let Some(i) = go {
+            self.go_to_stop(i);
+        }
+    }
+
+    pub(super) fn how_many_stops(&self) -> usize {
+        self.debugging.stops.len()
+    }
+
+    /// `First · step 3`, or `Tools · line 8`.
+    fn name_of_stop(&self, s: &Stop) -> String {
+        // As it is in the lists: its file is only an identity.
+        let name = self.projects().iter().flat_map(|p| p.keywords.iter().chain(&p.scripts)).find(|l| file_id(&l.path) == s.file).map_or_else(|| name_of(&s.file), |l| l.name.clone());
+        match &s.at {
+            At::Line(n) => tf!("{} · line {}", name, n + 1),
+            At::Step(path) => {
+                let mut all = Vec::new();
+                if let Some(t) = self.session.test_now(&s.file) {
+                    all_steps(&t.steps, &[], &mut all);
+                }
+                tf!("{} · step {}", name, all.iter().position(|x| x.0 == *path).map_or(0, |i| i + 1))
+            }
+        }
+    }
+
+    fn go_to_stop(&mut self, i: usize) {
+        let Some((file, at)) = self.debugging.stops.get(i).map(|s| (s.file.clone(), s.at.clone())) else { return };
+        let found = self.projects().iter().enumerate().find_map(|(p, x)| {
+            let of = |list: &[suite::Listed]| list.iter().position(|l| file_id(&l.path) == file);
+            of(&x.keywords).map(|i| Chosen::Keyword(p, i)).or_else(|| of(&x.scripts).map(|i| Chosen::Part(p, ListKind::Scripts, i)))
+        });
+        if let Some(chosen) = found {
+            self.show_at(chosen, at);
         }
     }
 
@@ -571,7 +669,7 @@ impl Studio {
             self.go_on("over");
         } else if pressed(Modifiers::NONE, Key::F4) {
             self.go_on_to_here();
-        } else if !ctx.input(|i| i.modifiers.shift) && pressed(Modifiers::NONE, Key::F5) {
+        } else if !ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::F5, modifiers, .. } if modifiers.shift))) && pressed(Modifiers::NONE, Key::F5) {
             self.go_on("go");
         }
     }

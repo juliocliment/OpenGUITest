@@ -1,9 +1,11 @@
 //! Stops a run between two steps, or two lines of a script, and lets whoever launched it look and go on. Orders come through the
 //! standard input, one per line with tabulators between its parts, and how it is comes out in `/status` of the local API:
 //!
-//!   breaks [step|<test>|4/1] [line|<unit>|33]...   where it stops: all of them each time
+//!   breaks [step|<test>|4/1] [line|<unit>|33|<code>]...   where it stops: all of them each time. With code, only when it gives true
 //!   to     step|<test>|4/1                         goes on up to there
 //!   go, into, over, out, pause
+//!   stop                                          ends the run there, with its results
+//!   aside                                         in a pause, the window of the run hides: whoever gives the orders shows the same
 //!   set    <parameter|variable|project|local> <name> <value>
 //!   eval   <code>
 //!
@@ -28,6 +30,14 @@ pub enum Place {
     Line(String, u32),
 }
 
+/// Where it has to stop.
+#[derive(Debug, PartialEq)]
+struct Break {
+    at: Place,
+    /// What has to be true there.
+    when: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mode {
     Go,
@@ -40,7 +50,7 @@ enum Mode {
 
 #[derive(Debug, PartialEq)]
 enum Order {
-    Breaks(Vec<Place>),
+    Breaks(Vec<Break>),
     To(Place),
     Go,
     Into,
@@ -50,11 +60,13 @@ enum Order {
     Set(String, String, String),
     Eval(String),
     Watch(Vec<String>),
+    Stop,
+    Aside,
 }
 
 struct State {
     watched: Vec<String>,
-    breaks: Vec<Place>,
+    breaks: Vec<Break>,
     /// Only once.
     to: Option<Place>,
     mode: Mode,
@@ -65,6 +77,10 @@ struct State {
     asking: bool,
     /// The pause was asked for in the window of the run, and the log says it.
     window: bool,
+    /// The window of the run hides in the pauses.
+    aside: bool,
+    /// It was told to end: what is done to clean up does not stop anywhere, or nobody would let it go on.
+    over: bool,
     /// How many times something has changed in a pause.
     turn: u64,
 }
@@ -138,16 +154,24 @@ fn place(text: &str) -> Option<Place> {
     }
 }
 
+fn stop_at(text: &str) -> Option<Break> {
+    let parts: Vec<&str> = text.splitn(4, '|').collect();
+    let at = place(&parts[..parts.len().min(3)].join("|"))?;
+    Some(Break { at, when: parts.get(3).map(|c| unescaped(c)).filter(|c| !c.trim().is_empty()) })
+}
+
 fn order(line: &str) -> Option<Order> {
     let parts: Vec<&str> = line.trim_end_matches(['\r', '\n']).split('\t').collect();
     Some(match parts[..] {
-        ["breaks", ..] => Order::Breaks(parts[1..].iter().filter_map(|p| place(p)).collect()),
+        ["breaks", ..] => Order::Breaks(parts[1..].iter().filter_map(|p| stop_at(p)).collect()),
         ["to", at] => Order::To(place(at)?),
         ["go"] => Order::Go,
         ["into"] => Order::Into,
         ["over"] => Order::Over,
         ["out"] => Order::Out,
         ["pause"] => Order::Pause,
+        ["stop"] => Order::Stop,
+        ["aside"] => Order::Aside,
         ["set", scope, name, value] => Order::Set(scope.into(), name.into(), unescaped(value)),
         ["eval", code] => Order::Eval(unescaped(code)),
         ["watch", ..] => Order::Watch(parts[1..].iter().map(|c| unescaped(c)).collect()),
@@ -157,7 +181,7 @@ fn order(line: &str) -> Option<Order> {
 
 impl Debugger {
     pub fn new() -> Debugger {
-        let state = State { watched: vec![], breaks: vec![], to: None, mode: Mode::Go, orders: Default::default(), gone: false, asking: false, window: false, turn: 0 };
+        let state = State { watched: vec![], breaks: vec![], to: None, mode: Mode::Go, orders: Default::default(), gone: false, asking: false, window: false, aside: false, over: false, turn: 0 };
         Debugger { state: Mutex::new(state), signal: Condvar::new(), paused: Mutex::new(None) }
     }
 
@@ -181,6 +205,17 @@ impl Debugger {
     /// Whether somebody is still at the other side: if not, it does not stop.
     pub fn listens(&self) -> bool {
         !self.state().gone
+    }
+
+    /// As the order, without ending the run of all the tests, that are at the same time.
+    #[cfg(test)]
+    pub fn end_for_tests(&self) {
+        self.state().over = true;
+    }
+
+    /// Whether the window of the run is not to be seen now.
+    pub fn hides(&self) -> bool {
+        self.paused().is_some() && self.state().aside
     }
 
     /// How it is, for the window of the run.
@@ -213,6 +248,13 @@ impl Debugger {
             // These two also count while it runs.
             Some(Some(Order::Breaks(b))) => s.breaks = b,
             Some(Some(Order::Pause)) => s.mode = Mode::Into,
+            Some(Some(Order::Aside)) => s.aside = true,
+            // As its button does in the window of the run.
+            Some(Some(Order::Stop)) => {
+                s.over = true;
+                crate::hold::shared().stop();
+                crate::limit::all_soon();
+            }
             Some(Some(o)) => s.orders.push_back(o),
             Some(None) => {}
         }
@@ -266,7 +308,7 @@ pub fn shown(scope: &'static str, name: &str, v: &Value) -> Shown {
 pub fn may_stop(rt: &Runtime, at: &Place) -> bool {
     rt.debug.as_ref().is_some_and(|d| {
         let s = d.state();
-        !s.asking && !s.gone && (s.mode != Mode::Go || s.breaks.contains(at) || s.to.as_ref() == Some(at))
+        !s.asking && !s.gone && !s.over && (s.mode != Mode::Go || s.breaks.iter().any(|b| b.at == *at) || s.to.as_ref() == Some(at))
     })
 }
 
@@ -275,6 +317,8 @@ pub struct Pause {
     debugger: Arc<Debugger>,
     depth: usize,
     begun: Instant,
+    /// It only stops if this is true: see `holds`.
+    pub when: Option<String>,
     pub answer: Option<(String, String, bool)>,
 }
 
@@ -292,24 +336,39 @@ impl Pause {
     pub fn begin(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool) -> Option<Pause> {
         let d = rt.debug.as_ref()?;
         let mut s = d.state();
-        if s.asking || s.gone {
+        if s.asking || s.gone || s.over {
             return None;
         }
         let (at, depth) = (at(), rt.log.steps.borrow().len() + rt.calls.borrow().len());
-        let told = s.breaks.contains(&at) || s.to.as_ref() == Some(&at);
+        let of_here = || s.breaks.iter().filter(|b| b.at == at);
+        let told = of_here().any(|b| b.when.is_none()) || s.to.as_ref() == Some(&at);
         let stops = told || !quiet && match s.mode {
             Mode::Go => false,
             Mode::Into => true,
             Mode::Over(n) => depth <= n,
             Mode::Out(n) => depth < n,
         };
-        if !stops {
-            return None;
+        let when = if stops { None } else { Some(of_here().next()?.when.clone()?) };
+        if stops {
+            s.to = None;
+            s.orders.clear();
         }
+        drop(s);
+        Some(Pause { debugger: d.clone(), depth, begun: Instant::now(), when, answer: None })
+    }
+
+    /// Whether it stops, with what its condition has given. One that cannot be calculated also stops, and says why: going past it would hide it.
+    pub fn holds(&mut self, code: String, v: Res<Value>) -> Res<bool> {
+        match v.and_then(|v| v.truthy()) {
+            Ok(false) => return Ok(false),
+            Ok(true) => {}
+            Err(Flow::Error(e)) => self.answer = Some((code, e, true)),
+            Err(e) => return Err(e),
+        }
+        let mut s = self.debugger.state();
         s.to = None;
         s.orders.clear();
-        drop(s);
-        Some(Pause { debugger: d.clone(), depth, begun: Instant::now(), answer: None })
+        Ok(true)
     }
 
     /// What is calculated each time.
@@ -383,7 +442,7 @@ impl Pause {
                 s.watched = w;
                 return Next::Again;
             }
-            Order::Breaks(_) | Order::Pause => return Next::Again,
+            Order::Breaks(_) | Order::Pause | Order::Stop | Order::Aside => return Next::Again,
         };
         Next::End(Ok(()))
     }
@@ -403,6 +462,14 @@ impl Pause {
 /// Before a step or a line. `quiet`, it does nothing: it stops there only when it has been told to.
 pub fn before(rt: &Runtime, at: impl FnOnce() -> Place, quiet: bool, scope: &mut dyn Scope) -> Res<()> {
     let Some(mut p) = Pause::begin(rt, at, quiet) else { return Ok(()) };
+    if let Some(code) = p.when.take() {
+        p.asking(true);
+        let v = scope.eval(&code);
+        p.asking(false);
+        if !p.holds(code, v)? {
+            return Ok(());
+        }
+    }
     let done = loop {
         p.asking(true);
         let mut values: Vec<Shown> = p.watched().iter().map(|w| Pause::watch(w, scope.eval(w))).collect();
@@ -432,7 +499,8 @@ mod tests {
 
     #[test]
     fn orders_are_understood() {
-        assert_eq!(order("breaks\tstep|Login|4/1\tline|Tools|33\tnothing\r"), Some(Order::Breaks(vec![Place::Step("login".into(), vec![4, 1]), Place::Line("tools".into(), 33)])));
+        assert_eq!(order("breaks\tstep|Login|4/1\tline|Tools|33\tnothing\r"), Some(Order::Breaks(vec![Break { at: Place::Step("login".into(), vec![4, 1]), when: None }, Break { at: Place::Line("tools".into(), 33), when: None }])));
+        assert_eq!(order("breaks\tline|Tools|3|a = \"x|y\"\\tb"), Some(Order::Breaks(vec![Break { at: Place::Line("tools".into(), 3), when: Some("a = \"x|y\"\tb".into()) }])));
         assert_eq!(order("set\tvariable\tName\ta\\tb\\\\c\\nd"), Some(Order::Set("variable".into(), "Name".into(), "a\tb\\c\nd".into())));
         assert_eq!(order("watch\ta + 1\tb"), Some(Order::Watch(vec!["a + 1".into(), "b".into()])));
         assert_eq!((order("over"), order("to\tstep|A|x"), order("else")), (Some(Order::Over), None, None));

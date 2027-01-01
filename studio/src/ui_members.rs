@@ -155,7 +155,7 @@ impl Studio {
                 }
             }
             ui.separator();
-            ui.checkbox(&mut self.inspecting.shown.all, t!("All¦members")).on_hover_text(t!("Also what is hardly ever needed in a test: everything that its classes declare"));
+            theme::check(ui, &mut self.inspecting.shown.all, t!("All¦members")).on_hover_text(t!("Also what is hardly ever needed in a test: everything that its classes declare"));
             let hint = if self.inspecting.shown.methods { t!("Search for a method") } else { t!("Search for a property or a value") };
             ui.add(TextEdit::singleline(&mut self.inspecting.filter).hint_text(hint).background_color(look().field_over_back).desired_width(ui.available_width().clamp(120.0, 300.0)));
         });

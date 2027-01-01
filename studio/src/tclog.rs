@@ -178,6 +178,7 @@ pub fn past(folder: &Path) -> Option<Past> {
     Some(Past {
         folder: folder.into(), suite: opened, started: moment(start), projects, ended, tests: tests.len() + skipped, failed: tests.iter().filter(|t| t.2.status == 2).count(),
         skipped, seconds: ((stop - start) * 86400.0).max(0.0), testcomplete: true, version: None, project, status: value(root, "status").parse().unwrap_or(0),
+        only: if let [one] = &tests[..] && skipped == 0 { Some(one.1.clone()) } else { None },
     })
 }
 
@@ -249,7 +250,7 @@ fn messages(folder: &Path, file: &str, start: Option<f64>) -> Vec<Line> {
         Line {
             seconds: days(value(*n, "date")).map_or(0.0, |d| ((d - start) * 86400.0).max(0.0)), depth, level: if folders.contains(id) { "Folder" } else { level }.into(),
             // What the runner says is there too, and tells which control it is.
-            text: if let Some(own) = more.strip_prefix(OWN) { own.into() } else if more.trim().is_empty() { said } else { format!("{said}\n\n{more}") }, picture: picture.map(|p| folder.join(p)), mark, step: None, table: None, new: None,
+            text: if let Some(own) = more.strip_prefix(OWN) { own.into() } else if more.trim().is_empty() { said } else { format!("{said}\n\n{more}") }, picture: picture.map(|p| folder.join(p)), mark, step: None, table: None, new: None, told: None,
             code: usize::try_from(number(*n, "line no")).ok().zip(units.map(|u| value(u, &format!("unit {}", number(*n, "unit id"))))).filter(|c| c.1.starts_with('{')).map(|(line, key)| (key.into(), line + 1)),
             link: Some(value(*n, "link")).filter(|l| !l.is_empty()).map(|l| { let own = folder.join(l); if own.is_file() { own.display().to_string() } else { l.into() } }),
         }

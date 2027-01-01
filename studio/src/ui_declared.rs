@@ -69,12 +69,12 @@ impl Studio {
             (Some(t), _) => vec![
                 (Side::Steps, icon::LIST, t!("Steps").to_string()),
                 (Side::Variables, icon::TAG, format!("Variables ({})", t.variables.len())),
-                (Side::Parameters, icon::SLIDERS, tf!("Parameters ({})", t.parameters.len())),
+                (Side::Parameters, icon::ENTER, tf!("Parameters ({})", t.parameters.len())),
             ],
             (_, Some(p)) => vec![
                 (Side::Steps, icon::LIST, t!("Execution plan").to_string()),
                 (Side::Variables, icon::TAG, format!("Variables ({})", p.variables.len())),
-                (Side::Properties, icon::SLIDERS, t!("Properties").to_string()),
+                (Side::Properties, icon::INFO, t!("Properties").to_string()),
             ],
             _ => match suite {
                 Some(s) => vec![(Side::Steps, icon::LIST, t!("Projects of the suite").to_string()), (Side::Variables, icon::TAG, format!("Variables ({})", s.variables.len()))],
@@ -98,7 +98,7 @@ impl Studio {
         let known = secrets::read(written).is_some();
         let mut text = self.typing.as_ref().filter(|t| t.place == *place).map_or_else(String::new, |t| t.text.clone());
         let room = ui.available_width() - if known { 0.0 } else { 26.0 };
-        let hint = RichText::new("••••••••").color(if known { look().strong } else { look().faint });
+        let hint = RichText::new("••••••••").color(if known { look().strong } else { look().off });
         let id = ui.make_persistent_id(place);
         let r = ui.add_enabled(!self.session.locked(file), TextEdit::singleline(&mut text).id(id).password(true).hint_text(hint).desired_width(room).background_color(look().field_over_back).text_color(look().strong));
         if r.changed() {
@@ -239,10 +239,10 @@ impl Studio {
                     });
                     cell(ui, 3, &mut |ui| {
                         let place = if kept { Place::Kept(file.into(), i) } else { Place::Optional(file.into(), i) };
-                        let hint = if kept { t!("TestComplete keeps its last value in this computer, and the next run begins with it. Here each run begins with the initial value") } else { t!("Whoever calls the test may not give it a value: it uses the default one") };
+                        let hint = if kept { t!("Its last value is kept in this computer, and the next run begins with it") } else { t!("Whoever calls the test may not give it a value: it uses the default one") };
                         let Some(mut on) = self.session.field(&place).map(|f| f.value == "True") else { return };
                         ui.add_space(18.0);
-                        let r = ui.add_enabled(!locked, egui::Checkbox::without_text(&mut on)).on_hover_text(hint);
+                        let r = ui.add_enabled(!locked, theme::Check::new(&mut on, "")).on_hover_text(hint);
                         if r.changed() && self.commit() {
                             if let Err(e) = self.set(&place, if on { "True" } else { "False" }) {
                                 self.message = Some((false, e));
@@ -252,11 +252,11 @@ impl Studio {
                     cell(ui, 4, &mut |ui| match &hidden[i] {
                         Some(written) => self.password(ui, &value, file, written),
                         None if let Some([of_rows, of_columns]) = inside[i] => {
-                            if of_columns > 0 && theme::tool(ui, icon::TABLE, t!("See its rows"), "", true) {
-                                self.seeing_rows = Some((file.into(), i));
+                            if theme::tool(ui, icon::TABLE, t!("See and change its rows"), "", true) {
+                                self.seeing_rows = Some(data_ui::Rows::of(file, i));
                             }
                             let size = format!("{}, {}", plan_ui::count(of_rows, t!("row"), t!("rows")), plan_ui::count(of_columns, t!("column"), t!("columns")));
-                            ui.add(egui::Label::new(RichText::new(size).color(look().text)).truncate()).on_hover_text(t!("The rows are in the variable, and here they are only seen: they are changed in TestComplete"));
+                            ui.add(egui::Label::new(RichText::new(size).color(look().text)).truncate()).on_hover_text(t!("The rows are in the variable"));
                         }
                         None => {
                             if tables[i] && !locked && theme::tool(ui, icon::EDIT, t!("Where the data come from"), "", true) {

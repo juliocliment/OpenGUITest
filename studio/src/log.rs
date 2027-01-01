@@ -29,6 +29,29 @@ pub struct Past {
     pub project: Option<String>,
     /// The worst that there was: 2 an error, 1 a warning.
     pub status: u8,
+    /// Its test, when it was only one.
+    pub only: Option<String>,
+}
+
+/// How each keyword test went the last time that it ran, by its project and its name, in lower case: the worst that it had, and when it began. Only the
+/// last runs are looked at, and the last one goes first.
+pub type Results = HashMap<(String, String), (u8, SystemTime)>;
+
+pub fn last_results(past: &[Past]) -> Results {
+    const MOST: usize = 12;
+    let mut out = Results::new();
+    for p in past.iter().take(MOST) {
+        // One that somebody stopped has not failed.
+        let stopped = |t: &TestResult| t.log.iter().any(|l| l.level == "Error" && l.text.starts_with("aborted by the user"));
+        for t in tests(&p.folder).unwrap_or_default().iter().filter(|t| !t.skipped && !stopped(t)) {
+            // `KeywordTests - Name` says which one it is; its entry of the plan may have another name.
+            let own = t.label.strip_prefix("KeywordTests").map(|l| l.trim_start_matches([' ', '-', '\\']));
+            let name = own.unwrap_or_else(|| t.name.rsplit(" / ").next().unwrap_or(&t.name));
+            let worst = if !t.errors().is_empty() { 2 } else if t.log.iter().any(|l| l.level == "Warning") { 1 } else { 0 };
+            out.entry((t.project.to_lowercase(), name.to_lowercase())).or_insert((worst, p.ended));
+        }
+    }
+    out
 }
 
 /// File with the results of a run, in its folder.
@@ -54,7 +77,7 @@ impl Past {
         let started = Moment::parse(&said("timestamp")).or_else(|| Moment::parse(&folder.file_name()?.to_string_lossy()));
         let project = match &projects[..] { [one] => Some(one.clone()), _ => None };
         let status = if number("failures") > 0 { 2 } else { 0 };
-        Some(Past { project, status, folder: folder.into(), suite: name, started, projects, ended, tests: number("tests"), failed: number("failures"), skipped: number("skipped"), seconds: said("time").parse().unwrap_or(0.0), testcomplete: false, version: all.get("runner").cloned() })
+        Some(Past { project, status, folder: folder.into(), suite: name, started, projects, ended, tests: number("tests"), failed: number("failures"), skipped: number("skipped"), seconds: said("time").parse().unwrap_or(0.0), testcomplete: false, version: all.get("runner").cloned(), only: (number("tests") == 1).then(|| only_of(&folder.join(RESULTS))).flatten() })
     }
 
     /// `24/12/2026 23:01:15`, in the time of here: when it began or, without knowing it, when it ended.
@@ -103,6 +126,16 @@ fn projects_of(file: &Path, suite: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// The name of the first test.
+fn only_of(file: &Path) -> Option<String> {
+    let mut head = Vec::new();
+    std::fs::File::open(file).ok()?.take(8192).read_to_end(&mut head).ok()?;
+    let head = String::from_utf8_lossy(&head);
+    let case = &head[head.find("<testcase ")?..];
+    let name = case[..case.find('>')?].split(" name=\"").nth(1)?.split('"').next()?;
+    Some(xml_text(name)).filter(|n| !n.is_empty())
 }
 
 fn xml_text(raw: &str) -> String {
@@ -283,7 +316,7 @@ impl Outline {
     }
 
     /// Lines to be shown. Looking for something, or without some kinds, everything that is left is seen, whatever is closed.
-    pub fn shown(&self, log: &[Line], filter: &Filter, looking: Option<&dyn Fn(&str) -> bool>, closed: &HashSet<usize>) -> Vec<usize> {
+    pub fn shown(&self, log: &[Line], filter: &Filter, looking: Option<&dyn Fn(&Line) -> bool>, closed: &HashSet<usize>) -> Vec<usize> {
         if looking.is_none() && filter.is_whole() {
             let mut hidden = vec![false; log.len()];
             for i in 0..log.len() {
@@ -295,7 +328,7 @@ impl Outline {
         for i in (0..log.len()).rev() {
             let l = &log[i];
             let wanted = if l.level == "Folder" { looking.is_some() && filter.is_whole() } else { filter.lets(l) };
-            seen[i] |= wanted && looking.is_none_or(|f| f(&l.text));
+            seen[i] |= wanted && looking.is_none_or(|f| f(l));
             if let Some(p) = self.parents[i].filter(|_| seen[i]) {
                 seen[p] = true;
             }
@@ -331,9 +364,9 @@ mod tests {
         let closed = HashSet::from([1, 3, 4]);
         let only = |kind: &str| Filter { kinds: KINDS.map(|k| k == kind) };
         assert_eq!(o.shown(&log, &only("Error"), None, &closed), [3, 4, 5]);
-        assert_eq!(o.shown(&log, &Filter::default(), Some(&|t| t == "one"), &closed), [1, 2]);
-        assert_eq!(o.shown(&log, &Filter::default(), Some(&|t| t == "Inner"), &closed), [3, 4]);
-        assert!(o.shown(&log, &only("Error"), Some(&|t| t == "one"), &closed).is_empty());
+        assert_eq!(o.shown(&log, &Filter::default(), Some(&|l| l.text == "one"), &closed), [1, 2]);
+        assert_eq!(o.shown(&log, &Filter::default(), Some(&|l| l.text == "Inner"), &closed), [3, 4]);
+        assert!(o.shown(&log, &only("Error"), Some(&|l| l.text == "one"), &closed).is_empty());
     }
 
     #[test]
