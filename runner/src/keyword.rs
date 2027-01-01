@@ -1264,11 +1264,9 @@ mod tests {
         assert!(object_is(&rt, &late(), ObjectCheck::Exists).unwrap() && !object_is(&rt, &late(), ObjectCheck::NotExists).unwrap());
         assert!(object_is(&rt, &late(), ObjectCheck::Visible).unwrap() && !object_is(&rt, &late(), ObjectCheck::Disabled).unwrap());
         // Twice as long as an object is waited for, and not for ever.
-        rt.config.auto_wait.set(Duration::from_millis(500));
         for c in [ObjectCheck::Exists, ObjectCheck::NotExists] {
-            let begun = Instant::now();
-            assert_eq!(object_is(&rt, &Value::obj(Control { there: false, visible: true, enabled: true }), c).unwrap(), c == ObjectCheck::NotExists);
-            assert!((Duration::from_millis(1000)..Duration::from_millis(1450)).contains(&begun.elapsed()), "{c:?}: {:?}", begun.elapsed());
+            let given = crate::absent::waited(&rt, 2, || object_is(&rt, &Value::obj(Control { there: false, visible: true, enabled: true }), c).unwrap());
+            assert_eq!(given, c == ObjectCheck::NotExists);
         }
         rt.config.auto_wait.set(Duration::ZERO);
         // Of something that is not there only that can be asked.

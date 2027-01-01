@@ -30,6 +30,7 @@ Only in the code of the scripts. What a step of a keyword test looks at is an an
 - `fn checked(rt: &Runtime, o: &Rc<dyn Object>, property: &str) -> Res<Option<Value>>`: A property of an object for a check of a script. Without the object, or without the property, it is said and there is nothing to check.
 - `fn asked(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value]) -> Res<Value>`: What a script gets when it asks an object for something.
 - `fn assigned(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value], value: Value) -> Res<()>`: When a script gives a value to something of an object.
+- `fn waited<T>(rt: &Runtime, times: u32, mut act: impl FnMut() -> T) -> T`: Does something that waits for as long as the project says, and looks that it has done it so many times and not once more. A computer that is slow is given longer waits, until what it takes of its own is little beside them: one wait too many grows with them.
 
 ## again.rs
 

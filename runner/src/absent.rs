@@ -268,6 +268,27 @@ pub fn assigned(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value], va
     }
 }
 
+/// Does something that waits for as long as the project says, and looks that it has done it so many times and not once more. A computer that is slow is given longer waits,
+/// until what it takes of its own is little beside them: one wait too many grows with them.
+#[cfg(test)]
+pub(crate) fn waited<T>(rt: &Runtime, times: u32, mut act: impl FnMut() -> T) -> T {
+    use std::time::{Duration, Instant};
+    let mut took = vec![];
+    for n in 0..5 {
+        let wait = Duration::from_millis(500 << n);
+        rt.config.auto_wait.set(wait);
+        let begun = Instant::now();
+        let given = act();
+        let time = begun.elapsed();
+        assert!(time >= wait * times, "{time:?}, and it had to wait for {wait:?}, {times} times");
+        if time < wait * times + wait * 9 / 10 {
+            return given;
+        }
+        took.push(time);
+    }
+    panic!("it waits more than {times} times: {took:?}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,11 +321,6 @@ mod tests {
                 assert!(wrong || done.is_ok(), "{file}: {code}: {done:?}");
             }
         }
-    }
-
-    /// Whether it has waited the second that the project says, and not twice.
-    fn once(time: Duration) -> bool {
-        (Duration::from_millis(1000)..Duration::from_millis(1900)).contains(&time)
     }
 
     /// What a script leaves in the log, and what it gives.
@@ -501,15 +517,18 @@ mod tests {
         let mut program = std::process::Command::new("cmd").args(["/c", "pause"]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).creation_flags(0x0800_0000).spawn().unwrap();
         *rt.agent.borrow_mut() = Some(crate::agent::Agent::attach(program.id()).unwrap());
         let _ = (program.kill(), program.wait());
-        for (n, name) in ["f", "g", "i"].iter().enumerate() {
-            let (done, time) = call(name);
-            assert!(done.is_ok() && once(time) && errors() == n + 1, "{name}: {time:?}");
+        for name in ["f", "g", "i"] {
+            waited(&rt, 1, || {
+                let before = errors();
+                assert!(call(name).0.is_ok() && errors() == before + 1, "{name}");
+            });
         }
         // It is known at once that this one is not there.
-        let (done, time) = call("h");
-        assert!(done.is_ok_and(|d| d.is_empty()) && time < Duration::from_millis(900) && errors() == 4, "{time:?}");
-        // The longest time of a test, and the button that stops it.
         rt.config.auto_wait.set(Duration::from_secs(3600));
+        let before = errors();
+        let (done, time) = call("h");
+        assert!(done.is_ok_and(|d| d.is_empty()) && time < Duration::from_secs(60) && errors() == before + 1, "{time:?}");
+        // The longest time of a test, and the button that stops it.
         for name in ["f", "g", "i"] {
             rt.log.until.set(Some(std::time::Instant::now() + Duration::from_millis(200)));
             let (done, time) = call(name);
@@ -554,25 +573,23 @@ mod tests {
         rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
         rt.config.auto_wait.set(Duration::from_millis(1000));
         rt.log.start("P", "T");
-        let call = |name: &str| {
-            let begun = std::time::Instant::now();
-            (rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]).map(|v| v.text()).map_err(|e| format!("{e:?}")), once(begun.elapsed()))
-        };
+        let call = |name: &str| rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]).map(|v| v.text()).map_err(|e| format!("{e:?}"));
         pretended::open(&[]);
-        assert_eq!((call("f"), call("g")), ((Ok("false".into()), true), (Ok("false".into()), true)));
+        for name in ["f", "g"] {
+            assert_eq!(waited(&rt, 1, || call(name)), Ok("false".into()), "{name}");
+        }
         // `WaitAliasChild` waits its own time, and what it gives does not wait.
         rt.config.auto_wait.set(Duration::from_secs(3600));
-        assert_eq!(call("i").0, Ok("falseNon-existent object".into()));
+        assert_eq!(call("i"), Ok("falseNon-existent object".into()));
         assert!(rt.log.results.borrow()[0].entries.iter().any(|e| e.text == "The object \"Form\" does not exist."));
         // A step too, as long as the project says: also what it asks without an alias.
-        rt.config.auto_wait.set(Duration::from_millis(1000));
         for code in ["Aliases.App.Exists", "Aliases.App.Form.Exists", "Sys.Process('waiting').Exists"] {
-            let (e, begun) = (crate::syntax::parse_expression(code).unwrap(), std::time::Instant::now());
-            assert!(rt.eval(&e).is_ok_and(|v| v.text().eq_ignore_ascii_case("false")) && once(begun.elapsed()), "{code}");
+            let e = crate::syntax::parse_expression(code).unwrap();
+            assert!(waited(&rt, 1, || rt.eval(&e)).is_ok_and(|v| v.text().eq_ignore_ascii_case("false")), "{code}");
         }
         rt.config.auto_wait.set(Duration::from_secs(3600));
         pretended::open(&[One { pid: 11, name: "waiting", path: r"C:\w\waiting.exe" }]);
-        assert_eq!(call("h").0, Ok("true".into()));
+        assert_eq!(call("h"), Ok("true".into()));
     }
 
     /// The property of an object that does not come is an error, and not false; whether it exists is an answer. A step waits for the object before.
@@ -586,22 +603,18 @@ mod tests {
         rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
         rt.config.auto_wait.set(Duration::from_millis(1000));
         rt.log.start("P", "T");
-        let call = |name: &str| {
-            let begun = std::time::Instant::now();
-            (rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]).map(|v| v.text()), begun.elapsed())
-        };
+        let call = |name: &str| rt.call(&rt.find_routine(Some("u"), name).unwrap(), vec![]).map(|v| v.text());
         let errors = || rt.log.results.borrow()[0].entries.iter().filter(|e| e.level == Level::Error && e.text == "The object \"Form\" does not exist.").count();
-        let (given, time) = call("f");
-        assert!(given.is_ok_and(|g| g.is_empty()) && once(time) && errors() == 1, "{time:?}");
-        assert!(call("g").0.is_ok_and(|g| g.eq_ignore_ascii_case("false")) && errors() == 1);
-        assert!(call("h").0.is_ok_and(|g| g.is_empty()) && errors() == 2);
-        let step = |code: &str| {
-            let begun = std::time::Instant::now();
-            (rt.eval(&crate::syntax::parse_expression(code).unwrap()).map(|v| v.text()), begun.elapsed())
-        };
-        assert!(matches!(step("Aliases.App.Form.WaitProperty('Enabled', true, 1)").0, Err(Flow::Error(why)) if why.contains("does not exist")));
-        let (given, time) = step("Aliases.App.Form.WaitProperty('Exists', true, 100)");
-        assert!(given.is_ok_and(|g| g.eq_ignore_ascii_case("false")) && once(time), "{time:?}");
+        waited(&rt, 1, || {
+            let before = errors();
+            assert!(call("f").is_ok_and(|g| g.is_empty()) && errors() == before + 1);
+        });
+        let before = errors();
+        assert!(call("g").is_ok_and(|g| g.eq_ignore_ascii_case("false")) && errors() == before);
+        assert!(call("h").is_ok_and(|g| g.is_empty()) && errors() == before + 1);
+        let step = |code: &str| rt.eval(&crate::syntax::parse_expression(code).unwrap()).map(|v| v.text());
+        assert!(matches!(step("Aliases.App.Form.WaitProperty('Enabled', true, 1)"), Err(Flow::Error(why)) if why.contains("does not exist")));
+        assert!(waited(&rt, 1, || step("Aliases.App.Form.WaitProperty('Exists', true, 100)")).is_ok_and(|g| g.eq_ignore_ascii_case("false")));
     }
 
     #[test]

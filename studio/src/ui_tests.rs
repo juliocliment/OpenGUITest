@@ -8258,7 +8258,7 @@ fn an_object_of_the_application_is_stored() {
     s.write("Save", "box");
     s.click("Guardar");
     s.frame(vec![]);
-    assert!(s.app.storing_for_tests().is_none() && s.app.inspector_message().is_some_and(|m| m.contains("box está en Stores > Objects de P")), "{:?}", s.app.inspector_message());
+    assert!(s.app.storing_for_tests().is_none() && s.app.inspector_message().is_some_and(|m| m.contains("box está en Stores > Objects de P")), "{:?} {:?} {:?}", s.app.inspector_message(), s.app.storing_for_tests().map(|k| k.0.clone()), s.texts);
     let (list, one) = (s.dir.join("P/Stores/Objects.tcObjects"), s.dir.join("P/Stores/Objects/box.tcObject"));
     assert!(!one.exists());
     s.key(Key::S, Modifiers::CTRL);
