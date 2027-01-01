@@ -1,4 +1,4 @@
-//! OLE dates (days since 1899-12-30) without external libraries.
+//! OLE dates: days since 1899-12-30. Before that day the whole part is negative and the time still goes forward: -1.25 is the 29th at 6:00.
 
 /// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -34,12 +34,27 @@ pub struct Parts {
 
 pub fn encode(p: Parts) -> f64 {
     let days = days_from_civil(p.year, p.month, p.day) - OLE_EPOCH;
-    days as f64 + (p.hour * 3600 + p.minute * 60 + p.second) as f64 / 86400.0
+    at(days as f64, (p.hour * 3600 + p.minute * 60 + p.second) as f64 / 86400.0)
+}
+
+/// A day with its time, from 0 to 1.
+fn at(day: f64, time: f64) -> f64 {
+    if day < 0.0 { day - time } else { day + time }
+}
+
+/// How many days there are from the first one, to add and to compare.
+pub fn passed(date: f64) -> f64 {
+    date.trunc() + date.fract().abs()
+}
+
+/// The date that is that many days after the first one.
+pub fn after(days: f64) -> f64 {
+    at(days.floor(), days - days.floor())
 }
 
 pub fn decode(date: f64) -> Parts {
-    let mut days = date.floor() as i64;
-    let mut secs = ((date - date.floor()) * 86400.0).round() as i64;
+    let mut days = date.trunc() as i64;
+    let mut secs = (date.fract().abs() * 86400.0).round() as i64;
     if secs >= 86400 {
         days += 1;
         secs = 0;
@@ -48,14 +63,15 @@ pub fn decode(date: f64) -> Parts {
     Parts { year, month, day, hour: secs / 3600, minute: secs / 60 % 60, second: secs % 60 }
 }
 
+/// The same time of another month, on its last day when it has fewer.
 pub fn add_months(date: f64, months: i64) -> f64 {
-    let mut p = decode(date);
+    let mut p = decode(date.trunc());
     let total = p.year * 12 + p.month - 1 + months;
     p.year = total.div_euclid(12);
     p.month = total.rem_euclid(12) + 1;
     let next = if p.month == 12 { (p.year + 1, 1) } else { (p.year, p.month + 1) };
     p.day = p.day.min(days_from_civil(next.0, next.1, 1) - days_from_civil(p.year, p.month, 1));
-    encode(p)
+    at(encode(p), date.fract().abs())
 }
 
 /// Local time.
@@ -88,13 +104,19 @@ pub fn format_default(date: f64) -> String {
     if (p.hour, p.minute, p.second) == (0, 0, 0) { day } else { format!("{day} {}:{:02}:{:02}", p.hour, p.minute, p.second) }
 }
 
+/// A text that a script asks to turn into a date, as Windows does it for TestComplete, in Spanish: `12,5` is the 12th of May of this year, and `12.5` a time.
+pub fn read(text: &str) -> Option<f64> {
+    use crate::value::{AS_IT_COMES, SPANISH};
+    unsafe { windows::Win32::System::Ole::VarDateFromStr(&windows::core::HSTRING::from(text), SPANISH, AS_IT_COMES) }.ok()
+}
+
 /// `dd/mm/yyyy [hh:mm[:ss]]` or `yyyy-mm-dd ...`.
 pub fn parse(text: &str) -> Option<f64> {
     let mut n = Vec::new();
     for part in text.split(|c: char| !c.is_ascii_digit()).filter(|p| !p.is_empty()) {
         n.push(part.parse::<i64>().ok()?);
     }
-    if text.contains(':') && !text.contains(['/', '-']) {
+    if text.contains(':') && !text.contains(['/', '-']) && n.len() > 1 {
         n.splice(0..0, [30, 12, 1899]);
     }
     if n.len() < 3 {
@@ -104,9 +126,13 @@ pub fn parse(text: &str) -> Option<f64> {
     if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
         return None;
     }
-    let year = if y < 100 { y + 2000 } else { y };
+    // As Windows does: up to 49, of this century.
+    let year = match y { 0..50 => y + 2000, 50..100 => y + 1900, _ => y };
     let at = |i: usize| n.get(i).copied().unwrap_or(0);
     let p = Parts { year, month: m, day: d, hour: at(3), minute: at(4), second: at(5) };
+    if p.hour > 23 || p.minute > 59 || p.second > 59 {
+        return None;
+    }
     // The 31st of April is not a day.
     let again = decode(encode(Parts { hour: 0, minute: 0, second: 0, ..p }));
     Some(encode(p)).filter(|_| (again.month, again.day) == (m, d))
@@ -129,6 +155,25 @@ pub fn zone(date: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn before_the_first_day_the_time_goes_forward() {
+        assert_eq!((format_default(-1.25), format_default(1.75)), ("29/12/1899 6:00:00".into(), "31/12/1899 18:00:00".into()));
+        assert_eq!((passed(-1.25), after(-0.75), after(-0.25), after(2.5), passed(-0.25)), (-0.75, -1.25, -1.75 + 0.0, 2.5, 0.25));
+        assert_eq!((encode(decode(-1.25)), encode(decode(-400.5))), (-1.25, -400.5));
+        // The time is kept, and not added twice.
+        assert_eq!((add_months(-1.25, 2), add_months(1.75, -25), add_months(-1.25, 0)), (60.25, -760.75, -1.25));
+        assert_eq!(format_default(add_months(parse("31/01/2024 23:59:58").unwrap(), 13)), "28/02/2025 23:59:58");
+    }
+
+    #[test]
+    fn what_is_not_a_date_is_not_read() {
+        assert_eq!(["C:", "25:00", "10:61", "01/02/2020 24:00"].map(parse), [None; 4]);
+        assert_eq!([read("C:"), read("25:00"), read("29/02/2023"), read("0"), read("1e3"), read("9999999999"), read("")], [None; 7]);
+        assert_eq!((parse("1/1/99").map(format_default), read("1/1/99").map(format_default)), (Some("01/01/1999".into()), Some("01/01/1999".into())));
+        assert_eq!((read("10:30").map(format_default), read("12.5").map(format_default)), (Some("30/12/1899 10:30:00".into()), Some("30/12/1899 12:05:00".into())));
+        assert_eq!(read("12,5"), Some(encode(Parts { year: decode(now()).year, month: 5, day: 12, hour: 0, minute: 0, second: 0 })));
+    }
 
     #[test]
     fn round_trips_and_matches_ole() {

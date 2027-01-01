@@ -486,22 +486,36 @@ pub struct Unanswered {
     pub functions: usize,
 }
 
-/// The steps of a feature that have no function, or more than one. The functions go with their unit.
-pub fn unanswered(functions: &[(String, Written)], feature: &Feature) -> Vec<Unanswered> {
-    let all: Vec<(Sort, Pattern)> = functions.iter().filter_map(|(_, w)| if let Answers::Step(s) = w.what { Some((s, Pattern::new(&w.text))) } else { None }).collect();
-    let answers = |s: &Step| all.iter().filter(|(sort, p)| (*sort == s.sort || [*sort, s.sort].contains(&Sort::Any)) && p.fits(&s.text).is_some()).count();
-    let mut out: Vec<Unanswered> = Vec::new();
-    // With the values of the examples: the same step can have a function with some of them, and not with others.
-    let steps = feature.scenarios.iter().flat_map(|s| feature.runs(s, &|_| true)).flat_map(|r| r.steps);
-    let plain = feature.background.iter().chain(feature.scenarios.iter().filter(|s| s.outline && s.examples.is_empty()).flat_map(|s| &s.steps)).cloned();
-    for step in steps.chain(plain) {
-        let functions = answers(&step);
-        if functions != 1 && !out.iter().any(|u| u.step.line == step.line) {
-            out.push(Unanswered { step, functions });
-        }
+/// The functions of the steps, ready to be asked for many features: making their expressions is what takes the time.
+pub struct Functions(Vec<(Sort, Pattern)>);
+
+impl Functions {
+    /// They go with their unit.
+    pub fn new(functions: &[(String, Written)]) -> Functions {
+        Functions(functions.iter().filter_map(|(_, w)| if let Answers::Step(s) = w.what { Some((s, Pattern::new(&w.text))) } else { None }).collect())
     }
-    out.sort_by_key(|u| u.step.line);
-    out
+
+    /// The steps of a feature that have no function, or more than one.
+    pub fn unanswered(&self, feature: &Feature) -> Vec<Unanswered> {
+        let answers = |s: &Step| self.0.iter().filter(|(sort, p)| (*sort == s.sort || [*sort, s.sort].contains(&Sort::Any)) && p.fits(&s.text).is_some()).count();
+        let mut out: Vec<Unanswered> = Vec::new();
+        // With the values of the examples: the same step can have a function with some of them, and not with others.
+        let steps = feature.scenarios.iter().flat_map(|s| feature.runs(s, &|_| true)).flat_map(|r| r.steps);
+        let plain = feature.background.iter().chain(feature.scenarios.iter().filter(|s| s.outline && s.examples.is_empty()).flat_map(|s| &s.steps)).cloned();
+        for step in steps.chain(plain) {
+            let functions = answers(&step);
+            if functions != 1 && !out.iter().any(|u| u.step.line == step.line) {
+                out.push(Unanswered { step, functions });
+            }
+        }
+        out.sort_by_key(|u| u.step.line);
+        out
+    }
+}
+
+/// The same, of only one feature.
+pub fn unanswered(functions: &[(String, Written)], feature: &Feature) -> Vec<Unanswered> {
+    Functions::new(functions).unanswered(feature)
 }
 
 /// The text with which a function would answer a step: its values are `{arg}`.

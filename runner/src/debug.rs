@@ -242,7 +242,7 @@ pub fn typed(before: &Value, text: &str) -> Result<Value, String> {
     Ok(match before {
         Value::Bool(_) => Value::Bool(match text.trim().to_lowercase().as_str() { "true" | "sí" | "si" => true, "false" | "no" => false, _ => return Err(bad("True or False")) }),
         Value::Int(_) => Value::Int(text.trim().parse().map_err(|_| bad("a whole number"))?),
-        Value::Float(_) => Value::Float(text.trim().replace(',', ".").parse().map_err(|_| bad("a number"))?),
+        Value::Float(_) => Value::Float(openguitest_formats::objects::decimal(text).ok_or_else(|| bad("a number"))?),
         Value::Date(_) | Value::Obj(_) | Value::List(_) => return Err("that value can only be changed by evaluating code".into()),
         Value::Empty | Value::Null | Value::Str(_) => Value::str(text),
     })

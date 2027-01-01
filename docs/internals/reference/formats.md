@@ -285,7 +285,16 @@ As TestComplete reads them: `Rule` is only a line of the description, and what c
 - `struct Written`: A function of a script that answers something, as it is written.
 - `fn written(language: Language, text: &str) -> Vec<Written>`: Those of a script, without running it: only the ones whose text is written where they are.
 - `struct Unanswered`: A step that nobody answers, or that several functions do.
-- `fn unanswered(functions: &[(String, Written)], feature: &Feature) -> Vec<Unanswered>`: The steps of a feature that have no function, or more than one. The functions go with their unit.
+- `struct Functions(Vec<(Sort, Pattern)>)`: The functions of the steps, ready to be asked for many features: making their expressions is what takes the time.
+
+**`Functions`**
+
+- `fn new(functions: &[(String, Written)]) -> Functions`: They go with their unit.
+- `fn unanswered(&self, feature: &Feature) -> Vec<Unanswered>`: The steps of a feature that have no function, or more than one.
+
+**In the file**
+
+- `fn unanswered(functions: &[(String, Written)], feature: &Feature) -> Vec<Unanswered>`: The same, of only one feature.
 - `fn pattern_of(step: &str) -> String`: The text with which a function would answer a step: its values are `{arg}`.
 - `fn skeleton(language: Language, steps: &[&Step], end: &str) -> String`: The functions for some steps, that only say that they are not done yet, as TestComplete writes them.
 - `fn keyword_of(words: &str, line: &str) -> Option<(usize, bool)>`: The sort of the words of a line, to colour it: how long its keyword is, and whether it is a step.
@@ -750,6 +759,7 @@ when they were wanted, the controls that it has inside.
 - `fn read(doc: &Doc) -> P<Kept>`: What a file has. One that is not as those that are known is an error, and is left as it is.
 - `fn open(file: &Path) -> P<Kept>`
 - `fn from_text(text: &str) -> P<Kept>`: The same, of the text of a file that is not in the disk.
+- `fn decimal(text: &str) -> Option<f64>`: A number as it is written in these files and in the log, with a comma or a point. What is not a number and what has no end are written as Windows does, `-nan(ind)` and `-inf`; older files have `NaN`.
 - `fn check_value(p: &Property, value: &str) -> P<()>`: Whether a value that is typed can be that of a property, by its type.
 - `fn can_be_kept(value: &str) -> bool`: Whether a value can be in one of these files: there are signs that no XML has.
 - `fn written(kept: &Kept, mode: u32) -> String`: A new file, as TestComplete writes it.

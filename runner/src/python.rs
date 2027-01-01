@@ -236,6 +236,8 @@ impl Python {
             Value::Empty | Value::Null => Json::Null,
             Value::Bool(b) => json!(b),
             Value::Int(n) => json!(n),
+            // JSON does not have them.
+            Value::Float(f) if !f.is_finite() => json!({ "f": if f.is_nan() { "nan" } else if *f > 0.0 { "inf" } else { "-inf" } }),
             Value::Float(f) => json!(f),
             Value::Date(d) => json!({ "d": d }),
             Value::Str(s) => json!(**s),
@@ -262,6 +264,9 @@ impl Python {
             Json::Object(o) => {
                 if let Some(d) = o.get("d").and_then(Json::as_f64) {
                     return Value::Date(d);
+                }
+                if let Some(f) = o.get("f").and_then(Json::as_str).and_then(openguitest_formats::objects::decimal) {
+                    return Value::Float(f);
                 }
                 if let Some(l) = o.get("l") {
                     return self.read(l);
@@ -298,7 +303,7 @@ impl Python {
 
     fn answer(&self, rt: &Runtime, m: &Json) -> Res<Value> {
         let of = |name: &str| m[name].as_str().unwrap_or("");
-        let args: Vec<Value> = m["args"].as_array().into_iter().flatten().map(|v| self.read(v)).collect();
+        let mut args: Vec<Value> = m["args"].as_array().into_iter().flatten().map(|v| self.read(v)).collect();
         let object = || match self.given.borrow().get(&m["object"].as_u64().unwrap_or(0)).cloned() {
             Some(Value::Obj(o)) => Ok(o),
             _ => fail("that object is no longer there"),
@@ -306,6 +311,14 @@ impl Python {
         if m["from"].is_array() {
             FROM.set(called(&m["from"]));
         }
+        // `None` is compared as a null, and not as what has no value: it is equal to itself.
+        let compared: &[usize] = match of("name").to_lowercase().as_str() {
+            "compareproperty" => &[0, 2],
+            "checkproperty" => &[3],
+            _ => &[],
+        };
+        let none = compared.iter().filter(|i| args.get_mut(**i).filter(|a| matches!(a, Value::Empty)).map(|a| *a = Value::Null).is_some()).count() > 0;
+        let _none = host::WithNone::new(none);
         match of("ask") {
             "get" => asked(rt, &object()?, of("name"), &args),
             "set" => assigned(rt, &object()?, of("name"), &args, self.read(&m["value"])).map(|_| Value::Empty),
@@ -576,6 +589,16 @@ mod tests {
         assert_eq!(py("import asyncio\nasync def f():\n    await asyncio.sleep(0)\n    return 1\n"), Ok("1".into()));
     }
 
+    /// For a name that is only known while it runs, as TestComplete has them.
+    #[test]
+    #[ignore = "needs Python"]
+    fn the_members_of_an_object_are_reached_by_their_name() {
+        let with = |code: &str| py(&format!("def f():\n    d = Sys.OleObject['Scripting.Dictionary']\n    d.__setprop__('Item', 'a', 5)\n    return {code}\n"));
+        assert_eq!(with("[d.Item['a'], d.__getprop__('Item', 'a'), d.__getprop__('count'), d.__callmethod__('Exists', 'a'), hasattr(d, '__getprop__')]"), Ok("5,5,1,True,True".into()));
+        assert_eq!(with("Sys.__getprop__('OleObject', 'Scripting.Dictionary').Count"), Ok("0".into()));
+        assert!(with("d.__getprop__('Nope')").is_err());
+    }
+
     /// Also one that is there: what has to be asked is whether it `Exists`. As TestComplete says it.
     #[test]
     #[ignore = "needs Python"]
@@ -584,6 +607,11 @@ mod tests {
             let e = py(&format!("def f():\n    d = Sys.OleObject['Scripting.Dictionary']\n    return {code}\n")).unwrap_err();
             assert!(e.contains("RuntimeError: Unable to convert the specified object to the bool object."), "{code}: {e}");
         }
+        // What is not a number, and what has no end, go and come back.
+        assert_eq!(py("def f():\n    a = BuiltIn.Ln(0)\n    b = BuiltIn.Sqrt(-1)\n    return [a == float('-inf'), b != b, a]\n"), Ok("True,True,-inf".into()));
+        assert_eq!(py("def f():\n    return [aqObject.CompareProperty(None, 0, None), aqObject.CompareProperty(None, 1, None), aqObject.CompareProperty(None, 0, 5)]\n"), Ok("True,False,False".into()));
+        // Only what is compared is a null: the kind of message is not.
+        assert_eq!(py("def f():\n    return [aqObject.CompareProperty('a', 0, 'b', True, None), aqObject.CompareProperty('a', 0, 'a', True, None)]\n"), Ok("False,True".into()));
         assert_eq!(py("def f():\n    p = Sys.WaitProcess('nobody-has-this-name', 0)\n    return [bool(p.Exists), p is None, p == p]\n"), Ok("False,False,True".into()));
     }
 

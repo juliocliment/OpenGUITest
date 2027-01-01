@@ -652,7 +652,8 @@ impl Parser {
                 match name.to_ascii_lowercase().as_str() {
                     "true" => Expr::Lit(Literal::Bool(true)),
                     "false" => Expr::Lit(Literal::Bool(false)),
-                    "nil" | "unassigned" => Expr::Lit(Literal::Empty),
+                    // With a number it is a 0. `Unassigned`, that is not, is a name as the others.
+                    "nil" => Expr::Lit(Literal::Empty),
                     "null" => Expr::Lit(Literal::Null),
                     _ => Expr::Name(name),
                 }

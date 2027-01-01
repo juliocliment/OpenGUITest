@@ -455,18 +455,26 @@ change the computer are left out on purpose: its clock, its language, starting i
 - `fn other(rt: &Runtime, object: &str, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqEnvironment`, `aqUtils`, `aqPerformance` and `aqTestCase`.
 - `fn object(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`: `aqObject`, except for its checks.
 
+## atl.rs
+
+The regular expressions of `aqString.StrMatches`, that are not those of the rest: they are of `CAtlRegExp`, a library of Microsoft. `\c` is a letter, `{}` groups and does not repeat, and `!`
+says what must not go after. They are written again as those of here.
+
+- `fn matches(expression: &str, text: &str) -> Result<Option<bool>, String>`: Whether an expression is in some part of a text. Nothing when it is not right, that is an error for the log and not for the script; it is one for the script when it is too much for what there is here.
+
 ## backtrack.rs
 
 Regular expressions that point back to a part of what they have found, `(\w)\1`. The library that looks for the others does not have them, as they may take for ever; this one goes step by step,
-and only looks for these. It is given the expression as that library writes them: each class of letters is still of the library.
+and only looks for these, and for what does not have to go after, `(?!x)`, that only `atl` writes. It is given the expression as that library writes them: each class of letters is still of the library.
 
 - `struct Expression`
+- `const DEEPEST: usize`: How many groups can be one inside of another: the library has its own limit too.
 - `fn points_back(text: &str) -> bool`: Whether an expression has any.
 
 **`Expression`**
 
 - `fn new(text: &str, on: &dyn Fn(char) -> bool) -> Option<Expression>`
-- `fn find(&self, text: &str, from: usize) -> Option<Places>`: The parts of the first one that there is from a place, in bytes. Nothing too when it would take for ever.
+- `fn find(&self, text: &str, from: usize) -> Result<Option<Places>, String>`: The parts of the first one that there is from a place, in bytes. When it would take for ever it is an error: it is not known whether it is there.
 
 ## binary.rs
 
@@ -637,16 +645,19 @@ Delphi, over the ADO of Windows. A set of data is always in one of its rows: pas
 
 ## dates.rs
 
-OLE dates (days since 1899-12-30) without external libraries.
+OLE dates: days since 1899-12-30. Before that day the whole part is negative and the time still goes forward: -1.25 is the 29th at 6:00.
 
 - `struct Parts`
 - `fn encode(p: Parts) -> f64`
+- `fn passed(date: f64) -> f64`: How many days there are from the first one, to add and to compare.
+- `fn after(days: f64) -> f64`: The date that is that many days after the first one.
 - `fn decode(date: f64) -> Parts`
-- `fn add_months(date: f64, months: i64) -> f64`
+- `fn add_months(date: f64, months: i64) -> f64`: The same time of another month, on its last day when it has fewer.
 - `fn now() -> f64`: Local time.
 - `fn iso(date: f64) -> String`: `2026-12-25T10:53:31`
 - `fn iso_here(date: f64) -> String`: The same with its thousandths and how far this computer is from the universal time: `2026-12-25T10:53:31.250+01:00`
 - `fn format_default(date: f64) -> String`
+- `fn read(text: &str) -> Option<f64>`: A text that a script asks to turn into a date, as Windows does it for TestComplete, in Spanish: `12,5` is the 12th of May of this year, and `12.5` a time.
 - `fn parse(text: &str) -> Option<f64>`: `dd/mm/yyyy [hh:mm[:ss]]` or `yyyy-mm-dd ...`.
 - `fn zone(date: f64) -> String`: The name that Windows gives to the time of a day in this computer, of winter or of summer.
 
@@ -827,7 +838,8 @@ of DelphiScript. All of them as TestComplete does, with what Windows says of the
 - `fn currency(n: f64, digits: i64, leading: i64, parentheses: i64, thousands: i64) -> Res<String>`: `aqConvert.CurrencyToFormatStr`. Each of the last three is -1, yes; 0, no; and -2, as the computer has it.
 - `fn delphi(pattern: &str, args: &[Value]) -> Res<String>`: `Format` of DelphiScript: `%[index:][-][width][.precision]letter`.
 - `fn delphi_float(pattern: &str, n: f64) -> String`: `FormatFloat` of DelphiScript: `#,##0.00`, and other parts, after a `;`, for a negative number and for zero.
-- `fn delphi_date(pattern: &str, date: f64) -> String`: `FormatDateTime` of DelphiScript. An `m` after an hour is of minutes.
+- `fn delphi_text(n: f64, kind: i64, precision: i64, digits: i64) -> String`: `FloatToStrF` of DelphiScript, with the numbers of `ffGeneral` and the others. Of the precision, from 2 to 17 digits count, though they are zeros from the fifteenth; when the number has more before the comma it is written with an exponent, that has at least `digits` when they are not more than 4.
+- `fn delphi_date(pattern: &str, date: f64) -> String`: `FormatDateTime` of DelphiScript. An `m` after an hour is of minutes. Without a pattern, the date and the time as they are always written.
 
 ## guard.rs
 
@@ -888,7 +900,17 @@ TestComplete's global objects and functions, limited to what the program suites 
 - `fn lent(rt: &Runtime, path: &str) -> Res<PathBuf>`: A file that the program is going to open: a copy in the work folder, because programs also write next to what they open.
 - `fn matches_pattern(pattern: &str, name: &str) -> bool`
 - `fn io<T>(r: std::io::Result<T>, what: &str) -> Res<T>`
-- `fn check_condition(code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool>`: Comparison of `aqObject.CheckProperty` and of property checkpoints.
+- `struct WithNone(bool)`: While it lives, what is compared has a `None` of Python, that is given as a null and is equal to itself: it is not known what TestComplete does with it.
+
+**`WithNone`**
+
+- `fn new(none: bool) -> Self`
+
+**In the file**
+
+- `fn checked_condition(rt: &Runtime, code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool>`: The same as `check_condition` in a run: a regular expression that is not right is not in any text, and is an error in the log.
+- `fn check_condition(code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool>`: Comparison of `aqObject.CheckProperty` and `CompareProperty`, and of their steps. A text that cannot be as the expected one is not equal to it, and is greater.
+- `fn holds(code: i64, a: &Value, b: &Value) -> Res<bool>`: The condition of the steps If and While, and of those that wait for one. Neither is turned into the other: a text that is not a number is not equal to one, nor less, nor greater; and so is what has no value with anything but another one without it, that is equal.
 - `fn condition_name(code: i64) -> &'static str`
 - `fn dress(rt: &Runtime, a: &[Value], from: usize, folder: usize) -> Res<()>`: What a message says of how it is seen and of where it goes: its priority and its attributes from an argument on, and its folder in another one.
 - `fn log(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>>`
@@ -1875,10 +1897,17 @@ Values handled by scripts and keyword tests. DelphiScript variables are all vari
 - `fn to_int(&self) -> Res<i64>`
 - `fn truthy(&self) -> Res<bool>`
 - `fn same(&self, other: &Value) -> bool`: Variant equality: a number and its text are the same value.
-- `fn compare(&self, other: &Value) -> Res<std::cmp::Ordering>`
+- `fn compare(&self, other: &Value) -> Res<Ordering>`
 
 **In the file**
 
+- `fn ranked(a: &Value, b: &Value) -> Option<Ordering>`: How two values that are not objects, dates nor nulls go, in the scripts of DelphiScript and in the conditions of the steps: two texts by their letters; a text with a number, or with a true or a false, as what it says; and true is greater than false, but with a number it is -1. Nothing when the text does not say a number.
+- `fn plain(a: &Value, b: &Value) -> bool`: Whether both are of those that `ranked` knows.
+- `fn asked_number(v: &Value) -> Option<f64>`: As a number, with the texts read as Windows does.
+- `fn yes_or_no(v: &Value) -> Option<bool>`: As a true or a false: a number, unless it is zero, also when it is written in a text.
+- `const SPANISH: u32`: Spanish of Spain.
+- `const AS_IT_COMES: u32`: Without what the user has changed of it: the same in every computer.
+- `fn read_number(text: &str) -> Option<f64>`: A text that a script asks to turn into a number, as Windows does it for TestComplete: `12.5` is 125 where the point is of the thousands, and 12.5 where it is of the decimals. A comma is always of the decimals, as in the numbers that are written here. `€ 1.234,50` and `1e3` are numbers too.
 - `fn parse_float(s: &str) -> Option<f64>`
 
 ## wmi.rs

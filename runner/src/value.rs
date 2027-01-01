@@ -1,8 +1,12 @@
 //! Values handled by scripts and keyword tests. DelphiScript variables are all variants.
 
 use crate::runtime::Runtime;
+use std::cmp::Ordering;
 use std::fmt;
 use std::rc::Rc;
+use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SDECIMAL};
+use windows::Win32::System::Ole::{VarBstrFromR8, VarR8FromStr};
+use windows::core::{HSTRING, PCWSTR};
 
 #[derive(Clone)]
 pub enum Value {
@@ -153,11 +157,47 @@ impl Value {
             },
         }
     }
-    pub fn compare(&self, other: &Value) -> Res<std::cmp::Ordering> {
+    pub fn compare(&self, other: &Value) -> Res<Ordering> {
         if let (Value::Str(a), Value::Str(b)) = (self, other) {
             return Ok(a.cmp(b));
         }
         Ok(self.to_float()?.total_cmp(&other.to_float()?))
+    }
+}
+
+/// How two values that are not objects, dates nor nulls go, in the scripts of DelphiScript and in the conditions of the steps: two texts by their letters; a text with a
+/// number, or with a true or a false, as what it says; and true is greater than false, but with a number it is -1. Nothing when the text does not say a number.
+pub fn ranked(a: &Value, b: &Value) -> Option<Ordering> {
+    use Value::{Bool, Empty, Str};
+    Some(match (a, b) {
+        (Str(a), Str(b)) => a.cmp(b),
+        (Str(a), Empty) => (**a).cmp(""),
+        (Empty, Str(b)) => "".cmp(&**b),
+        (Bool(_), Bool(_) | Str(_) | Empty) | (Str(_) | Empty, Bool(_)) => yes_or_no(a)?.cmp(&yes_or_no(b)?),
+        _ => {
+            let (a, b) = (asked_number(a)?, asked_number(b)?);
+            a.partial_cmp(&b).unwrap_or_else(|| a.total_cmp(&b))
+        }
+    })
+}
+
+/// Whether both are of those that `ranked` knows.
+pub fn plain(a: &Value, b: &Value) -> bool {
+    [a, b].iter().all(|v| matches!(v, Value::Empty | Value::Int(_) | Value::Float(_) | Value::Bool(_) | Value::Str(_)))
+}
+
+/// As a number, with the texts read as Windows does.
+pub fn asked_number(v: &Value) -> Option<f64> {
+    if let Value::Str(s) = v { read_number(s) } else { v.number() }
+}
+
+/// As a true or a false: a number, unless it is zero, also when it is written in a text.
+pub fn yes_or_no(v: &Value) -> Option<bool> {
+    match v {
+        Value::Bool(b) => Some(*b),
+        Value::Str(s) if s.eq_ignore_ascii_case("true") => Some(true),
+        Value::Str(s) if s.eq_ignore_ascii_case("false") => Some(false),
+        v => asked_number(v).map(|n| n != 0.0),
     }
 }
 
@@ -174,16 +214,33 @@ impl fmt::Debug for Value {
 
 /// Spanish regional settings, like the machines where the suites run: decimal comma.
 fn format_float(f: f64) -> String {
-    // Fifteen figures, as TestComplete: more would show the noise of the last ones.
-    let round: f64 = format!("{f:.14e}").parse().unwrap_or(f);
-    // Those that are very big or very small go with their exponent: `1E+20`.
-    if round != 0.0 && round.is_finite() && !(1e-5..1e15).contains(&round.abs()) {
-        let said = format!("{round:e}");
-        let (number, power) = said.split_once('e').unwrap_or((&said, "0"));
-        let (sign, power) = power.strip_prefix('-').map_or(('+', power), |p| ('-', p));
-        return format!("{}E{sign}{power:0>2}", number.replace('.', ","));
-    }
-    round.to_string().replace('.', ",")
+    // As Windows turns a number into a text, that is what TestComplete does: fifteen figures, and with an exponent when it is too big or has more than fifteen decimals.
+    unsafe { VarBstrFromR8(f, SPANISH, AS_IT_COMES) }.map_or_else(|_| f.to_string().replace('.', ","), |t| t.to_string())
+}
+
+/// Spanish of Spain.
+pub const SPANISH: u32 = 0x0c0a;
+/// Without what the user has changed of it: the same in every computer.
+pub const AS_IT_COMES: u32 = 0x8000_0000;
+
+/// A text that a script asks to turn into a number, as Windows does it for TestComplete: `12.5` is 125 where the point is of the thousands, and 12.5 where it is of
+/// the decimals. A comma is always of the decimals, as in the numbers that are written here. `€ 1.234,50` and `1e3` are numbers too.
+pub fn read_number(text: &str) -> Option<f64> {
+    number_in(text, point_is_decimal())
+}
+
+fn number_in(text: &str, point_is_decimal: bool) -> Option<f64> {
+    let english = point_is_decimal && text.contains('.') && !text.contains(',');
+    unsafe { VarR8FromStr(&HSTRING::from(text), if english { 0x0409 } else { SPANISH }, AS_IT_COMES) }.ok()
+}
+
+/// Whether this computer writes the decimals after a point. The tests are always in Spanish.
+fn point_is_decimal() -> bool {
+    static SAID: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    !cfg!(test) && *SAID.get_or_init(|| {
+        let mut out = [0u16; 8];
+        unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SDECIMAL, Some(&mut out)) > 0 && out[0] == u16::from(b'.') }
+    })
 }
 
 pub fn parse_float(s: &str) -> Option<f64> {
@@ -210,4 +267,25 @@ fn thousands(text: &str) -> bool {
 fn money(text: &str) -> Option<f64> {
     let plain = text.trim().strip_suffix('€')?.trim_end_matches([' ', '\u{a0}']);
     parse_float(&plain.replace('.', ""))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each one is what TestComplete 15.86 gives with Windows in Spanish.
+    #[test]
+    fn texts_are_read_as_windows_does() {
+        let of = |t: &str| number_in(t, false);
+        assert_eq!((of("12.5"), of("12,5"), of("€ 1.234,50"), of(" 7 "), of("1e3"), of("-1"), of("9999999999")), (Some(125.0), Some(12.5), Some(1234.5), Some(7.0), Some(1000.0), Some(-1.0), Some(9999999999.0)));
+        assert_eq!(["", " ", "0x1F", "$FF", "25:00", "01/02/2020", "true", "a", "a%"].map(of), [None; 9]);
+        // Where the decimals go after a point, so they do here; a comma is what is written here.
+        assert_eq!((number_in("12.5", true), number_in("12,5", true), number_in("1.234,50", true)), (Some(12.5), Some(12.5), Some(1234.5)));
+    }
+
+    #[test]
+    fn a_number_has_an_exponent_when_its_decimals_do_not_fit() {
+        let said = [1e-7, 0.0465307291666667, 1e-7f64.sqrt(), 0.134039363425926, -0.004, 0.1 + 0.2, 1e20, 1000000000000.5].map(format_float);
+        assert_eq!(said, ["0,0000001", "4,65307291666667E-02", "3,16227766016838E-04", "0,134039363425926", "-0,004", "0,3", "1E+20", "1000000000000,5"]);
+    }
 }

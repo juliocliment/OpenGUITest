@@ -72,7 +72,7 @@ fn general(n: f64, digits: usize, least: usize) -> String {
 /// `aqString.Format`, that writes as C does: the decimals always go after a point.
 pub fn printf(pattern: &str, args: &[Value]) -> Res<Value> {
     const BAD: &str = "An error occurred while formatting the string. Possible reason: bad parameters of string formatting.";
-    let (mut out, mut args) = (String::new(), args.iter());
+    let (mut out, mut args, mut bare) = (String::new(), args.iter(), true);
     let all: Vec<char> = pattern.chars().collect();
     let mut i = 0;
     while i < all.len() {
@@ -86,9 +86,9 @@ pub fn printf(pattern: &str, args: &[Value]) -> Res<Value> {
         let mut next = || args.next().map_or_else(|| fail("The number of control characters is less than the number of parameters."), Ok);
         let whole = |v: &Value| match v {
             Value::Empty | Value::Null | Value::Obj(_) | Value::List(_) => fail(BAD),
-            Value::Float(f) => Ok(f.round_ties_even() as i64),
+            Value::Str(s) => crate::value::read_number(s).map_or_else(|| fail("Wrong parameter type in the method."), |n| Ok(n.round_ties_even() as i64)),
             v => v.to_int().or_else(|_| fail("Wrong parameter type in the method.")),
-        };
+        }.and_then(|n| if i32::try_from(n).is_ok() { Ok(n) } else { fail(BAD) });
         let mut s = Spec::default();
         while let Some(c) = all.get(i) {
             match c { '-' => s.left = true, '+' => s.plus = true, ' ' => s.space = true, '#' => s.other = true, '0' => s.zero = true, _ => break }
@@ -115,6 +115,7 @@ pub fn printf(pattern: &str, args: &[Value]) -> Res<Value> {
         }
         let Some(&kind) = all.get(i) else { return fail(BAD) };
         i += 1;
+        bare &= kind == '%';
         let text = match kind {
             // With something in between, it stays as it is written.
             '%' => {
@@ -136,17 +137,19 @@ pub fn printf(pattern: &str, args: &[Value]) -> Res<Value> {
                 if matches!(v, Value::Empty | Value::Null | Value::Obj(_) | Value::List(_)) {
                     return fail(BAD);
                 }
-                let n = v.to_float().or_else(|_| fail("Wrong parameter type in the method."))?;
+                let n = match v { Value::Str(s) => crate::value::read_number(s), v => v.number() }.map_or_else(|| fail("Wrong parameter type in the method."), Ok)?;
                 let digits = s.precision.unwrap_or(6);
                 let said = match kind { 'f' => format!("{:.digits$}", n.abs()), 'e' | 'E' => exponent(n.abs(), digits, 2), _ => general(n.abs(), digits, 2) };
                 s.fit(s.signed(n.is_sign_negative(), if kind.is_uppercase() { said.to_uppercase() } else { said }), true)
             }
             'c' => match next()? {
-                Value::Int(n) => s.fit(char::from_u32(*n as u32).unwrap_or(' ').to_string(), false),
-                v => s.fit(v.text().chars().take(1).collect(), false),
+                // Only one letter, or the number of one, in 16 bits. That of 0 is nothing.
+                Value::Str(t) if t.chars().count() == 1 => s.fit(t.to_string(), false),
+                Value::Str(_) => return fail(BAD),
+                v => match whole(v)? as u16 { 0 => s.fit(String::new(), false), n => s.fit(String::from_utf16_lossy(&[n]), false) },
             },
             's' => match next()? {
-                Value::Empty | Value::Null | Value::Bool(_) | Value::Float(_) => return fail(BAD),
+                Value::Empty | Value::Null | Value::Bool(_) | Value::Int(_) | Value::Float(_) => return fail(BAD),
                 v => {
                     let said = v.text();
                     s.fit(said.chars().take(s.precision.unwrap_or(usize::MAX)).collect(), false)
@@ -156,7 +159,8 @@ pub fn printf(pattern: &str, args: &[Value]) -> Res<Value> {
         };
         out += &text;
     }
-    Ok(Value::str(out))
+    // Without anything to put in it, the text is not touched: `100%%` keeps both.
+    Ok(Value::str(if bare { pattern } else { &out }))
 }
 
 fn moment(p: Parts) -> SYSTEMTIME {
@@ -180,13 +184,13 @@ fn time_of_windows(p: Parts, pattern: &str) -> String {
 
 /// From 0, that is Sunday.
 fn weekday(date: f64) -> i64 {
-    (date.floor() as i64 + 6).rem_euclid(7)
+    (date.trunc() as i64 + 6).rem_euclid(7)
 }
 
 /// `aqConvert.DateTimeToFormatStr`, with the letters of `strftime`; `#` takes the zeros of the beginning away.
 pub fn strftime(date: f64, pattern: &str) -> Res<String> {
     let p = dates::decode(date);
-    let day = date.floor() as i64 - dates::encode(Parts { month: 1, day: 1, hour: 0, minute: 0, second: 0, ..p }).floor() as i64;
+    let day = (date.trunc() - dates::encode(Parts { month: 1, day: 1, hour: 0, minute: 0, second: 0, ..p })) as i64;
     let (mut out, mut it) = (String::new(), pattern.chars().peekable());
     while let Some(c) = it.next() {
         if c != '%' {
@@ -308,7 +312,8 @@ pub fn delphi(pattern: &str, args: &[Value]) -> Res<String> {
             ('u', Value::Int(n)) => s.digits((*n as u32).to_string()),
             ('x', Value::Int(n)) => s.digits(if *n < 0 { format!("{:X}", *n as u32) } else { format!("{n:X}") }),
             ('s', Value::Str(_) | Value::Date(_)) => v.text().chars().take(s.precision.unwrap_or(usize::MAX)).collect(),
-            ('f' | 'n' | 'm' | 'e' | 'g', Value::Int(_) | Value::Float(_)) => {
+            // As in Delphi, a whole number is not for these.
+            ('f' | 'n' | 'm' | 'e' | 'g', Value::Float(_)) => {
                 let n = v.to_float()?;
                 match kind {
                     'f' => sign(n, grouped(n, s.precision.unwrap_or(2), false)),
@@ -335,6 +340,21 @@ pub fn delphi_float(pattern: &str, n: f64) -> String {
     };
     let is = |c: char| matches!(c, '0' | '#' | ',' | '.');
     let (Some(from), Some(to)) = (part.find(is), part.rfind(is)) else { return format!("{sign}{}", if part.is_empty() { general(n.abs(), 15, 1).to_uppercase().replace('.', ",") } else { part.into() }) };
+    let clean = |t: &str| t.replace(['\'', '"'], "");
+    if let Some((mask, letter, always, rest)) = with_exponent(&part[from..]) {
+        let (whole, decimals) = mask.split_once('.').unwrap_or((mask, ""));
+        let count = |t: &str| t.chars().filter(|c| matches!(c, '0' | '#')).count();
+        let zeros = rest.len() - rest.trim_start_matches('0').len();
+        let before = count(whole).max(1);
+        let (digits, e) = figures(n, before as i32 + count(decimals) as i32);
+        let power = if digits.is_empty() { 0 } else { e - before as i32 };
+        let said = format!("{digits:0<0$}", before + count(decimals));
+        let least = decimals.rfind('0').map_or(0, |i| count(&decimals[..=i]));
+        let kept = said[before..].trim_end_matches('0').len().max(least);
+        let mark = if power < 0 { "-" } else if always { "+" } else { "" };
+        let after = if kept == 0 { String::new() } else { format!(",{}", &said[before..before + kept]) };
+        return format!("{}{}{}{after}{letter}{mark}{:0zeros$}{}", if digits.is_empty() { "" } else { sign }, clean(&part[..from]), &said[..before], power.abs(), clean(&rest[zeros..]));
+    }
     let mask = &part[from..=to];
     let (whole, decimals) = mask.split_once('.').unwrap_or((mask, ""));
     let count = |t: &str| t.chars().filter(|c| matches!(c, '0' | '#')).count();
@@ -350,13 +370,89 @@ pub fn delphi_float(pattern: &str, n: f64) -> String {
         left.clear();
     }
     left = format!("{}{left}", "0".repeat(zeros.saturating_sub(left.chars().filter(char::is_ascii_digit).count())));
-    let clean = |t: &str| t.replace(['\'', '"'], "");
     let zero = !left.chars().chain(right.chars()).any(|c| ('1'..='9').contains(&c));
     format!("{}{}{left}{}{}", if zero { "" } else { sign }, clean(&part[..from]), if right.is_empty() { String::new() } else { format!(",{right}") }, clean(&part[to + 1..]))
 }
 
-/// `FormatDateTime` of DelphiScript. An `m` after an hour is of minutes.
+/// `0.00E+00`: what goes before the letter, the letter, whether a `+` is written, and what goes after.
+fn with_exponent(part: &str) -> Option<(&str, char, bool, &str)> {
+    let at = part.find(['E', 'e'])?;
+    let (letter, rest) = (part[at..].chars().next()?, &part[at + 1..]);
+    let always = rest.starts_with('+');
+    (always || rest.starts_with('-')).then(|| (&part[..at], letter, always, &rest[1..]))
+}
+
+/// The digits of a number without its sign, up to fifteen and only `keep` of them, without the zeros of the end; and how many go before the comma. The half goes up.
+/// Nothing for zero.
+fn figures(n: f64, keep: i32) -> (String, i32) {
+    let said = format!("{:.14e}", n.abs());
+    let (number, power) = said.split_once('e').unwrap_or((&said, "0"));
+    let (mut digits, mut e) = (number.replace('.', "").into_bytes(), power.parse::<i32>().unwrap_or(0) + 1);
+    if n == 0.0 || !n.is_finite() || keep < 0 {
+        return (String::new(), 0);
+    }
+    let keep = keep as usize;
+    if let Some(next) = digits.get(keep).copied() {
+        digits.truncate(keep);
+        if next >= b'5' {
+            while digits.last() == Some(&b'9') {
+                digits.pop();
+            }
+            match digits.last_mut() {
+                Some(d) => *d += 1,
+                None => (digits, e) = (vec![b'1'], e + 1),
+            }
+        }
+    }
+    let digits = String::from_utf8(digits).unwrap_or_default().trim_end_matches('0').to_string();
+    if digits.is_empty() { (digits, 0) } else { (digits, e) }
+}
+
+/// `FloatToStrF` of DelphiScript, with the numbers of `ffGeneral` and the others. Of the precision, from 2 to 17 digits count, though they are zeros from the
+/// fifteenth; when the number has more before the comma it is written with an exponent, that has at least `digits` when they are not more than 4.
+pub fn delphi_text(n: f64, kind: i64, precision: i64, digits: i64) -> String {
+    let (precision, shown, decimals) = (precision.clamp(2, 17) as i32, digits.clamp(0, 17) as usize, digits as i32);
+    let least = if (0..=4).contains(&digits) { digits as usize } else { 0 };
+    let sign = |digits: &str| if n < 0.0 && !digits.is_empty() { "-" } else { "" };
+    let small = || {
+        let (d, e) = figures(n, precision);
+        let part = if d.len() > 1 { format!(",{}", &d[1..]) } else { String::new() };
+        format!("{}{}{part}E{}{:0least$}", sign(&d), &d[..1], if e < 1 { "-" } else { "" }, (e - 1).abs())
+    };
+    let plain = |d: &str, e: i32| -> (String, String) {
+        let whole = e.max(0) as usize;
+        let before = format!("{:0<whole$}", &d[..whole.min(d.len())]);
+        (if before.is_empty() { "0".into() } else { before }, "0".repeat(-e.min(0) as usize) + &d[whole.min(d.len())..])
+    };
+    match kind {
+        1 => {
+            let (d, e) = figures(n, precision);
+            let (said, power) = (format!("{d:0<0$}", precision as usize), if d.is_empty() { 0 } else { e - 1 });
+            format!("{}{},{}E{}{:0least$}", sign(&d), &said[..1], &said[1..], if power < 0 { '-' } else { '+' }, power.abs())
+        }
+        2..=4 => {
+            let (d, e) = figures(n, precision.min(figures(n, 15).1.wrapping_add(decimals)));
+            if e > precision {
+                return small();
+            }
+            let (whole, part) = plain(&d, e);
+            let whole = if kind == 2 { whole } else { whole.as_bytes().rchunks(3).rev().map(String::from_utf8_lossy).collect::<Vec<_>>().join(".") };
+            format!("{}{whole}{}{}", sign(&d), if digits == 0 { String::new() } else { format!(",{part:0<shown$}") }, if kind == 4 { " €" } else { "" })
+        }
+        _ => {
+            let (d, e) = figures(n, precision);
+            if !d.is_empty() && !(-3..=precision).contains(&e) {
+                return small();
+            }
+            let (whole, part) = plain(&d, e);
+            format!("{}{whole}{}", sign(&d), if part.is_empty() { part } else { format!(",{part}") })
+        }
+    }
+}
+
+/// `FormatDateTime` of DelphiScript. An `m` after an hour is of minutes. Without a pattern, the date and the time as they are always written.
 pub fn delphi_date(pattern: &str, date: f64) -> String {
+    let pattern = if pattern.is_empty() { "c" } else { pattern };
     let p = dates::decode(date);
     let all: Vec<char> = pattern.chars().collect();
     let low = pattern.to_lowercase();
@@ -432,6 +528,39 @@ mod tests {
             assert!(of(pattern, &args).starts_with("! An error occurred while formatting"), "{pattern}");
         }
         assert!(of("%s %s", &[s("a")]).contains("less than the number of parameters") && of("%d", &[s("x")]).contains("Wrong parameter type"));
+    }
+
+    #[test]
+    fn what_does_not_fit_in_c() {
+        let of = |pattern: &str, v: Value| printf(pattern, &[v]).map(|v| v.text()).unwrap_or_else(|_| "!".into());
+        let (i, f) = (Value::Int, Value::Float);
+        // Without anything to put in it, the text is as it was.
+        assert_eq!((of("%%", i(100)), of("100%% a", i(1)), of("%i%%", i(12)), of("", i(1))), ("%%".into(), "100%% a".into(), "12%".into(), "".into()));
+        // `%s` is only for texts, `%c` for one letter or its number, and the whole numbers have 32 bits.
+        assert_eq!([of("%s", i(255)), of("%10s|", i(0)), of("%c", s("True")), of("%d", f(1000000000000.5)), of("%", i(1))], ["!"; 5]);
+        assert_eq!((of("%c", i(-5)), of("%c", f(0.3)), of("%d", s("12.5")), of("%u", s("1e3")), of("%x", Value::Bool(false))), ("\u{fffb}".into(), "".into(), "125".into(), "1000".into(), "0".into()));
+    }
+
+    /// The precision goes from 2 to 17, the decimals are not more than 17, and what has more digits than the precision goes with an exponent.
+    #[test]
+    fn float_to_text_of_delphi() {
+        let of = |n: f64, kind, precision, digits| delphi_text(n, kind, precision, digits);
+        let most = i64::from(i32::MAX);
+        assert_eq!((of(1234567.891, 2, 9, 3), of(1234567.891, 2, 12, 0), of(-0.004, 2, 100, 3), of(0.5, 2, 3, 7)), ("1234567,890".into(), "1234568".into(), "-0,004".into(), "0,5000000".into()));
+        assert_eq!((of(123456789012.0, 2, 0, 3), of(0.0, 2, 255, 65536), of(-2.5, 3, 2, 3)), ("1,2E011".into(), "0,00000000000000000".into(), "-2,500".into()));
+        assert_eq!((of(1.5, 3, 2, most), of(0.1 + 0.2, 3, 3, most), of(1.5, 3, 13, -most), of(0.0, 3, 100, -5)), ("0,00000000000000000".into(), "0,30000000000000000".into(), "0,".into(), "0,".into()));
+        assert_eq!((of(-2.5, 4, 100, 2), of(0.0000001, 4, 0, 13), of(1234567.5, 4, 15, 2)), ("-2,50 €".into(), "0,0000001000000 €".into(), "1.234.567,50 €".into()));
+        assert_eq!((of(-2.5, 1, 0, 7), of(0.0, 1, 13, 100), of(0.0000001, 1, 12, 100), of(1234567.891, 1, 65536, 9)), ("-2,5E+0".into(), "0,000000000000E+0".into(), "1,00000000000E-7".into(), "1,2345678910000000E+6".into()));
+        assert_eq!((of(1234567.891, 0, -5, 12), of(1234567.891, 0, 7, 0), of(123456789012.0, 0, 9, 7), of(1000000000000.5, 0, 100, 2), of(2.5, 0, -1, -1)), ("1,2E6".into(), "1234568".into(), "1,23456789E11".into(), "1000000000000,5".into(), "2,5".into()));
+    }
+
+    #[test]
+    fn a_pattern_with_an_exponent() {
+        assert_eq!([123456789012.0, -0.004, 2.5, 0.5, 0.0].map(|n| delphi_float("0.00E+00", n)), ["1,23E+11", "-4,00E-03", "2,50E+00", "5,00E-01", "0,00E+00"]);
+        assert_eq!((delphi_float("0.##E-0", 1500.0), delphi_float("0.0e+0", 9.99)), ("1,5E3".into(), "1,0e+1".into()));
+        assert_eq!((delphi_date("", 0.0), delphi_date("h:n:s am/pm", -1.25)), ("30/12/1899".into(), "6:0:0 am".into()));
+        // As in Delphi, a whole number is not a decimal.
+        assert!(["%m", "%n"].iter().all(|p| delphi(p, &[Value::Int(3)]).is_err()));
     }
 
     #[test]

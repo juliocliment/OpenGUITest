@@ -348,7 +348,7 @@ pub struct Project {
 fn literal(f: &Field) -> Value {
     match f.format {
         Format::Int => f.value.parse().map_or(Value::Empty, Value::Int),
-        Format::Float | Format::FloatComma => f.value.replace(',', ".").parse().map_or(Value::Empty, Value::Float),
+        Format::Float | Format::FloatComma => openguitest_formats::objects::decimal(&f.value).map_or(Value::Empty, Value::Float),
         Format::Bool => Value::Bool(f.value == "-1" || f.value.eq_ignore_ascii_case("true")),
         Format::Text => Value::str(&f.value),
         _ => Value::Empty,
@@ -422,7 +422,10 @@ fn operation(s: &Step) -> P<Op> {
         keyword::Kind::For => {
             let mut a = args()?.into_iter();
             let mut next = || a.next().map(|n| n.arg).unwrap_or(Arg::Missing);
+            // Without one it only repeats what it has inside.
+            let nameless = s.field("Loop Variable").is_some_and(|f| f.value.is_empty());
             let var = match next() {
+                _ if nameless => String::new(),
                 Arg::Variable(v) | Arg::ProjectVariable(v) => v,
                 Arg::SuiteVariable(_) => return Err("loop on a variable of the suite, not implemented".into()),
                 _ => return Err("loop without a variable".into()),
@@ -526,7 +529,7 @@ pub fn put_variable(all: &mut HashMap<String, Value>, name: &str, text: &str) ->
     let wrong = |what: &str| format!("the variable {name} is {what}, and '{text}' is not");
     let value = match all.get(&key) {
         Some(Value::Int(_)) => Value::Int(text.trim().parse().map_err(|_| wrong("a whole number"))?),
-        Some(Value::Float(_)) => Value::Float(text.trim().replace(',', ".").parse().map_err(|_| wrong("a number"))?),
+        Some(Value::Float(_)) => Value::Float(openguitest_formats::objects::decimal(text).ok_or_else(|| wrong("a number"))?),
         Some(Value::Bool(_)) => Value::Bool(match text.trim().to_lowercase().as_str() {
             "true" | "1" | "-1" => true,
             "false" | "0" => false,

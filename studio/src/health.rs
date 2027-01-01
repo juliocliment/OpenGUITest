@@ -627,12 +627,12 @@ impl Session {
             add(Of::Files(e), "Objects", &x.path, project.enabled, troubles);
         }
         for (e, x) in project.extras.iter().enumerate().filter(|(_, x)| x.kind == ExtraKind::Scenarios) {
-            let functions = self.functions(project);
+            let functions = crate::gherkin::Functions::new(&self.functions(project));
             let troubles = x.entries.iter().enumerate().filter_map(|(i, r)| {
                 let (level, text) = match self.feature(r.file.as_ref()?) {
                     Err(e) => (Level::Error, format!("{}: {e}", r.name)),
                     Ok(f) => {
-                        let left = crate::gherkin::unanswered(&functions, &f);
+                        let left = functions.unanswered(&f);
                         let first = left.first()?;
                         let (line, step) = (first.step.line, first.step.written());
                         let text = if first.functions == 0 { tf!("{}: line {line}: no function answers «{step}»", r.name; line = line, step = step) } else { tf!("{}: line {line}: {n} functions answer «{step}»", r.name; line = line, n = first.functions, step = step) };

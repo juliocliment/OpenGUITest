@@ -45,10 +45,11 @@ fn written(v: &Value) -> String {
 
 /// A text as a value of the kind of another one: in an INI file only that says what it is.
 fn typed(text: &str, like: &Value) -> Value {
-    let number = || crate::value::parse_float(&text.trim().replace(',', "."));
+    // The comma is of the decimals: `1,234` is not a thousand.
+    let number = || Some(text).filter(|t| !t.split_once(',').is_some_and(|(_, after)| after.contains('.'))).and_then(crate::value::parse_float).or_else(|| openguitest_formats::objects::decimal(text).filter(|n| !n.is_finite()));
     match like {
         // Half a number goes to the even one.
-        Value::Int(_) => number().map_or(like.clone(), |n| Value::Int(n.round_ties_even() as i64)),
+        Value::Int(_) => number().filter(|n| n.is_finite()).map_or(like.clone(), |n| Value::Int(n.round_ties_even() as i64)),
         Value::Float(_) => number().map_or(like.clone(), Value::Float),
         Value::Bool(_) => match text.trim().to_lowercase().as_str() {
             "y" | "yes" | "true" | "1" | "-1" => Value::Bool(true),
@@ -560,9 +561,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_decimal_is_not_taken_for_thousands() {
+        for n in [1.234, 12.345, 123.456, -1.234, 1234.5, 0.0465307291666667, 1e20, 1.5] {
+            let text = written(&Value::Float(n));
+            assert!(matches!(typed(&text, &Value::Float(0.0)), Value::Float(back) if (back - n).abs() <= 1e-14 * n.abs()), "{n}: {text}");
+        }
+        // What is not written so is not a number: the value that is given for when there is none.
+        assert!(matches!(typed("1,234.5", &Value::Float(7.0)), Value::Float(7.0)));
+    }
+
+    #[test]
     fn a_file_goes_and_comes_back() {
         let root = Section::new("XMLStorage");
-        for (k, v) in [("s", Value::str("ñ ]]> x")), ("i", Value::Int(-7)), ("l", Value::Int(5_000_000_000)), ("b", Value::Bool(true)), ("f", Value::Float(1.5)), ("d", Value::Date(43832.0))] {
+        for (k, v) in [("s", Value::str("ñ ]]> x")), ("i", Value::Int(-7)), ("l", Value::Int(5_000_000_000)), ("b", Value::Bool(true)), ("f", Value::Float(1.5)), ("t", Value::Float(1.234)), ("n", Value::Float(-f64::NAN)), ("e", Value::Float(f64::NEG_INFINITY)), ("d", Value::Date(43832.0))] {
             root.borrow_mut().put(k, v);
         }
         Section::enter(&Section::enter(&root, "One"), "Two").borrow_mut().put("deep", Value::Int(1));

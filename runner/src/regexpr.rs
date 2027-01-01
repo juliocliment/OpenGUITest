@@ -32,11 +32,11 @@ enum Compiled {
 
 impl Compiled {
     /// Where each part of the first one from a place is, in bytes.
-    fn at(&self, text: &str, from: usize) -> Option<Vec<Option<(usize, usize)>>> {
-        match self {
+    fn at(&self, text: &str, from: usize) -> Res<Option<Vec<Option<(usize, usize)>>>> {
+        Ok(match self {
             Compiled::Plain(r) => r.captures_at(text, from).map(|c| (0..c.len()).map(|i| c.get(i).map(|m| (m.start(), m.end()))).collect()),
-            Compiled::Back(e) => e.find(text, from),
-        }
+            Compiled::Back(e) => e.find(text, from).map_err(|e| Flow::Error(format!("TRegExpr(exec): {e}")))?,
+        })
     }
 }
 
@@ -99,7 +99,7 @@ impl RegExpr {
         self.begun.set(false);
         let r = self.compiled()?;
         let input = self.input.borrow();
-        let found = if from > input.len() { None } else { r.at(&input, from) };
+        let found = if from > input.len() { None } else { r.at(&input, from)? };
         self.begun.set(found.is_some());
         self.found.replace(found);
         Ok(Value::Bool(self.begun.get()))
@@ -234,7 +234,7 @@ impl Object for RegExpr {
             "replace" => {
                 let (r, given, new) = (self.compiled()?, text(a, 0), text(a, 1));
                 let (mut out, mut kept, mut from) = (String::new(), 0, 0);
-                while let Some((start, end)) = (from <= given.len()).then(|| r.at(&given, from)).flatten().and_then(|p| p[0]) {
+                while from <= given.len() && let Some((start, end)) = r.at(&given, from)?.and_then(|p| p[0]) {
                     out += &given[kept..start];
                     out += &new;
                     kept = end;

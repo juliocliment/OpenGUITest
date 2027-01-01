@@ -8,10 +8,26 @@ What is new for who uses OpenGUITest.
 - **Controls that are kept with their properties, to compare them later: `Stores` > `Objects`.** `Objects.X.Check(control)` compares a control, with what it has inside, and says each property that is not as it was; `Save`, `Update`, `Compare` and the rest of `Objects` work in all the languages. In Studio, **Store Object…** keeps the control that is chosen in the inspector, with the
   properties that are ticked; its tree is seen and changed, and brought up to date with the application. The agents create, read and change them too.
 - `wSelection` says the text that is marked in a text box.
+- A keyword test with a `For` loop that has no variable was not read, and none of it ran.
+- In Python, the objects have `__getprop__`, `__setprop__` and `__callmethod__`, as in TestComplete.
+- **`check` said that thirteen functions of DelphiScript did not exist**, as `Round`, `DateToStr`, `IntToHex` or `CreateVariantArray`, though the runner has them, and was very slow with many scenarios, as the list of problems of Studio: 3 seconds instead of 13 in a project with 183 features.
 - **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the pictures are taken too: a target is dragged to a control of the open application, or a `.png` is added, and the part that is looked for is chosen over it; a control may have several. Their name, that changes in the steps too, and their tolerance are changed there.
   - **They are found at any scale of the screen**: a picture taken at 150 % works in a computer at 100 %, and TestComplete does not find it. The log says when it happens, and `--same-scale` turns it off.
 - **Programs of Java with SWT**, as those that come from Eclipse, from the inside: running tests, inspecting and recording, with `SWTObject` and `WaitSWTObject`, the menus and the methods of Java, also when it has windows of Swing too. Until now they were only seen through UI Automation.
 - **The numbers of DelphiScript are those of TestComplete**: whole numbers go round in 32 bits also in products, in subtractions and with `shl` and `shr`, a division is a decimal also when it is exact, and what is between numbers that are written in the script is done with decimals.
+- **The functions of the scripts answer as TestComplete to odd arguments**, checked with 3,800 calls. What may change in a test:
+  - **`StrToFloat('12.5')`, and the others that turn a text into a number, read the point as Windows has it**: in Spanish it is of the thousands, and gives 125; until now, 12.5.
+  - A place that is negative or out of the text is an error in `aqString`, as in `SubString` or `GetListItem`, and so is `IntToStr` of what is not a number, `StrToInt` of an empty text, `CurrencyToStr(0)` and `aqString.Format('%s', 5)`.
+  - `IncMonth` added the time twice, and the dates before 1899-12-30 had another time.
+  - A small number is written as there: `0,0000001`, and `4,65307291666667E-02`.
+- **Values of different kinds are compared as in TestComplete**, from 4,000 comparisons and operations: some checks were right and should not have been. What may change in a test:
+  - **`CheckProperty`, `CompareProperty` and their steps** turn the value into the kind of the expected one: a true is not equal to 5 nor to the text `True`, and `12.5` in a text is not 12,5 with Windows in Spanish. Nothing contains an empty text, nor begins with it, and with an expected value that is not a text neither "contains" nor "does not contain" is met.
+  - **An empty field of a database**, a null, is not equal to an empty text when it is checked, and in DelphiScript it is less than anything.
+  - **The steps If and While** do not stop the test when a text that is not a number is compared with one: the condition is not met. A true is not equal to 5, nothing is not equal to 0, and `33,06` is not equal to 33.
+  - **DelphiScript:** a text that is not a number is an error with a number, as `'abc' = 5` or `'' = 0`, and was false; so is `'Total: ' + 5`, that gave `Total: 5`, and needs `IntToStr` or `VarToStr`; a true is greater than a false, and `'12' and 5` goes bit by bit.
+  - A decimal kept in a file with `Storages`, as 1.234, came back as 1234.
+  - A regular expression of `HISUtils.RegExpr` that takes too long is an error: it was as if it was not there.
+  - **`aqString.StrMatches` has the regular expressions of TestComplete**, `\c` for a letter or `\z` for a number. One that is not right, as `(`, is an error in the log and the script goes on, also with `cmpMatches`. `{2}` and `\s` are not there what they are in the rest.
 - **In Python, an object in a condition is an error**, `if Sys.WaitProcess("X"):`, as in TestComplete: it was true, also for a program that was not open. `Exists` is what has to be asked.
 - A step that is changed for another one, or for another operation, in a project that is not of DelphiScript says the language of its project: it said DelphiScript.
 - A step that needs the picture of a window that is still opening, given by its name and not by an alias, finds it as soon as it is there: it waited until the time was over and failed.

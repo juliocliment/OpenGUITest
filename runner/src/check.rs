@@ -173,6 +173,18 @@ fn stored_objects(p: &Project, file: &std::path::Path, all: &mut Findings) {
     }
 }
 
+/// The functions of DelphiScript that the runner has. A test keeps them as those of `host::function`.
+const FUNCTIONS: &[&str] = &[
+    "exceptionmessage", "delay", "mkset", "inttostr", "vartostr", "vartype", "floattostr", "datetimetostr", "strtoint", "vartoint", "strtofloat",
+    "strtodatetime", "strtodate", "trim", "lowercase", "uppercase", "length", "copy", "pos", "sametext", "quotedstr",
+    "getenvironmentvariable", "now", "date", "inc", "dec", "random", "randomize",
+    "ansilowercase", "ansiuppercase", "directoryexists", "fileexists", "abs", "trunc", "int", "frac", "sqrt", "ord", "strtointdef", "stringreplace", "encodedate", "dayofweek", "format", "formatdatetime",
+    "extractfilename", "extractfilepath", "extractfiledir", "extractfiledrive", "extractfileext", "changefileext", "rfreplaceall", "rfignorecase",
+    "insert", "delete", "vararrayhighbound", "vararraylowbound", "comparestr", "ansicomparetext", "ansisametext", "trimleft", "trimright", "succ", "pred", "sqr", "exp", "ln", "sin", "cos", "arctan", "pi", "isleapyear", "incmonth", "encodetime", "strtoint64", "strtocurr", "currtostr",
+    "formatfloat", "floattostrf", "ffgeneral", "ffexponent", "fffixed", "ffnumber", "ffcurrency", "lastdelimiter", "includetrailingbackslash", "excludetrailingbackslash", "expandfilename",
+    "chr", "comparetext", "createvariantarray", "createvariantarray2", "createvariantarray3", "datetostr", "inttohex", "round", "strtotime", "time", "timetostr", "vartobool", "vartofloat",
+];
+
 /// The steps of the scenarios that no function answers, or that several do. As in Studio, those of a feature that the plan does not run are only a warning.
 fn scenarios(p: &Project, all: &mut Findings) {
     let functions: Vec<_> = p.unit_names.iter().filter_map(|n| p.units.get(&n.to_lowercase())?.foreign.as_ref().map(|f| (n, f)))
@@ -180,9 +192,10 @@ fn scenarios(p: &Project, all: &mut Findings) {
     // The text of one that is made while it runs cannot be read here: it may be the one that is missing.
     let unread = functions.iter().any(|(_, w)| matches!(w.what, gherkin::Answers::Step(_)) && w.text.is_empty());
     let planned: HashSet<String> = p.runnable().iter().filter_map(|(_, i)| if let Some(Target::Scenarios(f, _)) = p.target(&i.moniker) { Some(f.to_lowercase()) } else { None }).collect();
+    let ready = gherkin::Functions::new(&functions);
     for (name, read) in &p.features {
         let Ok(feature) = read else { continue };
-        for left in gherkin::unanswered(&functions, feature) {
+        for left in ready.unanswered(feature) {
             let how = match left.functions {
                 0 if unread => "no function whose text can be read answers".into(),
                 0 => "no function answers".into(),
@@ -452,16 +465,7 @@ impl Checker<'_> {
 
     fn name(&mut self, n: &str) {
         let key = n.to_lowercase();
-        let functions = [
-            "exceptionmessage", "delay", "mkset", "inttostr", "vartostr", "vartype", "floattostr", "datetimetostr", "strtoint", "vartoint", "strtofloat",
-            "strtodatetime", "strtodate", "trim", "lowercase", "uppercase", "length", "copy", "pos", "sametext", "quotedstr",
-            "getenvironmentvariable", "now", "date", "inc", "dec", "random", "randomize",
-            "ansilowercase", "ansiuppercase", "directoryexists", "fileexists", "abs", "trunc", "int", "frac", "sqrt", "ord", "strtointdef", "stringreplace", "encodedate", "dayofweek", "format", "formatdatetime",
-            "extractfilename", "extractfilepath", "extractfiledir", "extractfiledrive", "extractfileext", "changefileext", "rfreplaceall", "rfignorecase",
-            "insert", "delete", "vararrayhighbound", "vararraylowbound", "comparestr", "ansicomparetext", "ansisametext", "trimleft", "trimright", "succ", "pred", "sqr", "exp", "ln", "sin", "cos", "arctan", "pi", "isleapyear", "incmonth", "encodetime", "strtoint64", "strtocurr", "currtostr",
-            "formatfloat", "floattostrf", "ffgeneral", "ffexponent", "fffixed", "ffnumber", "ffcurrency", "lastdelimiter", "includetrailingbackslash", "excludetrailingbackslash", "expandfilename",
-        ];
-        let known = self.names.contains(&key) || functions.contains(&key.as_str()) || host::GLOBALS.contains(&key.as_str())
+        let known = self.names.contains(&key) || FUNCTIONS.contains(&key.as_str()) || host::GLOBALS.contains(&key.as_str())
             || host::constant(&key).is_some() || self.p.units.contains_key(&key)
             || self.names.is_empty() && self.p.units.values().any(|u| {
                 u.routines.iter().any(|r| r.name.eq_ignore_ascii_case(n)) || u.globals.iter().any(|g| g.name.eq_ignore_ascii_case(n))
@@ -538,5 +542,20 @@ fn assigned(list: &[Stmt], out: &mut HashSet<String>) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// A script that is right must not be said to be wrong because a function was added only to what runs it.
+    #[test]
+    fn it_knows_the_functions_that_the_runner_has() {
+        let code = include_str!("host.rs").replace("\r\n", "\n");
+        let from = code.find("pub fn function(").unwrap();
+        let body = &code[from..from + code[from..].find("\n}\n").unwrap()];
+        let arms = body.lines().filter(|l| l.starts_with("        \"") && l.contains("=>")).map(|l| l.split("=>").next().unwrap().split(" if ").next().unwrap());
+        let names: Vec<&str> = arms.flat_map(|a| a.split('|')).map(|n| n.trim().trim_matches('"')).collect();
+        let lacking: Vec<&&str> = names.iter().filter(|n| !super::FUNCTIONS.contains(n)).collect();
+        assert!(names.len() > 60 && lacking.is_empty(), "{lacking:?}");
     }
 }

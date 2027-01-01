@@ -5,7 +5,7 @@ use crate::host::{arg, text};
 use crate::report::Level;
 use crate::runtime::Runtime;
 use crate::value::{Flow, Object, Res, Value, fail};
-use openguitest_formats::objects::{Fresh, Kept, Property, STORED, open, pair, parts, renew, sort, written};
+use openguitest_formats::objects::{self as files, Fresh, Kept, Property, STORED, open, pair, parts, renew, sort, written};
 use openguitest_formats::regions::Stored;
 use openguitest_formats::xml::Doc;
 use std::cell::OnceCell;
@@ -163,12 +163,11 @@ impl Difference {
 
 /// Whether a value is the one that was stored, by the type that it had.
 fn same(p: &Property, now: &Value) -> bool {
-    let number = |t: &str| t.trim().replace(',', ".").parse::<f64>().ok();
     match (p.sort.as_str(), now) {
         (sort::OBJECT, _) | (_, Value::Obj(_)) => false,
-        (sort::INTEGER | sort::DECIMAL, Value::Int(_) | Value::Float(_)) => match (number(&p.value), now.number()) {
+        (sort::INTEGER | sort::DECIMAL, Value::Int(_) | Value::Float(_)) => match (files::decimal(&p.value), now.number()) {
             // What is written has fifteen digits. A measure that is not set, in WPF, is not a number, and it is the same as another one that is not.
-            (Some(a), Some(b)) => a == b || a.is_nan() && b.is_nan() || (a - b).abs() <= 1e-14 * a.abs().max(b.abs()),
+            (Some(a), Some(b)) => a == b || a.is_nan() && b.is_nan() || a.is_finite() && b.is_finite() && (a - b).abs() <= 1e-14 * a.abs().max(b.abs()),
             _ => false,
         },
         _ => p.value == now.text(),
@@ -349,7 +348,7 @@ impl Object for Said {
             ("name", _) => Value::str(&self.0.name),
             ("value", sort::BOOLEAN) if v == "True" || v == "False" => Value::Bool(v == "True"),
             ("value", sort::INTEGER) if let Ok(n) = v.parse() => Value::Int(n),
-            ("value", sort::INTEGER | sort::DECIMAL) if let Ok(n) = v.replace(',', ".").parse() => Value::Float(n),
+            ("value", sort::INTEGER | sort::DECIMAL) if let Some(n) = files::decimal(v) => Value::Float(n),
             ("value", _) => Value::str(v),
             _ => return fail(format!("a property of a stored object has no '{name}'")),
         })

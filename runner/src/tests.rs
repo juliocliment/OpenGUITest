@@ -423,7 +423,7 @@ fn regions_are_made_from_a_control() {
 #[test]
 fn amounts_with_their_currency_are_numbers() {
     assert_eq!(ok("function f; var t: OleVariant; begin t := '-1.195,66 €'; result := -t; end;"), "1195,66");
-    assert!(error("function f; var t: OleVariant; begin t := 'x €'; result := -t; end;").contains("is not a number"));
+    assert!(error("function f; var t: OleVariant; begin t := 'x €'; result := -t; end;").contains("Could not convert"));
 }
 
 #[test]
@@ -438,6 +438,189 @@ fn a_point_separates_thousands_in_texts() {
     use crate::value::parse_float;
     assert_eq!((parse_float("10.000"), parse_float("-1.234.567"), parse_float("1.5"), parse_float("0.125")), (Some(10000.0), Some(-1234567.0), Some(1.5), Some(0.125)));
     assert_eq!(ok("function f; begin result := StrToInt('10.000') + 1000; end;"), "11000");
+}
+
+/// Each one is what TestComplete 15.86 answers, with Windows in Spanish; `!` is an error.
+#[test]
+fn odd_arguments_are_as_in_testcomplete() {
+    let wrong = |all: &[(&str, &str)]| for (call, why) in all {
+        let said = error(&format!("function f; begin result := {call}; end;"));
+        assert!(said.contains(why), "{call}: {said}");
+    };
+    let right = |all: &[(&str, &str)]| for (call, wanted) in all {
+        assert_eq!(ok(&format!("function f; begin result := VarToStr({call}); end;")), *wanted, "{call}");
+    };
+    const NEGATIVE: &str = "Invalid negative parameters.";
+    const RANGE: &str = "One or more arguments are out of range.";
+    // Places of a text and of a list. First what is negative.
+    wrong(&[("aqString.SubString('abc', -1, 2)", NEGATIVE), ("aqString.SubString('abc', 100, -5)", NEGATIVE), ("aqString.SubString('abc', 7, 1)", RANGE), ("aqString.SubString('$FF', 3, 2147483647)", RANGE),
+        ("aqString.Remove('abc', 1, -5)", NEGATIVE), ("aqString.Remove('abc', 7, 0)", RANGE), ("aqString.Remove('abc', 3, 1)", RANGE), ("aqString.SubString('', 0, 3)", RANGE), ("aqString.Insert('abc', 'x', -1)", NEGATIVE), ("aqString.Insert('abc', 'x', 4)", RANGE),
+        ("aqString.GetChar('abc', -1)", NEGATIVE), ("aqString.GetChar('abc', 3)", RANGE), ("aqString.Find('abc', 'a', -1)", NEGATIVE), ("aqString.Contains('abc', 'a', -5)", NEGATIVE),
+        ("aqString.GetListItem('a|b', -1)", RANGE), ("aqString.GetListItem('a|b', 2)", RANGE), ("aqString.AddListItem('a', 'b', -5)", RANGE), ("aqString.ChangeListItem('a', 'b', -1)", RANGE), ("aqString.DeleteListItem('a', -5)", RANGE)]);
+    right(&[("aqString.SubString('0', 12, 0)", ""), ("aqString.SubString('12,5', 3, 65536)", "5"), ("aqString.Remove('10:30', 3, 13)", "10:"), ("aqString.Insert('ab', 'c', 2)", "abc"), ("aqString.Find('abc', 'a', 100)", "-1"),
+        ("aqString.Quote('\"q\"')", "\"q\""), ("aqString.Quote('\"')", "\"\"\"")]);
+    // A text that has to be a number, and that is read as Windows does.
+    wrong(&[("IntToStr('abc')", "Parameter type mismatch"), ("aqConvert.IntToStr('$FF')", "Parameter type mismatch"), ("aqConvert.StrToInt('')", "is not a number"), ("aqConvert.StrToInt64(' ')", "is not a number"), ("aqConvert.VarToInt('')", "is not a number"), ("StrToFloat('$FF')", "is not a number")]);
+    right(&[("IntToStr('12,5')", "12"), ("IntToStr(' 7 ')", "7"), ("IntToStr(true)", "-1"), ("aqConvert.IntToStr(0.5)", "0"), ("aqConvert.IntToStr(1234567.891)", "1234568"), ("aqConvert.IntToStr('1e3')", "1000"),
+        ("StrToInt('12.5')", "125"), ("aqConvert.StrToFloat('12.5')", "125"), ("aqConvert.VarToInt('12.5')", "125"), ("aqConvert.StrToInt64('€ 1.234,50')", "1234"), ("aqConvert.StrToInt('0x1F')", "31")]);
+    right(&[("StrToIntDef('$FF', 1)", "255"), ("StrToIntDef('12.5', 1)", "1"), ("StrToIntDef('12,5', 1)", "1"), ("StrToIntDef(' 7 ', 1)", "1"), ("StrToIntDef('-7', 1)", "-7"), ("StrToIntDef('9999999999', 1)", "1")]);
+    // Dates and times.
+    wrong(&[("aqConvert.StrToDateTime('C:')", "cannot be parsed"), ("aqConvert.StrToDate('25:00')", "cannot be parsed"), ("StrToTime('a')", "cannot be parsed")]);
+    right(&[("StrToDate('31/12/2026 23:59:59')", "31/12/2026"), ("StrToTime('31/12/2026 23:59:59')", "30/12/1899 23:59:59"), ("StrToTime('01/02/2020')", "30/12/1899"), ("aqConvert.StrToTime('12.5')", "30/12/1899 12:05:00")]);
+    right(&[("DateTimeToStr(-1.25)", "29/12/1899 6:00:00"), ("DateToStr(-1.25)", "29/12/1899"), ("TimeToStr(-1.25)", "6:00:00"), ("DayOfWeek(-1.25)", "6"), ("aqDateTime.GetDayOfWeek(-1.25)", "6"), ("aqDateTime.GetDayOfYear(-1.25)", "363"),
+        ("aqDateTime.AddDays(-1.25, 13)", "11/01/1900 6:00:00"), ("aqDateTime.AddDays(-1.25, -400)", "24/11/1898 6:00:00"), ("aqDateTime.AddHours(-1.25, 12)", "29/12/1899 18:00:00"), ("aqDateTime.AddMinutes(-1.25, -400)", "28/12/1899 23:20:00"),
+        ("aqDateTime.AddMonths(-1.25, 100)", "29/04/1908 6:00:00"), ("aqDateTime.AddTime(-1.25, 1, 1000, -400, 13)", "09/02/1900 15:20:13"), ("aqDateTime.TimeInterval(aqDateTime.SetTimeElements(5, 6, 7), -1.25)", "30/12/1899 23:06:07"),
+        ("IncMonth(aqDateTime.SetDateTimeElements(2024, 1, 31, 23, 59, 58), 2)", "45382,9999768519"), ("IncMonth(1.75, -1)", "-30,75")]);
+    right(&[("EncodeTime(1, 65536, -2147483647, 0)", "4,16782407407407E-02")]);
+    // Numbers.
+    right(&[("Round(1000000000000.5)", "-727379968"), ("Trunc(123456789012.0)", "-1097262572"), ("Trunc(-2.5)", "-2"), ("Int(-0.004)", "0"), ("VarType(Abs(0))", "5"), ("VarType(Sqrt(4))", "3"), ("VarType(Sqrt(2.5))", "5"), ("VarType(Exp(0))", "3"), ("Sqrt(-2.5)", "-nan(ind)"), ("Ln(-0.004)", "-nan(ind)"), ("Ln(0)", "-inf"),
+        ("Chr(8364)", "¬"), ("Ord('')", "0"), ("Ord('€')", "8364"), ("IntToHex(-5, 2)", "FFFFFFFB"), ("IntToHex(0, -5)", "0"), ("Length(IntToHex(-1, 65536))", "65536")]);
+    wrong(&[("IntToHex(1, 2147483647)", "Integer overflow"), ("aqConvert.CurrencyToStr(0)", "The parameter is incorrect."), ("aqConvert.CurrencyToStr(-0.004)", "The parameter is incorrect.")]);
+    // Paths, by where the program is.
+    let here = std::env::current_dir().unwrap();
+    let (drive, folder) = (here.to_string_lossy()[..2].to_string(), |p: &std::path::Path| format!("{}\\", p.to_string_lossy().trim_end_matches('\\')));
+    right(&[("aqFileSystem.GetFileDrive('file')", &drive), ("aqFileSystem.GetFileDrive('a/b/c.x')", &drive), ("aqFileSystem.GetFileDrive('\\\\srv\\sh\\a.txt')", ""), ("aqFileSystem.IncludeTrailingBackSlash('')", ".\\"),
+        ("aqFileSystem.GetFileFolder('a')", &folder(&here)), ("aqFileSystem.GetFileFolder('')", &folder(here.parent().unwrap())), ("aqFileSystem.GetFileFolder('C:/a/b.txt')", "C:\\a\\"), ("aqFileSystem.GetFileFolder('C:')", "C:\\")]);
+    wrong(&[("aqFileSystem.GetFileFolder('01/02/2020')", "Wrong file path."), ("aqFileSystem.GetFileFolder('a|b')", "Wrong file path."), ("aqFileSystem.GetFileFolder('10:30')", "Wrong file path.")]);
+}
+
+/// 1,248 conditions of steps If, asked to TestComplete 15.86: for each value of the left, how it goes with each one of the right. An `x` is different and nothing else: neither less nor greater.
+#[test]
+fn conditions_of_steps_are_as_in_testcomplete() {
+    let s = |t: &str| Value::str(t);
+    let right = [Value::Int(5), Value::Int(0), Value::Float(2.5), s("5"), s("05"), s("abc"), s("ABC"), s(""), s("True"), s("2,5"), s("2.5"), Value::Bool(true), Value::Bool(false)];
+    for (left, told) in [
+        (Value::Int(5), "=>>==xxxx><>>"),
+        (Value::Float(2.5), "<>=<<xxxx=<>>"),
+        (s("5"), "=>>=><<><>>=>"),
+        (s("05"), "=>><=<<><<<=>"),
+        (s("5,0"), "=>>>><<><>>=>"),
+        (s("5.0"), ">>>>><<><>>=>"),
+        (s("abc"), "xxx>>=>>>>>xx"),
+        (s(""), "xxx<<<<=<<<xx"),
+        (Value::Bool(true), "<<<==xxx====>"),
+        (s("True"), "xxx>><>>=>>=>"),
+        (s("true"), "xxx>>>>>>>>=>"),
+        (Value::Empty, "xxxxxxxxxxxxx"),
+        (s("2,5"), "<>=<><<><=<=>"),
+        (s("ABC"), "xxx>><=><>>xx"),
+        (Value::Int(0), "<=<<<xxxx<<>="),
+        (Value::Bool(false), "<=<<<xxx<<<<="),
+    ] {
+        for (right, told) in right.iter().zip(told.chars()) {
+            let said: String = (0..6).filter(|c| crate::host::holds(*c, &left, right).unwrap()).map(|c| ["=", "!", ">", "<", "g", "l"][c as usize]).collect();
+            assert_eq!(said, match told { '=' => "=gl", '>' => "!>g", '<' => "!<l", _ => "!" }, "{left:?} and {right:?}");
+        }
+    }
+}
+
+/// Values of different kinds in DelphiScript, from 2,500 operations asked to TestComplete 15.86: the kind of what they give, and how it is written.
+#[test]
+fn values_of_different_kinds_in_delphiscript() {
+    for (a, op, b, told) in [
+        ("5", "+", "'12'", "5:17"), ("'12'", "-", "5", "5:7"), ("'12'", "*", "'2,5'", "5:30"), ("'12'", "+", "5", "5:17"), ("'12'", "+", "'12'", "8:1212"), ("'12.5'", "*", "2", "5:250"), ("'12'", "/", "5", "5:2,4"), ("'12'", "div", "2.5", "3:6"), ("-3", "mod", "'12'", "3:-3"),
+        ("5", "+", "true", "3:4"), ("true", "-", "5", "3:-6"), ("true", "+", "true", "5:-2"), ("true", "*", "false", "5:0"), ("2.5", "-", "true", "5:3,5"), ("'12'", "-", "true", "5:13"), ("5", "/", "true", "5:-5"),
+        ("5", "+", "Unassigned", "3:5"), ("true", "+", "Unassigned", "5:-1"), ("'abc'", "+", "Unassigned", "8:abc"), ("Unassigned", "+", "Unassigned", "0:"), ("'12'", "-", "Unassigned", "5:12"), ("Unassigned", "shl", "Unassigned", "0:"),
+        ("'12'", "and", "5", "3:4"), ("5", "or", "'2,5'", "3:7"), ("'12'", "xor", "'12'", "3:0"), ("'12'", "and", "true", "11:true"), ("true", "xor", "'12'", "11:false"), ("true", "and", "5", "3:5"), ("0", "and", "'abc'", "3:0"), ("true", "or", "'abc'", "11:true"), ("false", "or", "Unassigned", "11:false"),
+        ("5", "and", "Unassigned", "3:0"), ("'12'", "shl", "true", "3:0"), ("true", "shl", "5", "3:-32"),
+        ("true", "=", "2.5", "11:false"), ("true", "=", "'12'", "11:true"), ("true", "=", "-1", "11:true"), ("true", ">", "false", "11:true"), ("true", ">", "-3", "11:true"), ("true", ">", "0", "11:false"), ("'12'", ">", "false", "11:true"), ("5", "<", "'12'", "11:true"), ("'5'", "<", "'12'", "11:false"),
+        ("0", "=", "Unassigned", "11:false"), ("0", "<>", "Unassigned", "11:true"), ("0", "<=", "Unassigned", "11:true"), ("0", "<", "Unassigned", "11:false"), ("false", "=", "Unassigned", "11:true"), ("''", "=", "Unassigned", "11:true"), ("'abc'", ">", "Unassigned", "11:true"), ("5", ">", "Unassigned", "11:true"),
+    ] {
+        let said = ok(&format!("function f; var a, b, r; begin a := {a}; b := {b}; r := a {op} b; result := VarToStr(VarType(r)) + ':' + VarToStr(r); end;"));
+        assert_eq!(said, told, "{a} {op} {b}");
+    }
+    for (code, told) in [("not a", "-13"), ("-a", "-12")] {
+        assert_eq!(ok(&format!("function f; var a; begin a := '12'; result := VarToStr({code}); end;")), told);
+    }
+    assert_eq!(ok("function f; var a; begin result := VarToStr(not a) + VarToStr(-true) + VarToStr(nil = 0) + VarToStr(nil + 1) + VarToStr('12.5' + 1) + VarToStr('12.5' * 2); end;"), "-1-1true1126250");
+    // First what it is divided by.
+    for (code, why) in [("'abc' - 5", "(OleStr) into type (Double): 'abc'"), ("5 * ''", "into type (Double): ''"), ("'abc' = 5", "into type (Double): 'abc'"), ("5 < 'abc'", "into type (Double): 'abc'"), ("'abc' = true", "into type (Boolean): 'abc'"), ("true and 'abc'", "into type (Boolean): 'abc'"), ("'abc' and 0", "'abc'"),
+        ("'abc' / 0", "Division by zero"), ("5 / Unassigned", "Division by zero"), ("5 / ''", "into type (Double): ''"), ("not 'abc'", "Invalid variant type conversion")] {
+        let (left, right) = code.split_once(' ').unwrap();
+        let said = if left == "not" { error(&format!("function f; var a; begin a := {right}; result := not a; end;")) } else { let (op, right) = right.split_once(' ').unwrap(); error(&format!("function f; var a, b; begin a := {left}; b := {right}; result := a {op} b; end;")) };
+        assert!(said.contains(why), "{code}: {said}");
+    }
+    // A text is only joined to another one, and to what has no value.
+    for other in ["1", "2.5", "true", "0"] {
+        for code in [format!("'a' + {other}"), format!("{other} + 'a'"), format!("'' + {other}")] {
+            assert!(error(&format!("function f; begin result := {code}; end;")).contains("Could not convert variant of type (OleStr) into type (Double)"), "{code}");
+            let (left, right) = code.split_once(" + ").unwrap();
+            assert!(error(&format!("function f; var a, b; begin a := {left}; b := {right}; result := a + b; end;")).contains("into type (Double)"), "{code}, held");
+        }
+    }
+    for code in ["'On: ' + aqDateTime.Today", "aqDateTime.Now + ' is now'"] {
+        assert!(error(&format!("function f; begin result := {code}; end;")).contains("into type (Date)"), "{code}");
+    }
+    assert_eq!(ok("function f; var a; begin result := 'a' + a + IntToStr(1) + VarToStr(true); end;"), "a1true");
+}
+
+/// A null is that of an empty field of a database, from 160 questions to TestComplete 15.86.
+#[test]
+fn a_null_is_less_than_anything() {
+    let of = |code: &str| ok(&format!("function f; var b; begin b := Null; result := VarToStr({code}); end;"));
+    for (code, told) in [("b = 0", "true"), ("b <> 0", "false"), ("b = ''", "false"), ("b <> ''", "true"), ("b = 5", "false"), ("b = true", "false"), ("b = Unassigned", "false"), ("b = b", "true"), ("b <> b", "false"), ("b < 'abc'", "true"), ("b < ''", "true"), ("b < 0", "true"),
+        ("b < true", "true"), ("b < Unassigned", "true"), ("b < b", "false"), ("b > ''", "false"), ("b > true", "false"), ("b > b", "false"), ("5 > b", "true"), ("VarType(b + 1)", "1"), ("VarType(b + 'a')", "1"), ("b", "")] {
+        assert_eq!(of(code), told, "{code}");
+    }
+    // To check it, only that something else is not one.
+    let values = [Value::str("abc"), Value::str(""), Value::Int(5), Value::Int(0), Value::Bool(true), Value::Null];
+    for code in 0..16 {
+        for v in &values {
+            let is = |a: &Value, b: &Value| crate::host::check_condition(code, a, b, true).unwrap();
+            assert!(!is(&Value::Null, v), "{code} {v:?}");
+            assert_eq!(is(v, &Value::Null), code == 1 && !matches!(v, Value::Null), "{v:?} {code}");
+        }
+    }
+}
+
+/// A regular expression that is not right is not in any text, and the log says it: the script goes on.
+#[test]
+fn a_wrong_expression_is_an_error_in_the_log() {
+    for (code, told) in [("aqString.StrMatches('(', '(')", "false"), ("aqString.StrMatches('[z-a]', 'b')", "false"), ("aqObject.CompareProperty('x', cmpMatches, '(', true, lmNone)", "false"), ("aqObject.CompareProperty('x', cmpNotMatches, '[z-a]', true, lmNone)", "true"), ("aqString.StrMatches('\\', '\\')", "")] {
+        let rt = runtime(&[("U", &format!("function f; begin result := VarToStr({code}); end;"))]);
+        rt.log.start("p", "t");
+        let said = rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).unwrap().text();
+        let errors: Vec<_> = rt.log.results.borrow()[0].entries.iter().filter(|e| e.level == Level::Error).map(|e| e.text.clone()).collect();
+        if told.is_empty() {
+            assert_eq!((said.as_str(), errors.len()), ("false", 0), "{code}");
+        } else {
+            assert_eq!((said.as_str(), &errors[..]), (told, &["An error occurred while creating a regular expression.".to_string()][..]), "{code}");
+        }
+    }
+}
+
+/// `nil` is a zero for a number, also in a variable, and `Unassigned` is not. With a text and an object that is not there, it is nothing.
+#[test]
+fn a_variable_with_nil_is_zero() {
+    let said = ok("var g; function f; var a, b, c; begin a := nil; b := Unassigned; c := a; g := nil; result := VarToStr(a = 0) + VarToStr(a <> 0) + VarToStr(a = nil) + VarToStr(c = 0) + VarToStr(g = 0) + ' ' + VarToStr(b = 0) + VarToStr(b = '') + VarToStr(b = Unassigned) + VarToStr(a = '');
+        a := Unassigned; g := b; result := result + ' ' + VarToStr(a = 0) + VarToStr(g = 0); a := 0; result := result + VarToStr(a = nil); end;");
+    assert_eq!(said, "truefalsetruetruetrue falsetruetruetrue falsefalsetrue");
+}
+
+/// The value that is checked is turned into the kind of the expected one, asked to TestComplete 15.86 with `CompareProperty`.
+#[test]
+fn a_checked_value_takes_the_kind_of_the_expected_one() {
+    let s = |t: &str| Value::str(t);
+    let (i, f, b, no) = (Value::Int, Value::Float, Value::Bool, || Value::Empty);
+    for (actual, code, expected, told) in [
+        (b(true), 0, i(5), false), (i(5), 0, b(true), true), (s("12"), 0, b(true), true), (b(false), 0, i(0), true), (b(true), 3, b(false), true), (i(0), 2, b(true), true), (i(5), 3, b(false), true),
+        (i(5), 2, s("12"), true), (i(5), 3, s("12"), false), (s("12"), 2, i(5), true), (s("12"), 2, f(2.5), true), (b(true), 3, s("12"), true), (b(true), 3, s("abc"), true), (b(true), 0, s("abc"), false),
+        (s("12.5"), 0, f(12.5), false), (s("12,5"), 0, f(12.5), true), (f(2.5), 0, i(2), true), (i(2), 0, f(2.5), false), (s("abc"), 0, i(5), false), (s("abc"), 3, i(5), false), (s(""), 0, i(0), false), (s("abc"), 1, i(5), true),
+        (no(), 0, i(0), true), (no(), 0, s(""), true), (no(), 0, no(), false), (i(5), 0, no(), false), (i(5), 2, no(), false), (s(""), 0, no(), false),
+        (s("12"), 6, i(2), false), (s("abc"), 6, s(""), false), (s(""), 6, s(""), false), (s("abc"), 8, s(""), false), (s("abc"), 6, no(), false), (f(2.5), 6, i(5), false), (i(5), 8, i(5), false), (b(true), 6, b(true), false),
+        // With what is not a text, neither a condition nor its opposite; with an empty one, the opposite.
+        (b(true), 7, b(true), false), (s("12"), 7, i(33), false), (f(33.06), 9, f(2.5), false), (s("abc"), 7, i(0), false), (s("abc"), 11, i(0), false), (s("abc"), 13, i(0), false), (s("abc"), 7, no(), false), (s("abc"), 7, s(""), true), (s(""), 9, s(""), true), (i(5), 7, s("12"), true), (i(12), 9, s("12"), false),
+        // Nothing is in an empty text, nor is an empty text in any.
+        (s("abc"), 12, s(""), false), (s(""), 12, s(""), false), (s(""), 12, s("abc"), false), (s("abc"), 13, s(""), true), (s("abc"), 14, s(""), false), (s(""), 14, s("abc"), false), (s(""), 15, s("abc"), true), (s("b"), 14, s("abc"), true), (s("b"), 14, i(5), false), (s("b"), 15, i(5), false),
+        // A text that is not a number is greater than one.
+        (s("abc"), 2, i(5), true), (s("abc"), 4, b(true), true), (s("abc"), 2, f(2.5), true), (s("abc"), 5, i(5), false), (s(""), 2, i(5), true),
+        // What is not a number is neither equal nor different.
+        (f(f64::NAN), 0, i(0), false), (f(f64::NAN), 1, i(0), false), (f(f64::NAN), 0, f(0.0), false), (f(f64::NAN), 0, f(f64::NAN), false), (i(0), 1, f(f64::NAN), false),
+        // A true is `-1`, also to look in it.
+        (b(true), 6, s("-1"), true), (b(true), 7, s("-1"), false), (b(true), 6, s("True"), false), (b(true), 9, s("True"), true), (b(false), 8, s("0"), true), (b(true), 0, s("-1"), true), (b(true), 0, s("True"), false), (f(2.5), 6, s("2,5"), true), (s("abc"), 8, s("ab"), true),
+    ] {
+        assert_eq!(crate::host::check_condition(code, &actual, &expected, true).unwrap(), told, "{actual:?} {code} {expected:?}");
+    }
 }
 
 #[test]
@@ -475,7 +658,7 @@ fn a_property_is_compared_in_the_type_of_the_expected_value() {
     assert!(!check(0, "33,06", Value::Float(33.0)) && check(0, "33,06", Value::Float(33.06)));
     let day = crate::dates::parse("24/12/2026").unwrap();
     assert!(check(0, "24/12/26", Value::Date(day)) && !check(0, "25/12/26", Value::Date(day)) && !check(0, "", Value::Date(day)));
-    assert!(!check(0, "", Value::Int(33)) && !check(0, "abc", Value::Int(33)) && check(6, "33,06", Value::Int(6)));
+    assert!(!check(0, "", Value::Int(33)) && !check(0, "abc", Value::Int(33)) && check(6, "33,06", Value::str("6")) && !check(6, "33,06", Value::Int(6)));
     // The codes of TestComplete, each one with its opposite; the pattern can be of a part, and the last ones look for the value in the expected one.
     for (code, good, bad) in [(6, "ell", "zz"), (8, "He", "lo"), (10, "lo", "He"), (12, "^H.l", "^e"), (14, "x|Hello", "Hell")] {
         let of = |code, expected: &str| check(code, "Hello", Value::str(expected));
@@ -770,7 +953,7 @@ fn a_suite_has_variables_too() {
     assert_eq!(call("result := ProjectSuite.FileName;").unwrap(), suite.to_string_lossy().replace('/', "\\"));
     assert!(call("result := ProjectSuite.Path;").unwrap().ends_with("\\S\\"));
     // Those declared go first, in their order.
-    assert_eq!(call("result := ProjectSuite.Variables.GetVariableName(1) + ProjectSuite.Variables.GetVariableType(0) + ProjectSuite.Variables.GetVariableType('new') + ProjectSuite.Variables.VariableCount;").unwrap(), "TextIntegerString3");
+    assert_eq!(call("result := ProjectSuite.Variables.GetVariableName(1) + ProjectSuite.Variables.GetVariableType(0) + ProjectSuite.Variables.GetVariableType('new') + VarToStr(ProjectSuite.Variables.VariableCount);").unwrap(), "TextIntegerString3");
     assert_eq!(call("result := ProjectSuite.Variables.GetVariableDefaultValue('Shared');").unwrap(), "3");
     assert_eq!(call("ProjectSuite.Variables.AddVariable('n', 'Integer'); result := ProjectSuite.Variables.n + 1; ProjectSuite.Variables.RemoveVariable('n');").unwrap(), "1");
     for wrong in ["GetVariableName(9)", "GetVariableType('Lost')", "AddVariable('text', 'String')"] {
@@ -2213,7 +2396,7 @@ fn a_program_with_javafx_is_inspected_and_recorded() {
     assert_eq!(said, ["customer click", "customer write Eva", "agree check-box 1", "city choose Madrid", "colours choose Blue", "tabs tab Second", "big button", "buttonAdd button", "twice double-click", "said click", "said main-menu Copy it", "bar main-menu _File|_New", "save button", "status check-property JavaFXObjectText,Saved: Eva/"], "{}", done["missed"]);
     // And back: the runner finds all of them by that map.
     rt.project.map = map.read(|root, _| openguitest_formats::names::NameMap::load(root)).unwrap();
-    rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.stageSampleJavaFX.scene; result := s.customer.wText + s.buttonAdd.JavaFXObjectIndex + s.city.wText + s.big.JavaFXObjectText; end;").unwrap()));
+    rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.stageSampleJavaFX.scene; result := s.customer.wText + VarToStr(s.buttonAdd.JavaFXObjectIndex) + s.city.wText + s.big.JavaFXObjectText; end;").unwrap()));
     assert_eq!(rt.call(&rt.find_routine(Some("v"), "f").unwrap(), vec![]).unwrap().text(), "Eva1MadridBig");
 }
 
@@ -2307,7 +2490,7 @@ fn a_program_with_swing_is_inspected_and_recorded() {
     assert_eq!(said, ["customer click", "customer write Eva", "vip check-box 1", "city choose Madrid", "ScrollPane.Viewport.extras choose Baby seat", "tabs tab Fleet", "card button", "own click", "Button button", "status right-click", "status main-menu Copy it", "save button", "AwtFrame.agree check-box 1", "AwtFrame.send button", "status check-property AWTComponentAccessibleName,Saved: Eva, Madrid, true, card, Baby seat"], "{}", done["missed"]);
     // And back: the runner finds all of them by that map.
     rt.project.map = map.read(|root, _| openguitest_formats::names::NameMap::load(root)).unwrap();
-    rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.MainFrame.RootPane.null_layeredPane.all; result := s.customer.wText + s.city.wText + s.Button.AWTComponentIndex; end;").unwrap()));
+    rt.project.units.insert("v".into(), Rc::new(parse_unit("v", "function f; var s; begin s := Aliases.javaw.MainFrame.RootPane.null_layeredPane.all; result := s.customer.wText + s.city.wText + VarToStr(s.Button.AWTComponentIndex); end;").unwrap()));
     assert_eq!(rt.call(&rt.find_routine(Some("v"), "f").unwrap(), vec![]).unwrap().text(), "EvaMadrid2");
 }
 
@@ -3339,7 +3522,7 @@ fn rows_are_gone_through_and_labels_are_jumped_to() {
     let run = |ops: &str| {
         let test = folder.join("T.tcKDTest");
         let code = |c: &str| format!(r#"<Operation Type="{{DCEB53DA-0}}"><Data CodeExpression="{c}" /></Operation>"#);
-        let ops = ops.replace("[row]", &code("Log.Message(KeywordTests.T.Variables.V.Value('Name') + KeywordTests.T.Variables.V.Value('Age'))")).replace("[a]", &code("Log.Message('a')")).replace("[b]", &code("Log.Message('b')"))
+        let ops = ops.replace("[row]", &code("Log.Message(KeywordTests.T.Variables.V.Value('Name') + VarToStr(KeywordTests.T.Variables.V.Value('Age')))")).replace("[a]", &code("Log.Message('a')")).replace("[b]", &code("Log.Message('b')"))
             .replace("[next]", &code("KeywordTests.T.Variables.N := KeywordTests.T.Variables.N + 1"))
             .replace("[go]", r#"<Operation Type="{6F092AB6-0}"><Data LabelName="Here" /></Operation>"#).replace("[here]", r#"<Operation Type="{F503A89E-0}"><Data Name="Here" /></Operation>"#)
             .replace("[loop]", r#"<Operation Type="{94838C49-0}"><Data VariableType="4" VariableName="V"><Records FromBegin="True" ToEnd="True" StartRecord="1" StopIndex="1" /></Data><Children>"#)
@@ -3391,6 +3574,18 @@ fn keyword_test(folder: &std::path::Path, variables: &str, ops: &str) -> (Vec<(L
 
 const SAY_LAST: &str = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" /></Parameters></Data></Operation>"#;
 
+/// A decimal that is not a number is kept in a step as Windows writes it.
+#[test]
+fn a_step_has_what_is_not_a_number() {
+    let folder = std::env::temp_dir().join(format!("openguitest-nan-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    for (written, said) in [("-nan(ind)", "-nan(ind)"), ("-inf", "-inf"), ("2.5", "2,5")] {
+        let step = format!(r#"<Operation Type="{{BFB3C418-0}}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" VarType="5" ValueType="3" ValueValue="{written}" /></Parameters></Data></Operation>"#);
+        assert_eq!(keyword_test(&folder, "", &step).0[0].1, said);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// That something does not exist is only met when it has been looked for: a name that is wrong, or an expression that fails, is an error of the test.
 #[test]
 fn a_wrong_name_is_not_something_that_does_not_exist() {
@@ -3415,6 +3610,19 @@ fn a_wrong_name_is_not_something_that_does_not_exist() {
         }
     }
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+/// It repeats what it has inside, and nobody knows in which time it is: TestComplete writes it so when no variable is chosen.
+#[test]
+fn a_loop_without_a_variable_repeats() {
+    let folder = std::env::temp_dir().join(format!("openguitest-loop-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let say = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ValueType="6" ValueValue="once more" /></Parameters></Data></Operation>"#;
+    let number = |name: &str, n: i32| format!(r#"<Parameter Name="{name}" DefVarType="0" VarType="3" ValueType="1" ValueValue="{n}" />"#);
+    let r = keyword_test(&folder, "", &format!(r#"<Operation Type="{{60B8EBE8-0}}"><Data><Parameters><Parameter Name="Loop Variable" DefVarType="0" ParamType="{{83D6F80C-4323-4034-92E3-FD2A65D2E6FC}}" VariableType="0" VariableName=""><Restrictions><PermittedType Key="{{83D6F80C-4323-4034-92E3-FD2A65D2E6FC}}" /></Restrictions></Parameter>{}{}{}</Parameters></Data><Children>{say}</Children></Operation>"#,
+        number("Start Value", 0), number("End Value", 2), number("Step", 1)));
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(r.1.is_none() && r.0.iter().filter(|e| e.1 == "once more").count() == 3, "{r:?}");
 }
 
 /// The others run, and the test is never right.
@@ -4369,8 +4577,8 @@ fn expressions_point_back() {
         assert_eq!(find(expression, modifiers, text), found, "{expression} in {text}");
     }
     assert_eq!(ok(r"function f; var a; begin a := HISUtils.RegExpr; a.Expression := '(\w+) \1'; result := a.Replace('go go, there there', '-'); end;"), "-, -");
-    // One that would take for ever ends.
-    assert_eq!(find(r"(a*)*\1b", "", &"a".repeat(60)), "no");
+    // One that would take for ever ends, and says that it is not known.
+    assert!(error(&format!(r"function f; var a; begin a := HISUtils.RegExpr; a.Expression := '(a*)*\1b'; result := a.Exec('{}'); end;", "a".repeat(60))).contains("takes too long"));
 }
 
 /// `slPacker`, and how a picture is kept.
@@ -4601,6 +4809,15 @@ fn a_stored_object_is_compared_with_a_control() {
     };
     assert!(with(sort::DECIMAL, "0.333333333333333", Value::Float(1.0 / 3.0 - 3e-16)) && with(sort::DECIMAL, "2,5", Value::Float(2.5)) && with(sort::DECIMAL, "NaN", Value::Float(f64::NAN)) && with(sort::INTEGER, "3", Value::Float(3.0)) && with(sort::TEXT, "True", Value::Bool(true)));
     assert!(!with(sort::DECIMAL, "0.3333", Value::Float(1.0 / 3.0)) && !with(sort::INTEGER, "0", Value::Empty) && !with(sort::BOOLEAN, "True", Value::Bool(false)) && !with(sort::TEXT, "a", Value::str("A")));
+    // What is not a number and what has no end come back as they were kept, and nothing else is taken for them.
+    let odd = [f64::NAN, -f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+    for n in odd {
+        let written = crate::snapshot::valued(&Value::Float(n)).1;
+        assert!(with(sort::DECIMAL, &written, Value::Float(n)), "{written}");
+        for other in [1.0, if n.is_nan() { f64::INFINITY } else { -n }] {
+            assert!(!with(sort::DECIMAL, &written, Value::Float(other)) && !with(sort::DECIMAL, "1", Value::Float(n)), "{written} and {other}");
+        }
+    }
     assert!(!with(sort::OBJECT, "(Object)", crate::host::global("log").unwrap()) && !with(sort::TEXT, "(Object)", crate::host::global("log").unwrap()));
 }
 
@@ -4892,4 +5109,35 @@ fn a_file_that_is_added_does_not_take_the_place_of_another_one() {
     let (old, copy) = (std::fs::read_to_string(home.join(r"Files\a.txt")), home.join(r"Files\a1.txt").exists());
     std::fs::remove_dir_all(&home).unwrap();
     assert_eq!((said.as_str(), old.unwrap().as_str(), copy), ("truetruetruetrue", "old", false));
+}
+
+/// What a `None` of Python changes ends with its comparison, also when it fails, and is the same in each try of one that waits.
+#[test]
+fn a_none_of_python_is_forgotten_after_its_comparison() {
+    use crate::host::{WithNone, checked_condition};
+    let rt = runtime(&[("U", "procedure f; begin end;")]);
+    let same = || checked_condition(&rt, 0, &Value::Null, &Value::Null, true).unwrap();
+    assert!(!same());
+    {
+        let _none = WithNone::new(true);
+        assert!(same() && same());
+        {
+            let _other = WithNone::new(false);
+            assert!(!same());
+        }
+        assert!(same());
+    }
+    assert!(!same());
+}
+
+/// An expression that is not understood here may be right there: it is an error, and not that the text does not have it.
+#[test]
+fn an_expression_that_is_not_supported_has_no_answer() {
+    let rt = runtime(&[("U", "procedure f; begin end;")]);
+    for pattern in [r"(\w)\1", "a(?=b)"] {
+        for code in [12, 13] {
+            let e = crate::host::checked_condition(&rt, code, &Value::str("ab"), &Value::str(pattern), true).unwrap_err();
+            assert!(format!("{e:?}").contains("is not supported"), "{pattern}: {e:?}");
+        }
+    }
 }

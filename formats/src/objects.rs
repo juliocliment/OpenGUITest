@@ -144,13 +144,22 @@ pub fn from_text(text: &str) -> P<Kept> {
     read(&doc)
 }
 
+/// A number as it is written in these files and in the log, with a comma or a point. What is not a number and what has no end are written as Windows does, `-nan(ind)` and `-inf`; older files have `NaN`.
+pub fn decimal(text: &str) -> Option<f64> {
+    let text = text.trim();
+    match text.to_ascii_lowercase().as_str() {
+        "-nan(ind)" | "-nan" => Some(-f64::NAN),
+        _ => text.replace(',', ".").parse().ok(),
+    }
+}
+
 /// Whether a value that is typed can be that of a property, by its type.
 pub fn check_value(p: &Property, value: &str) -> P<()> {
     let right = match p.sort.as_str() {
         sort::OBJECT => return Err(t!("it is an object, and objects are not compared").into()),
         sort::BOOLEAN => ["True", "False"].contains(&value),
         sort::INTEGER => value.trim() == value && value.parse::<i64>().is_ok(),
-        sort::DECIMAL => value.trim() == value && value.replace(',', ".").parse::<f64>().is_ok(),
+        sort::DECIMAL => value.trim() == value && decimal(value).is_some(),
         _ => true,
     };
     if right { Ok(()) } else { Err(tf!("{} has to be {}", p.name, match p.sort.as_str() { sort::BOOLEAN => t!("True or False"), sort::INTEGER => t!("a whole number"), _ => t!("a number") })) }
@@ -414,6 +423,12 @@ pub fn is_missing<'a>(name: &str, mut list: impl Iterator<Item = &'a str>, made:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_as_they_are_written() {
+        assert_eq!((decimal("2,5"), decimal(" -1.5 "), decimal("-inf"), decimal("inf"), decimal("4,65E-02"), decimal("x")), (Some(2.5), Some(-1.5), Some(f64::NEG_INFINITY), Some(f64::INFINITY), Some(0.0465), None));
+        assert!(["NaN", "nan", "-nan(ind)"].iter().all(|t| decimal(t).is_some_and(f64::is_nan)));
+    }
 
     /// The form of a file that TestComplete 15.86 wrote, with a made-up control.
     const BOX: &str = include_str!("../tests/fixture/Box.tcObject");

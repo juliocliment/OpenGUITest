@@ -614,17 +614,28 @@ pub fn file_system(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> 
             "fattrinvert" => Value::Int(1),
             "fattrfree" => Value::Int(2),
             "exists" => Value::Bool(readable(rt, &path).exists()),
+            // Nothing is this folder.
+            "includetrailingbackslash" if path.is_empty() => Value::str(".\\"),
             "includetrailingbackslash" => Value::str(format!("{}\\", path.trim_end_matches('\\'))),
             "excludetrailingbackslash" => Value::str(path.trim_end_matches('\\')),
             // `.git` is all extension.
             "getfileextension" => Value::str(name_of(p).rsplit_once('.').map_or("", |n| n.1)),
             "getfilename" => Value::str(if straight.ends_with('\\') { String::new() } else { name_of(p) }),
             "getfilenamewithoutextension" => Value::str(p.file_stem().unwrap_or_default().to_string_lossy()),
+            // What Windows does not take in a name, and a `/` without a drive, are wrong. A name without a folder is in the current one; an empty one, in that above it.
+            "getfilefolder" if path.strip_prefix(r"\\?\").unwrap_or(&path).char_indices().any(|(i, c)| matches!(c, '*' | '?' | '"' | '<' | '>' | '|') || c == ':' && i != 1)
+                || path.contains('/') && path.get(1..2) != Some(":") && !path.starts_with(['/', '\\']) => return fail("Wrong file path."),
+            "getfilefolder" if path.len() == 2 && path.ends_with(':') => Value::str(format!("{path}\\")),
+            "getfilefolder" if path.is_empty() => Value::str(format!("{}\\", io(std::env::current_dir(), "current folder")?.parent().map_or_else(String::new, |p| p.to_string_lossy().trim_end_matches('\\').to_string()))),
             "getfilefolder" => Value::str(match straight.rfind('\\') {
                 Some(i) => straight[..=i].to_string(),
                 None => format!("{}\\", io(std::env::current_dir(), "current folder")?.to_string_lossy().trim_end_matches('\\')),
             }),
-            "getfiledrive" => Value::str(match p.components().next() { Some(Component::Prefix(x)) if !path.starts_with("\\\\") => x.as_os_str().to_string_lossy().into_owned(), _ => String::new() }),
+            // Without one, that of the current folder. One of a network has none.
+            "getfiledrive" => {
+                let whole = if p.components().next().is_some_and(|c| matches!(c, Component::Prefix(_))) { p.to_path_buf() } else { io(std::env::current_dir(), "current folder")? };
+                Value::str(match whole.components().next() { Some(Component::Prefix(x)) if !whole.as_os_str().to_string_lossy().starts_with("\\\\") => x.as_os_str().to_string_lossy().into_owned(), _ => String::new() })
+            }
             "expandfilename" | "expanduncfilename" => Value::str(io(std::path::absolute(p), &path)?.to_string_lossy()),
             "getrelativepath" => Value::str(relative(&path, &text(a, 1))?),
             "getshortpathname" => Value::str(short(&readable(rt, &path).to_string_lossy())?),

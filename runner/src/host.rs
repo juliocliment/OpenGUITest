@@ -53,6 +53,9 @@ pub fn global(key: &str) -> Option<Value> {
 }
 
 pub fn constant(key: &str) -> Option<Value> {
+    if key == "unassigned" {
+        return Some(Value::Empty);
+    }
     if key.starts_with("vt_") {
         return crate::native::TYPES.iter().find(|t| t.0 == key).map(|t| Value::Int(t.1));
     }
@@ -112,20 +115,16 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         "datetimetostr" if matches!(arg(a, 0), Value::Obj(_)) => date_of(&arg(a, 0)).map(Value::Date),
         // What `EncodeDate` gives is a number.
         "datetimetostr" if matches!(arg(a, 0), Value::Float(_) | Value::Int(_)) => date_of(&arg(a, 0)).map(|d| Value::str(dates::format_default(d))),
-        "inttostr" if matches!(arg(a, 0), Value::Float(_)) => arg(a, 0).to_float().map(|n| Value::str(format!("{}", n.round_ties_even() as i64))),
+        "inttostr" => written_whole(&arg(a, 0)),
         "vararrayhighbound" | "vararraylowbound" => match &arg(a, 0) {
             Value::List(l) => Ok(Value::Int(if key == "vararrayhighbound" { l.len() as i64 - 1 } else { 0 })),
             Value::Obj(o) if let Some(t) = o.as_any().downcast_ref::<crate::com::Table>() => a.get(1).map_or(Ok(1), Value::to_int).and_then(|n| t.side(n)).map(|s| Value::Int(if key == "vararrayhighbound" { s.1 } else { s.0 })),
             _ => fail("it is not a list of values"),
         },
-        "inttostr" | "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&arg(a, 0)))),
+        "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&arg(a, 0)))),
         "vartype" => Ok(Value::Int(match arg(a, 0) { Value::Empty => 0, Value::Null => 1, Value::Int(_) => 3, Value::Float(_) => 5, Value::Date(_) => 7, Value::Str(_) => 8, Value::Obj(o) if o.as_any().is::<crate::com::Table>() => 0x200c, Value::Obj(_) => 9, Value::Bool(_) => 11, Value::List(_) => 0x200c })),
-        "strtoint" | "vartoint" => match arg(a, 0) {
-            Value::Str(s) if s.trim().is_empty() => fail("'' is not a whole number"),
-            Value::Str(s) if hexadecimal(&s).is_some() => Ok(Value::Int(hexadecimal(&s).unwrap())),
-            v => v.to_int().map(Value::Int),
-        },
-        "strtofloat" => arg(a, 0).to_float().map(Value::Float),
+        "strtoint" | "vartoint" | "strtoint64" => whole_number(&arg(a, 0)),
+        "strtofloat" => decimal_number(&arg(a, 0)),
         "random" => {
             // From 0 to the limit, not included; without a limit, a fraction.
             let bits = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), std::time::Instant::now());
@@ -135,11 +134,10 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
                 Some(Err(e)) => Err(e),
             }
         }
-        "round" => arg(a, 0).to_float().map(|n| Value::Int(n.round_ties_even() as i64)),
+        "round" => arg(a, 0).to_float().and_then(|n| in_32_bits(n.round_ties_even())),
         "randomize" => Ok(Value::Empty),
-        "strtodatetime" | "strtodate" => date_of(&arg(a, 0)).map(Value::Date),
-        "vartofloat" | "vartobool" | "strtotime" => return convert(key, a),
-        "datetostr" => date_of(&arg(a, 0)).map(|d| Value::str(dates::format_default(d.floor()))),
+        "vartofloat" | "vartobool" | "strtotime" | "strtodatetime" | "strtodate" => return convert(key, a),
+        "datetostr" => date_of(&arg(a, 0)).map(|d| Value::str(dates::format_default(d.trunc()))),
         "timetostr" => date_of(&arg(a, 0)).map(|d| { let p = dates::decode(d); Value::str(format!("{}:{:02}:{:02}", p.hour, p.minute, p.second)) }),
         "time" => Ok(Value::Date(dates::now().fract())),
         // As those of Delphi, they only know the letters of English; those that begin with `Ansi`, all of them.
@@ -156,9 +154,12 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
             Value::Int(n) => Ok(n.checked_mul(n).filter(|r| i32::try_from(*r).is_ok()).map_or(Value::Float(n as f64 * n as f64), Value::Int)),
             v => v.to_float().map(|n| Value::Float(n * n)),
         },
-        "exp" | "ln" | "sin" | "cos" | "arctan" => arg(a, 0).to_float().and_then(|n| match key {
-            "exp" => Ok(n.exp()),
-            "ln" if n <= 0.0 => fail("Invalid floating point operation"),
+        // Of these two, a whole result is a whole number.
+        "exp" => arg(a, 0).to_float().map(|n| exact(n.exp())),
+        "ln" | "sin" | "cos" | "arctan" => arg(a, 0).to_float().and_then(|n| match key {
+            // It is not an error: less than nothing is not a number, and that of zero has no end.
+            "ln" if n < 0.0 => Ok(-f64::NAN),
+            "ln" if n == 0.0 => Ok(f64::NEG_INFINITY),
             "ln" => Ok(n.ln()),
             "sin" => Ok(n.sin()),
             "cos" => Ok(n.cos()),
@@ -166,22 +167,20 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         }).map(Value::Float),
         "pi" => Ok(Value::Float(std::f64::consts::PI)),
         "isleapyear" => arg(a, 0).to_int().map(|y| Value::Bool(y % 4 == 0 && y % 100 != 0 || y % 400 == 0)),
-        "incmonth" => date_of(&arg(a, 0)).and_then(|d| Ok(Value::Float(dates::add_months(d, if a.len() > 1 { arg(a, 1).to_int()? } else { 1 }) + d.fract()))),
+        "incmonth" => date_of(&arg(a, 0)).and_then(|d| Ok(Value::Float(dates::add_months(d, if a.len() > 1 { arg(a, 1).to_int()? } else { 1 })))),
         "encodetime" => (|| {
-            let [hour, minute, second, thousandths] = [arg(a, 0).to_int()?, arg(a, 1).to_int()?, arg(a, 2).to_int()?, arg(a, 3).to_int()?];
+            // Each one has 16 bits, and the rest is lost.
+            let [hour, minute, second, thousandths] = [arg(a, 0).to_int()?, arg(a, 1).to_int()?, arg(a, 2).to_int()?, arg(a, 3).to_int()?].map(|n| i64::from(n as u16));
             if !(0..24).contains(&hour) || !(0..60).contains(&minute) || !(0..60).contains(&second) || !(0..1000).contains(&thousandths) {
                 return fail("Invalid argument to time encode");
             }
             Ok(Value::Float((((hour * 60 + minute) * 60 + second) * 1000 + thousandths) as f64 / 86_400_000.0))
         })(),
-        "strtoint64" => arg(a, 0).to_int().map(Value::Int),
-        "strtocurr" => arg(a, 0).to_float().map(Value::Float),
+        "strtocurr" => decimal_number(&arg(a, 0)),
         "currtostr" => Ok(Value::str(converted(&arg(a, 0)))),
         "formatfloat" => arg(a, 1).to_float().map(|n| Value::str(format::delphi_float(&text(a, 0), n))),
         "floattostrf" => (|| {
-            let (n, digits) = (arg(a, 0).to_float()?, arg(a, 3).to_int()?.clamp(0, 18));
-            let letter = match arg(a, 1).to_int()? { 2 => 'f', 3 => 'n', 4 => 'm', 1 => return format::delphi(&format!("%.{}e", arg(a, 2).to_int()?), &[Value::Float(n)]).map(Value::str), _ => return format::delphi(&format!("%.{}g", arg(a, 2).to_int()?), &[Value::Float(n)]).map(Value::str) };
-            format::delphi(&format!("%.{digits}{letter}"), &[Value::Float(n)]).map(Value::str)
+            Ok(Value::str(format::delphi_text(arg(a, 0).to_float()?, arg(a, 1).to_int()?, arg(a, 2).to_int()?, arg(a, 3).to_int()?)))
         })(),
         "lastdelimiter" => {
             let marks = text(a, 0);
@@ -193,8 +192,16 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
             Ok(Value::str(if key.starts_with('i') { format!("{bare}\\") } else { bare.to_string() }))
         }
         "expandfilename" => io(std::path::absolute(text(a, 0)), &text(a, 0)).map(|p| Value::str(p.to_string_lossy())),
-        "inttohex" => arg(a, 0).to_int().map(|n| if (i64::from(i32::MIN)..0).contains(&n) { i64::from(n as u32) } else { n }).map(|n| Value::str(format!("{n:0width$X}", width = arg(a, 1).to_int().unwrap_or(1).clamp(1, 64) as usize))),
-        "chr" => arg(a, 0).to_int().map(|n| Value::str(char::from_u32(n as u32).unwrap_or(' ').to_string())),
+        "inttohex" => (|| {
+            let n = arg(a, 0).to_int()?;
+            let said = format!("{:X}", if (i64::from(i32::MIN)..0).contains(&n) { i64::from(n as u32) } else { n });
+            match usize::try_from(arg(a, 1).to_int()?).unwrap_or(0) {
+                0..=10_000_000 => Ok(Value::str("0".repeat((arg(a, 1).to_int()?.max(0) as usize).saturating_sub(said.len())) + &said)),
+                _ => fail("Integer overflow"),
+            }
+        })(),
+        // Only one byte: that of the euro, 8364, is not there.
+        "chr" => arg(a, 0).to_int().map(|n| Value::str(char::from(n as u8).to_string())),
         "fileexists" => Ok(Value::Bool(Path::new(&text(a, 0)).is_file())),
         // Each side, with its first and its last place.
         "createvariantarray2" | "createvariantarray3" => (|| {
@@ -213,19 +220,29 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
         "ansiuppercase" => Ok(Value::str(text(a, 0).to_uppercase())),
         "directoryexists" => Ok(Value::Bool(Path::new(&text(a, 0)).is_dir())),
         "abs" => match arg(a, 0) {
-            Value::Int(n) if n == i64::from(i32::MIN) => Ok(Value::Float(-(n as f64))),
-            Value::Int(n) => Ok(Value::Int(n.wrapping_abs())),
+            // A decimal, also that of a whole number.
             v => v.to_float().map(|n| Value::Float(n.abs())),
         },
-        "trunc" => arg(a, 0).to_float().map(|n| Value::Int(n.trunc() as i64)),
-        "int" => arg(a, 0).to_float().map(|n| Value::Float(n.trunc())),
+        "trunc" => arg(a, 0).to_float().and_then(|n| in_32_bits(n.trunc())),
+        // Never `-0`.
+        "int" => arg(a, 0).to_float().map(|n| Value::Float(n.trunc() + 0.0)),
         "frac" => arg(a, 0).to_float().map(|n| Value::Float(n.fract())),
-        "sqrt" => arg(a, 0).to_float().and_then(|n| if n < 0.0 { fail("Invalid floating point operation") } else { Ok(Value::Float(n.sqrt())) }),
+        "sqrt" => arg(a, 0).to_float().map(|n| exact(if n < 0.0 { -f64::NAN } else { n.sqrt() })),
         "ord" => match arg(a, 0) {
-            Value::Str(s) => s.chars().next().map_or_else(|| fail("Ord needs a character"), |c| Ok(Value::Int(c as i64))),
+            Value::Str(s) => Ok(Value::Int(s.chars().next().map_or(0, |c| c as i64))),
             v => v.to_int().map(Value::Int),
         },
-        "strtointdef" => Ok(arg(a, 0).to_int().map_or_else(|_| arg(a, 1), Value::Int)),
+        // Only the digits of a whole number: with decimals, a point or a space after them, the other one.
+        "strtointdef" => Ok(match arg(a, 0) {
+            Value::Str(s) => {
+                let t = s.trim_start_matches(' ');
+                let digits = t.strip_prefix(['+', '-']).unwrap_or(t);
+                let plain = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+                let n = if plain { t.parse().ok() } else if t.ends_with(|c: char| c.is_ascii_hexdigit()) { hexadecimal(t) } else { None };
+                n.filter(|n| i32::try_from(*n).is_ok()).map_or_else(|| arg(a, 1), Value::Int)
+            }
+            v => v.to_int().map_or_else(|_| arg(a, 1), Value::Int),
+        }),
         "stringreplace" => Ok(Value::str(replace(&text(a, 0), &text(a, 1), &text(a, 2), &arg(a, 3)))),
         "encodedate" => (|| {
             let (year, month, day) = (arg(a, 0).to_int()?, arg(a, 1).to_int()?, arg(a, 2).to_int()?);
@@ -233,7 +250,7 @@ pub fn function(rt: &Runtime, key: &str, a: &[Value]) -> Option<Res<Value>> {
             let p = dates::decode(date);
             if (p.year, p.month, p.day) == (year, month, day) { Ok(Value::Float(date)) } else { fail("Invalid argument to date encode") }
         })(),
-        "dayofweek" => date_of(&arg(a, 0)).map(|d| Value::Int((d.floor() as i64 + 6).rem_euclid(7) + 1)),
+        "dayofweek" => date_of(&arg(a, 0)).map(|d| Value::Int((d.trunc() as i64 + 6).rem_euclid(7) + 1)),
         "format" => match arg(a, 1) {
             Value::List(l) => format::delphi(&text(a, 0), &l).map(Value::str),
             _ => fail("Format needs its values between brackets"),
@@ -302,6 +319,14 @@ fn apart(one: &str, other: &str) -> i64 {
 
 fn slice(s: &str, start: i64, count: i64) -> Res<Value> {
     Ok(Value::str(s.chars().skip(start.max(0) as usize).take(count.max(0) as usize).collect::<String>()))
+}
+
+/// What `aqString` says of a place that is not in the text, or in the list.
+const OUT_OF_RANGE: &str = "One or more arguments are out of range.";
+
+/// A place or a count of `aqString`: a negative one is an error.
+fn place(n: i64) -> Res<usize> {
+    usize::try_from(n).or_else(|_| fail("Invalid negative parameters."))
 }
 
 /// 0-based position in characters, -1 when missing.
@@ -402,19 +427,116 @@ pub fn io<T>(r: std::io::Result<T>, what: &str) -> Res<T> {
     r.map_err(|e| Flow::Error(format!("{what}: {e}")))
 }
 
-/// The value of the property in the type of the expected one, which is how TestComplete compares them:
-/// with 33, `33,06` is 33; with a date, `24/12/26` is that day.
+/// The value of the property in the type of the expected one, which is how TestComplete compares them: with 33, `33,06` is 33; with a true, any number but zero is true;
+/// and with a text, a true is `-1`. With a date, `24/12/26` is that day. Nothing when it cannot be.
 fn in_type_of(actual: &Value, expected: &Value) -> Option<Value> {
+    use crate::value::{asked_number, yes_or_no};
     match (actual, expected) {
         (Value::Str(t), Value::Date(_)) => crate::dates::parse(t).map(Value::Date),
-        (Value::Str(_) | Value::Float(_), Value::Int(_)) if !actual.text().is_empty() => actual.to_int().ok().map(Value::Int),
+        (_, Value::Int(_)) => asked_number(actual).map(|n| Value::Int(n.round_ties_even() as i64)),
+        (_, Value::Float(_)) => asked_number(actual).map(Value::Float),
+        (_, Value::Bool(_)) => yes_or_no(actual).map(Value::Bool),
+        (Value::Bool(b), Value::Str(_)) => Some(Value::str(if *b { "-1" } else { "0" })),
+        (_, Value::Str(_)) => Some(Value::str(actual.text())),
         _ => None,
     }
 }
 
-/// Comparison of `aqObject.CheckProperty` and of property checkpoints.
+thread_local! {
+    static WITH_NONE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While it lives, what is compared has a `None` of Python, that is given as a null and is equal to itself: it is not known what TestComplete does with it.
+pub struct WithNone(bool);
+
+impl WithNone {
+    pub fn new(none: bool) -> Self {
+        WithNone(WITH_NONE.replace(none))
+    }
+}
+
+impl Drop for WithNone {
+    fn drop(&mut self) {
+        WITH_NONE.set(self.0);
+    }
+}
+
+/// The same as `check_condition` in a run: a regular expression that is not right is not in any text, and is an error in the log.
+pub fn checked_condition(rt: &Runtime, code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool> {
+    let none = WITH_NONE.get();
+    if let (12 | 13, Value::Str(pattern)) = (code, expected) && !pattern.is_empty() && !matches!(actual, Value::Null) && let Err(e) = regex::Regex::new(pattern) {
+        // One that is right there, and that is not understood here: it is not known whether the text has it.
+        if e.to_string().contains("not supported") {
+            return fail(format!("the pattern '{pattern}' is not supported: {e}"));
+        }
+        wrong_expression(rt, &e.to_string());
+        return Ok(code == 13);
+    }
+    condition(code, actual, expected, case, none)
+}
+
+fn wrong_expression(rt: &Runtime, why: &str) {
+    rt.note(Level::Error, "An error occurred while creating a regular expression.", format!("Possible reason: the regular expression is incorrect. {why}").trim_end());
+}
+
+/// Comparison of `aqObject.CheckProperty` and `CompareProperty`, and of their steps. A text that cannot be as the expected one is not equal to it, and is greater.
+#[cfg(test)]
 pub fn check_condition(code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool> {
-    let whole = in_type_of(actual, expected).filter(|_| code <= 5);
+    condition(code, actual, expected, case, false)
+}
+
+fn condition(code: i64, actual: &Value, expected: &Value, case: bool, none: bool) -> Res<bool> {
+    // With a null nothing is met, but that something is not one.
+    if !none && (matches!(actual, Value::Null) || matches!(expected, Value::Null)) {
+        return Ok(code == 1 && !matches!(actual, Value::Null));
+    }
+    // Only a text is looked for: with anything else no condition is met, neither one nor the opposite. `12` does not contain the number 2, and it is not that it does not contain it.
+    let bare = matches!(expected, Value::Empty | Value::Int(_) | Value::Float(_) | Value::Bool(_)) && !matches!(actual, Value::Null);
+    if (6..16).contains(&code) && bare {
+        return Ok(false);
+    }
+    // An empty one is in none, nor says any, and nothing is in it.
+    let blank = |v: &Value| matches!(v, Value::Str(t) if t.is_empty());
+    if (6..16).contains(&code) && (blank(expected) || code > 13 && (blank(actual) || matches!(actual, Value::Empty))) {
+        return Ok(code % 2 == 1);
+    }
+    if code > 5 && matches!((actual, expected), (Value::Bool(_), Value::Str(_))) {
+        return compared(code, &in_type_of(actual, expected).unwrap_or(Value::Empty), expected, case);
+    }
+    if code > 5 || !crate::value::plain(actual, expected) {
+        return compared(code, actual, expected, case);
+    }
+    // What is not a number is not equal to anything, and not even different.
+    let not_one = |v: &Value| matches!(v, Value::Float(n) if n.is_nan());
+    if not_one(expected) || not_one(actual) && !expected.is_text() {
+        return Ok(false);
+    }
+    let Some(actual) = in_type_of(actual, expected) else { return Ok(code == 1 || matches!(code, 2 | 4) && !expected.is_empty()) };
+    let order = match (&actual, expected) {
+        // Here a true is less than a false, as -1 and 0.
+        (Value::Bool(a), Value::Bool(b)) => b.cmp(a),
+        (Value::Str(a), Value::Str(b)) if !case => a.to_lowercase().cmp(&b.to_lowercase()),
+        _ => crate::value::ranked(&actual, expected).unwrap_or(std::cmp::Ordering::Less),
+    };
+    Ok(match code { 0 => order.is_eq(), 1 => order.is_ne(), 2 => order.is_gt(), 3 => order.is_lt(), 4 => order.is_ge(), 5 => order.is_le(), _ => return fail(format!("unknown condition {code}")) })
+}
+
+/// The condition of the steps If and While, and of those that wait for one. Neither is turned into the other: a text that is not a number is not equal to one, nor less, nor greater; and so
+/// is what has no value with anything but another one without it, that is equal.
+pub fn holds(code: i64, a: &Value, b: &Value) -> Res<bool> {
+    if code > 5 || !crate::value::plain(a, b) {
+        return compared(code, a, b, true);
+    }
+    let order = if a.is_empty() != b.is_empty() { None } else { crate::value::ranked(a, b) };
+    Ok(order.map_or(code == 1, |o| match code { 0 => o.is_eq(), 1 => o.is_ne(), 2 => o.is_gt(), 3 => o.is_lt(), 4 => o.is_ge(), _ => o.is_le() }))
+}
+
+/// The same with objects, dates and nulls, and the conditions of texts.
+fn compared(code: i64, actual: &Value, expected: &Value, case: bool) -> Res<bool> {
+    let whole = match (actual, expected) {
+        (Value::Str(_), Value::Date(_)) => in_type_of(actual, expected),
+        _ => None,
+    }.filter(|_| code <= 5);
     let actual = whole.as_ref().unwrap_or(actual);
     let fold = |v: &Value| if case { v.text() } else { v.text().to_lowercase() };
     let equal = || if actual.is_text() && expected.is_text() { fold(actual) == fold(expected) } else { actual.same(expected) };
@@ -811,9 +933,9 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
     let run = || -> Res<Value> {
         Ok(match name {
             "getlength" => Value::Int(s.chars().count() as i64),
-            "find" => Value::Int(find(&s, &text(a, 1), int(2, 0)?.max(0) as usize, case(3)?)),
+            "find" => Value::Int(find(&s, &text(a, 1), place(int(2, 0)?)?, case(3)?)),
             // aqString.Contains is case-insensitive unless told otherwise, and returns a position too.
-            "contains" => Value::Int(find(&s, &text(a, 1), int(2, 0)?.max(0) as usize, a.get(3).map_or(Ok(false), |v| v.truthy())?)),
+            "contains" => Value::Int(find(&s, &text(a, 1), place(int(2, 0)?)?, a.get(3).map_or(Ok(false), |v| v.truthy())?)),
             "compare" => {
                 let (x, y) = if case(2)? { (s.clone(), text(a, 1)) } else { (s.to_lowercase(), text(a, 1).to_lowercase()) };
                 Value::Int(x.cmp(&y) as i64)
@@ -826,10 +948,20 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             "stleading" => Value::Int(1),
             "sttrailing" => Value::Int(2),
             "stall" => Value::Int(3),
-            "substring" => slice(&s, int(1, 0)?, int(2, i64::MAX)?)?,
+            "substring" => {
+                let (from, count) = (place(int(1, 0)?)?, place(int(2, i64::MAX)?)?);
+                // Of nothing, nothing, wherever it is.
+                if count > 0 && from >= s.chars().count() {
+                    return fail(OUT_OF_RANGE);
+                }
+                Value::str(s.chars().skip(from).take(count).collect::<String>())
+            }
             "remove" => {
-                let (from, count) = (int(1, 0)?.max(0) as usize, int(2, 0)?.max(0) as usize);
-                Value::str(s.chars().enumerate().filter(|(i, _)| *i < from || *i >= from + count).map(|(_, c)| c).collect::<String>())
+                let (from, count) = (place(int(1, 0)?)?, place(int(2, 0)?)?);
+                if from >= s.chars().count() {
+                    return fail(OUT_OF_RANGE);
+                }
+                Value::str(s.chars().take(from).chain(s.chars().skip(from.saturating_add(count))).collect::<String>())
             }
             "replace" => Value::str(replace(&s, &text(a, 1), &text(a, 2), &Value::List(Rc::new(if case(3)? { vec![Value::Int(0)] } else { vec![Value::Int(0), Value::Int(1)] })))),
             "concat" => Value::str(s.clone() + &text(a, 1)),
@@ -839,10 +971,10 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             "listseparator" => Value::str(&*rt.list_separator.borrow()),
             "addlistitem" | "changelistitem" | "deletelistitem" => {
                 let (mut all, change) = (if s.is_empty() { vec![] } else { list() }, name != "addlistitem");
-                let at = if name == "deletelistitem" { int(1, 0)? } else { int(2, -1)? };
-                let at = if !change && at == -1 { all.len() } else { at.max(0) as usize };
+                let at = if name == "deletelistitem" { int(1, 0)? } else { int(2, if change { 0 } else { -1 })? };
+                let at = if !change && at == -1 { all.len() } else { usize::try_from(at).unwrap_or(usize::MAX) };
                 if at >= all.len() + usize::from(!change) {
-                    return fail("the position is not in the list");
+                    return fail(OUT_OF_RANGE);
                 }
                 match name {
                     "addlistitem" => all.insert(at, text(a, 1)),
@@ -858,31 +990,39 @@ fn string(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
                 }
                 Value::Int(at)
             }
-            "getchar" => match s.chars().nth(int(1, 0)?.max(0) as usize) {
+            "getchar" => match s.chars().nth(place(int(1, 0)?)?) {
                 Some(c) => Value::str(c.to_string()),
-                None => return fail("aqString.GetChar: the position is not in the text"),
+                None => return fail(OUT_OF_RANGE),
             },
             "insert" => {
-                let at = int(2, 0)?.max(0) as usize;
+                let at = place(int(2, 0)?)?;
                 if at > s.chars().count() {
-                    return fail("aqString.Insert: the position is not in the text");
+                    return fail(OUT_OF_RANGE);
                 }
                 Value::str(s.chars().take(at).chain(text(a, 1).chars()).chain(s.chars().skip(at)).collect::<String>())
             }
             "quotesymbol" => Value::str(&*rt.quote.borrow()),
-            "quote" => Value::str(format!("{0}{s}{0}", rt.quote.borrow())),
+            // One that has them already is as it was.
+            "quote" => {
+                let q = rt.quote.borrow();
+                let has = s.strip_prefix(q.as_str()).is_some_and(|t| t.ends_with(q.as_str()));
+                Value::str(if has { s.clone() } else { format!("{q}{s}{q}") })
+            }
             "unquote" => {
                 let q = rt.quote.borrow();
                 Value::str(s.strip_prefix(q.as_str()).and_then(|t| t.strip_suffix(q.as_str())).unwrap_or(&s))
             }
-            "strmatches" => match regex::Regex::new(&s) {
-                Ok(r) => Value::Bool(r.is_match(&text(a, 1))),
-                Err(_) => return fail(format!("aqString.StrMatches: '{s}' is not a regular expression that is understood")),
+            "strmatches" => match crate::atl::matches(&s, &text(a, 1)).map_err(|e| Flow::Error(format!("aqString.StrMatches: {e}")))? {
+                Some(is) => Value::Bool(is),
+                None => {
+                    wrong_expression(rt, "");
+                    Value::Bool(false)
+                }
             },
             "getlistlength" => Value::Int(if s.is_empty() { 0 } else { list().len() as i64 }),
-            "getlistitem" => match list().get(int(1, 0)?.max(0) as usize) {
+            "getlistitem" => match usize::try_from(int(1, 0)?).ok().and_then(|n| list().into_iter().nth(n)) {
                 Some(x) => Value::str(x),
-                None => return fail("aqString.GetListItem: the position is not in the list"),
+                None => return fail(OUT_OF_RANGE),
             },
             _ => return Err(Flow::Continue),
         })
@@ -903,38 +1043,65 @@ fn converted(v: &Value) -> String {
     if let Value::Bool(b) = v { b.to_string() } else { v.text() }
 }
 
+/// `StrToInt` and the others like it, of a text: `$1F` and `0x1F` too. An empty one is an error; an empty value, a zero.
+fn whole_number(v: &Value) -> Res<Value> {
+    match v {
+        Value::Str(s) if let Some(n) = hexadecimal(s) => Ok(Value::Int(n)),
+        Value::Str(_) => decimal_number(v)?.to_int().map(Value::Int),
+        v => v.to_int().map(Value::Int),
+    }
+}
+
+/// `StrToFloat` and the others like it.
+fn decimal_number(v: &Value) -> Res<Value> {
+    match v {
+        Value::Str(s) => crate::value::read_number(s).map_or_else(|| fail(format!("'{s}' is not a number")), |n| Ok(Value::Float(n))),
+        v => v.to_float().map(Value::Float),
+    }
+}
+
+/// `IntToStr`: what it is given is turned into a whole number before, also a text, and what is not one is an error.
+fn written_whole(v: &Value) -> Res<Value> {
+    match v {
+        Value::Null => Ok(0),
+        Value::Str(s) => crate::value::read_number(s).map_or_else(|| fail(format!("Parameter type mismatch: '{s}' is not a number")), |n| Value::Float(n).to_int()),
+        Value::List(_) | Value::Obj(_) => return Ok(Value::str(converted(v))),
+        v => v.to_int(),
+    }.map(|n| Value::str(n.to_string()))
+}
+
+/// A whole number when it is one and has room in 32 bits, and a decimal when not.
+fn exact(n: f64) -> Value {
+    if n.fract() == 0.0 && i32::try_from(n as i64).is_ok() { Value::Int(n as i64) } else { Value::Float(n) }
+}
+
+/// What `Round` and `Trunc` give: it goes round in 32 bits.
+fn in_32_bits(n: f64) -> Res<Value> {
+    if n.is_finite() { Ok(Value::Int((n as i64 as i32).into())) } else { fail("Invalid floating point operation") }
+}
+
 fn convert(name: &str, a: &[Value]) -> Option<Res<Value>> {
     let v = arg(a, 0);
     Some(match name {
         "datetimetostr" if matches!(v, Value::Obj(_)) => date_of(&v).map(Value::Date),
         "datetimetostr" if matches!(v, Value::Float(_) | Value::Int(_)) => date_of(&v).map(|d| Value::str(dates::format_default(d))),
-        "vartostr" | "inttostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&v))),
-        "vartoint" | "strtoint" | "strtoint64" => match &v {
-            Value::Str(s) if s.trim().is_empty() => Ok(Value::Int(0)),
-            Value::Str(s) if hexadecimal(s).is_some() => Ok(Value::Int(hexadecimal(s).unwrap())),
-            v => v.to_int().map(Value::Int),
-        },
-        "vartofloat" | "strtofloat" | "strtocurrency" => v.to_float().map(Value::Float),
+        "inttostr" => written_whole(&v),
+        "vartostr" | "floattostr" | "datetimetostr" => Ok(Value::str(converted(&v))),
+        "vartoint" | "strtoint" | "strtoint64" => whole_number(&v),
+        "vartofloat" | "strtofloat" | "strtocurrency" => decimal_number(&v),
         "vartobool" => v.truthy().map(Value::Bool),
-        "strtodatetime" | "strtodate" | "vartodatetime" => date_of(&v).map(Value::Date),
-        "strtotime" => {
-            let t = v.text().trim().to_lowercase();
-            let clean = t.trim_end_matches(['a', 'p', 'm', '.', ' ']);
-            let late = t[clean.len()..].trim_start().starts_with('p');
-            let n: Option<Vec<i64>> = clean.split(':').map(|p| p.trim().parse().ok()).collect();
-            match n.as_deref() {
-                Some([h, m, rest @ ..]) if rest.len() < 2 && (0..24).contains(h) && (0..60).contains(m) && rest.iter().all(|s| (0..60).contains(s)) => {
-                    let hour = if clean.len() < t.len() { h % 12 + if late { 12 } else { 0 } } else { *h };
-                    Ok(Value::Date((hour * 3600 + m * 60 + rest.first().unwrap_or(&0)) as f64 / 86400.0))
-                }
-                _ => fail(format!("'{}' is not a time", v.text())),
-            }
-        }
+        "vartodatetime" => date_of(&v).map(Value::Date),
+        // The first one is only the day, and the last one only the time.
+        "strtodate" | "strtodatetime" | "strtotime" => match &v {
+            Value::Str(s) => dates::read(s).map_or_else(|| fail(format!("The string cannot be parsed: '{s}' is not a {}.", if name == "strtotime" { "time" } else { "date" })), Ok),
+            v => date_of(v),
+        }.map(|d| Value::Date(match name { "strtodate" => d.trunc(), "strtotime" => d.fract().abs(), _ => d })),
         "timeintervaltostr" => date_of(&v).map(|d| {
             let n = (d.abs() * 86400.0).round() as i64;
             Value::str(format!("{}:{:02}:{:02}:{:02}", n / 86400, n / 3600 % 24, n / 60 % 60, n % 60))
         }),
-        "currencytostr" => v.to_float().and_then(|n| format::currency(n, -1, -2, -2, -2)).map(Value::str),
+        // What is left in nothing is an error there, and also zero.
+        "currencytostr" => v.to_float().and_then(|n| if n.abs() < 0.005 { fail("The parameter is incorrect.") } else { format::currency(n, -1, -2, -2, -2) }).map(Value::str),
         "currencytoformatstr" => (|| {
             let of = |i: usize| arg(a, i).to_int();
             if a.len() != 5 {
@@ -948,13 +1115,13 @@ fn convert(name: &str, a: &[Value]) -> Option<Res<Value>> {
 }
 
 fn datetime(name: &str, a: &[Value]) -> Option<Res<Value>> {
-    let add = |unit: f64| date_of(&arg(a, 0)).and_then(|d| Ok(Value::Date(d + arg(a, 1).to_float()? * unit)));
+    let add = |unit: f64| date_of(&arg(a, 0)).and_then(|d| Ok(Value::Date(dates::after(dates::passed(d) + arg(a, 1).to_float()? * unit))));
     let part = |f: fn(dates::Parts) -> i64| date_of(&arg(a, 0)).map(|d| Value::Int(f(dates::decode(d))));
     Some(match name {
         "now" => Ok(Value::Date(dates::now())),
         "today" => Ok(Value::Date(dates::now().floor())),
         // A whole number: one and a half are two.
-        "adddays" => date_of(&arg(a, 0)).and_then(|d| Ok(Value::Date(d + arg(a, 1).to_int()? as f64))),
+        "adddays" => date_of(&arg(a, 0)).and_then(|d| Ok(Value::Date(dates::after(dates::passed(d) + arg(a, 1).to_int()? as f64)))),
         "addhours" => add(1.0 / 24.0),
         "addminutes" => add(1.0 / 1440.0),
         "addseconds" => add(1.0 / 86400.0),
@@ -966,16 +1133,16 @@ fn datetime(name: &str, a: &[Value]) -> Option<Res<Value>> {
         "getminutes" => part(|p| p.minute),
         "getseconds" => part(|p| p.second),
         // From 1, that is Sunday.
-        "getdayofweek" => date_of(&arg(a, 0)).map(|d| Value::Int((d.floor() as i64 - 1).rem_euclid(7) + 1)),
-        "getdayofyear" => date_of(&arg(a, 0)).map(|d| Value::Int((d.floor() - dates::encode(dates::Parts { month: 1, day: 1, hour: 0, minute: 0, second: 0, ..dates::decode(d) })) as i64 + 1)),
+        "getdayofweek" => date_of(&arg(a, 0)).map(|d| Value::Int((d.trunc() as i64 - 1).rem_euclid(7) + 1)),
+        "getdayofyear" => date_of(&arg(a, 0)).map(|d| Value::Int((d.trunc() - dates::encode(dates::Parts { month: 1, day: 1, hour: 0, minute: 0, second: 0, ..dates::decode(d) })) as i64 + 1)),
         "isleapyear" => arg(a, 0).to_int().map(|y| Value::Bool(y % 4 == 0 && y % 100 != 0 || y % 400 == 0)),
         "time" => Ok(Value::Date(dates::now().fract())),
-        "timeinterval" => date_of(&arg(a, 0)).and_then(|x| Ok(Value::Date((x - date_of(&arg(a, 1))?).abs()))),
+        "timeinterval" => date_of(&arg(a, 0)).and_then(|x| Ok(Value::Date((dates::passed(x) - dates::passed(date_of(&arg(a, 1))?)).abs()))),
         // To the second: the rest is lost when they are written.
-        "compare" => date_of(&arg(a, 0)).and_then(|x| Ok(Value::Int(((x - date_of(&arg(a, 1))?) * 86400.0).round().partial_cmp(&0.0).map_or(0, |o| o as i64)))),
+        "compare" => date_of(&arg(a, 0)).and_then(|x| Ok(Value::Int(((dates::passed(x) - dates::passed(date_of(&arg(a, 1))?)) * 86400.0).round().partial_cmp(&0.0).map_or(0, |o| o as i64)))),
         "addtime" => (|| {
             let n = |i: usize| arg(a, i).to_int();
-            Ok(Value::Date(date_of(&arg(a, 0))? + n(1)? as f64 + (n(2)? * 3600 + n(3)? * 60 + n(4)?) as f64 / 86400.0))
+            Ok(Value::Date(dates::after(dates::passed(date_of(&arg(a, 0))?) + n(1)? as f64 + (n(2)? * 3600 + n(3)? * 60 + n(4)?) as f64 / 86400.0)))
         })(),
         "setdateelements" | "setdatetimeelements" | "settimeelements" => (|| {
             let n: Vec<i64> = a.iter().map(Value::to_int).collect::<Res<_>>()?;
@@ -1003,7 +1170,7 @@ fn check_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
     let Some(actual) = crate::absent::checked(rt, &o, &property)? else { return Ok(Value::Bool(false)) };
     let (code, expected) = (arg(a, 2).to_int()?, arg(a, 3));
     let case = a.get(4).map_or(Ok(true), |v| v.truthy())?;
-    let ok = check_condition(code, &actual, &expected, case)?;
+    let ok = checked_condition(rt, code, &actual, &expected, case)?;
     rt.log.as_testcomplete(|| crate::said::property(&property, code, &expected, case, ok));
     report_check(rt, ok, &format!("{}.{property}", crate::app::shown(rt, &*o)), code, &actual, &expected, Level::Checkpoint);
     Ok(Value::Bool(ok))
@@ -1023,7 +1190,7 @@ fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
         rt.log.add(Level::Error, "The specified operation cannot be performed. See Details for additional information.", format!("{actual:?} and {expected:?} are numbers, and they cannot be compared as texts"));
         return Ok(Value::Bool(false));
     }
-    let ok = check_condition(code, &actual, &expected, a.get(3).map_or(Ok(true), |v| v.truthy())?)?;
+    let ok = checked_condition(rt, code, &actual, &expected, a.get(3).map_or(Ok(true), |v| v.truthy())?)?;
     let level = [Level::Message, Level::Message, Level::Warning, Level::Error].get(a.get(4).map_or(Ok(2), Value::to_int)? as usize).copied().unwrap_or(Level::Warning);
     rt.log.as_testcomplete(|| crate::said::compared(code, &actual, &expected, ok, small(rt)));
     if ok {
@@ -1037,7 +1204,7 @@ fn compare_property(rt: &Runtime, a: &[Value]) -> Res<Value> {
 pub fn report_check(rt: &Runtime, ok: bool, what: &str, code: i64, actual: &Value, expected: &Value, good: Level) {
     if ok {
         // Right, but it is not what is seen on the screen.
-        let whole = in_type_of(actual, expected).filter(|w| code <= 5 && matches!(w, Value::Int(_)) && !w.same(actual)).map_or(String::new(), |_| format!(" (it is {actual:?}; compared as a whole number)"));
+        let whole = in_type_of(actual, expected).filter(|w| code <= 5 && matches!((w, actual), (Value::Int(_), Value::Str(_) | Value::Float(_))) && !w.same(actual)).map_or(String::new(), |_| format!(" (it is {actual:?}; compared as a whole number)"));
         rt.note(good, format!("{what} {} {expected:?}{whole}", condition_name(code)), "");
     } else {
         rt.note(Level::Error, format!("{what} is {actual:?} and should be {} {expected:?}", condition_name(code)), "");

@@ -189,7 +189,7 @@ fn holds(rt: &Runtime, c: &Cond) -> Res<bool> {
                 Value::Obj(o) if b.is_text() => app::contents(rt, o),
                 _ => a.clone(),
             };
-            host::check_condition(i64::from(*op), &contents(&l, &r), &contents(&r, &l), true)
+            host::holds(i64::from(*op), &contents(&l, &r), &contents(&r, &l))
         }
         Cond::Group { and, items } => {
             for i in items {
@@ -556,7 +556,10 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             let (mut i, end) = (value(rt, from)?.to_int()?, value(rt, to)?.to_int()?);
             let step = value(rt, step)?.to_int().ok().filter(|s| *s != 0).unwrap_or(1);
             while if step > 0 { i <= end } else { i >= end } {
-                set_variable(rt, var, Value::Int(i));
+                rt.over()?;
+                if !var.is_empty() {
+                    set_variable(rt, var, Value::Int(i));
+                }
                 block(rt, &op.children, Part::default())?;
                 i += step;
             }
@@ -730,7 +733,7 @@ fn compare(rt: &Runtime, args: &[Named], what: &str, actual: &Value, good: Level
     let (code, expected) = (named(rt, args, "Condition")?.to_int()?, named(rt, args, "Value")?);
     let case = named(rt, args, "CaseSensitive")?;
     let case = case.is_empty() || case.truthy()?;
-    let ok = host::check_condition(code, actual, &expected, case)?;
+    let ok = host::checked_condition(rt, code, actual, &expected, case)?;
     // In the other one it is an expression, that would be calculated twice.
     let property = if good == Level::Checkpoint { named(rt, args, "Property")?.text() } else { String::new() };
     rt.log.as_testcomplete(|| if good == Level::Checkpoint { crate::said::property(&property, code, &expected, case, ok) } else { crate::said::compared(code, actual, &expected, ok, host::small(rt)) });

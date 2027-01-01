@@ -430,9 +430,12 @@ pub fn step(s: &Step) -> Vec<Part> {
         Kind::IfObject(check) => vec![text("If "), object(s), text(" "), Part::Code(asked(*check).into())],
         Kind::Else => vec![text("Else")],
         Kind::For => {
+            // Without a variable it only repeats what it has inside.
             let mut out = vec![text("For ")];
-            out.extend(coded_field(s, "Loop Variable"));
-            out.push(text(" = "));
+            if s.field("Loop Variable").is_none_or(|f| !f.value.is_empty()) {
+                out.extend(coded_field(s, "Loop Variable"));
+                out.push(text(" = "));
+            }
             out.extend(range(s));
             out
         }
@@ -603,7 +606,7 @@ pub fn columns(s: &Step) -> Columns {
             of(word(if s.kind == Kind::If { "If" } else { "While" }), "", said)
         }
         Kind::IfObject(check) => of(vec![object(s)], "If Object", name(asked(*check))),
-        Kind::For => Columns { item: word("For"), operation: coded_field(s, "Loop Variable"), value: range(s), whole: false },
+        Kind::For => Columns { item: word("For"), operation: if s.field("Loop Variable").is_some_and(|f| f.value.is_empty()) { vec![] } else { coded_field(s, "Loop Variable") }, value: range(s), whole: false },
         Kind::Load => of(coded_field(s, "FileName"), "Load from File", vec![]),
         Kind::Save => of(coded_field(s, "FileName"), "Save to File", coded_field(s, "Content")),
         Kind::ComparePictures => of(coded_field(s, "Picture1"), "Compare Pictures", coded_field(s, "Picture2")),

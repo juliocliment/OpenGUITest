@@ -44,7 +44,7 @@ def _give(v):
     if isinstance(v, int):
         return v if -(2**63) <= v < 2**63 else float(v)
     if isinstance(v, float):
-        return v if v == v and abs(v) != float("inf") else None
+        return v if v == v and abs(v) != float("inf") else {"f": str(v)}
     if isinstance(v, datetime.datetime):
         return {"d": (v.replace(tzinfo=None) - _ZERO) / _DAY}
     if isinstance(v, datetime.date):
@@ -69,6 +69,8 @@ def _read(v):
         return _Object(v["o"])
     if "d" in v:
         return _ZERO + datetime.timedelta(milliseconds=round(v["d"] * 86400000))
+    if "f" in v:
+        return float(v["f"])
     if "l" in v:
         return [_read(x) for x in v["l"]]
     return _own.get(v["p"])
@@ -154,6 +156,18 @@ class _Object:
 
     def __str__(self):
         return _ask("text", object=self._number)
+
+    # What the objects of TestComplete have in Python for a name that is only known while it runs.
+    def __getprop__(self, name, *at):
+        return _ask("get", object=self._number, name=name, args=[_give(a) for a in at])
+
+    def __setprop__(self, name, *at):
+        if not at:
+            raise TypeError("__setprop__ needs the value")
+        _ask("set", object=self._number, name=name, args=[_give(a) for a in at[:-1]], value=_give(at[-1]))
+
+    def __callmethod__(self, name, *args):
+        return _ask("get", object=self._number, name=name, args=[_give(a) for a in args])
 
 
 def _places(at):

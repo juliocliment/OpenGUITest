@@ -8,7 +8,7 @@ use crate::project::Project;
 use crate::report::Log;
 use crate::settings::Settings;
 use crate::syntax::{Expr, Literal, Routine, Stmt, Unit};
-use crate::value::{Flow, Object, Res, Value, fail};
+use crate::value::{Flow, Object, Res, Value, asked_number, fail, ranked, yes_or_no};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -117,6 +117,8 @@ pub struct Runtime {
     /// The functions that answer the steps of the scenarios, once they are used.
     pub definitions: std::cell::OnceCell<Rc<Vec<crate::scenarios::Definition>>>,
     globals: RefCell<HashMap<String, Value>>,
+    /// Those that have `nil`, that is a zero for a number, and not only nothing.
+    nils: RefCell<std::collections::HashSet<String>>,
     depth: Cell<u32>,
 }
 
@@ -132,6 +134,8 @@ struct Frame<'a> {
     vars: HashMap<String, Value>,
     result: Value,
     with: Vec<Value>,
+    /// The variables that have `nil`.
+    nils: std::collections::HashSet<String>,
 }
 
 /// What a routine has when it stops at one of its lines.
@@ -210,13 +214,13 @@ impl Runtime {
         Runtime {
             variables: RefCell::new(variables), suite: Default::default(),
             project, config, log, agent: RefCell::new(None), seen: RefCell::new(None), given_back: Default::default(), keyword_frames: Default::default(),
-            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), healed: Default::default(), asking: Cell::new(false), trying: Cell::new(0), told: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), apart: Default::default(), opening: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), binaries: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), depth: Cell::new(0),
+            before_tests: Default::default(), options: Default::default(), exception: Default::default(), lost: Default::default(), healed: Default::default(), asking: Cell::new(false), trying: Cell::new(0), told: Default::default(), events: Default::default(), list_separator: RefCell::new("|".into()), quote: RefCell::new("\"".into()), counters: Default::default(), unsettled: Cell::new(false), apart: Default::default(), opening: Cell::new(false), again: Default::default(), rested: Default::default(), used: Default::default(), unmapped: Default::default(), pressed: Cell::new(None), submenu: Cell::new(None), now: Default::default(), files_error: Default::default(), binaries: Default::default(), stores: Default::default(), timers: Default::default(), hand: Cell::new(None), clicked: Cell::new(None), drivers: Default::default(), drivers_made: Cell::new(0), debug: debug::current(), calls: Default::default(), engines: Default::default(), chakra: Default::default(), python: Default::default(), definitions: Default::default(), placed: Default::default(), only_test: Cell::new(false), by_error: Cell::new(false), globals: Default::default(), nils: Default::default(), depth: Cell::new(0),
         }
     }
 
     /// Evaluates an expression outside any routine (keyword tests).
     pub fn eval(&self, e: &Expr) -> Res<Value> {
-        self.within(true, || self.expr(e, &mut Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![] }))
+        self.within(true, || self.expr(e, &mut Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![], nils: Default::default() }))
     }
 
     /// Runs something as the code of a script or, `asking`, as what a step needs to know.
@@ -229,7 +233,7 @@ impl Runtime {
 
     /// Runs the code of a keyword test. Its value is that of a single expression.
     pub fn run_snippet(&self, code: &[Stmt]) -> Res<Value> {
-        let mut f = Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![] };
+        let mut f = Frame { routine: None, vars: HashMap::new(), result: Value::Empty, with: vec![], nils: Default::default() };
         self.within(false, || match code {
             [Stmt::Expr(e, _)] => self.expr(e, &mut f),
             _ => self.block(code, &mut f).map(|_| std::mem::replace(&mut f.result, Value::Empty)),
@@ -265,7 +269,7 @@ impl Runtime {
         if self.depth.get() > 200 {
             return fail(format!("{}: too many nested calls", routine.name));
         }
-        let mut f = Frame { routine: Some(routine), vars: HashMap::new(), result: Value::Empty, with: vec![] };
+        let mut f = Frame { routine: Some(routine), vars: HashMap::new(), result: Value::Empty, with: vec![], nils: Default::default() };
         let foreign = self.project.units.get(&routine.unit.to_lowercase()).filter(|u| u.foreign.is_some()).cloned();
         let said = args.clone();
         let mut args = args.into_iter();
@@ -332,7 +336,16 @@ impl Runtime {
                 located(*line, r, f)
             }
             Stmt::Assign(target, e, line) => {
+                let nil = self.is_nil(e, f);
                 let r = self.expr(e, f).and_then(|v| self.assign(target, v, f));
+                if nil && let (Ok(()), Expr::Name(n)) = (&r, target) {
+                    let key = n.to_lowercase();
+                    if f.vars.contains_key(&key) {
+                        f.nils.insert(key);
+                    } else if let Some(global) = self.global_key(f.routine, n) {
+                        self.nils.borrow_mut().insert(global);
+                    }
+                }
                 located(*line, r, f)
             }
             Stmt::Block(b) => self.block(b, f),
@@ -443,12 +456,14 @@ impl Runtime {
             Expr::Name(n) => {
                 let key = n.to_lowercase();
                 if f.vars.contains_key(&key) {
+                    f.nils.remove(&key);
                     f.vars.insert(key, v);
                 } else if key == "result" || f.routine.is_some_and(|r| r.name.eq_ignore_ascii_case(n)) {
                     f.result = v;
                 } else if let Some(w) = f.with.iter().rev().find_map(|w| with_member(w, n)) {
                     return assigned(self, &w, n, &[], v);
                 } else if let Some(global) = self.global_key(f.routine, n) {
+                    self.nils.borrow_mut().remove(&global);
                     self.globals.borrow_mut().insert(global, v);
                 } else {
                     // Undeclared: DelphiScript would reject it, but some units rely on it.
@@ -512,6 +527,16 @@ impl Runtime {
             let decl = unit.globals.iter().any(|d| d.name.eq_ignore_ascii_case(name));
             decl.then(|| format!("{}.{}", u.to_lowercase(), name.to_lowercase()))
         })
+    }
+
+    /// Whether it is `nil`, or a variable to which it was given.
+    fn is_nil(&self, e: &Expr, f: &Frame) -> bool {
+        match e {
+            Expr::Lit(Literal::Empty) => true,
+            Expr::Name(n) if f.vars.contains_key(&n.to_lowercase()) => f.nils.contains(&n.to_lowercase()),
+            Expr::Name(n) if !self.nils.borrow().is_empty() => self.global_key(f.routine, n).is_some_and(|g| self.nils.borrow().contains(&g)),
+            _ => false,
+        }
     }
 
     fn global(&self, key: &str, f: &mut Frame) -> Res<Value> {
@@ -676,6 +701,15 @@ impl Runtime {
                 let v = self.expr(e, f)?;
                 match (*op, &v) {
                     ("not", Value::Int(_) | Value::Float(_)) => Ok(Value::Int(!bits(&v)?.unwrap_or_default())),
+                    ("not", Value::Empty) => Ok(Value::Int(-1)),
+                    ("not", Value::Str(s)) if yes_or_no(&v).is_none() || asked_number(&v).is_some() => match asked_number(&v) {
+                        Some(n) => Ok(Value::Int(!bits(&Value::Float(n))?.unwrap_or_default())),
+                        None => fail(format!("Invalid variant type conversion: '{s}'")),
+                    },
+                    // It is the same: a true that changes its sign goes on being -1.
+                    ("-", Value::Bool(b)) => Ok(Value::Int(-i64::from(*b))),
+                    ("-", Value::Empty) => Ok(Value::Int(0)),
+                    ("-", Value::Str(_)) => Ok(Value::Float(0.0 - converted(&v)?)),
                     ("not", _) => Ok(Value::Bool(!v.truthy()?)),
                     (_, Value::Int(i)) => Ok(whole(*i, *i, -i)),
                     _ => Ok(Value::Float(0.0 - v.to_float()?)),
@@ -689,6 +723,10 @@ impl Runtime {
                     }
                 }
                 let b = self.expr(right, f)?;
+                // `nil` is a zero for a number, and nothing for the rest.
+                let counted = |v: &Value| matches!(v, Value::Int(_) | Value::Float(_) | Value::Bool(_) | Value::Null);
+                let nil = |e: &Expr, v: &Value| matches!(v, Value::Empty) && self.is_nil(e, f);
+                let (a, b) = if counted(&b) && nil(left, &a) { (Value::Int(0), b) } else if counted(&a) && nil(right, &b) { (a, Value::Int(0)) } else { (a, b) };
                 match (constant(left) && constant(right)).then(|| folded(op, &a, &b)).flatten() {
                     Some(v) => Ok(v),
                     None => binary(op, &a, &b),
@@ -713,7 +751,98 @@ fn equal(a: &Value, b: &Value) -> bool {
     }
 }
 
+/// A value as a number for DelphiScript, with the error of TestComplete and the text that is not one.
+fn converted(v: &Value) -> Res<f64> {
+    asked_number(v).ok_or_else(|| Flow::Error(format!("Could not convert variant of type (OleStr) into type (Double): '{}'", v.text())))
+}
+
+/// What DelphiScript does with a null, that of an empty field: it is less than anything else and only equal to another one and to 0, and what is calculated with it is another null.
+fn with_null(op: &str, a: &Value, b: &Value) -> Option<Value> {
+    let null = |v: &Value| matches!(v, Value::Null);
+    if !null(a) && !null(b) || [a, b].iter().any(|v| matches!(v, Value::Obj(_) | Value::List(_))) {
+        return None;
+    }
+    let zero = |v: &Value| matches!(v, Value::Int(0)) || matches!(v, Value::Float(n) if *n == 0.0);
+    let order = null(b).cmp(&null(a));
+    let same = null(a) && null(b) || zero(a) || zero(b);
+    Some(match op {
+        "=" => Value::Bool(same),
+        "<>" => Value::Bool(!same),
+        "<" => Value::Bool(order.is_lt()),
+        ">" => Value::Bool(order.is_gt()),
+        "<=" => Value::Bool(order.is_le()),
+        ">=" => Value::Bool(order.is_ge()),
+        "+" | "-" | "*" | "/" | "div" | "mod" | "shl" | "shr" => Value::Null,
+        _ => return None,
+    })
+}
+
+/// What DelphiScript does with two values that are not objects, dates nor nulls. Nothing when it is not for it to say.
+fn mixed(op: &str, a: &Value, b: &Value) -> Res<Option<Value>> {
+    use Value::{Bool, Date, Empty, Float, Int, Str};
+    // A date is not joined either.
+    if let ("+", (Str(t), Date(_)) | (Date(_), Str(t))) = (op, (a, b)) && crate::dates::parse(t).is_none() && asked_number(&Value::str(&**t)).is_none() {
+        return fail(format!("Could not convert variant of type (OleStr) into type (Date): '{t}'"));
+    }
+    if !crate::value::plain(a, b) {
+        return Ok(None);
+    }
+    // Two numbers, or two texts that are joined, as always.
+    if matches!((a, b), (Int(_) | Float(_), Int(_) | Float(_))) && !matches!(op, "<" | ">" | "<=" | ">=") {
+        return Ok(None);
+    }
+    Ok(Some(match op {
+        // Nothing is not a zero, though it is neither less nor greater.
+        "=" | "<>" if matches!((a, b), (Empty, Int(_) | Float(_)) | (Int(_) | Float(_), Empty)) => Bool(op == "<>"),
+        "=" | "<>" | "<" | ">" | "<=" | ">=" => {
+            let Some(how) = ranked(a, b) else {
+                let text = if matches!(a, Str(_)) && asked_number(a).is_none() && yes_or_no(a).is_none() { a } else { b };
+                return fail(format!("Could not convert variant of type (OleStr) into type ({}): '{}'", if matches!((a, b), (Bool(_), _) | (_, Bool(_))) { "Boolean" } else { "Double" }, text.text()));
+            };
+            Bool(match op { "=" => how.is_eq(), "<>" => how.is_ne(), "<" => how.is_lt(), ">" => how.is_gt(), "<=" => how.is_le(), _ => how.is_ge() })
+        }
+        "+" | "-" | "*" | "and" | "or" | "xor" | "shl" | "shr" if matches!((a, b), (Empty, Empty)) => Empty,
+        "+" if matches!((a, b), (Str(_), Str(_) | Empty) | (Empty, Str(_))) => Value::str(a.text() + &b.text()),
+        "+" | "-" | "*" => match (a, b) {
+            (Int(_), Bool(_) | Empty) | (Bool(_) | Empty, Int(_)) => {
+                let (x, y) = (converted(a)? as i64, converted(b)? as i64);
+                whole(x, y, match op { "+" => x.wrapping_add(y), "-" => x.wrapping_sub(y), _ => x.wrapping_mul(y) })
+            }
+            _ => {
+                let (x, y) = (converted(a)?, converted(b)?);
+                Float(match op { "+" => x + y, "-" => x - y, _ => x * y } + 0.0)
+            }
+        },
+        // First what it is divided by.
+        "/" | "div" | "mod" => match converted(b)? {
+            0.0 => return fail("Division by zero"),
+            y if op == "/" => Float(converted(a)? / y + 0.0),
+            y => return binary(op, &Int(Value::Float(converted(a)?).to_int()?), &Int(Float(y).to_int()?)).map(Some),
+        },
+        "and" | "or" | "xor" => match (a, b) {
+            (Int(0), _) if op == "and" => Int(0),
+            (Bool(_), Bool(_) | Str(_) | Empty) | (Str(_) | Empty, Bool(_)) => {
+                let yes = |v: &Value| yes_or_no(v).ok_or_else(|| Flow::Error(format!("Could not convert variant of type (OleStr) into type (Boolean): '{}'", v.text())));
+                let (x, y) = (yes(a)?, yes(b)?);
+                Bool(match op { "and" => x && y, "or" => x || y, _ => x != y })
+            }
+            _ => {
+                let (x, y) = (bits(&number(converted(a)?))?.unwrap_or_default(), bits(&number(converted(b)?))?.unwrap_or_default());
+                Int(match op { "and" => x & y, "or" => x | y, _ => x ^ y })
+            }
+        },
+        "shl" | "shr" => return binary(op, &Int(Float(converted(a)?).to_int()?), &Int(Float(converted(b)?).to_int()?)).map(Some),
+        _ => return Ok(None),
+    }))
+}
+
 pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
+    if let Some(v) = with_null(op, a, b) {
+        return Ok(v);
+    }
+    if let Some(v) = mixed(op, a, b)? {
+        return Ok(v);
+    }
     let ints = match (a, b) {
         (Value::Int(x), Value::Int(y)) => Some((*x, *y)),
         _ => None,
@@ -782,7 +911,7 @@ pub fn binary(op: &str, a: &Value, b: &Value) -> Res<Value> {
 /// Whether it is made only of numbers that are written, and not of anything that has to be asked.
 fn constant(e: &Expr) -> bool {
     match e {
-        Expr::Lit(Literal::Int(_) | Literal::Float(_)) => true,
+        Expr::Lit(Literal::Int(_) | Literal::Float(_) | Literal::Str(_)) => true,
         Expr::Unary("-", e) => constant(e),
         Expr::Binary("+" | "-" | "*" | "/", a, b) => constant(a) && constant(b),
         _ => false,
@@ -792,7 +921,11 @@ fn constant(e: &Expr) -> bool {
 /// TestComplete does by itself what is between numbers that are written, with decimals: what is exact and has room in 32 bits is a whole number, and the rest is a decimal.
 /// That is why `65536 * 65536` is 4294967296, and the same with variables is 0.
 fn folded(op: &str, a: &Value, b: &Value) -> Option<Value> {
-    let (x, y) = (a.to_float().ok()?, b.to_float().ok()?);
+    // A text that says a number counts as one, but two of them are joined.
+    if matches!((op, a, b), ("+", Value::Str(_), Value::Str(_))) {
+        return None;
+    }
+    let (x, y) = (asked_number(a)?, asked_number(b)?);
     let n = match op {
         "+" => x + y,
         "-" => x - y,
