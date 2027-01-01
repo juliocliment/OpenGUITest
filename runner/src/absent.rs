@@ -480,6 +480,7 @@ mod tests {
 
     /// With the program closed, an alias is waited for in any use, as it may be opened again, and who stops the run does not have to wait. What was found in it does not come back.
     #[test]
+    #[ignore = "opens other programs"]
     fn a_program_that_has_been_closed_may_be_opened_again() {
         use std::os::windows::process::CommandExt;
         use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow};
