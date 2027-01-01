@@ -53,6 +53,8 @@ enum Do {
     Close(usize),
     CloseOthers(usize),
     CloseAll,
+    /// Its file, in the folder where it is.
+    Folder(usize),
     Back,
     Forward,
 }
@@ -449,6 +451,7 @@ impl Studio {
                 self.note_tabs();
             }
             Some(Do::Close(i)) => self.close_tab(i),
+            Some(Do::Folder(i)) => run_ui::show_in_folder(&self.tabs.list[i].file),
             Some(Do::CloseOthers(i)) => {
                 self.show_tab(i);
                 if self.current_tab() == Some(i) {
@@ -524,7 +527,7 @@ fn tab(ui: &mut Ui, i: usize, t: &Tab, current: bool, modified: bool) -> (egui::
     }
     close.on_hover_text(t!("Close · Ctrl+W"));
     r.context_menu(|ui| {
-        for (name, keys, what, on) in [(t!("Close¦button"), "Ctrl+W", Do::Close(i), true), (t!("Close the others"), "", Do::CloseOthers(i), true), (t!("Close all"), "", Do::CloseAll, true), (t!("Keep open"), t!("Double click"), Do::Fix(i), !t.fixed)] {
+        for (name, keys, what, on) in [(t!("Close¦button"), "Ctrl+W", Do::Close(i), true), (t!("Close the others"), "", Do::CloseOthers(i), true), (t!("Close all"), "", Do::CloseAll, true), (t!("Keep open"), t!("Double click"), Do::Fix(i), !t.fixed), (t!("See its folder"), "", Do::Folder(i), t.file.is_file())] {
             if ui.add_enabled(on, Button::new(name).shortcut_text(keys)).clicked() {
                 done = Some(what);
                 ui.close();

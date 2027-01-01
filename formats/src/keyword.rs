@@ -844,6 +844,8 @@ pub struct Declared {
     pub note: Field,
     /// Whether a parameter can be left out.
     pub optional: Option<Field>,
+    /// Whether TestComplete keeps the value of a variable in this computer from a run to the next one, and not only in the project.
+    pub kept: Option<Field>,
     /// The file with its rows, when it is a table that comes from one.
     pub data: Option<Data>,
     /// Its rows, when it is a table that has them in the same file.
@@ -963,7 +965,7 @@ fn parameter(n: Node, offset: usize) -> Declared {
     let field = Field::literal(n, offset, n.attribute("Name").unwrap_or(""), "DefValueType", "DefValueValue");
     let own = |a: &str, format| Field::attribute(n, offset, a, a, format).unwrap_or_else(|| Field::missing(a));
     let (name, note) = (own("Name", Format::Text), own("Description", Format::Text));
-    Declared { kind, field, description: note.value.clone(), category: String::new(), name, note, optional: Field::attribute(n, offset, "IsOptional", "IsOptional", Format::Bool), data: None, inside: None, secret: false }
+    Declared { kind, field, description: note.value.clone(), category: String::new(), name, note, optional: Field::attribute(n, offset, "IsOptional", "IsOptional", Format::Bool), kept: None, data: None, inside: None, secret: false }
 }
 
 /// How the older versions of TestComplete wrote that a variable is a text. Its value is in hexadecimal.
@@ -1018,7 +1020,7 @@ fn variable(n: Node, offset: usize) -> Declared {
         None => n.attributes().last().map(|a| a.range().end + offset).map(|at| at..at),
     };
     let own = Field::attribute(n, offset, "Name", "Name", Format::Text).unwrap_or_else(|| Field::missing("Name"));
-    Declared { kind, field, description: note.value.clone(), category: n.attribute("Category").unwrap_or("").into(), name: own, note, optional: None, data, inside: inside_of(n), secret: n.attribute("Type") == Some("Password") }
+    Declared { kind, field, description: note.value.clone(), category: n.attribute("Category").unwrap_or("").into(), name: own, note, optional: None, kept: Field::attribute(n, offset, "Local", "Local", Format::Bool), data, inside: inside_of(n), secret: n.attribute("Type") == Some("Password") }
 }
 
 /// Variables of a project or of a test, in their element of the file.

@@ -17,7 +17,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Steps: creating them in the editor | 59 | 0 | 23 | 82 | **72 %** | 72 % | ███████░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
 | Script objects | 30 | 8 | 7 | 45 | **67 %** | 84 % | ███████▒░░ |
-| Everyday work ◦ | 17 | 4 | 2 | 23 | **74 %** | 91 % | ███████▒▒░ |
+| Everyday work ◦ | 15 | 6 | 2 | 23 | **65 %** | 91 % | ███████▒▒░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
 | Command line | 24 | 6 | 8 | 38 | **63 %** | 79 % | ██████▒▒░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
@@ -60,9 +60,9 @@ To find out whether a suite uses unsupported features, `OpenGUITestRunner check 
 <!-- table: Project items -->
 | Item | | Notes |
 |---|---|---|
-| Execution Plan | ✅ | Groups, order, enabling, parameters, repetitions and the "On error" of each test. Repetitions are followed when running |
+| Execution Plan | ✅ | Groups, order, enabling, parameters, repetitions, description and the "On error" of each test, seen and changed in the editor and followed when running |
 | Keyword Testing | ✅ | Created, recorded, edited, run and debugged. Its steps are below |
-| Name Mapping | ✅ | Edited, filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects |
+| Name Mapping | ✅ | The name of each object and the properties that recognise it are changed, it is filled in when recording or running, and cleaned of what is not used. Only maps of desktop objects. Required children and templates are kept, and not shown |
 | Script | ✅ | A project has units of one language, chosen when it is created. The languages and the objects are below |
 | Stores | 🟡 | `Tables`, `Regions`, `Files`, `XML`, `DBTables` and `Objects`. Without `WebTesting`, that is for web pages. Tables of version 14 are run, but not edited |
 | Tested Applications | 🟡 | Opens programs and `.bat` files, with parameters and working folder. One that has to be launched as another user is an error, and with the debugger or AQtime, a warning |
@@ -278,8 +278,8 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Script editor | ✅ | Colours, errors, routines, who uses them, folding and code completion, in every language, also of what a call gives. Of a control it offers what the open program says of it, and otherwise what is usual in its class |
 | Find and replace in the whole suite | ✅ | Shows each change before making it |
 | Variables and parameters of a test | ✅ | Each entry of the plan gives its values to the parameters, or a variable of the project or of the suite |
-| Project variables | ✅ | Also `Password` |
-| Suite variables | ✅ | Edited in Studio, and shared by the projects of a run. Chosen as the value of a step, or as where it stores something |
+| Project variables | 🟡 | Also `Password`. The persistent ones are told apart, but their value is not kept from a run to the next one: each run begins with the initial one |
+| Suite variables | 🟡 | The same. Edited in Studio, and shared by the projects of a run. Chosen as the value of a step, or as where it stores something |
 | Data from Excel, CSV and databases | ✅ | With a variable and a "Data-Driven Loop", whose columns are the value of any step, or from a script |
 | Generating test data | 🟡 | In a CSV file, that feeds a Data-Driven Loop. Not in a Table variable |
 | Playback settings of the project | 🟡 | The seven that change most. "On object recognition error" is not told apart, nor is the test run again with "Stop and rerun current item" |

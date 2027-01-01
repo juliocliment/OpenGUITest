@@ -99,6 +99,8 @@ mod remove_ui;
 mod scenarios_ui;
 #[path = "ui_script.rs"]
 mod script_ui;
+#[path = "ui_low.rs"]
+mod low_ui;
 #[path = "ui_search.rs"]
 mod search_ui;
 #[path = "ui_steps.rs"]
@@ -327,6 +329,7 @@ pub struct Studio {
     /// A name just made, to be changed.
     fresh_name: Option<Place>,
     searching: search_ui::Searching,
+    lows: low_ui::Lows,
     /// Who uses a program: its list, its name and where.
     app_uses: Option<apps_ui::Uses>,
     /// A program to be taken out, that is asked before: its project, its list and its name.
@@ -396,6 +399,8 @@ pub struct Studio {
     /// An entry or a project of the tree is being taken to another place.
     moving: Option<Node>,
     open_nodes: HashSet<Node>,
+    /// The name of the table that is going to be made with what a control has.
+    table_name: Option<(u64, String)>,
     folded: HashSet<Vec<usize>>,
     filter: String,
     search: String,
@@ -575,7 +580,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            objects: Default::default(), in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), tagged: Default::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, converting: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, seeing_rows: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            objects: Default::default(), in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), tagged: Default::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, converting: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), lows: Default::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, seeing_rows: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(), table_name: None,
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], examples: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -667,6 +672,7 @@ impl Studio {
                 self.recent.add(path);
                 self.tabs = tabs_ui::Tabs::default();
                 self.searching = search_ui::Searching::default();
+                self.lows.forget();
                 self.forget_known();
                 self.suites = suite::siblings(path);
                 self.open_nodes.clear();
@@ -739,6 +745,7 @@ impl Studio {
         self.forget_known();
         (self.offer, self.failed_table) = (None, None);
         self.searching = search_ui::Searching::default();
+        self.lows.forget();
     }
 
     /// Until nobody is reading the files.
@@ -784,7 +791,7 @@ impl Studio {
     }
 
     fn commit_those(&mut self, which: impl Fn(&Place) -> bool) -> bool {
-        if !self.commit_script() || !self.commit_images() {
+        if !self.commit_script() || !self.commit_images() || !self.apply_object() {
             return false;
         }
         if let Some(mut t) = self.typing.take() {
@@ -1242,17 +1249,7 @@ impl Studio {
         if suite {
             self.drawer(ui, Drawer::Projects, left);
         }
-        if self.running.shown {
-            // Stopped there is more to see: it has its own height, nearly half of the window.
-            let (name, height, least) = if self.halt_shown().is_some() { ("run stopped", (ui.available_height() * 0.45).clamp(260.0, 560.0), 180.0) } else { ("run", 220.0, 130.0) };
-            low_panel(ui, name, margin(12, 8).fill(look().panel), height, least, |ui| self.run_panel(ui));
-        }
-        if suite && self.searching.shown {
-            low_panel(ui, "search", margin(12, 8).fill(look().panel), 260.0, 120.0, |ui| self.search_panel(ui));
-        }
-        if suite && self.health.shown {
-            low_panel(ui, "health", margin(12, 8).fill(look().panel), 260.0, 120.0, |ui| self.health_panel(ui));
-        }
+        self.low_side(ui);
         if values {
             self.drawer(ui, Drawer::Values, right);
         }
@@ -1383,9 +1380,14 @@ impl Studio {
         if pressed(Modifiers::CTRL | Modifiers::ALT, Key::ArrowRight) || button(egui::PointerButton::Extra2) {
             self.go_back(false);
         }
-        if pressed(Modifiers::CTRL, Key::F5) {
+        // As in TestComplete. The ones with more keys first: the others would take them.
+        if pressed(Modifiers::CTRL | Modifiers::ALT, Key::F5) {
+            self.run_whole(true);
+        } else if pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::F5) {
             self.run_part_or_say(false);
-        } else if pressed(Modifiers::NONE, Key::F10) {
+        } else if pressed(Modifiers::CTRL, Key::F5) {
+            self.run_whole(false);
+        } else if pressed(Modifiers::CTRL, Key::F10) {
             self.run_part_or_say(true);
         }
         if pressed(Modifiers::SHIFT, Key::F5) {
@@ -1963,6 +1965,17 @@ impl Studio {
                 0 => hint,
                 _ => format!("{hint}\n\n{}", item.parameters.iter().map(|f| format!("{} = {}", f.name, f.shown())).collect::<Vec<_>>().join("\n")),
             };
+            // What is not usual is said: otherwise it would not be known why it runs several times, or why the others do not run.
+            if item.count > 1 {
+                line.strong(&format!("  ×{}", item.count), if on { look().warn } else { look().faint });
+            }
+            if let Some((_, what)) = item.failing.as_ref().filter(|_| item.on_error.is_some()).and_then(|f| f.choices.iter().find(|c| c.0 == f.value)) {
+                line.small(&format!("  {what}"), if on { look().warn } else { look().faint });
+            }
+            let hint = match item.description.trim() {
+                "" => hint,
+                text => format!("{text}\n\n{hint}"),
+            };
             let mut given = Line::default();
             for (i, f) in item.parameters.iter().enumerate() {
                 given.small(&format!("{}{} = ", if i > 0 { ";  " } else { "" }, f.name), look().faint);
@@ -2366,8 +2379,26 @@ impl Studio {
             ui.add_space(4.0);
             self.labelled(ui, t!("Name in the list"), f, &Place::ItemName(p, path.into()));
         }
+        if item.times.is_some() {
+            ui.add_space(4.0);
+            let hint = t!("How many times it runs each time that its turn comes. In the log, each one is apart");
+            ui.horizontal(|ui| {
+                ui.label(t!("Times that it runs")).on_hover_text(hint);
+                self.input(ui, &Place::ItemTimes(p, path.into()), 70.0);
+            });
+        }
+        if item.failing.is_some() {
+            ui.add_space(4.0);
+            ui.label(t!("If it fails")).on_hover_text(t!("On error: what is done with the rest of the test and of the project"));
+            self.input(ui, &Place::ItemFailing(p, path.into()), f32::INFINITY);
+        }
         if item.limit.is_some() {
             self.limit_box(ui, &Place::ItemLimit(p, path.into()), if item.group { t!("For all that the group has inside, from its first test. 0, without it") } else { t!("For each time that it runs. 0, without it") });
+        }
+        if item.note.is_some() {
+            ui.add_space(4.0);
+            ui.label(t!("Description"));
+            self.input(ui, &Place::ItemNote(p, path.into()), f32::INFINITY);
         }
         if !item.parameters.is_empty() {
             ui.add_space(6.0);
@@ -2600,9 +2631,9 @@ impl Studio {
         let Some(f) = self.session.field(place).cloned() else { return };
         let width = width.min(ui.available_width());
         let file = match place {
-            Place::Step(f, ..) | Place::Parameter(f, _) | Place::Variable(f, _) | Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) | Place::Tags(f) | Place::TableObject(f) | Place::Cell(f, ..) | Place::App(f, ..) | Place::AppPath(f, _) | Place::Property(f, _) => Some(f.clone()),
-            Place::ProjectEnabled(_) | Place::ProjectStops(_) | Place::ProjectLimit(_) => self.session.suite.as_ref().map(|s| s.path.clone()),
-            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemLimit(p, _) | Place::ItemParameter(p, ..) => self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).map(|p| p.path.clone()),
+            Place::Step(f, ..) | Place::Parameter(f, _) | Place::Variable(f, _) | Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) | Place::Kept(f, _) | Place::Tags(f) | Place::TableObject(f) | Place::Cell(f, ..) | Place::App(f, ..) | Place::AppPath(f, _) | Place::Property(f, _) => Some(f.clone()),
+            Place::ProjectEnabled(_) | Place::ProjectStops(_) | Place::ProjectLimit(_) | Place::ProjectNote(_) => self.session.suite.as_ref().map(|s| s.path.clone()),
+            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemLimit(p, _) | Place::ItemTimes(p, _) | Place::ItemFailing(p, _) | Place::ItemNote(p, _) | Place::ItemParameter(p, ..) => self.session.suite.as_ref().and_then(|s| s.projects.get(*p)).map(|p| p.path.clone()),
         };
         let locked = file.is_none_or(|f| self.session.locked(&f));
         if !locked && self.awaiting_box(ui, place, width) {

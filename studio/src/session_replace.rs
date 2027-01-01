@@ -135,7 +135,11 @@ impl Session {
     fn will_have(&self, q: &Query, with: &str, g: &Group, unit: &str, routine: &str) -> Result<(), String> {
         let script = self.suite.as_ref().and_then(|s| s.projects.get(g.project)?.scripts.iter().find(|s| s.name.eq_ignore_ascii_case(unit)));
         let text = script.and_then(|s| self.script_text(&s.path)).ok_or(tf!("the project does not have the script {unit}"; unit = unit))?;
-        let has = |text: &str| crate::script::routines(text).iter().any(|r| r.name.eq_ignore_ascii_case(routine));
+        let path = script.map(|s| s.path.clone()).unwrap_or_default();
+        let has = |text: &str| {
+            let all = if crate::languages::Language::of(&path).is_some() { crate::languages::places(&path, text) } else { crate::script::routines(text) };
+            all.iter().any(|r| r.name.eq_ignore_ascii_case(routine))
+        };
         // Only the lines with it: it is much quicker than all the script for each step.
         let there = has(&text) || text.lines().filter(|l| q.find(l).is_some()).any(|l| has(&q.replaced(l, with)));
         if there { Ok(()) } else { Err(tf!("the script {unit} does not have, and will not have, the routine {routine}"; unit = unit, routine = routine)) }

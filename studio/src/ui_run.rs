@@ -22,7 +22,6 @@ struct Failure {
 
 #[derive(Default)]
 pub(super) struct Running {
-    pub shown: bool,
     /// With the real mouse and keyboard. It is not remembered: nobody can use the computer meanwhile.
     pub physical: bool,
     run: Option<Run>,
@@ -67,7 +66,7 @@ pub(super) const ON_ERROR: [(&str, &str); 5] = [
 ];
 
 /// What can be done with the chosen step: its name, its keys and whether it stops there.
-pub(super) const PARTS: [(&str, &str, bool); 2] = [(n!("From the chosen step"), "Ctrl+F5", false), (n!("Only the chosen steps"), "F10", true)];
+pub(super) const PARTS: [(&str, &str, bool); 2] = [(n!("From the chosen step"), n!("Ctrl+Shift+F5"), false), (n!("Only the chosen steps"), "Ctrl+F10", true)];
 
 /// When there are pictures of the program in the log, as the runner calls it, and how it is said.
 pub(super) const PICTURES: [(&str, &str); 3] = [("steps", n!("In each step")), ("log", n!("In what is logged: checks, messages and warnings")), ("errors", n!("Only in the errors"))];
@@ -353,6 +352,27 @@ impl Studio {
         [test, project, Some((Scope::Suite, t!("The whole suite").into(), true))].into_iter().flatten().collect()
     }
 
+    /// The whole suite, or the project of what is open.
+    pub(super) fn run_whole(&mut self, suite: bool) {
+        // Of a script, a table or any other part, its project; from a log, that of the last thing opened.
+        let p = match &self.chosen {
+            Some(Chosen::Project(p) | Chosen::Item(p, _) | Chosen::Keyword(p, _) | Chosen::Part(p, ..) | Chosen::Extra(p, _) | Chosen::Map(p)) => Some(*p),
+            _ => match self.target() {
+                Some(Chosen::Project(p) | Chosen::Item(p, _) | Chosen::Keyword(p, _)) => Some(p),
+                _ => None,
+            },
+        };
+        if self.busy() {
+            self.message = Some((false, t!("There is already a run in progress: stop it first").into()));
+            return;
+        }
+        match p.and_then(|p| Some((p, self.projects().get(p)?.name.clone()))) {
+            _ if suite => self.start_run(Scope::Suite, t!("The whole suite").into()),
+            Some((p, name)) => self.start_run(Scope::Project(p), tf!("The project {name}"; name = name)),
+            None => self.message = Some((false, t!("Choose a project, or something of it, first").into())),
+        }
+    }
+
     /// What is done at the first error.
     pub(super) fn on_error(&self) -> &'static str {
         let now = self.run_choices().get("on_error").unwrap_or_default();
@@ -376,12 +396,12 @@ impl Studio {
 
     /// Opens the panel, also for the captures.
     pub fn show_run(&mut self) {
-        self.running.shown = true;
+        self.show_low(low_ui::Low::Run);
     }
 
     pub(super) fn start_run(&mut self, scope: Scope, title: String) {
         let Some(suite) = &self.session.suite else { return };
-        let project = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Scenarios(p, ..) | Scope::Part { project: p, .. } => Some(*p) };
+        let project = match &scope { Scope::Suite => None, Scope::Project(p) | Scope::Test(p, _) | Scope::Scenarios(p, ..) | Scope::Routine(p, ..) | Scope::Part { project: p, .. } => Some(*p) };
         let first: Vec<String> = [Some(self.stops_told()), self.running.stopped.then(|| "pause".into())].into_iter().flatten().collect();
         let last = if self.running.physical && scope.of_tests() { vec!["--input".into(), "physical".into()] } else { vec![] };
         let options = runner::options(suite, &scope).map(|o| (o, last));
@@ -435,7 +455,7 @@ impl Studio {
                 self.running.title = title;
                 self.running.run = Some(run);
                 (self.running.pausing, self.running.agent) = (false, false);
-                self.running.shown = true;
+                self.show_low(low_ui::Low::Run);
                 self.running.status = None;
                 self.running.picture = None;
                 self.running.results.clear();
@@ -450,8 +470,9 @@ impl Studio {
         let own = self.running.run.as_ref().filter(|r| r.end.is_none()).and_then(Run::port);
         self.running.port.store(own.unwrap_or(self.run_setup().0), Ordering::Relaxed);
         // The tests only ask when they open the panel: someone may be running something.
-        let wanted = self.running.shown || !cfg!(test);
-        self.running.looking.store(self.running.shown, Ordering::Relaxed);
+        let shown = self.low() == Some(low_ui::Low::Run);
+        let wanted = shown || !cfg!(test);
+        self.running.looking.store(shown, Ordering::Relaxed);
         let quick = self.busy() && (self.has_stops() || self.running.pausing || self.halted().is_some());
         self.running.quick.store(quick, Ordering::Relaxed);
         if wanted && self.running.news.is_none() {
@@ -569,7 +590,7 @@ impl Studio {
             ui.label(RichText::new(state).font(FontId::new(15.0, theme::bold())).color(shade));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::tool(ui, icon::CLOSE, t!("Close¦button"), "", true) {
-                    self.running.shown = false;
+                    self.close_low();
                 }
                 if let Some(folder) = self.last_log() {
                     if ui.add(theme::main_button(icon::REPORT, t!("See the log"))).clicked() {

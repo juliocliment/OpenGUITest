@@ -178,6 +178,11 @@ pub fn new_scenario(id: &str, feature: &str, one: Option<&str>) -> String {
     entry(one.unwrap_or(feature), id, false, &escape(&format!("{feature}|{}", one.unwrap_or("*"))), "\t<testParameters />\n\t<environments activeCloud=\"SWT\" />\n\t<children />\n")
 }
 
+/// An entry that runs a routine of a script, without parameters.
+pub fn new_routine(id: &str, script_key: &str, routine: &str) -> String {
+    entry(routine, id, false, &escape(&format!("{script_key}{routine}")), "\t<testParameters />\n\t<environments activeCloud=\"SWT\" />\n\t<children />\n")
+}
+
 pub fn new_item(name: &str, id: &str, test_key: &str, declared: &[Declared]) -> String {
     let parameters: String = declared.iter().enumerate().map(|(i, d)| {
         // Decimals go with the comma of Windows in Spain, and the line breaks as they are.

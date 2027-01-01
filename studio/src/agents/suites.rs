@@ -342,6 +342,9 @@ pub fn tell_plan(p: &Project, out: &mut Vec<String>) {
         if item.count > 1 {
             line += &format!(", {} times", item.count);
         }
+        if let Some((_, what)) = item.failing.as_ref().filter(|_| item.on_error.is_some()).and_then(|f| f.choices.iter().find(|c| c.0 == f.value)) {
+            line += &format!(", on error: {what}");
+        }
         if !item.parameters.is_empty() {
             line += &format!(", with {}", item.parameters.iter().map(|f| format!("{}={}", f.name, f.shown())).collect::<Vec<_>>().join(", "));
         }

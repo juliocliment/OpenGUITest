@@ -1,6 +1,6 @@
 # What TestComplete does, measured
 
-What its documentation does not say, or says in another way, and was seen in TestComplete 15.86 with a suite made for it, on 27 December 2026. The runner does the same, unless something else is said.
+What its documentation does not say, or says in another way, and was seen in TestComplete 15.86 with suites made for it, since 27 December 2026. The runner does the same, unless something else is said.
 
 ## Steps
 

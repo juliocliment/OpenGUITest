@@ -233,7 +233,18 @@ impl Studio {
         for (n, label, hint) in VALUES {
             ui.label(RichText::new(t!(label)).color(look().dim)).on_hover_text(t!(hint));
             let place = n.map_or_else(|| Place::AppPath(file.into(), i), |n| Place::App(file.into(), i, n));
-            self.input(ui, &place, 720.0);
+            ui.horizontal(|ui| {
+                let folder = n == Some(apps::WORK_FOLDER);
+                let button = !locked && (n.is_none() || folder);
+                self.input(ui, &place, if button { (ui.available_width() - 44.0).min(720.0) } else { 720.0 });
+                if button && theme::tool(ui, icon::FOLDER, t!("Browse…"), if folder { t!("Choose the folder") } else { t!("Choose the program") }, true) {
+                    let now = path.parent().filter(|d| d.is_dir()).map(Path::to_path_buf).or_else(|| self.session.home());
+                    let found = if folder { files::choose_folder(t!("Working folder"), now.as_deref()) } else { files::choose_program(now.as_deref()) };
+                    if let Some(f) = found.filter(|_| self.set_aside()) {
+                        self.message = self.set(&place, &f.display().to_string()).err().map(|e| (false, e));
+                    }
+                }
+            });
             if n.is_none() {
                 let (symbol, shade, said) = match seen.0 {
                     Some(true) => (icon::DONE, look().good, t!("It is on this computer")),
@@ -265,6 +276,7 @@ impl Studio {
             }
             ui.add_space(8.0);
         }
+        self.program_unusual(ui, file, i);
         ui.horizontal(|ui| {
             let opening = self.app_opening.is_some();
             let r = ui.add_enabled(!opening && !self.busy() && seen.0 != Some(false), theme::main_button(icon::PLAY, if opening { t!("Opening…") } else { t!("Run¦button") }));
@@ -286,6 +298,31 @@ impl Studio {
         }
         ui.add_space(14.0);
         self.program_uses(ui, name, done);
+    }
+
+    /// What a program has that is not usual, and that otherwise would not be seen.
+    fn program_unusual(&mut self, ui: &mut Ui, file: &Path, i: usize) {
+        let entry = self.projects().iter().flat_map(|p| &p.extras).find(|x| file_id(&x.path) == file_id(file)).and_then(|x| x.entries.get(i));
+        let Some((mode, launch, count)) = entry.map(|e| (e.mode.clone(), e.launch, e.fields.get(apps::COUNT).map_or(String::new(), |f| f.value.clone()))) else { return };
+        if !["", "1"].contains(&count.as_str()) {
+            ui.label(RichText::new(t!("Copies")).color(look().dim)).on_hover_text(t!("How many are opened each time that a test runs it"));
+            self.input(ui, &Place::App(file.into(), i, apps::COUNT), 80.0);
+            ui.add_space(8.0);
+        }
+        let mut said = Vec::new();
+        if mode != apps::SIMPLE {
+            said.push(tf!("TestComplete opens it in the mode {mode}, that is changed there"; mode = mode));
+        }
+        if !launch {
+            said.push(t!("TestedApps.RunAll does not open it").to_string());
+        }
+        for s in said {
+            ui.horizontal(|ui| {
+                ui.label(theme::symbol(icon::INFO, 12.0, look().warn));
+                ui.label(RichText::new(s).small().color(look().dim));
+            });
+            ui.add_space(4.0);
+        }
     }
 
     /// What can be done with the chosen process.

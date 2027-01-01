@@ -26,6 +26,8 @@ pub(super) struct LogView {
     /// What was run: a project or the suite.
     pub title: String,
     pub tests: Vec<TestResult>,
+    /// The scenarios of each one.
+    pub scenes: Vec<Vec<trace::Part>>,
     pub hows: Vec<How>,
     /// The messages, instead of the summary.
     pub details: bool,
@@ -93,7 +95,8 @@ impl LogView {
         let closed = tests.iter().zip(&outlines).map(|(t, o)| o.quiet(&t.log)).collect();
         let again = log::again(folder, &tests);
         let (title, hows) = (past.of_project().unwrap_or(&past.suite).to_string(), tests.iter().map(How::of).collect());
-        Ok(LogView { title, hows, details: false, table: Default::default(), text: false, past, tests, outlines, again, closed, test: None, line: None, filter: Filter::default(), find: String::new(), parts: vec![], only_bad: false, follow: 0, picture: None, viewer: None })
+        let scenes = tests.iter().map(TestResult::scenarios).collect();
+        Ok(LogView { scenes, title, hows, details: false, table: Default::default(), text: false, past, tests, outlines, again, closed, test: None, line: None, filter: Filter::default(), find: String::new(), parts: vec![], only_bad: false, follow: 0, picture: None, viewer: None })
     }
 
     /// Goes to a test, or to one of its lines, that has to be seen.
@@ -203,11 +206,15 @@ impl LogView {
             with(t, r.errors());
         }
         let errors = out.iter().filter(|s| matches!(s, Said::Line(..))).count();
+        // All those that ran, as what an empty page would not say.
+        let ran: Vec<usize> = (0..self.tests.len()).filter(|t| !self.tests[*t].skipped).collect();
+        let all = (!ran.is_empty()).then(|| Said::Title(icon::LIST, t!("Tests"), look().strong, ran.len().to_string())).into_iter().chain(ran.iter().map(|t| Said::Test(*t))).collect::<Vec<_>>();
         if errors > 0 {
             out.insert(0, Said::Title(icon::ERROR, t!("Errors"), look().bad, errors.to_string()));
         } else {
             out.push(Said::Title(icon::DONE, t!("Without errors"), look().good, String::new()));
         }
+        out.extend(all);
         out
     }
 }
@@ -558,58 +565,116 @@ fn log_filters(ui: &mut Ui, v: &mut LogView) {
     ui.add_space(4.0);
 }
 
-/// The tests, by the projects that run them.
-fn log_tests(ui: &mut Ui, v: &mut LogView) {
-    ui.checkbox(&mut v.only_bad, t!("Only those with errors"));
-    let mut rows: Vec<(Option<usize>, Option<&str>)> = vec![(None, None)];
+/// What the list of the tests of a log has.
+enum Listed {
+    Whole,
+    Project(String),
+    /// A group of the plan, by its name and how deep it is, and the first and the last of its tests.
+    Group(String, usize, (usize, usize)),
+    Test(usize, usize),
+    /// A scenario of a test.
+    Part(usize, usize, trace::Part),
+}
+
+/// The rows of that list: the groups are as in the plan.
+fn listed(v: &LogView) -> Vec<Listed> {
+    let mut rows = vec![Listed::Whole];
     // In a run of one project, the first row is already that project.
-    let mut project = v.past.of_project().unwrap_or("");
+    let mut project = v.past.of_project().unwrap_or("").to_string();
+    let mut groups: Vec<String> = vec![];
     // What did not run has nothing to be seen: the summary says which ones.
     for (t, r) in v.tests.iter().enumerate().filter(|(_, r)| !r.skipped && (!v.only_bad || !r.errors().is_empty())) {
         if r.project != project {
-            project = &r.project;
-            rows.push((None, Some(project)));
+            project = r.project.clone();
+            groups.clear();
+            rows.push(Listed::Project(project.clone()));
         }
-        rows.push((Some(t), None));
+        let mut path: Vec<String> = r.name.split(" / ").map(String::from).collect();
+        path.pop();
+        let same = groups.iter().zip(&path).take_while(|(a, b)| a == b).count();
+        for (n, g) in path.iter().enumerate().skip(same) {
+            let within = |x: &TestResult| x.project == r.project && x.name.split(" / ").zip(&path[..=n]).filter(|(a, b)| a == b).count() == n + 1;
+            let last = (t..v.tests.len()).take_while(|i| within(&v.tests[*i])).last().unwrap_or(t);
+            rows.push(Listed::Group(g.clone(), n + 1, (t, last)));
+        }
+        let depth = path.len() + 1;
+        groups = path;
+        rows.push(Listed::Test(t, depth));
+        rows.extend(v.scenes[t].iter().filter(|p| !v.only_bad || p.worst == 2).map(|p| Listed::Part(t, depth + 1, p.clone())));
     }
+    rows
+}
+
+/// The tests, by the projects that run them.
+fn log_tests(ui: &mut Ui, v: &mut LogView) {
+    ui.checkbox(&mut v.only_bad, t!("Only those with errors"));
+    let rows = listed(v);
     let mut chosen = None;
-    let at = rows.iter().position(|r| r.1.is_none() && r.0 == v.test).filter(|_| v.follow > 0);
+    let here = |r: &Listed| match r {
+        Listed::Whole => v.test.is_none(),
+        Listed::Test(t, _) => v.test == Some(*t) && !v.scenes[*t].iter().any(|p| Some(p.line) == v.line),
+        Listed::Part(t, _, p) => v.test == Some(*t) && v.line == Some(p.line),
+        _ => false,
+    };
+    let at = rows.iter().position(here).filter(|_| v.follow > 0);
+    let worst = |own: &dyn Fn(usize) -> bool| [How::Bad, How::Warned].into_iter().find(|h| v.hows.iter().enumerate().any(|(i, x)| x == h && own(i))).unwrap_or(How::Good).look();
     ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical().id_salt("log tests").auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, range| {
         if let Some(at) = at {
             theme::show_row(ui, at, range.start);
         }
-        for (test, project) in &rows[range.start.min(rows.len())..range.end.min(rows.len())] {
-            let mut line = Line::default();
-            match (test, project) {
-                (None, Some(name)) => {
+        for r in &rows[range.start.min(rows.len())..range.end.min(rows.len())] {
+            let (mut line, selected) = (Line::default(), here(r));
+            match r {
+                Listed::Project(name) => {
                     line.strong(name, look().strong);
-                    let own = |h: &How| v.tests.iter().zip(&v.hows).any(|(r, x)| x == h && r.project == *name);
-                    let worst = [How::Bad, How::Warned].into_iter().find(own).unwrap_or(How::Good).look();
-                    theme::row(ui, Row::flat(worst.0, worst.1, line)).response.on_hover_text(*name);
+                    let of = worst(&|i| v.tests[i].project == *name);
+                    theme::row(ui, Row::flat(of.0, of.1, line)).response.on_hover_text(name);
                 }
-                (None, None) => {
+                Listed::Group(name, depth, (from, to)) => {
+                    line.strong(name, look().text);
+                    let of = worst(&|i| (*from..=*to).contains(&i));
+                    theme::row(ui, Row { depth: *depth, tight: true, ..Row::flat(of.0, of.1, line) }).response.on_hover_text(name);
+                }
+                Listed::Whole => {
                     line.strong(&v.title, look().strong);
-                    let worst = [How::Bad, How::Warned].into_iter().find(|h| v.hows.contains(h)).unwrap_or(How::Good).look();
-                    if theme::row(ui, Row { selected: v.test.is_none(), ..Row::flat(worst.0, worst.1, line) }).response.clicked() {
-                        chosen = Some(None);
+                    let of = worst(&|_| true);
+                    if theme::row(ui, Row { selected, ..Row::flat(of.0, of.1, line) }).response.clicked() {
+                        chosen = Some((None, None));
                     }
                 }
-                (Some(t), _) => {
+                Listed::Test(t, depth) => {
                     let r = &v.tests[*t];
-                    let done = theme::row(ui, Row { depth: 1, selected: v.test == Some(*t), ..test_row(r, v.hows[*t], &v.again[*t], false) }).response;
+                    let done = theme::row(ui, Row { depth: *depth, selected, ..test_row(r, v.hows[*t], &v.again[*t], false) }).response;
                     if done.clicked() {
-                        chosen = Some(Some(*t));
+                        chosen = Some((Some(*t), None));
                     }
                     let more = v.again[*t].as_ref().map_or("", |a| if a.good { t!("\nUnstable: it went well when repeated") } else { t!("\nIt failed when repeated too") });
                     done.on_hover_text(format!("{}{}{more}", r.name, if r.label.is_empty() { String::new() } else { format!("\n{}", r.label) }));
                 }
+                Listed::Part(t, depth, p) => {
+                    let done = theme::row(ui, Row { depth: *depth, selected, ..part_row(p) }).response;
+                    if done.clicked() {
+                        chosen = Some((Some(*t), Some(p.line)));
+                    }
+                    done.on_hover_text(&p.name);
+                }
             }
         }
     });
-    if let Some(t) = chosen {
-        (v.test, v.line) = (t, None);
+    match chosen {
+        Some((t, None)) => (v.test, v.line) = (t, None),
+        Some((t, l)) => v.see(t, l),
+        None => {}
     }
+}
+
+/// A scenario in a list, with how it went.
+pub(super) fn part_row(p: &trace::Part) -> Row {
+    let (symbol, mark, _) = [How::Good, How::Warned, How::Bad][usize::from(p.worst.min(2))].look();
+    let mut line = Line::default();
+    line.plain(&p.name, look().text);
+    Row { mark, icon: symbol, tight: true, line, right: run_ui::time(p.seconds), ..Default::default() }
 }
 
 /// The line of a log, as it is in a list.

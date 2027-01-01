@@ -21,7 +21,15 @@ $before = if ($Version -match '-dev') {
 }
 if ($before) {
     $known = @(git -C $root show "${before}:CHANGELOG.md" | ForEach-Object { $_.Trim() })
-    $new = @("$said" -split "`n" | Where-Object { $_.Trim() -and $known -notcontains $_.Trim() })
+    # Each new line, below the title of its group: without it, what may make a test fail would be one more.
+    $title = ''
+    $new = @(foreach ($line in "$said" -split "`n" | Where-Object { $_.Trim() }) {
+        if ($line -match '^### ') { $title = $line }
+        elseif ($known -notcontains $line.Trim()) {
+            if ($title) { "`n$title`n"; $title = '' }
+            $line
+        }
+    })
     "**New since $($before.Substring(1))**`n"
     if ($new) { ($new -join "`n") + "`n" } else { "$nothing`n" }
     if ($said) { "<details>`n<summary>All that $number brings</summary>`n`n$said`n`n</details>`n" }

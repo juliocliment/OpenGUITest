@@ -32,6 +32,8 @@ pub(super) enum Action {
     Out,
     /// Inside a new group.
     Group,
+    /// Inside another new step, by its identifier.
+    Wrap(&'static str),
     /// The group goes, and what it has stays.
     Ungroup,
     /// With the object of the step.
@@ -124,6 +126,9 @@ pub(super) fn kind_look(id: &str) -> (&'static str, Color32) {
     }
 }
 
+/// The steps that others can be put inside of, with the chosen ones.
+pub(super) const WRAPPERS: [&str; 7] = ["if", "if-object", "while", "for", "data-loop", "try", "group-time"];
+
 /// `object`, whether the step has one. `change`, when the test can be changed: whether the step is disabled, and whether there is
 /// something to paste.
 pub(super) fn step_menu(ui: &mut Ui, object: bool, change: Option<(bool, bool, bool)>) -> Option<Action> {
@@ -160,7 +165,7 @@ pub(super) fn step_menu(ui: &mut Ui, object: bool, change: Option<(bool, bool, b
         ui.close();
     }
     for (name, keys, only) in run_ui::PARTS {
-        if ui.add(Button::new(tf!("Run {}", t!(name).to_lowercase())).shortcut_text(keys)).on_hover_text(t!("With the application already open and at the right point")).clicked() {
+        if ui.add(Button::new(tf!("Run {}", t!(name).to_lowercase())).shortcut_text(t!(keys))).on_hover_text(t!("With the application already open and at the right point")).clicked() {
             out = Some(Action::Part(only));
             ui.close();
         }
@@ -178,9 +183,21 @@ pub(super) fn step_menu(ui: &mut Ui, object: bool, change: Option<(bool, bool, b
         (t!("Undo the group"), t!("Ctrl+Shift+G"), Action::Ungroup, group),
         (t!("Delete"), t!("Del"), Action::Remove, true),
     ] {
+        let grouping = matches!(action, Action::Group);
         if ui.add_enabled(on, Button::new(name).shortcut_text(keys)).clicked() {
             out = Some(action);
             ui.close();
+        }
+        if grouping {
+            ui.menu_button(t!("Put inside of a new one"), |ui| {
+                for id in WRAPPERS {
+                    let Some((_, name, about)) = steps::KINDS.iter().find(|k| k.0 == id) else { continue };
+                    if ui.button(*name).on_hover_text(t!(about)).clicked() {
+                        out = Some(Action::Wrap(id));
+                        ui.close();
+                    }
+                }
+            });
         }
     }
     out
@@ -391,9 +408,14 @@ impl Studio {
                 let end = self.siblings(file, &above);
                 self.relocate(file, &s, &above, end)
             }
-            Action::Group => {
+            Action::Group | Action::Wrap(_) => {
                 let s = need()?;
-                let path = self.session.group_steps(file, &s, t!("Group"))?;
+                let path = if let Action::Wrap(id) = action {
+                    let text = steps::create(id, &self.near(file))?;
+                    self.session.wrap_steps(file, &s, &text)?
+                } else {
+                    self.session.group_steps(file, &s, t!("Group"))?
+                };
                 let (from, many) = (s.range.start, s.range.len());
                 self.folded = self.folded.iter().map(|f| match f.strip_prefix(&s.parent[..]) {
                     Some([i, rest @ ..]) if s.range.contains(i) => [&path[..], &[i - from], rest].concat(),
@@ -401,7 +423,9 @@ impl Studio {
                     _ => f.clone(),
                 }).collect();
                 (self.step, self.anchor, self.follow) = (Some(path), None, true);
-                self.name_group(file);
+                if matches!(action, Action::Group) {
+                    self.name_group(file);
+                }
                 Ok(())
             }
             Action::Ungroup => {

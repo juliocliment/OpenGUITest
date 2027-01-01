@@ -84,10 +84,38 @@ pub struct TestResult {
     pub log: Vec<Line>,
 }
 
+/// A scenario in the log of its test: from its line to `end`, and the worst that there was, 2 an error and 1 a warning.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    pub line: usize,
+    pub end: usize,
+    pub name: String,
+    pub seconds: f64,
+    pub worst: u8,
+}
+
 impl TestResult {
     /// Positions of the errors in the log.
     pub fn errors(&self) -> Vec<usize> {
         (0..self.log.len()).filter(|&i| self.log[i].level == "Error").collect()
+    }
+
+    /// The scenarios that an entry of the plan has run, when it is a file of them: TestComplete counts each one as a test.
+    pub fn scenarios(&self) -> Vec<Part> {
+        // `Scenarios\Orders - [All Scenarios]`
+        if !self.label.starts_with("Scenarios\\") {
+            return vec![];
+        }
+        let top: Vec<usize> = (0..self.log.len()).filter(|&i| self.log[i].depth == 0 && self.log[i].level == "Folder").collect();
+        top.iter().enumerate().map(|(n, &line)| {
+            let next = top.get(n + 1).copied();
+            let end = next.unwrap_or(self.log.len());
+            let own = &self.log[line + 1..end];
+            Part {
+                line, end, name: self.log[line].text.clone(), seconds: (next.map_or(self.seconds.max(self.log[end - 1].seconds), |i| self.log[i].seconds) - self.log[line].seconds).max(0.0),
+                worst: if own.iter().any(|l| l.level == "Error") { 2 } else { u8::from(own.iter().any(|l| l.level == "Warning")) },
+            }
+        }).collect()
     }
 }
 
@@ -319,6 +347,17 @@ pub fn locate(project: &Project, test: &Path, log: &[Line], at: usize) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each scenario, with its time and the worst that it has; not the folders of any other test.
+    #[test]
+    fn the_scenarios_of_a_file_are_told_apart() {
+        let line = |seconds: f64, depth: usize, level: &str, text: &str| Line { seconds, depth, level: level.into(), text: text.into(), ..Default::default() };
+        let log = vec![line(0.0, 0, "Message", "before"), line(0.5, 0, "Folder", "One"), line(0.6, 1, "Folder", "Given x"), line(0.7, 2, "Warning", "w"), line(2.5, 0, "Folder", "Two"), line(2.6, 1, "Error", "e"), line(4.0, 0, "Folder", "Empty")];
+        let mut t = TestResult { project: "P".into(), name: "G / F".into(), label: "Scenarios\\F - [All Scenarios]".into(), started: None, seconds: 5.0, skipped: false, log };
+        assert_eq!(t.scenarios().iter().map(|p| (p.name.as_str(), p.line, p.end, p.seconds, p.worst)).collect::<Vec<_>>(), [("One", 1, 4, 2.0, 1), ("Two", 4, 6, 1.5, 2), ("Empty", 6, 7, 1.0, 0)]);
+        t.label = "KeywordTests - F".into();
+        assert!(t.scenarios().is_empty());
+    }
 
     #[test]
     fn the_expected_value_tells_two_checks_apart() {

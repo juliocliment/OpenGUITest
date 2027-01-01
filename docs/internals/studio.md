@@ -16,7 +16,7 @@
 |---|---|
 | `session_files.rs` | Creating, renaming and removing tests, scripts, tables and projects. A new name reaches everything that uses it, or nothing is changed and the reason is given |
 | `session_events.rs` | Events and what answers them |
-| `session_map.rs` | Adding controls to the name mapping |
+| `session_map.rs` | Adding controls to the name mapping, and changing, renaming and taking out its objects |
 | `session_replace.rs` | Changing what a search has found |
 | `session_remove.rs`, `session_near.rs` | Taking something out, with who uses it, and what there is around the suite that can be added |
 | `session_db.rs`, `session_scenarios.rs` | The rows of databases, and the scenarios with the functions that answer them |
@@ -50,7 +50,7 @@ calculated, and is calculated again when that changes.
 | `ui_convert.rs` | The window that converts a copy of an old suite, with `formats/src/convert.rs` |
 | `ui_inspect.rs`, `ui_browse.rs`, `ui_members.rs`, `ui_aim.rs`, `ui_mapping.rs`, `ui_taking.rs`, `ui_record.rs` | What needs the program open: the inspector, pointing, the map, tables and recording |
 | `ui_run.rs`, `ui_debug.rs`, `ui_log.rs`, `ui_log_summary.rs`, `ui_accept.rs`, `ui_picture.rs` | Running, stopping, and the log |
-| `ui_search.rs`, `ui_find.rs`, `ui_health.rs`, `ui_options.rs`, `ui_updates.rs`, `ui_disk.rs`, `splash.rs` | Searching, problems, settings, versions, changes from outside, and the small window while it opens |
+| `ui_low.rs`, `ui_search.rs`, `ui_find.rs`, `ui_health.rs`, `ui_options.rs`, `ui_updates.rs`, `ui_disk.rs`, `splash.rs` | Searching, problems, settings, versions, changes from outside, and the small window while it opens |
 
 ## Only one window
 

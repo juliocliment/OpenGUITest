@@ -213,6 +213,12 @@ impl Session {
         }
     }
 
+    /// The text of a file as it is now, open or not.
+    #[doc(hidden)]
+    pub fn now_for_tests(&self, path: &Path) -> Option<String> {
+        self.text_now(path)
+    }
+
     /// The whole text of a file that is open, or nothing when it has been taken away.
     #[doc(hidden)]
     pub fn text_for_tests(&self, path: &Path) -> Option<String> {
@@ -285,8 +291,9 @@ impl Session {
             } else {
                 self.open_script(&user.path)?;
                 let text = self.script(&user.path).unwrap_or_default();
-                self.check_script(kind, &user.name, &text, &old)?;
-                rename::in_code(&text, kind, &old, &new).map(|t| self.files[&user_id].doc.retype(&t)).unwrap_or_default()
+                let language = Language::of(&user.path);
+                self.check_script(kind, language, &user.name, &text, &old)?;
+                rename::in_script(language, &text, kind, &old, &new, false).map(|t| self.files[&user_id].doc.retype(&t)).unwrap_or_default()
             };
             if edits.is_empty() {
                 continue;
@@ -330,13 +337,16 @@ impl Session {
     }
 
     /// In a script, a name of its own that is like the one of a unit hides it: it is not known which one is meant.
-    fn check_script(&self, kind: ListKind, name: &str, text: &str, old: &str) -> Result<(), String> {
+    fn check_script(&self, kind: ListKind, language: Option<Language>, name: &str, text: &str, old: &str) -> Result<(), String> {
+        if let Some(l) = language {
+            return if kind == ListKind::Scripts && rename::hidden(l, text, old) { Err(tf!("the script {name} has a variable or a parameter also called {old}: change it first"; name = name, old = old)) } else { Ok(()) };
+        }
         let hides = kind == ListKind::Scripts && crate::syntax::parse_unit(name, text).is_ok_and(|u| {
             let is = |n: &str| n.eq_ignore_ascii_case(old);
             u.globals.iter().any(|g| is(&g.name)) || u.routines.iter().any(|r| r.params.iter().any(|p| is(&p.name)) || r.locals.iter().any(|l| is(&l.name)))
         });
         // Without a use of the unit there is nothing to confuse.
-        if hides && rename::in_code(text, kind, old, "_").is_some() {
+        if hides && rename::in_script(None, text, kind, old, "_", false).is_some() {
             return Err(tf!("the script {name} has a variable or a parameter also called {old}: change it first"; name = name, old = old));
         }
         Ok(())
@@ -353,8 +363,9 @@ impl Session {
         let edits = match kind {
             ListKind::Keywords => rename::in_test(doc, self.test(file).ok_or(t!("that test cannot be read"))?, kind, old, new)?,
             ListKind::Scripts => {
-                self.check_script(kind, old, &doc.plain(), old)?;
-                rename::in_code(&doc.plain(), kind, old, new).map(|t| doc.retype(&t)).unwrap_or_default()
+                let language = Language::of(file);
+                self.check_script(kind, language, old, &doc.plain(), old)?;
+                rename::in_script(language, &doc.plain(), kind, old, new, true).map(|t| doc.retype(&t)).unwrap_or_default()
             }
             ListKind::Tables => rename::in_table(doc, old, new),
         };
@@ -538,7 +549,7 @@ impl Session {
         let low = name.to_lowercase();
         let named = |l: &&Listed| self.text_now(&l.path).is_some_and(|t| t.to_lowercase().contains(&low));
         let tests = project.keywords.iter().filter(named).filter(|k| self.test_now(&k.path).is_some_and(|t| rename::variable_in_test(&t, name, "_").is_ok_and(|e| !e.is_empty())));
-        let scripts = project.scripts.iter().filter(named).filter(|s| self.script_text(&s.path).is_some_and(|t| rename::variable_in_code(&t, name, "_").is_some()));
+        let scripts = project.scripts.iter().filter(named).filter(|s| self.script_text(&s.path).is_some_and(|t| rename::variable_in_code(Language::of(&s.path), &t, name, "_").is_some()));
         tests.chain(scripts).cloned().chain(plan_that_uses(project, name, false)).collect()
     }
 
@@ -552,11 +563,11 @@ impl Session {
                 return false;
             }
             if crate::languages::is_script(&l.path) {
-                return self.script_text(&l.path).is_some_and(|t| rename::suite_variable_in_code(&t, name, "_").is_some());
+                return self.script_text(&l.path).is_some_and(|t| rename::suite_variable_in_code(Language::of(&l.path), &t, name, "_").is_some());
             }
             let mut found = false;
             if let Some(t) = self.test_now(&l.path) {
-                t.visit(&mut |s| found |= s.fields.iter().any(|f| f.of_suite && f.variable().is_some_and(|v| v.eq_ignore_ascii_case(name)) || matches!(f.format, Format::Code | Format::Snippet) && rename::suite_variable_in_code(&f.value, name, "_").is_some()));
+                t.visit(&mut |s| found |= s.fields.iter().any(|f| f.of_suite && f.variable().is_some_and(|v| v.eq_ignore_ascii_case(name)) || matches!(f.format, Format::Code | Format::Snippet) && rename::suite_variable_in_code(f.language, &f.value, name, "_").is_some()));
             }
             found
         }).cloned().chain(plans).collect()
@@ -587,13 +598,13 @@ impl Session {
             let edits = if crate::languages::is_script(&u.path) {
                 self.open_script(&u.path)?;
                 let text = self.script(&u.path).unwrap_or_default();
-                rename::suite_variable_in_code(&text, old, new).map(|t| self.files[&file_id(&u.path)].doc.retype(&t)).unwrap_or_default()
+                rename::suite_variable_in_code(Language::of(&u.path), &text, old, new).map(|t| self.files[&file_id(&u.path)].doc.retype(&t)).unwrap_or_default()
             } else {
                 self.open_test(&u.path)?;
                 let (mut edits, mut wrong) = (Vec::new(), None);
                 self.test(&u.path).ok_or(t!("a test cannot be read"))?.visit(&mut |s| {
                     for f in s.fields.iter().filter(|f| f.of_suite || matches!(f.format, Format::Code | Format::Snippet)) {
-                        let now = if f.of_suite { f.value.eq_ignore_ascii_case(old).then(|| new.to_string()) } else { rename::suite_variable_in_code(&f.value, old, new) };
+                        let now = if f.of_suite { f.value.eq_ignore_ascii_case(old).then(|| new.to_string()) } else { rename::suite_variable_in_code(f.language, &f.value, old, new) };
                         match now.map(|c| f.set(&c)) {
                             Some(Ok(e)) => edits.extend(e),
                             Some(Err(e)) => wrong = Some(e),
@@ -635,7 +646,7 @@ impl Session {
             let edits = if script {
                 self.open_script(&u.path)?;
                 let text = self.script(&u.path).unwrap_or_default();
-                rename::variable_in_code(&text, old, new).map(|t| self.files[&file_id(&u.path)].doc.retype(&t)).unwrap_or_default()
+                rename::variable_in_code(Language::of(&u.path), &text, old, new).map(|t| self.files[&file_id(&u.path)].doc.retype(&t)).unwrap_or_default()
             } else {
                 self.open_test(&u.path)?;
                 rename::variable_in_test(self.test(&u.path).ok_or(t!("a test cannot be read"))?, old, new)?

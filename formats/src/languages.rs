@@ -226,28 +226,12 @@ pub(crate) fn texts(language: Language, text: &str) -> Vec<(Range<usize>, Piece)
     // The last thing that was not a space, to tell a division from a regular expression.
     let mut last = '\n';
     while let Some(c) = text[at..].chars().next() {
-        let rest = &text[at..];
-        let line = rest.find('\n').unwrap_or(rest.len());
-        let (long, kind) = match (language, c) {
-            (Language::JavaScript | Language::JScript, '/') if rest.starts_with("//") => (line, Piece::Comment),
-            (Language::JavaScript | Language::JScript, '/') if rest.starts_with("/*") => (rest[2..].find("*/").map_or(rest.len(), |e| e + 4), Piece::Comment),
-            (Language::JavaScript | Language::JScript, '/') if !last.is_alphanumeric() && !")]_$".contains(last) => (closed(&rest[..line], '/', true), Piece::Text),
-            (Language::JavaScript | Language::JScript, '"' | '\'') => (closed(&rest[..line], c, true), Piece::Text),
-            // It can have several lines.
-            (Language::JavaScript, '`') => (closed(rest, '`', true), Piece::Text),
-            (Language::VBScript, '\'') => (line, Piece::Comment),
-            (Language::Python, '#') => (line, Piece::Comment),
-            (Language::Python, '"' | '\'') if rest[1..].starts_with(String::from_iter([c, c]).as_str()) => (rest[3..].find(&String::from_iter([c; 3])).map_or(rest.len(), |e| e + 6), Piece::Text),
-            (Language::Python, '"' | '\'') => (closed(&rest[..line], c, true), Piece::Text),
-            // Two quotes are one of the text: as two texts, one after the other.
-            (Language::VBScript, '"') => (closed(&rest[..line], '"', false), Piece::Text),
-            _ => {
-                if !c.is_whitespace() {
-                    last = c;
-                }
-                at += c.len_utf8();
-                continue;
+        let Some((long, kind)) = aside(language, text, at, last) else {
+            if !c.is_whitespace() {
+                last = c;
             }
+            at += c.len_utf8();
+            continue;
         };
         if kind == Piece::Text {
             last = ')';
@@ -256,6 +240,113 @@ pub(crate) fn texts(language: Language, text: &str) -> Vec<(Range<usize>, Piece)
         at += long;
     }
     out
+}
+
+/// The text or the comment that begins at a place, if there is one, and how long it is.
+fn aside(language: Language, text: &str, at: usize, last: char) -> Option<(usize, Piece)> {
+    let rest = &text[at..];
+    let c = rest.chars().next()?;
+    let line = rest.find('\n').unwrap_or(rest.len());
+    Some(match (language, c) {
+        (Language::JavaScript | Language::JScript, '/') if rest.starts_with("//") => (line, Piece::Comment),
+        (Language::JavaScript | Language::JScript, '/') if rest.starts_with("/*") => (rest[2..].find("*/").map_or(rest.len(), |e| e + 4), Piece::Comment),
+        (Language::JavaScript | Language::JScript, '/') if !last.is_alphanumeric() && !")]_$".contains(last) => (closed(&rest[..line], '/', true), Piece::Text),
+        (Language::JavaScript | Language::JScript, '"' | '\'') => (closed(&rest[..line], c, true), Piece::Text),
+        // It can have several lines, and code inside.
+        (Language::JavaScript, '`') => (with_code(language, rest, "`", "${").unwrap_or_else(|| closed(rest, '`', true)), Piece::Text),
+        (Language::VBScript, '\'') => (line, Piece::Comment),
+        (Language::Python, '#') => (line, Piece::Comment),
+        (Language::Python, '"' | '\'') => {
+            let three = String::from_iter([c; 3]);
+            let (mark, whole) = if rest.starts_with(&three) { (&three[..], rest) } else { (&rest[..1], &rest[..line]) };
+            let simple = || if mark.len() == 3 { rest[3..].find(mark).map_or(rest.len(), |e| e + 6) } else { closed(whole, c, true) };
+            (formatted(&text[..at]).then(|| with_code(language, whole, mark, "{")).flatten().unwrap_or_else(simple), Piece::Text)
+        }
+        // Two quotes are one of the text: as two texts, one after the other.
+        (Language::VBScript, '"') => (closed(&rest[..line], '"', false), Piece::Text),
+        _ => return None,
+    })
+}
+
+/// Whether the text of Python that comes after this is an `f"…"`, that has code inside.
+fn formatted(before: &str) -> bool {
+    let prefix = &before[before.trim_end_matches(is_name).len()..];
+    ["f", "fr", "rf"].iter().any(|k| prefix.eq_ignore_ascii_case(k))
+}
+
+/// How long a text with code inside is. Nothing when it is not closed.
+fn with_code(language: Language, text: &str, mark: &str, open: &str) -> Option<usize> {
+    let mut at = mark.len();
+    loop {
+        let rest = &text[at..];
+        let c = rest.chars().next()?;
+        if rest.starts_with(mark) {
+            return Some(at + mark.len());
+        }
+        at = match c {
+            // In Python a bar does not take the code away.
+            '\\' if open == "${" || !rest[1..].starts_with('{') => at + 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+            '{' if open == "{" && rest.starts_with("{{") => at + 2,
+            _ if rest.starts_with(open) => end_of_code(language, text, at + open.len())? + 1,
+            c => at + c.len_utf8(),
+        };
+    }
+}
+
+/// Where the code that a text has inside is: `${x}` in JavaScript, and `{x}` in an `f"…"` of Python. `before`, what there is before the text.
+pub(crate) fn code_inside(language: Language, before: &str, text: &str) -> Vec<Range<usize>> {
+    let open = match language {
+        Language::JavaScript if text.starts_with('`') => "${",
+        Language::Python if formatted(before) => "{",
+        _ => return vec![],
+    };
+    let (mut out, mut at) = (Vec::new(), 0);
+    while let Some(c) = text[at..].chars().next() {
+        let rest = &text[at..];
+        at = match c {
+            '\\' if open == "${" || !rest[1..].starts_with('{') => at + 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+            '{' if open == "{" && rest.starts_with("{{") => at + 2,
+            _ if rest.starts_with(open) => {
+                let Some(end) = end_of_code(language, text, at + open.len()) else { break };
+                out.push(at + open.len()..end);
+                end + 1
+            }
+            c => at + c.len_utf8(),
+        };
+    }
+    out
+}
+
+/// Where the brace is that closes the code inside of a text.
+fn end_of_code(language: Language, text: &str, from: usize) -> Option<usize> {
+    let (mut at, mut depth, mut last, mut written) = (from, 0, '\n', false);
+    loop {
+        let c = text[at..].chars().next()?;
+        // After its `:`, how it is written in Python: there a quote is a letter as any other, and only the braces count.
+        let skipped = if written || language == Language::Python && c == '#' { None } else { aside(language, text, at, last) };
+        if let Some((long, kind)) = skipped {
+            if kind == Piece::Text {
+                last = ')';
+            }
+            at += long;
+            continue;
+        }
+        match c {
+            '}' if depth == 0 => return Some(at),
+            '{' if written => {
+                at = end_of_code(language, text, at + 1)? + 1;
+                continue;
+            }
+            '{' | '(' | '[' if !written => depth += 1,
+            '}' | ')' | ']' if !written => depth -= 1,
+            ':' if depth == 0 && language == Language::Python => written = true,
+            _ => {}
+        }
+        if !c.is_whitespace() {
+            last = c;
+        }
+        at += c.len_utf8();
+    }
 }
 
 /// Those that JavaScript has besides.
@@ -294,7 +385,12 @@ pub(crate) fn keywords(language: Language) -> impl Iterator<Item = &'static str>
 
 /// The coloured pieces of a script, in the language that its file says.
 pub fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)> {
-    let Some(language) = Language::of(path).map(Language::engine) else { return script::pieces(text) };
+    pieces_in(Language::of(path), text)
+}
+
+/// The same of a code whose language is known, as that of a step.
+pub fn pieces_in(language: Option<Language>, text: &str) -> Vec<(Range<usize>, Piece)> {
+    let Some(language) = language.map(Language::engine) else { return script::pieces(text) };
     let mut out = Vec::new();
     let code = |from: usize, to: usize, out: &mut Vec<(Range<usize>, Piece)>| {
         let mut at = from;
@@ -448,17 +544,24 @@ fn definitions(bare: &str) -> Vec<Found> {
 /// The modules that a script of Python asks for, in any of its lines.
 fn imports(bare: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for l in bare.lines().map(str::trim_start) {
+    for m in imported(bare) {
+        if !out.iter().any(|o| o == m) {
+            out.push(m.into());
+        }
+    }
+    out
+}
+
+/// The same, each one where it is written.
+pub(crate) fn imported(bare: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    for l in bare.lines().map(|l| l.trim_start_matches('\u{feff}').trim_start()) {
         let found: Vec<&str> = match (l.strip_prefix("import "), l.strip_prefix("from ")) {
             (Some(l), _) => l.split(',').filter_map(|m| m.split_whitespace().next()).collect(),
             (_, Some(l)) => l.split_whitespace().take(1).collect(),
             _ => vec![],
         };
-        for m in found {
-            if !out.iter().any(|o| o == m) {
-                out.push(m.into());
-            }
-        }
+        out.extend(found);
     }
     out
 }

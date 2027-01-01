@@ -487,7 +487,7 @@ fn inside(list: &[Fresh]) -> String {
 
 /// As TestComplete writes a number, and a text of several lines: the value, and its kind.
 fn valued(property: &str, v: &str) -> (String, &'static str) {
-    if [OF_JAVAFX[2], OF_SWING[2], OF_SWT[2]].contains(&property) { (v.to_string(), " Type=\"0\"") } else if v.contains(['\n', '\r', '\t']) { (encode_hex(v), " Type=\"7\"") } else { (escape(v), "") }
+    if [OF_JAVAFX[2], OF_SWING[2], OF_SWT[2], "ObjectGroupIndex"].contains(&property) && v.parse::<i64>().is_ok() { (v.to_string(), " Type=\"0\"") } else if v.contains(['\n', '\r', '\t']) { (encode_hex(v), " Type=\"7\"") } else { (escape(v), "") }
 }
 
 /// An object as it is written, with those inside it.
@@ -694,6 +694,75 @@ pub fn recognise(doc: &Doc, path: &[String], before: &[(String, String)], values
     })
 }
 
+/// An alias of the map, by its whole name: `Aliases.App.Form`.
+fn aliased<'a, 'b>(root: Node<'a, 'b>, alias: &str) -> P<Node<'a, 'b>> {
+    let mut at = child(root, "LogicalNodes").ok_or(t!("map with an unknown form"))?;
+    for name in alias.split('.').skip(1) {
+        at = elements(at).find(|c| c.has_tag_name("Child") && c.attribute("Name").is_some_and(|n| n.eq_ignore_ascii_case(name))).ok_or(t!("that object is no longer in the name mapping"))?;
+    }
+    Ok(at)
+}
+
+/// Another name for an alias. The object that it stands for keeps its own.
+pub fn rename(doc: &Doc, alias: &str, new: &str) -> P<Vec<Edit>> {
+    read(doc, |root, lines| {
+        let n = aliased(root, alias)?;
+        if n.parent().is_some_and(|p| elements(p).any(|c| c != n && c.attribute("Name").is_some_and(|x| x.eq_ignore_ascii_case(new)))) {
+            return Err(tf!("there is already another {new} there"; new = new));
+        }
+        let range = n.attribute_node("Name").map(|a| a.range_value()).ok_or(t!("map with an unknown form"))?;
+        Ok(vec![Edit { range: range.start + lines.offset..range.end + lines.offset, text: escape(new) }])
+    })
+}
+
+/// Other properties to recognise the object of an alias. What is the same is not touched, and the new ones go at the end.
+pub fn set_criteria(doc: &Doc, alias: &str, values: &[(String, String)]) -> P<Vec<Edit>> {
+    let twice = values.iter().enumerate().find(|(i, v)| values[..*i].iter().any(|o| o.0 == v.0));
+    if let Some((_, (name, _))) = twice {
+        return Err(tf!("the property {name} is twice"; name = name));
+    }
+    if values.is_empty() || values.iter().any(|v| v.0.is_empty() || v.0.contains(['"', '<', '>', '&', ' '])) {
+        return Err(t!("an object needs at least one property, and each one its name").into());
+    }
+    read(doc, |root, lines| {
+        let owner = aliased(root, alias)?.attribute("Owner").unwrap_or("");
+        let object = child(root, "Nodes").into_iter().flat_map(|n| n.descendants()).find(|n| n.has_tag_name("Child") && n.attribute("Key").is_some_and(|k| k.eq_ignore_ascii_case(owner))).ok_or(t!("that object is no longer in the name mapping"))?;
+        let list = child(object, "Properties").ok_or(t!("map with an unknown form"))?;
+        let has = criteria(object);
+        let mut edits = Vec::new();
+        for p in elements(list).filter(|p| p.has_tag_name("Property")) {
+            let name = p.attribute("Name").unwrap_or("");
+            // One that is not understood stays.
+            let Some((_, old)) = has.iter().find(|(k, _)| k == name) else { continue };
+            match values.iter().find(|(k, _)| k == name) {
+                None => edits.push(Edit { range: lines.of(p), text: String::new() }),
+                Some((_, new)) if new != old => {
+                    let value = child(p, "Value").ok_or(t!("map with an unknown form"))?;
+                    let (written, sort) = valued(name, new);
+                    // Only the text, when it goes on being written in the same way: it may say other things that are not known here.
+                    let same = value.attribute("Type") != Some("7") && sort != " Type=\"7\"" && (value.attribute("Type") != Some("0") || new.parse::<i64>().is_ok());
+                    if let Some(a) = value.attribute_node("Value").filter(|_| same) {
+                        edits.push(Edit { range: a.range_value().start + lines.offset..a.range_value().end + lines.offset, text: written });
+                        continue;
+                    }
+                    let range = value.range();
+                    edits.push(Edit { range: range.start + lines.offset..range.end + lines.offset, text: format!("<Value Value=\"{written}\"{sort} />") });
+                }
+                _ => {}
+            }
+        }
+        let new: String = values.iter().filter(|(k, _)| !has.iter().any(|(o, _)| o == k)).map(|(n, v)| {
+            let (v, sort) = valued(n, v);
+            format!("<Property Name=\"{n}\">\n\t<Value Value=\"{v}\"{sort} />\n</Property>\n")
+        }).collect();
+        if !new.is_empty() {
+            let at = lines.closing(list);
+            edits.push(Edit { range: at..at, text: indented(&new, lines.depth(list) + 1, doc.new_line()) });
+        }
+        Ok(edits)
+    })
+}
+
 /// Takes objects out of the map: those of `gone`, `aliases.app.form` in lower case, with everything inside them, and the real ones that only they
 /// stood for. `named` are the real ones that something uses by themselves, `sys.app.form`: those stay.
 pub fn remove(doc: &Doc, gone: &HashSet<String>, named: &HashSet<String>) -> P<Vec<Edit>> {
@@ -891,6 +960,28 @@ mod tests {
         assert!(doc.text().contains("org.eclipse.swt.widgets.Button") && doc.text().contains(r#"<Property Name="Index">"#) && doc.text().contains("WndCaption") && !doc.text().contains("AWTComponent"));
         // The position, only when it is needed.
         assert_eq!([add, c("Button/3//", "Save")].map(|c| c.in_java().unwrap()), ["SWTObject('Button', 'Add', 6)", "SWTObject('Button', 'Save')"]);
+    }
+
+    /// Only the text of a value changes: what it says besides stays, as TestComplete wrote it.
+    #[test]
+    fn a_value_is_changed_and_the_rest_stays() {
+        let text = "<Root>\n\t<Nodes>\n\t\t<Children>\n\t\t\t<Child Name=\"Form\" Key=\"{A}\">\n\t\t\t\t<Properties>\n\t\t\t\t\t<Property Name=\"WndClass\">\n\t\t\t\t\t\t<Value PropertyType=\"0\" Value=\"x\" Type=\"5\" />\n\t\t\t\t\t</Property>\n\t\t\t\t\t<Property Name=\"ObjectGroupIndex\">\n\t\t\t\t\t\t<Value Value=\"1\" Type=\"0\" />\n\t\t\t\t\t</Property>\n\t\t\t\t</Properties>\n\t\t\t</Child>\n\t\t</Children>\n\t</Nodes>\n\t<LogicalNodes>\n\t\t<Child Name=\"Form\" Owner=\"{A}\" />\n\t</LogicalNodes>\n</Root>";
+        let mut doc = Doc::create(Path::new("m.tcNM"));
+        doc.apply(vec![Edit { range: 0..0, text: text.into() }]).unwrap();
+        let after = |values: &[(&str, &str)]| {
+            let mut d = Doc::create(Path::new("m.tcNM"));
+            d.apply(vec![Edit { range: 0..0, text: text.into() }]).unwrap();
+            let values: Vec<_> = values.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+            d.apply(set_criteria(&doc, "Aliases.Form", &values).unwrap()).unwrap();
+            d.text().to_string()
+        };
+        assert_eq!(after(&[("WndClass", "a&b"), ("ObjectGroupIndex", "2")]), text.replace("\"x\"", "\"a&amp;b\"").replace("\"1\"", "\"2\""));
+        // Any number is a text, and one with lines goes in another way.
+        assert_eq!(after(&[("WndClass", "x"), ("ObjectGroupIndex", "*")]), text.replace("Value=\"1\" Type=\"0\"", "Value=\"*\""));
+        assert!(after(&[("WndClass", "a\nb"), ("ObjectGroupIndex", "1")]).contains("Type=\"7\""));
+        let end = after(&[("WndClass", "x"), ("ObjectGroupIndex", "1"), ("Index", "3")]);
+        assert_eq!(end, text.replace("\t\t\t\t</Properties>", "\t\t\t\t\t<Property Name=\"Index\">\n\t\t\t\t\t\t<Value Value=\"3\" Type=\"0\" />\n\t\t\t\t\t</Property>\n\t\t\t\t</Properties>"));
+        assert!(rename(&doc, "Aliases.Lost", "x").is_err());
     }
 
     #[test]

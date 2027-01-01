@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::mapping::{Control, Entry, Mapped, Tree};
+use super::files::Belongings;
 use crate::namemap::{self, Map};
+use crate::rename;
 use crate::steps::Catalog;
 
 impl Session {
@@ -234,6 +236,19 @@ impl Session {
         for f in files {
             let Some(text) = self.text_now(&f) else { continue };
             let text = text.to_lowercase();
+            // Written in another way, `Aliases["App"]` or `WaitAliasChild("Form")`: its code has to be read.
+            if text.contains("aliases[") || text.contains("waitaliaschild") {
+                for (language, code) in self.codes_of(&f) {
+                    for named in rename::aliases_in(language, &code) {
+                        let mut name = &named[..];
+                        left.remove(name);
+                        while let Some(dot) = name.rfind('.') {
+                            name = &name[..dot];
+                            left.remove(name);
+                        }
+                    }
+                }
+            }
             for (prefix, skip) in [("aliases.", 0), ("namemapping.sys.", "namemapping.".len())] {
                 for (i, _) in text.match_indices(prefix) {
                     let end = text[i..].find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).map_or(text.len(), |n| i + n);
@@ -273,6 +288,132 @@ impl Session {
         self.mains.borrow_mut().clear();
         self.version += 1;
         true
+    }
+
+    /// The code that a script, a test or a table has, with its language.
+    fn codes_of(&self, file: &Path) -> Vec<(Option<Language>, String)> {
+        if crate::languages::is_script(file) {
+            return self.script_text(file).map(|t| (Language::of(file), t)).into_iter().collect();
+        }
+        let mut out = Vec::new();
+        if let Some(t) = self.test_now(file) {
+            t.visit(&mut |s| out.extend(s.fields.iter().filter(|f| matches!(f.format, Format::Code | Format::Snippet)).map(|f| (f.language, f.value.clone()))));
+            out.extend(t.variables.iter().chain(&t.parameters).map(|d| (None, d.field.value.clone())));
+        }
+        out
+    }
+
+    /// Another name for an object of the map of a project, also in all that uses it in the projects with the same map. Gives how many files have changed
+    /// besides the map, and where it may be used in a way that is not followed: a variable of a script with what contains it.
+    pub fn rename_object(&mut self, p: usize, alias: &str, new: &str) -> Result<(usize, Vec<String>), String> {
+        let old = alias.rsplit('.').next().unwrap_or("").to_string();
+        // As it is, it may have what a new one cannot, as an accent.
+        if old == new.trim() {
+            return Ok((0, vec![]));
+        }
+        let new = lists::valid_name(t!("object"), new)?.to_string();
+        let (file, users) = self.users_of_object(p, alias)?;
+        let mut changes = vec![(file.clone(), mapping::rename(self.doc(&file)?, alias, &new)?)];
+        let mut look = Vec::new();
+        for user in users {
+            let now = self.text_now(&user).unwrap_or_default().to_lowercase();
+            let edits = if crate::languages::is_script(&user) {
+                self.open_script(&user)?;
+                let text = self.script(&user).unwrap_or_default();
+                let language = Language::of(&user);
+                look.extend(rename::maybe_in_code(language, &text, alias).into_iter().map(|n| format!("{}:{n}", stem(&user))));
+                rename::alias_in_code(language, &text, alias, &new).map(|t| self.files[&file_id(&user)].doc.retype(&t)).unwrap_or_default()
+            } else if !now.contains(&old.to_lowercase()) {
+                continue;
+            } else if suite::has_extension(&user, "tcTbl") {
+                self.open_table(&user)?;
+                let object = self.table(&user).and_then(|t| t.object.clone());
+                object.and_then(|f| Some((rename::alias_in_code(None, &f.value, alias, &new)?, f))).map(|(text, f)| f.set(&text)).transpose()?.unwrap_or_default()
+            } else {
+                self.open_test(&user)?;
+                let (mut edits, mut wrong, mut maybe) = (Vec::new(), None, false);
+                let test = self.test(&user).ok_or(t!("a test cannot be read"))?;
+                // The values that its variables begin with are not changed.
+                maybe |= test.variables.iter().chain(&test.parameters).any(|d| rename::alias_in_code(None, &d.field.value, alias, &new).is_some());
+                test.visit(&mut |s| {
+                    for f in s.fields.iter().filter(|f| matches!(f.format, Format::Code | Format::Snippet)) {
+                        maybe |= !rename::maybe_in_code(f.language, &f.value, alias).is_empty();
+                        match rename::alias_in_code(f.language, &f.value, alias, &new).map(|c| f.set(&c)) {
+                            Some(Ok(e)) => edits.extend(e),
+                            Some(Err(e)) => wrong = Some(e),
+                            None => {}
+                        }
+                    }
+                });
+                if let Some(e) = wrong {
+                    return Err(e);
+                }
+                look.extend(maybe.then(|| stem(&user)));
+                edits
+            };
+            if !edits.is_empty() {
+                changes.push((user, edits));
+            }
+        }
+        let count = changes.len() - 1;
+        self.apply(changes)?;
+        // What is written in a place that is not known is said, and not left without a word.
+        let is = |n: &String| n.eq_ignore_ascii_case(alias) || n.to_lowercase().starts_with(&format!("{}.", alias.to_lowercase()));
+        let plans = self.belongings().into_iter().map(|b| b.project).filter(|f| self.list_now(f).iter().any(|l| file_id(&l.path) == file_id(&file)));
+        look.extend(plans.filter(|f| self.text_now(f).is_some_and(|t| crate::namemap::names_in(&t).iter().any(is))).map(|f| tf!("the plan of {}", stem(&f))));
+        Ok((count, look))
+    }
+
+    /// The map of a project, open, and the tests, scripts and tables of the projects that have it. Not when one of them is also in a project with another map
+    /// that has that object.
+    fn users_of_object(&mut self, p: usize, alias: &str) -> Result<(PathBuf, Vec<PathBuf>), String> {
+        let file = self.map_file(p)?;
+        self.open_list(&file)?;
+        let maps = |s: &Session, b: &Belongings| -> Vec<PathBuf> { s.list_now(&b.project).into_iter().map(|l| l.path).filter(|f| suite::has_extension(f, "tcNM")).collect() };
+        let all = self.belongings();
+        let (having, others): (Vec<_>, Vec<_>) = all.iter().partition(|b| maps(self, b).iter().any(|m| file_id(m) == file_id(&file)));
+        let mut seen = std::collections::HashSet::new();
+        let users: Vec<PathBuf> = having.iter().flat_map(|b| &b.lists).flat_map(|l| &l.2).map(|l| l.path.clone()).filter(|f| seen.insert(file_id(f))).collect();
+        let low = alias.to_lowercase();
+        for b in others {
+            let shared = b.lists.iter().flat_map(|l| &l.2).find(|l| seen.contains(&file_id(&l.path)) && self.text_now(&l.path).is_some_and(|t| t.to_lowercase().contains(&low)));
+            if let Some(l) = shared.filter(|_| maps(self, b).iter().any(|m| self.map_now(m).is_some_and(|m| m.has(alias)))) {
+                return Err(tf!("{} uses it, and is also in the project {}, that has it in another name mapping", l.name, stem(&b.project)));
+            }
+        }
+        Ok((file, users))
+    }
+
+    /// Other properties to recognise an object of the map.
+    pub fn set_object(&mut self, p: usize, alias: &str, values: &[(String, String)]) -> Result<(), String> {
+        let file = self.map_file(p)?;
+        self.open_list(&file)?;
+        let edits = mapping::set_criteria(self.doc(&file)?, alias, values)?;
+        self.apply(vec![(file, edits)])
+    }
+
+    /// Takes an object out of the map, with what it has inside, when nothing names them. Gives where a script may use it through a variable.
+    pub fn remove_object(&mut self, p: usize, alias: &str) -> Result<Vec<String>, String> {
+        let (file, users) = self.users_of_object(p, alias)?;
+        let map = self.map_now(&file).ok_or(t!("the name mapping cannot be read"))?;
+        let low = alias.to_lowercase();
+        if low.split('.').count() == 2 && self.program(p).is_some_and(|n| low.ends_with(&format!(".{}", n.to_lowercase()))) {
+            return Err(t!("it is the program that is tested").into());
+        }
+        let (unused, named) = self.not_named(&map);
+        if !unused.contains(&low) {
+            let is = |n: &String| n.to_lowercase() == low || n.to_lowercase().starts_with(&format!("{low}."));
+            let who: Vec<String> = users.iter().filter(|f| self.text_now(f).is_some_and(|t| crate::namemap::names_in(&t).iter().any(is)) || self.codes_of(f).iter().any(|(l, c)| rename::aliases_in(*l, c).iter().any(is))).map(|f| stem(f)).collect();
+            return Err(if who.is_empty() { t!("something of another project uses it").into() } else { tf!("it is used in {}", super::some_of(&who)) });
+        }
+        let look = users.iter().flat_map(|f| {
+            let script = crate::languages::is_script(f);
+            let lines: Vec<usize> = self.codes_of(f).iter().flat_map(|(l, c)| rename::maybe_in_code(*l, c, alias)).collect();
+            if script { lines.into_iter().map(|n| format!("{}:{n}", stem(f))).collect() } else { (!lines.is_empty()).then(|| stem(f)).into_iter().collect::<Vec<_>>() }
+        }).collect();
+        let edits = mapping::remove(self.doc(&file)?, &std::collections::HashSet::from([low]), &named)?;
+        self.apply(vec![(file, edits)])?;
+        Ok(look)
     }
 
     fn program_of_map(&self, p: usize) -> Result<String, String> {

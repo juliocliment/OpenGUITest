@@ -429,7 +429,7 @@ impl Studio {
         let whole = [paused.map(String::from), Some(so_far.clone()), failures.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
         let r = r.on_hover_text(format!("{whole}\n{}", t!("Show or hide the run")));
         if r.clicked() {
-            self.running.shown = !self.running.shown;
+            self.press_low(low_ui::Low::Run);
         }
         if small {
             theme::paint_symbol(ui.painter(), rect.center(), icon::TIMER, size(ui.ctx()).icon - 2.0, if failures.is_some() { look().bad } else if paused.is_some() { look().warn } else { look().text });
@@ -475,8 +475,8 @@ impl Studio {
     fn panel_buttons(&mut self, ui: &mut Ui) {
         let suite = self.session.suite.is_some();
         let size = size(ui.ctx());
-        if theme::bar_tool(ui, (size.height, size.icon), icon::ACTIVITY, look().good, t!("Run¦noun"), t!("Run: follow the one in progress"), "", true, self.running.shown, 0) {
-            self.running.shown = !self.running.shown;
+        if theme::bar_tool(ui, (size.height, size.icon), icon::ACTIVITY, look().good, t!("Run¦noun"), t!("Run: follow the one in progress"), "", true, self.low() == Some(low_ui::Low::Run), 0) {
+            self.press_low(low_ui::Low::Run);
         }
         let n = self.health.errors();
         let said = match n {
@@ -485,7 +485,7 @@ impl Studio {
             Some(n) => tf!("{} in what the suite runs", plan_ui::count(n, t!("problem"), t!("problems"))),
         };
         let shade = if n.unwrap_or(0) > 0 { look().warn } else { look().text };
-        if theme::bar_tool(ui, (size.height, size.icon), icon::WARNING, shade, t!("Problems"), if suite { &said } else { t!("Problems of the suite") }, "", suite, self.health.shown, n.unwrap_or(0)) {
+        if theme::bar_tool(ui, (size.height, size.icon), icon::WARNING, shade, t!("Problems"), if suite { &said } else { t!("Problems of the suite") }, "", suite, self.low() == Some(low_ui::Low::Problems), n.unwrap_or(0)) {
             self.toggle_health();
         }
     }

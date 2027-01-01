@@ -16,6 +16,10 @@ pub(super) enum Change {
     AskRemove,
     /// Runs it. It changes nothing.
     Run,
+    /// Its file, in the folder where it is, and all that it has inside in the tree, seen or not. They change nothing either.
+    Show,
+    Unfold,
+    Fold,
     NewTest,
     /// A new test with the steps of this one.
     CopyTest,
@@ -60,6 +64,8 @@ pub(super) enum Asking {
     Map { project: usize, name: String, folder: usize, folders: Vec<PathBuf>, fresh: bool, error: Option<String> },
     /// One of the lists of a project, empty: its programs, its pictures, its files, its events… Only its folder is asked for.
     Kept { project: usize, kind: New, folder: String, name: String, fresh: bool, error: Option<String> },
+    /// A file of scenarios, in the list that the project already has.
+    Feature { project: usize, name: String, fresh: bool, error: Option<String> },
     /// The rows of a database.
     Rows { project: usize, name: String, connection: String, query: bool, source: String, fresh: bool, error: Option<String> },
 }
@@ -67,13 +73,13 @@ pub(super) enum Asking {
 impl Asking {
     /// What is wrong is said, and the name can be typed again.
     pub(super) fn fail(&mut self, why: String) {
-        let (Asking::Test { error, fresh, .. } | Asking::Group { error, fresh, .. } | Asking::Tagged { error, fresh, .. } | Asking::Rename { error, fresh, .. } | Asking::Part { error, fresh, .. } | Asking::Project { error, fresh, .. } | Asking::Suite { error, fresh, .. } | Asking::Map { error, fresh, .. } | Asking::Rows { error, fresh, .. } | Asking::Kept { error, fresh, .. }) = self;
+        let (Asking::Test { error, fresh, .. } | Asking::Group { error, fresh, .. } | Asking::Tagged { error, fresh, .. } | Asking::Rename { error, fresh, .. } | Asking::Part { error, fresh, .. } | Asking::Project { error, fresh, .. } | Asking::Suite { error, fresh, .. } | Asking::Map { error, fresh, .. } | Asking::Rows { error, fresh, .. } | Asking::Kept { error, fresh, .. } | Asking::Feature { error, fresh, .. }) = self;
         (*error, *fresh) = (Some(why), true);
     }
 
     /// Its box takes the focus again.
     pub(super) fn refresh(&mut self) {
-        let (Asking::Test { fresh, .. } | Asking::Group { fresh, .. } | Asking::Tagged { fresh, .. } | Asking::Rename { fresh, .. } | Asking::Part { fresh, .. } | Asking::Project { fresh, .. } | Asking::Suite { fresh, .. } | Asking::Map { fresh, .. } | Asking::Rows { fresh, .. } | Asking::Kept { fresh, .. }) = self;
+        let (Asking::Test { fresh, .. } | Asking::Group { fresh, .. } | Asking::Tagged { fresh, .. } | Asking::Rename { fresh, .. } | Asking::Part { fresh, .. } | Asking::Project { fresh, .. } | Asking::Suite { fresh, .. } | Asking::Map { fresh, .. } | Asking::Rows { fresh, .. } | Asking::Kept { fresh, .. } | Asking::Feature { fresh, .. }) = self;
         *fresh = true;
     }
 
@@ -83,7 +89,7 @@ impl Asking {
     }
 
     pub fn name(&self) -> &str {
-        let (Asking::Test { name, .. } | Asking::Group { name, .. } | Asking::Tagged { name, .. } | Asking::Rename { name, .. } | Asking::Part { name, .. } | Asking::Project { name, .. } | Asking::Suite { name, .. } | Asking::Map { name, .. } | Asking::Rows { name, .. } | Asking::Kept { name, .. }) = self;
+        let (Asking::Test { name, .. } | Asking::Group { name, .. } | Asking::Tagged { name, .. } | Asking::Rename { name, .. } | Asking::Part { name, .. } | Asking::Project { name, .. } | Asking::Suite { name, .. } | Asking::Map { name, .. } | Asking::Rows { name, .. } | Asking::Kept { name, .. } | Asking::Feature { name, .. }) = self;
         name
     }
 }
@@ -312,6 +318,7 @@ impl Studio {
         }
         let mut out = None;
         let run = match node {
+            Node::Suite => Some(t!("Run the whole suite")),
             Node::Project(_) => Some(t!("Run this project")),
             Node::Item(p, path) => self.projects().get(*p)?.item(path).map(|i| if i.group { t!("Run this group") } else { t!("Run this test") }),
             Node::Keyword(p, i) => {
@@ -322,11 +329,14 @@ impl Studio {
             _ => None,
         };
         if let Some(name) = run {
-            if ui.add_enabled(!self.busy(), Button::new((theme::symbol(icon::PLAY, 13.0, look().good), name)).shortcut_text("F5")).clicked() {
+            if ui.add_enabled(!self.busy(), Button::new((theme::symbol(icon::PLAY, 13.0, look().good), name)).shortcut_text(if *node == Node::Suite { "Ctrl+Alt+F5" } else { "F5" })).clicked() {
                 out = Some((node.clone(), Change::Run));
                 ui.close();
             }
             ui.separator();
+        }
+        if let Some(c) = self.seeing_menu(ui, node) {
+            out = Some((node.clone(), c));
         }
         let file = match project_of(node).and_then(|p| self.projects().get(p)) {
             Some(p) => Some(p.path.clone()),
@@ -387,6 +397,50 @@ impl Studio {
         out
     }
 
+    /// What only looks: it can be done with what is read-only too.
+    fn seeing_menu(&self, ui: &mut Ui, node: &Node) -> Option<Change> {
+        let (file, folds) = (self.where_is(node).is_some(), matches!(node, Node::Suite | Node::Project(_)));
+        let mut out = None;
+        for (on, name, change) in [(file, t!("See its folder"), Change::Show), (folds, t!("Unfold all"), Change::Unfold), (folds, t!("Fold all"), Change::Fold)] {
+            if on && ui.button(name).clicked() {
+                out = Some(change);
+                ui.close();
+            }
+        }
+        if file || folds {
+            ui.separator();
+        }
+        out
+    }
+
+    /// The file of something of the tree, or of what an entry of the plan runs.
+    pub(super) fn where_is(&self, node: &Node) -> Option<PathBuf> {
+        let project = || self.projects().get(project_of(node)?);
+        match node {
+            Node::Suite => self.session.suite.as_ref().map(|s| s.path.clone()),
+            Node::Project(_) => project().map(|p| p.path.clone()),
+            Node::Keyword(_, i) => project()?.keywords.get(*i).map(|l| l.path.clone()),
+            Node::Part(_, kind, i) => project()?.files(*kind).get(*i).map(|l| l.path.clone()),
+            Node::Stored(_, e, i) => project()?.extras.get(*e)?.entries.get(*i)?.file.clone(),
+            Node::Item(_, path) => match project()?.target(project()?.item(path)?)? {
+                Target::Keyword(l) | Target::Routine(l, _) => Some(l.path.clone()),
+                _ => None,
+            },
+            _ => self.whole(node).map(|w| w.0),
+        }
+    }
+
+    /// All that can be folded in the tree, of the suite or of a project.
+    fn foldable(&self, node: &Node) -> Vec<Node> {
+        let mut out = vec![node.clone()];
+        for (p, project) in self.projects().iter().enumerate().filter(|(p, _)| matches!(node, Node::Suite) || *node == Node::Project(*p)) {
+            out.extend([Node::Project(p), Node::Tests(p), Node::Stores(p), Node::Parts(p, ListKind::Scripts), Node::Parts(p, ListKind::Tables)]);
+            out.extend((0..project.extras.len()).map(|e| Node::Extra(p, e)));
+            out.extend(project.keywords.iter().flat_map(|k| (1..=k.folder.len()).map(move |n| Node::Folder(p, k.folder[..n].to_vec()))));
+        }
+        out
+    }
+
     /// Where something new goes: below an entry, or inside when it is an open group; at the end of a project.
     pub(super) fn below_node(&self, node: &Node) -> (Vec<usize>, usize) {
         match node {
@@ -428,6 +482,25 @@ impl Studio {
         if let (Change::Export(kind), Node::Log(run)) = (change, node) {
             return self.ask_to_export(run, kind);
         }
+        match change {
+            Change::Show => {
+                // One that has not been saved is not there yet.
+                match self.where_is(node).filter(|f| f.exists()) {
+                    Some(f) => run_ui::show_in_folder(&f),
+                    None => self.message = Some((false, t!("It is not in the disk yet: it is when the changes are saved").into())),
+                }
+                return;
+            }
+            Change::Unfold => return self.open_nodes.extend(self.foldable(node)),
+            Change::Fold => {
+                // The suite stays open: without it there would be nothing to see.
+                for n in self.foldable(node).iter().filter(|n| **n != Node::Suite) {
+                    self.open_nodes.remove(n);
+                }
+                return;
+            }
+            _ => {}
+        }
         if matches!(change, Change::AskRemove | Change::Remove) {
             return self.ask_to_remove(node.clone());
         }
@@ -439,6 +512,7 @@ impl Studio {
     fn try_change(&mut self, node: &Node, change: Change) -> Result<(), String> {
         if change == Change::Run {
             let chosen = match node {
+                Node::Suite => Chosen::Suite,
                 Node::Project(p) => Chosen::Project(*p),
                 Node::Item(p, path) => Chosen::Item(*p, path.clone()),
                 Node::Keyword(p, i) => Chosen::Keyword(*p, *i),
@@ -569,16 +643,22 @@ impl Studio {
         self.session.suite.as_ref().and_then(|s| near(&s.path)).or_else(|| near(self.recent.suites.first()?)).or_else(own).unwrap_or_default().display().to_string()
     }
 
+    /// The language to begin with: that of a project, or of the first one of the suite. Without any, one that TestComplete recommends.
+    fn usual_language(&self, p: Option<usize>) -> Option<Language> {
+        self.projects().get(p.unwrap_or(0)).map_or(Some(Language::JavaScript), |p| p.language)
+    }
+
     /// What is asked for to create something in a place of the tree.
     pub(super) fn lists_asking(&self, node: &Node, kind: New, name: String) -> Result<Asking, String> {
         let p = project_of(node).ok_or(t!("choose a project first"));
         let (home, fresh, error) = (self.home_of_suites(), true, None);
         let mut out = match kind {
-            New::Suite => Asking::Suite { language: None, name: String::new(), home, projects: self.projects().iter().map(|_| false).collect(), fresh, error },
-            New::Project => Asking::Project { like: project_of(node), language: None, home, name: String::new(), fresh, error },
+            New::Suite => Asking::Suite { language: self.usual_language(None), name: String::new(), home, projects: self.projects().iter().map(|_| false).collect(), fresh, error },
+            New::Project => Asking::Project { like: project_of(node), language: self.usual_language(project_of(node)), home, name: String::new(), fresh, error },
             New::Test => self.ask_for_test(node, p?, false)?,
             New::Script => self.ask_for_part(p?, ListKind::Scripts, None)?,
             New::Table => self.ask_for_part(p?, ListKind::Tables, None)?,
+            New::Scenarios if p.as_ref().is_ok_and(|p| self.has_list(*p, suite::ExtraKind::Scenarios)) => Asking::Feature { project: p?, name: String::new(), fresh, error },
             New::App | New::Region | New::File | New::Xml | New::Object | New::Events | New::Scenarios | New::Images => {
                 let (project, extra) = (p?, kind.list().ok_or(t!("it cannot be added here"))?.1);
                 let folder = self.session.place_of_extra(project, extra)?.parent().map(|f| f.display().to_string()).unwrap_or_default();
@@ -590,7 +670,7 @@ impl Studio {
                 Asking::Map { project, name: String::new(), folder: 0, folders: self.session.folders_of_maps(project, &[]), fresh, error }
             }
         };
-        let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Tagged { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. } | Asking::Rows { name: n, .. } | Asking::Kept { name: n, .. }) = &mut out;
+        let (Asking::Test { name: n, .. } | Asking::Group { name: n, .. } | Asking::Tagged { name: n, .. } | Asking::Rename { name: n, .. } | Asking::Part { name: n, .. } | Asking::Project { name: n, .. } | Asking::Suite { name: n, .. } | Asking::Map { name: n, .. } | Asking::Rows { name: n, .. } | Asking::Kept { name: n, .. } | Asking::Feature { name: n, .. }) = &mut out;
         *n = name;
         Ok(out)
     }
@@ -755,6 +835,7 @@ impl Studio {
             Asking::Map { .. } => t!("New name mapping").into(),
             Asking::Rows { .. } => t!("New rows of a database").into(),
             Asking::Kept { kind, .. } => kind.about().2.into(),
+            Asking::Feature { .. } => t!("New file of scenarios").into(),
             Asking::Part { kind, .. } => String::from(if *kind == ListKind::Tables { t!("New table") } else { t!("New script") }),
         };
         let about = match &asking {
@@ -773,6 +854,7 @@ impl Studio {
             Asking::Map { .. } => (icon::CONTROL, look().accent),
             Asking::Rows { .. } => (icon::TABLE, look().good),
             Asking::Kept { kind, .. } => (kind.about().0, kind.about().1),
+            Asking::Feature { .. } => (icon::LIST, look().good),
             Asking::Part { kind: ListKind::Tables, .. } | Asking::Rename { kind: ListKind::Tables, .. } => (icon::TABLE, look().good),
             Asking::Part { .. } | Asking::Rename { .. } => (icon::CODE, look().violet),
         };
@@ -796,14 +878,14 @@ impl Studio {
 
     /// The boxes of what is asked for. `given` is the name that the window gave, when it is the one that adds things. Whether `Intro` has been
     /// pressed in the name.
-    pub(super) fn form(&self, ui: &mut Ui, asking: &mut Asking, given: Option<&mut String>) -> bool {
+    pub(super) fn form(&mut self, ui: &mut Ui, asking: &mut Asking, given: Option<&mut String>) -> bool {
         use dialog_ui::{label, note};
         if let Asking::Kept { kind, folder, fresh, error, .. } = asking {
             return self.kept_form(ui, *kind, folder, fresh, error);
         }
         let tagged = if let Asking::Tagged { project, .. } = &*asking { Some(*project) } else { None };
         let (name, fresh, error) = match &mut *asking {
-            Asking::Test { name, fresh, error, .. } | Asking::Group { name, fresh, error, .. } | Asking::Tagged { name, fresh, error, .. } | Asking::Rename { name, fresh, error, .. } | Asking::Part { name, fresh, error, .. } | Asking::Project { name, fresh, error, .. } | Asking::Suite { name, fresh, error, .. } | Asking::Map { name, fresh, error, .. } | Asking::Rows { name, fresh, error, .. } | Asking::Kept { name, fresh, error, .. } => (name, fresh, error),
+            Asking::Test { name, fresh, error, .. } | Asking::Group { name, fresh, error, .. } | Asking::Tagged { name, fresh, error, .. } | Asking::Rename { name, fresh, error, .. } | Asking::Part { name, fresh, error, .. } | Asking::Project { name, fresh, error, .. } | Asking::Suite { name, fresh, error, .. } | Asking::Map { name, fresh, error, .. } | Asking::Rows { name, fresh, error, .. } | Asking::Kept { name, fresh, error, .. } | Asking::Feature { name, fresh, error, .. } => (name, fresh, error),
         };
         ui.label(RichText::new(if tagged.is_some() { t!("Tags") } else { t!("Name") }).small().color(look().dim));
         let r = ui.add(TextEdit::singleline(name).margin(Margin::symmetric(8, 7)).desired_width(f32::INFINITY));
@@ -891,6 +973,9 @@ impl Studio {
             }
             note(ui, t!("Its data are read when it is created. The database is only read"));
         }
+        if let Asking::Feature { .. } = &*asking {
+            note(ui, t!("A .feature file, with a scenario to fill in. One that is already there is added from Scenarios"));
+        }
         if let Asking::Rename { .. } = &*asking {
             note(ui, t!("It also changes in all the projects that have it and in the steps and scripts that use it. Everything is saved and undone together"));
         }
@@ -899,6 +984,10 @@ impl Studio {
         } else if let Asking::Part { kind: ListKind::Tables, copy_of: None, object, size, .. } = &mut *asking {
             label(ui, t!("Control to compare with"));
             ui.add(TextEdit::singleline(object).margin(Margin::symmetric(8, 7)).hint_text("Aliases.…").font(egui::TextStyle::Monospace).desired_width(f32::INFINITY));
+            ui.horizontal(|ui| {
+                self.aim_button(ui, inspect_ui::To::Rows, t!("Drag"));
+                ui.label(RichText::new(t!("to the grid or the list of the open application, and the table is made with the rows that it has")).small().color(look().dim));
+            });
             ui.add_space(10.0);
             ui.horizontal(|ui| {
                 ui.label(t!("Columns"));
@@ -1040,6 +1129,17 @@ impl Studio {
                 self.create_database(*project, &new)
             }
             Asking::Kept { project, kind, folder, .. } => self.create_kept(*project, *kind, folder).map(|s| said = s),
+            Asking::Feature { project, name, .. } => {
+                let p = *project;
+                self.rearrange(|s| s.session.add_feature(p, name, None)).map(|file| {
+                    let list = self.projects()[p].extras.iter().enumerate().find(|x| x.1.kind == suite::ExtraKind::Scenarios);
+                    let at = list.and_then(|(e, x)| Some((e, x.entries.iter().position(|f| f.file.as_ref().is_some_and(|f| file_id(f) == file_id(&file)))?)));
+                    if let Some((e, i)) = at {
+                        self.choose(Chosen::Extra(p, e));
+                        self.see_stored(p, e, i);
+                    }
+                })
+            }
             Asking::Map { project, name, folder, folders, .. } => {
                 let (p, folder) = (*project, folders.get(*folder).cloned().unwrap_or_default());
                 self.rearrange(|s| s.session.create_map(p, name, &folder)).map(|_| {
@@ -1141,6 +1241,9 @@ fn language_box(ui: &mut Ui, language: &mut Option<Language>, fixed: bool) {
             }
         });
     });
+    if language.is_none() && !fixed {
+        ui.label(RichText::new(t!("TestComplete does not have scenarios in DelphiScript, and the language of a project cannot be changed later")).small().color(look().dim));
+    }
 }
 
 /// A box with a button that chooses what goes in it.

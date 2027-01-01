@@ -70,14 +70,19 @@ struct Item {
     children: Vec<String>,
 }
 
+/// Where what it runs begins. That of some scenarios has other brackets: `Name [Scenarios\File - [All Scenarios]]`.
+fn told(name: &str) -> Option<usize> {
+    name.find(" [Scenarios\\").or_else(|| name.rfind(" [")).filter(|_| name.ends_with(']'))
+}
+
 /// `Name [KeywordTests - File]`: what it is called in its project.
 fn plain(name: &str) -> &str {
-    name.rfind(" [").filter(|_| name.ends_with(']')).map_or(name, |i| name[..i].trim_end())
+    told(name).map_or(name, |i| name[..i].trim_end())
 }
 
 /// `KeywordTests - File`, of the same name.
 fn label(name: &str) -> &str {
-    name.rfind(" [").filter(|_| name.ends_with(']')).map_or("", |i| &name[i + 2..name.len() - 1])
+    told(name).map_or("", |i| &name[i + 2..name.len() - 1])
 }
 
 fn items(folder: &Path) -> Option<(HashMap<String, Item>, Vec<String>)> {
@@ -321,6 +326,13 @@ pub fn without(text: &str, folders: &[String]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_name_of_some_scenarios_has_other_brackets() {
+        assert_eq!((super::plain("Orders [Scenarios\\Orders - [All Scenarios]]"), super::label("Orders [Scenarios\\Orders - [All Scenarios]]")), ("Orders", "Scenarios\\Orders - [All Scenarios]"));
+        assert_eq!((super::plain("A [b] [KeywordTests - C]"), super::label("A [b] [KeywordTests - C]")), ("A [b]", "KeywordTests - C"));
+        assert_eq!((super::plain("A"), super::label("A")), ("A", ""));
+    }
+
     #[test]
     fn a_log_is_of_the_suite_next_to_it() {
         let home = std::env::temp_dir().join(format!("openguitest-owner-{}", std::process::id())).join("folder");

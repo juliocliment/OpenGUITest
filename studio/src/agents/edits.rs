@@ -92,9 +92,10 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "change_plan", title: n!("Change a plan"), needs: May::Edit, required: 2, call: change_plan,
         takes: &[
-            ("do", "string", "add, group, remove, enable, disable, move, limit or give"), ("entry", "string", "Which one, by its name in the plan: Group / Test. In add, the test, Scenarios|File, Scenarios|File|Scenario or @tags; in group, the name of the new one"),
+            ("do", "string", "add, group, remove, enable, disable, move, limit, times, failing or give"), ("entry", "string", "Which one, by its name in the plan: Group / Test. In add, the test, Scenarios|File, Scenarios|File|Scenario or @tags; in group, the name of the new one"),
             ("in", "string", "In add, group and move: the group where it goes. Without it, out of any"), ("before", "string", "In add, group and move: before which entry. Without it, the last one"),
-            ("minutes", "integer", "In limit: the longest time of the entry; 0, without it"), ("values", "object", "In give: {parameter: value}. A value may be {\"project_variable\": \"x\"}"), PROJECT,
+            ("minutes", "integer", "In limit: the longest time of the entry; 0, without it"), ("times", "integer", "In times: how many times it runs, 1 or more"),
+            ("choice", "integer", "In failing, what is done when it fails: 0 goes on, 1 stops the project, 2 stops that test, 3 what the project says"), ("values", "object", "In give: {parameter: value}. A value may be {\"project_variable\": \"x\"}"), PROJECT,
         ],
         about: "Changes what a project runs: its plan (Execution Plan), with its groups and their order.",
     },
@@ -780,6 +781,7 @@ fn change_plan(desk: Desk, given: &Given) -> Answer {
     let p = one_project(&desk.look.session, given)?;
     let (what, name) = (given.needed("do")?.to_lowercase(), given.needed("entry")?.to_string());
     let (inside, before, minutes, values) = (given.text("in").map(String::from), given.text("before").map(String::from), given.number("minutes"), given.value("values").clone());
+    let (times, choice) = (given.number("times"), given.number("choice"));
     change(&desk, move |s| {
         let project = projects(s)[p].clone();
         let (parent, index) = match (&before, &inside) {
@@ -816,6 +818,8 @@ fn change_plan(desk: Desk, given: &Given) -> Answer {
             "enable" | "disable" => s.set(&Place::ItemEnabled(p, entry(&project, &name)?), if what == "enable" { "True" } else { "False" })?,
             "move" => drop(s.move_items(p, &one(&entry(&project, &name)?)?, &parent, index)?),
             "limit" => s.set(&Place::ItemLimit(p, entry(&project, &name)?), &minutes.ok_or("minutes is missing")?.to_string())?,
+            "times" => s.set(&Place::ItemTimes(p, entry(&project, &name)?), &times.ok_or("times is missing")?.to_string())?,
+            "failing" => s.set(&Place::ItemFailing(p, entry(&project, &name)?), &choice.ok_or("choice is missing")?.to_string())?,
             "give" => {
                 let path = entry(&project, &name)?;
                 for (k, v) in values.as_object().ok_or("values is missing")? {
@@ -823,7 +827,7 @@ fn change_plan(desk: Desk, given: &Given) -> Answer {
                     put(s, &Place::ItemParameter(p, path.clone(), i), v)?;
                 }
             }
-            _ => return Err(format!("{what} is not one of add, group, remove, enable, disable, move, limit or give")),
+            _ => return Err(format!("{what} is not one of add, group, remove, enable, disable, move, limit, times, failing or give")),
         }
         let mut out = vec![];
         super::suites::tell_plan(&projects(s)[p], &mut out);

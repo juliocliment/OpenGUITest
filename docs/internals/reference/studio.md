@@ -198,7 +198,7 @@ with nothing to run.
 - `enum Level`
 - `struct Trouble`
 - `struct Sick`: What is wrong in a file.
-- `fn unmapped(map: &Map, code: &str) -> Vec<(Level, String)>`: Names of the map that a code uses and that are not there: `Aliases.APP.Form`. Only the program and its windows: what comes after may be a member of the object.
+- `fn unmapped(map: &Map, language: Option<Language>, code: &str) -> Vec<(Level, String)>`: Names of the map that a code uses and that are not there: `Aliases.APP.Form`. Only the program and its windows: what comes after may be a member of the object.
 - `fn of_step(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, path: &[usize]) -> Vec<(Level, String)>`: What a step needs and its project does not have. What only fails when a condition is met is a warning, and says so. `catalog` is that of the project, when it has been read.
 
 **`Session`**
@@ -538,6 +538,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn assign(&mut self, place: &Place, source: Source, value: &str) -> Result<(), String>`: Takes a value from another place: a variable, an expression...
 - `fn copy_steps(&self, file: &Path, steps: &Steps) -> Result<String, String>`
 - `fn group_steps(&mut self, file: &Path, steps: &Steps, name: &str) -> Result<Vec<usize>, String>`: Puts some steps inside a new group. Returns where it is.
+- `fn wrap_steps(&mut self, file: &Path, steps: &Steps, text: &str) -> Result<Vec<usize>, String>`: Puts some steps inside of a new one, as it is when it is created. Returns where it is.
 - `fn ungroup_steps(&mut self, file: &Path, path: &[usize]) -> Result<Steps, String>`: Takes a group out, without what it has. Returns where that is now.
 - `fn insert_steps(&mut self, file: &Path, parent: &[usize], index: usize, text: &str) -> Result<Steps, String>`: Returns where the new steps are.
 - `fn remove_steps(&mut self, file: &Path, steps: &Steps) -> Result<(), String>`
@@ -720,6 +721,7 @@ Files of the projects: other names for them, and new scripts and tables.
 - `fn list_tables(&mut self, p: usize, tables: &[Listed]) -> Result<NewAndChanged, String>`: Puts tables in the list of a project. One that has no list, or not even `Stores`, gets them, as when TestComplete adds its first table. Returns the files that have to be made, and the other changes.
 - `fn list_in_stores(&mut self, own: &Path, list: &Path, text: String, fill: &dyn Fn(&Doc) -> Result<Vec<Edit>, String>, add: fn(&Doc, &str, &Path) -> Result<Vec<Edit>, String>) -> Result<NewAndChanged, String>`: A new list in the `Stores` of a project, that is made too when it is not there. `add` puts the list in it.
 - `fn text_now(&self, path: &Path) -> Option<String>`: Text of a file as it is now, to know whether it has to be opened.
+- `fn now_for_tests(&self, path: &Path) -> Option<String>`: The text of a file as it is now, open or not.
 - `fn text_for_tests(&self, path: &Path) -> Option<String>`: The whole text of a file that is open, or nothing when it has been taken away.
 - `fn free_file(&self, path: &Path) -> Result<(), String>`: Whether a file can be made: neither in the disk nor waiting to be saved.
 - `fn apply_new(&mut self, new: &[(PathBuf, String)], others: Vec<(PathBuf, Vec<Edit>)>) -> Result<(), String>`: Puts files that did not exist, together with other changes, as a single step to undo.
@@ -782,6 +784,9 @@ The name mappings of the projects: controls that a test needs and they do not ha
 - `fn unused(&self, map: &Map) -> std::collections::HashSet<String>`: Objects of a map, in lower case, that are not in any test, script or table of the folder of the suites, nor anything inside them.
 - `fn remove_unused(&mut self, p: usize) -> Result<usize, String>`: Takes out of the map of a project the objects that nothing uses. The program that is tested always stays. Returns how many have gone.
 - `fn forget_maps(&mut self) -> bool`: The maps that are open and have no changes are read again from the disk when they are needed. Whether there was some.
+- `fn rename_object(&mut self, p: usize, alias: &str, new: &str) -> Result<(usize, Vec<String>), String>`: Another name for an object of the map of a project, also in all that uses it in the projects with the same map. Gives how many files have changed besides the map, and where it may be used in a way that is not followed: a variable of a script with what contains it.
+- `fn set_object(&mut self, p: usize, alias: &str, values: &[(String, String)]) -> Result<(), String>`: Other properties to recognise an object of the map.
+- `fn remove_object(&mut self, p: usize, alias: &str) -> Result<Vec<String>, String>`: Takes an object out of the map, with what it has inside, when nothing names them. Gives where a script may use it through a variable.
 - `fn compare_map(&mut self, p: usize, tree: &[Tree]) -> Result<Vec<Entry>, String>`: What the map of a project does not have of the controls of the program, or has in another way.
 - `fn update_map(&mut self, p: usize, tree: &[Tree], chosen: &std::collections::HashSet<Vec<usize>>) -> Result<usize, String>`: Puts in the map the chosen controls, by their place in the tree, and what contains them. Gives how many.
 - `fn join_last(&mut self)`: The last two changes are undone together. Only when they are of different files.
@@ -869,6 +874,7 @@ The scenarios of a project, see `gherkin`: their files, the functions of the scr
 - `fn add_feature(&mut self, p: usize, name: &str, from: Option<&Path>) -> Result<PathBuf, String>`: A new file, with a scenario to begin with; or one that exists, that is copied when it is in another folder.
 - `fn remove_feature(&mut self, p: usize, index: usize) -> Result<(), String>`: Takes a file out of the project. It stays on the disk.
 - `fn plan_scenario(&mut self, p: usize, feature: &str, one: Option<&str>) -> Result<(), String>`: Puts a feature, or one of its scenarios, at the end of the plan.
+- `fn plan_routine(&mut self, p: usize, unit: &str, routine: &str) -> Result<(), String>`: An entry at the end of the plan of a project that runs a routine of one of its scripts.
 - `fn scenario_known(&self, project: &suite::Project, feature: &str, one: Option<&str>) -> bool`: Whether a scenario can be run by its name: there is one, and only one.
 - `fn functions(&self, project: &suite::Project) -> Vec<(String, Written)>`: The functions of the scripts of a project that answer steps, with their unit.
 - `fn function_of(&self, functions: &[(String, Written)], step: &Step) -> Option<(String, usize)>`: Where the only function that answers a step is: its unit and its line.
@@ -1122,10 +1128,12 @@ the error names. When several steps fit, all are given.
 **In the file**
 
 - `struct TestResult`
+- `struct Part`: A scenario in the log of its test: from its line to `end`, and the worst that there was, 2 an error and 1 a warning.
 
 **`TestResult`**
 
 - `fn errors(&self) -> Vec<usize>`: Positions of the errors in the log.
+- `fn scenarios(&self) -> Vec<Part>`: The scenarios that an entry of the plan has run, when it is a file of them: TestComplete counts each one as a test.
 
 **In the file**
 
@@ -1622,6 +1630,7 @@ controls with their properties and methods.
 - `fn inspector_view(&mut self, ui: &mut Ui)`: The objects of a map, or the controls of the open program, and what is known of the chosen one.
 - `fn clean_window(&mut self, ctx: &egui::Context)`: Before taking out of the map what nothing uses.
 - `fn programs_aside(&mut self, p: usize) -> HashSet<String>`: Programs of the map of a project that are kept apart.
+- `fn apply_object(&mut self) -> bool`: Does what was being changed of an object of the map. When it cannot be, it stays as it was written and the reason is said.
 - `fn go_to_file(&mut self, file: &Path, step: Vec<usize>)`: Shows a test by its file, and one of its steps.
 - `fn inspected(&self) -> (usize, Option<[i64; 4]>, &[Member])`: Controls read, and what is known of the one chosen: its place on the screen and its members.
 - `fn ask_for_member(&mut self, member: &str)`: Asks for a member of the chosen control as it comes. An error stays as the message.
@@ -1634,6 +1643,10 @@ controls with their properties and methods.
 - `fn change_for_tests(&mut self, mark: u64)`
 - `fn point_for_tests(&mut self, x: i32, y: i32)`
 - `fn keep_for_tests(&mut self, x: i32, y: i32)`
+- `fn objects_for_tests(&self) -> Vec<String>`
+- `fn edit_object_for_tests(&mut self, name: &str, first: &str)`: As if it had been typed in the boxes of the chosen one.
+- `fn forget_object_for_tests(&mut self)`
+- `fn choose_object_for_tests(&mut self, i: usize)`
 
 ## ui_invent.rs
 
@@ -1676,6 +1689,7 @@ Creating and arranging tests, groups and projects in the tree.
 - `fn current_node(&self) -> Option<Node>`: The node on which the button of the tree acts: the one chosen, or the last project.
 - `fn list_menu(&mut self, ui: &mut Ui)`
 - `fn node_menu(&self, ui: &mut Ui, node: &Node) -> Option<(Node, Change)>`
+- `fn where_is(&self, node: &Node) -> Option<PathBuf>`: The file of something of the tree, or of what an entry of the plan runs.
 - `fn below_node(&self, node: &Node) -> (Vec<usize>, usize)`: Where something new goes: below an entry, or inside when it is an open group; at the end of a project.
 - `fn ready_for(&mut self, change: &Change) -> bool`: What is half typed only stops what changes the file that it is in.
 - `fn whole(&self, node: &Node) -> Option<(PathBuf, String)>`: The map of names or the list of programs of a node: what goes out of a project as a whole. With its name.
@@ -1688,7 +1702,7 @@ Creating and arranging tests, groups and projects in the tree.
 - `fn list_test(&mut self, p: usize, test: &Path, at: Option<(Vec<usize>, usize)>) -> Result<(), String>`: Puts an existing test in a project, and in its list when it has a place, and says what else has had to be added.
 - `fn drag_node(&mut self, ui: &mut Ui, visible: &[(Node, Rect)])`: Shows where the entry or the project would go and takes it there when the button is released.
 - `fn asked(&mut self, ctx: &egui::Context)`: Window that asks for what a new test or a new group needs.
-- `fn form(&self, ui: &mut Ui, asking: &mut Asking, given: Option<&mut String>) -> bool`: The boxes of what is asked for. `given` is the name that the window gave, when it is the one that adds things. Whether `Intro` has been pressed in the name.
+- `fn form(&mut self, ui: &mut Ui, asking: &mut Asking, given: Option<&mut String>) -> bool`: The boxes of what is asked for. `given` is the name that the window gave, when it is the one that adds things. Whether `Intro` has been pressed in the name.
 - `fn has_list(&self, p: usize, kind: suite::ExtraKind) -> bool`
 - `fn create_asked(&mut self, asking: &Asking) -> Result<String, String>`: Makes what has been asked for, and says it.
 
@@ -1733,6 +1747,10 @@ The log of a run that has ended: its totals, what each test said, and its pictur
 - `fn enlarge_picture(&mut self)`: The picture of the chosen message over the whole window.
 - `fn log_details(&mut self)`: Looking for something in a log is done in its messages.
 
+**In the file**
+
+- `fn part_row(p: &trace::Part) -> Row`: A scenario in a list, with how it went.
+
 ## ui_log_summary.rs
 
 The summary of a log: how it went in all, and its tests in a table.
@@ -1746,6 +1764,25 @@ The summary of a log: how it went in all, and its tests in a table.
 - `enum Order`: By what the tests are arranged, and whether it is backwards.
 - `struct Table`
 - `fn show(ui: &mut Ui, v: &mut LogView)`
+
+## ui_low.rs
+
+What is below the middle: the run, the problems and the search share the place, each one in its tab.
+
+- `enum Low`
+- `struct Lows`: Which one is seen, and where `F4` goes.
+
+**`Lows`**
+
+- `fn forget(&mut self)`: With another suite, only the run stays.
+
+**`Studio`**
+
+- `fn low(&self) -> Option<Low>`: The one that is seen. Without a suite there is only the run.
+- `fn show_low(&mut self, which: Low)`: Puts one in front of the others.
+- `fn press_low(&mut self, which: Low)`: Its button: it opens it, or closes it when it is the one in front.
+- `fn close_low(&mut self)`
+- `fn low_side(&mut self, ui: &mut Ui)`
 
 ## ui_mapping.rs
 
@@ -1991,6 +2028,7 @@ Running tests from the window: what to run, how it goes and what went wrong.
 - `fn run_part_or_say(&mut self, only: bool)`
 - `fn run_part(&mut self, only: bool) -> Result<(), String>`: Runs the test from the chosen step, or only the chosen ones, in the program that is already open.
 - `fn scopes(&self) -> Vec<(Scope, String, bool)>`: What can be run from here: with its name, and whether it is enabled.
+- `fn run_whole(&mut self, suite: bool)`: The whole suite, or the project of what is open.
 - `fn on_error(&self) -> &'static str`: What is done at the first error.
 - `fn pictures(&self) -> &'static str`
 - `fn last_log(&self) -> Option<PathBuf>`: Folder of the last run made from here, when it has left something.
@@ -2030,6 +2068,10 @@ Script editor.
 - `fn show_place(&mut self, at: usize)`: Goes to a place without taking the focus.
 - `fn look(&mut self)`: Colours, routines and problems of the text as it is now.
 - `fn go_for_tests(&mut self, at: usize)`
+
+**In the file**
+
+- `fn declaration(text: &str, at: usize, own: &str, units: &HashMap<String, openguitest_studio::syntax::Unit>) -> Option<(String, String)>`: The script and the routine that a name of the code is: of its own unit, of the one that is before its point, or of those that it uses.
 
 **`Studio`**
 
@@ -2077,6 +2119,7 @@ Editing steps in the window: selection, menus, dragging, and the lists of object
 - `fn addable() -> Vec<(&'static str, &'static str, &'static str, Action)>`: The steps that can be added: identifier, name, what it does and how it is added. The operations of an object, that are chosen in the step, go after all of them, for who looks for one by its name.
 - `fn offered(search: &str) -> Vec<(&'static str, &'static str, &'static str, Action)>`: Of those, the ones that have these words. Without any, only the kinds of step.
 - `fn kind_look(id: &str) -> (&'static str, Color32)`: Icon and colour of one of `addable`, as those of its steps.
+- `const WRAPPERS: [&str; 7]`: The steps that others can be put inside of, with the chosen ones.
 - `fn step_menu(ui: &mut Ui, object: bool, change: Option<(bool, bool, bool)>) -> Option<Action>`: `object`, whether the step has one. `change`, when the test can be changed: whether the step is disabled, and whether there is something to paste.
 
 **`Studio`**

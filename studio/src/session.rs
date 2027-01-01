@@ -51,6 +51,8 @@ pub enum Place {
     DeclaredName(PathBuf, bool, usize),
     DeclaredNote(PathBuf, bool, usize),
     Optional(PathBuf, usize),
+    /// Whether TestComplete keeps the value of a variable of a project or of a suite.
+    Kept(PathBuf, usize),
     /// Tags of a test.
     Tags(PathBuf),
     /// Control of a table, and one of its cells: row and column.
@@ -72,7 +74,13 @@ pub enum Place {
     ItemEnabled(usize, Vec<usize>),
     /// The longest time of an entry of the plan, or of a project in its suite.
     ItemLimit(usize, Vec<usize>),
+    /// How many times an entry of the plan runs, what is done when it fails, and its description.
+    ItemTimes(usize, Vec<usize>),
+    ItemFailing(usize, Vec<usize>),
+    ItemNote(usize, Vec<usize>),
     ProjectLimit(usize),
+    /// What the suite says of a project.
+    ProjectNote(usize),
     ItemParameter(usize, Vec<usize>, usize),
 }
 
@@ -201,7 +209,7 @@ fn with_own_key(mut new: Listed) -> Listed {
 }
 
 /// The first names of a list, and how many more there are.
-pub(crate) fn some_of(names: &[String]) -> String {
+pub fn some_of(names: &[String]) -> String {
     match names.len() {
         0..=4 => names.join(", "),
         n => tf!("{} and {} more", names[..3].join(", "), n - 3),
@@ -346,10 +354,10 @@ impl Session {
 
     fn file_of(&self, place: &Place) -> Option<PathBuf> {
         match place {
-            Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) | Place::Tags(f) => Some(f.clone()),
+            Place::DeclaredName(f, ..) | Place::DeclaredNote(f, ..) | Place::Optional(f, _) | Place::Kept(f, _) | Place::Tags(f) => Some(f.clone()),
             Place::Step(f, ..) | Place::Parameter(f, _) | Place::Variable(f, _) | Place::TableObject(f) | Place::Cell(f, ..) | Place::App(f, ..) | Place::AppPath(f, _) | Place::Property(f, _) => Some(f.clone()),
-            Place::ProjectEnabled(_) | Place::ProjectStops(_) | Place::ProjectLimit(_) => Some(self.suite.as_ref()?.path.clone()),
-            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemLimit(p, _) | Place::ItemParameter(p, ..) => Some(self.suite.as_ref()?.projects.get(*p)?.path.clone()),
+            Place::ProjectEnabled(_) | Place::ProjectStops(_) | Place::ProjectLimit(_) | Place::ProjectNote(_) => Some(self.suite.as_ref()?.path.clone()),
+            Place::ItemName(p, _) | Place::ItemEnabled(p, _) | Place::ItemLimit(p, _) | Place::ItemTimes(p, _) | Place::ItemFailing(p, _) | Place::ItemNote(p, _) | Place::ItemParameter(p, ..) => Some(self.suite.as_ref()?.projects.get(*p)?.path.clone()),
         }
     }
 
@@ -362,6 +370,7 @@ impl Session {
             Place::DeclaredName(f, v, i) => Some(&self.declared(f, *v)?.get(*i)?.name),
             Place::DeclaredNote(f, v, i) => Some(&self.declared(f, *v)?.get(*i)?.note),
             Place::Optional(f, i) => self.test(f)?.parameters.get(*i)?.optional.as_ref(),
+            Place::Kept(f, i) => self.declared(f, true)?.get(*i)?.kept.as_ref(),
             Place::Tags(f) => Some(&self.test(f)?.tag_list),
             Place::TableObject(f) => self.table(f)?.object.as_ref(),
             Place::App(f, i, n) => self.programs(f)?.get(*i)?.fields.get(*n),
@@ -374,7 +383,11 @@ impl Session {
             Place::ItemName(p, path) => item(p, path)?.label.as_ref(),
             Place::ItemEnabled(p, path) => item(p, path)?.enabled.as_ref(),
             Place::ItemLimit(p, path) => item(p, path)?.limit.as_ref(),
+            Place::ItemTimes(p, path) => item(p, path)?.times.as_ref(),
+            Place::ItemFailing(p, path) => item(p, path)?.failing.as_ref(),
+            Place::ItemNote(p, path) => item(p, path)?.note.as_ref(),
             Place::ProjectLimit(p) => self.suite.as_ref()?.projects.get(*p)?.limit_field.as_ref(),
+            Place::ProjectNote(p) => self.suite.as_ref()?.projects.get(*p)?.note_field.as_ref(),
             Place::ItemParameter(p, path, i) => item(p, path)?.parameters.get(*i),
         }
     }
@@ -398,6 +411,12 @@ impl Session {
         }
         if matches!(place, Place::ItemLimit(..) | Place::ProjectLimit(_)) && value.parse::<u32>().is_err() {
             return Err(t!("the longest time is a number of minutes, and 0 is without it").into());
+        }
+        if matches!(place, Place::ItemTimes(..)) && !value.parse::<u32>().is_ok_and(|n| n > 0) {
+            return Err(t!("it has to be 1 or more").into());
+        }
+        if matches!(place, Place::ItemFailing(..)) && !field.choices.iter().any(|c| c.0 == value) {
+            return Err(tf!("it has to be one of these: {}", field.choices.iter().map(|c| format!("{} {}", c.0, c.1)).collect::<Vec<_>>().join(", ")));
         }
         if self.is_secret(place) && openguitest_formats::secrets::read(value).is_none() {
             return Err(t!("it is a password, and it cannot be left in view").into());
@@ -543,6 +562,14 @@ impl Session {
     /// Puts some steps inside a new group. Returns where it is.
     pub fn group_steps(&mut self, file: &Path, steps: &Steps, name: &str) -> Result<Vec<usize>, String> {
         let edits = edit::group(self.doc(file)?, steps, name)?;
+        self.apply(vec![(file.into(), edits)])?;
+        Ok([&steps.parent[..], &[steps.range.start]].concat())
+    }
+
+    /// Puts some steps inside of a new one, as it is when it is created. Returns where it is.
+    pub fn wrap_steps(&mut self, file: &Path, steps: &Steps, text: &str) -> Result<Vec<usize>, String> {
+        let text = self.in_language(file, text);
+        let edits = edit::wrap(self.doc(file)?, steps, &text)?;
         self.apply(vec![(file.into(), edits)])?;
         Ok([&steps.parent[..], &[steps.range.start]].concat())
     }
@@ -1281,7 +1308,7 @@ impl Session {
             seen.push(file_id(&s.path));
             let Some(text) = self.script_text(&s.path) else { continue };
             let own = s.name.eq_ignore_ascii_case(unit) || crate::languages::unit(&s.path, &s.name, &text).is_ok_and(|u| u.uses.iter().any(|u| u.eq_ignore_ascii_case(unit)));
-            let lines = script::calls(&text, unit, routine, own);
+            let lines = script::calls(Language::of(&s.path), &text, unit, routine, own);
             if !lines.is_empty() {
                 out.push(Use { name: s.name.clone(), file: s.path.clone(), steps: vec![], lines });
             }

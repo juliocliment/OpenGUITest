@@ -1,6 +1,7 @@
 //! Names of the keys in what `Keys` types: `[Tab]`, `[Enter]`, `[F5]`... TestComplete looks at their capitals.
 
-use crate::script::{Piece, pieces};
+use crate::languages::Language;
+use crate::script::Piece;
 
 const NAMES: [&str; 19] = [
     "BS", "Tab", "Enter", "Caps", "Esc", "PageUp", "PageDown", "End", "Home", "Left", "Up", "Right", "Down", "Ins", "Del", "Hold", "Release", "ReleaseLast", "Clear",
@@ -34,20 +35,20 @@ pub fn typed(text: &str) -> (String, Vec<String>) {
 }
 
 /// The same in the calls to `Keys` of a script or an expression, with where each text is.
-pub fn wrong_in_code(code: &str) -> Vec<(usize, String)> {
-    let all: Vec<_> = pieces(code).into_iter().filter(|p| p.1 != Piece::Comment).collect();
-    let word = |i: usize| all.get(i).map_or("", |p| &code[p.0.clone()]);
+pub fn wrong_in_code(language: Option<Language>, code: &str) -> Vec<(usize, String)> {
+    let all = crate::rename::words(language, code);
+    let word = |i: usize| all.get(i).map_or("", |w| w.text);
     let mut out = Vec::new();
     for i in 0..all.len() {
         if !word(i).eq_ignore_ascii_case("keys") || i == 0 || word(i - 1) != "." || word(i + 1) != "(" {
             continue;
         }
         let mut depth = 0;
-        for (n, (range, piece)) in all.iter().enumerate().skip(i + 1) {
+        for (n, w) in all.iter().enumerate().skip(i + 1) {
             match word(n) {
                 "(" => depth += 1,
                 ")" => depth -= 1,
-                text if *piece == Piece::Text => out.extend(typed(text).1.into_iter().map(|w| (range.start, w))),
+                text if w.kind == Piece::Text => out.extend(typed(text).1.into_iter().map(|x| (w.at.start, x))),
                 _ => {}
             }
             if depth == 0 {
@@ -77,7 +78,7 @@ mod tests {
     #[test]
     fn keys_of_a_script() {
         let code = "a.Keys('[Tab]');\nb.Keys(F('x') + '[ENTER]'); Log.Message('[TAB]');\n// c.Keys('[TAB]')\nd.keys(\"[tab]\");";
-        assert_eq!(wrong_in_code(code).iter().map(|w| w.0).collect::<Vec<_>>(), [code.find("'[ENTER]").unwrap(), code.find("\"[tab]").unwrap()]);
-        assert!(wrong_in_code("Keys('[TAB]'); a.Keys(").is_empty());
+        assert_eq!(wrong_in_code(None, code).iter().map(|w| w.0).collect::<Vec<_>>(), [code.find("'[ENTER]").unwrap(), code.find("\"[tab]").unwrap()]);
+        assert!(wrong_in_code(None, "Keys('[TAB]'); a.Keys(").is_empty());
     }
 }

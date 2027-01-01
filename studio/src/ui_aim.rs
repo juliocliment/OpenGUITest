@@ -13,6 +13,8 @@ pub(in super::super) enum To {
     Object(Place),
     /// Its picture goes to the image repository of a project, to a set.
     Picture(usize, String),
+    /// To make a table with the rows that it has: in the inspector too.
+    Rows,
 }
 
 /// What an object of the map is looked for in the open program for.
@@ -193,7 +195,8 @@ impl Studio {
             return;
         }
         ctx.set_cursor_icon(egui::CursorIcon::Crosshair);
-        if ctx.input(|i| i.key_pressed(Key::Escape)) || (!cfg!(test) && down(ESC)) {
+        // It only leaves the target, and not the window where it was.
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) || (!cfg!(test) && down(ESC)) {
             return self.end_aim();
         }
         let now = place(ctx);
@@ -289,6 +292,19 @@ impl Studio {
         };
         match aim.to {
             To::Inspector => self.choose_or_read(p.object),
+            // In the inspector, with the button that makes the table.
+            To::Rows => {
+                // The name that had been typed goes on.
+                let typed = match &self.asking {
+                    Some(lists_ui::Asking::Part { name, .. }) => Some(name.trim().to_string()).filter(|n| !n.is_empty() && !n.trim_end_matches(|c: char| c.is_ascii_digit()).eq_ignore_ascii_case("Table")),
+                    _ => None,
+                };
+                self.table_name = typed.map(|n| (p.object, n));
+                (self.creating, self.asking) = (None, None);
+                self.choose(Chosen::Live);
+                self.choose_or_read(p.object);
+                self.message = Some((true, t!("If it is a grid or a list, press \"Create a table with what it has\"").into()));
+            }
             To::Picture(project, set) => {
                 self.images.wanted = Some((project, set, p.names.last().cloned().unwrap_or_default()));
                 self.take_picture(p.object);

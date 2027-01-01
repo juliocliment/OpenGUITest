@@ -106,7 +106,7 @@ const KEYS: [(&str, &[(&str, &str)]); 5] = [
         ("Alt+→", n!("Put inside the one above")), ("Alt+←", n!("Take out")), ("Ctrl+G", n!("Group¦verb")), (n!("Ctrl+Shift+G"), n!("Undo the group")), (n!("Shift+click"), n!("Choose several in a row")),
     ]),
     (n!("Edit"), &[("Ctrl+Z", n!("Undo")), ("Ctrl+Y", n!("Redo")), ("Ctrl+X", n!("Cut")), ("Ctrl+C", n!("Copy")), ("Ctrl+V", n!("Paste")), ("Ctrl+/", n!("Script: comment or uncomment the lines")), (n!("Tab  Shift+Tab"), n!("Script: indent or unindent the lines")), ("Ctrl+G", n!("Script: go to a line")), (n!("Ctrl+Space"), n!("Script: names that can be typed"))]),
-    (n!("Running and viewing"), &[("F5", n!("Run the last thing opened: test, project or suite")), ("Ctrl+F5", n!("Run from the chosen step")), ("F10", n!("Run only the chosen steps")), (n!("Shift+F5"), n!("Stop")), ("F9", n!("Set or remove a breakpoint")), ("F11", n!("Run step by step; when paused, go into what it calls")), ("F10", n!("When paused: next step")), (n!("Shift+F11"), n!("When paused: leave the test or routine")), ("F4", n!("When paused: up to the chosen step or line")), ("Ctrl+F12", n!("When paused: evaluate an expression")), (n!("Ctrl and +"), n!("Zoom in")), (n!("Ctrl and -"), n!("Zoom out")), ("Ctrl+0", n!("Normal size")), ("F1", n!("These shortcuts"))]),
+    (n!("Running and viewing"), &[("F5", n!("Run the last thing opened: test, project or suite")), ("Ctrl+F5", n!("Run its project")), ("Ctrl+Alt+F5", n!("Run the whole suite")), (n!("Ctrl+Shift+F5"), n!("Run from the chosen step")), ("Ctrl+F10", n!("Run only the chosen steps")), (n!("Shift+F5"), n!("Stop")), ("F9", n!("Set or remove a breakpoint")), ("F11", n!("Run step by step; when paused, go into what it calls")), ("F10", n!("Run step by step; when paused, next step")), (n!("Shift+F11"), n!("When paused: leave the test or routine")), ("F4", n!("When paused: up to the chosen step or line")), ("Ctrl+F12", n!("When paused: evaluate an expression")), (n!("Ctrl and +"), n!("Zoom in")), (n!("Ctrl and -"), n!("Zoom out")), ("Ctrl+0", n!("Normal size")), ("F1", n!("These shortcuts"))]),
 ];
 
 /// An entry of a menu: without icon, its place stays empty so that the texts are in line.
@@ -231,8 +231,8 @@ impl Studio {
             Some((icon::SEARCH, match self.find_name() { "script" => t!("Search in the script"), "log" => t!("Search in the log"), "inspector" => t!("Search for an object"), _ => t!("Search in the steps") }, "Ctrl+F", self.find_name() != "steps" || file.is_some(), Do::Find(self.find_name()))),
             Some((icon::SEARCH, t!("Search in the whole suite"), t!("Ctrl+Shift+F"), self.session.suite.is_some(), Do::SearchAll)),
             Some(("", t!("Replace in the whole suite"), t!("Ctrl+Shift+H"), self.session.suite.is_some(), Do::ReplaceAll)),
-            Some(("", if self.health.shown { t!("Next problem") } else { t!("Next result") }, "F4", self.searching.shown || self.health.shown, Do::NextHit(1))),
-            Some(("", if self.health.shown { t!("Previous problem") } else { t!("Previous result") }, t!("Shift+F4"), self.searching.shown || self.health.shown, Do::NextHit(-1))),
+            Some(("", if self.lows.found == Some(low_ui::Low::Problems) { t!("Next problem") } else { t!("Next result") }, "F4", self.lows.found.is_some(), Do::NextHit(1))),
+            Some(("", if self.lows.found == Some(low_ui::Low::Problems) { t!("Previous problem") } else { t!("Previous result") }, t!("Shift+F4"), self.lows.found.is_some(), Do::NextHit(-1))),
             Some(("", t!("Go to a test, script, table, routine or object…"), "Ctrl+P", self.session.suite.is_some(), Do::Everything)),
         ];
         for item in list {
@@ -262,8 +262,8 @@ impl Studio {
         let tick = |on: bool| if on { icon::TICK } else { "" };
         let zoom = ui.ctx().zoom_factor();
         let list = [
-            Some((tick(self.running.shown), t!("Run¦noun"), "", true, Do::ShowRun)),
-            Some((tick(self.health.shown), t!("Problems of the suite"), "", self.session.suite.is_some(), Do::ShowHealth)),
+            Some((tick(self.low() == Some(low_ui::Low::Run)), t!("Run¦noun"), "", true, Do::ShowRun)),
+            Some((tick(self.low() == Some(low_ui::Low::Problems)), t!("Problems of the suite"), "", self.session.suite.is_some(), Do::ShowHealth)),
             Some((tick(matches!(self.chosen, Some(Chosen::Map(_) | Chosen::Live))), "Inspector", "", suite, Do::ShowInspector)),
             Some((tick(!self.recent.no_projects), t!("Projects"), "Ctrl+B", suite, Do::Drawer(Drawer::Projects))),
             Some((tick(!self.recent.no_palette), t!("Operations"), "", suite, Do::Drawer(Drawer::Operations))),
@@ -303,13 +303,13 @@ impl Studio {
             entry(ui, icon::PLAY, t!("The chosen test"), "F5", false);
         }
         for (scope, name, on) in scopes {
-            let keys = if matches!(scope, Scope::Test(..)) { "F5" } else { "" };
+            let keys = match scope { Scope::Test(..) => "F5", Scope::Project(_) => "Ctrl+F5", Scope::Suite => "Ctrl+Alt+F5", _ => "" };
             if entry(ui, icon::PLAY, &name, keys, on && !busy) {
                 *done = Some(Do::Run(scope, name));
             }
         }
         for (name, keys, only) in run_ui::PARTS {
-            if entry(ui, "", t!(name), keys, !busy && self.test.is_some() && self.step.is_some()) {
+            if entry(ui, "", t!(name), t!(keys), !busy && self.test.is_some() && self.step.is_some()) {
                 *done = Some(Do::Part(only));
             }
         }
@@ -427,7 +427,7 @@ impl Studio {
             }
             Do::ReplaceAll => self.open_replace(ctx),
             Do::SearchAll => {
-                (self.searching.shown, self.health.shown) = (true, false);
+                self.show_low(low_ui::Low::Search);
                 self.menus.then = Some((Some((find_box("suite"), None)), None));
                 ctx.request_repaint();
             }
@@ -442,7 +442,7 @@ impl Studio {
             }
             Do::Back(back) => self.go_back(back),
             Do::NextTab => self.next_tab(1),
-            Do::ShowRun => self.running.shown = !self.running.shown,
+            Do::ShowRun => self.press_low(low_ui::Low::Run),
             Do::ShowInspector => self.choose(Chosen::Live),
             Do::Zoom(z) => ctx.set_zoom_factor(z),
             Do::Run(scope, name) => self.start_run(scope, name),

@@ -26,6 +26,8 @@ pub enum Scope {
     Test(usize, Vec<String>),
     /// A file with scenarios, or one of them, that may not be in the plan: its project, its name and that of the scenario.
     Scenarios(usize, String, Option<String>),
+    /// A routine, that may not be in the plan either: its project, its script and its name.
+    Routine(usize, String, String),
     /// Steps of a test, in the program that is already open: its project and names, the first one and the last one, and the
     /// number of the process.
     Part { project: usize, names: Vec<String>, from: Vec<usize>, to: Option<Vec<usize>>, process: u32 },
@@ -49,7 +51,7 @@ pub fn options(suite: &Suite, scope: &Scope) -> Result<Vec<String>, String> {
         }
         return Ok(out);
     }
-    let (Scope::Project(i) | Scope::Test(i, _) | Scope::Scenarios(i, ..)) = scope else { return Ok(vec![]) };
+    let (Scope::Project(i) | Scope::Test(i, _) | Scope::Scenarios(i, ..) | Scope::Routine(i, ..)) = scope else { return Ok(vec![]) };
     let chosen = suite.projects.get(*i).ok_or(t!("that project is no longer there"))?;
     if !chosen.enabled {
         return Err(tf!("the project {} is disabled in the suite", chosen.name));
@@ -60,6 +62,9 @@ pub fn options(suite: &Suite, scope: &Scope) -> Result<Vec<String>, String> {
     }
     if let Scope::Scenarios(_, feature, one) = scope {
         out.extend(["--item".into(), format!("Scenarios|{feature}{}", one.as_ref().map_or(String::new(), |o| format!("|{o}")))]);
+    }
+    if let Scope::Routine(_, unit, routine) = scope {
+        out.extend(["--item".into(), format!("Script|{unit}|{routine}")]);
     }
     Ok(out)
 }
@@ -432,6 +437,7 @@ mod tests {
         assert!(options(&suite, &Scope::Project(0)).is_err());
         assert_eq!(options(&suite, &Scope::Scenarios(2, "F".into(), Some("a b".into()))).unwrap(), ["--project", "One", "--item", "Scenarios|F|a b"]);
         assert_eq!(options(&suite, &Scope::Scenarios(2, "F".into(), None)).unwrap()[3], "Scenarios|F");
+        assert_eq!(options(&suite, &Scope::Routine(2, "U".into(), "f".into())).unwrap()[2..], ["--item", "Script|U|f"]);
         let part = Scope::Part { project: 2, names: vec!["G".into(), "T".into()], from: vec![4, 1], to: Some(vec![6]), process: 12 };
         assert_eq!(options(&suite, &part).unwrap(), ["--project", "One", "--exact", "G / T", "--attach", "12", "--from", "4/1", "--to", "6"]);
     }

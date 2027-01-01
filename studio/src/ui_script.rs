@@ -21,6 +21,12 @@ enum Wish {
     Undo,
     Redo,
     Lines(Change),
+    /// With the routine of the cursor, or with the name that is there.
+    Run,
+    Plan,
+    Uses,
+    Declaration,
+    Stop,
 }
 
 /// What is done to whole lines.
@@ -64,6 +70,8 @@ pub(super) struct ScriptView {
     fresh: bool,
     /// What was chosen when its menu was opened.
     held: Option<CCursorRange>,
+    /// The routines that cannot run by themselves, and the parameter that each one needs.
+    needs: Vec<(String, String)>,
     uses: Option<(String, Vec<Use>)>,
     /// What there is in the project to be typed. It is read when the box is entered.
     names: Option<Names>,
@@ -162,7 +170,7 @@ impl ScriptView {
     fn new(file: &Path, project: usize, text: String, units: HashMap<String, Unit>) -> ScriptView {
         let mut v = ScriptView {
             file: file.into(), project, text, changed: false, job: LayoutJob::default(), folds: vec![], folded: vec![], seen: String::new(), routines: vec![], problems: vec![], units, go: None, cursor: 0,
-            find: String::new(), current: None, stay: false, line: String::new(), chosen: None, fresh: false, held: None, uses: None, names: None, offered: None, wants: None, picked: None, holding: false,
+            find: String::new(), current: None, stay: false, line: String::new(), chosen: None, fresh: false, held: None, needs: vec![], uses: None, names: None, offered: None, wants: None, picked: None, holding: false,
         };
         v.look();
         v
@@ -176,6 +184,7 @@ impl ScriptView {
         self.seen.clone_from(&self.text);
         self.job = coloured(&self.file, &self.text, &hidden(&self.folds, &self.folded));
         let foreign = Language::of(&self.file).is_some();
+        self.needs = languages::unit(&self.file, "", &self.text).map_or(vec![], |u| u.routines.iter().filter_map(|r| Some((r.name.clone(), r.params.iter().find(|p| p.default.is_none())?.name.clone()))).collect());
         self.routines = if foreign { languages::places(&self.file, &self.text) } else { script::routines(&self.text) };
         // Of the other languages, only their engine knows: it is asked for when it is shown.
         if !foreign {
@@ -314,6 +323,18 @@ fn found_in(line: impl Iterator<Item = char>, wanted: &[char]) -> Vec<usize> {
         }
     }
     out
+}
+
+/// The script and the routine that a name of the code is: of its own unit, of the one that is before its point, or of those that it uses.
+pub(super) fn declaration(text: &str, at: usize, own: &str, units: &HashMap<String, openguitest_studio::syntax::Unit>) -> Option<(String, String)> {
+    let is = |c: char| c.is_alphanumeric() || c == '_';
+    let (from, end) = (text[..at].trim_end_matches(is).len(), at + text[at..].find(|c| !is(c)).unwrap_or(text.len() - at));
+    let name = &text[from..end];
+    let has = |unit: &str| units.get(&unit.to_lowercase())?.routines.iter().find(|r| !name.is_empty() && r.name.eq_ignore_ascii_case(name)).map(|r| (unit.to_string(), r.name.clone()));
+    if let Some(before) = text[..from].strip_suffix('.') {
+        return has(&before[before.trim_end_matches(is).len()..]);
+    }
+    has(own).or_else(|| units.get(&own.to_lowercase())?.uses.iter().find_map(|u| has(u)))
 }
 
 fn byte_of(text: &str, chars: usize) -> usize {
@@ -571,6 +592,7 @@ impl Studio {
         let (id, length) = (Id::unique(("script", &v.file)), v.text.chars().count());
         match wish {
             Wish::Undo | Wish::Redo if !self.commit_all() => {}
+            Wish::Run | Wish::Plan | Wish::Uses | Wish::Declaration | Wish::Stop => self.routine_wish(wish, now),
             Wish::Undo => self.travel(true),
             Wish::Redo => self.travel(false),
             Wish::Lines(change) => {
@@ -603,6 +625,41 @@ impl Studio {
             Wish::Cut => self.menus.ask_box(ctx, id, now, Some(egui::ViewportCommand::RequestCut)),
             Wish::Copy => self.menus.ask_box(ctx, id, now, Some(egui::ViewportCommand::RequestCopy)),
             Wish::Paste => self.menus.ask_box(ctx, id, now, Some(egui::ViewportCommand::RequestPaste)),
+        }
+    }
+
+    /// What is asked of the routine where the cursor is, or of the name that it is on.
+    fn routine_wish(&mut self, wish: Wish, now: Option<CCursorRange>) {
+        if wish == Wish::Stop {
+            return self.toggle_stop_here();
+        }
+        // What runs, and what is looked for, is what is written.
+        if !self.commit_all() {
+            return;
+        }
+        let Some(v) = &self.script else { return };
+        let (p, unit) = (v.project, name_of(&v.file));
+        if wish == Wish::Declaration {
+            let at = now.map_or(v.cursor, |c| byte_of(&v.text, c.primary.index.0));
+            return match declaration(&v.text, at, &unit, &self.session.units(p)) {
+                Some((unit, routine)) => self.open_routine(p, &unit, &routine),
+                None => self.message = Some((false, t!("There is no routine of the scripts with that name here").into())),
+            };
+        }
+        let Some(routine) = v.here().map(|r| r.name.clone()) else { return };
+        match wish {
+            Wish::Run if self.busy() => self.message = Some((false, t!("There is already a run in progress: stop it first").into())),
+            Wish::Run => self.start_run(openguitest_studio::runner::Scope::Routine(p, unit, routine.clone()), tf!("Only {}", routine)),
+            Wish::Plan => self.message = Some(match self.session.plan_routine(p, &unit, &routine) {
+                Ok(()) => (true, tf!("{routine} is at the end of the plan. It has to be saved"; routine = routine)),
+                Err(e) => (false, e),
+            }),
+            _ => {
+                let uses = self.session.uses_of_routine(&unit, &routine);
+                if let Some(v) = &mut self.script {
+                    v.uses = Some((routine, uses));
+                }
+            }
         }
     }
 
@@ -701,10 +758,42 @@ impl Studio {
                 }
                 // Pressing on the menu takes the focus away, and with it what was chosen.
                 if out.response.secondary_clicked() {
+                    // Without anything chosen, the cursor goes there: the menu is of what is below the mouse.
+                    let at = out.response.interact_pointer_pos().filter(|_| out.state.cursor.char_range().is_none_or(|c| c.is_empty()));
+                    if let Some(at) = at {
+                        let range = CCursorRange::one(out.galley.cursor_from_pos(at - out.galley_pos));
+                        out.state.cursor.set_char_range(Some(range));
+                        out.state.clone().store(ui.ctx(), id);
+                        out.cursor_range = Some(range);
+                        v.cursor = byte_of(&v.text, range.primary.index.0);
+                    }
                     v.held = out.state.cursor.char_range();
                 }
                 let now = v.held;
+                // Of the routine: it runs by itself when it needs nothing.
+                let here = v.here().map(|r| (r.name.clone(), v.needs.iter().find(|n| n.0 == r.name).map(|n| n.1.clone())));
                 out.response.context_menu(|ui| {
+                    if let Some((name, needs)) = &here {
+                        let free = needs.is_none();
+                        let why = needs.as_ref().map_or(String::new(), |n| tf!("It needs the parameter {n}: it is run by a test that calls it"; n = n));
+                        for (symbol, name, hint, on, w) in [
+                            (icon::PLAY, tf!("Run {name}"; name = name), t!("Only this routine, although it is not in the plan"), free, Wish::Run), ("", tf!("Add {name} to the plan"; name = name), t!("At the end of what its project runs"), free && !locked, Wish::Plan),
+                            ("", tf!("Who uses {name}"; name = name), "", true, Wish::Uses),
+                        ] {
+                            let r = menu_ui::entry_of(ui, symbol, &name, "", on);
+                            let r = if hint.is_empty() { r } else { r.on_hover_text(hint) };
+                            if r.on_disabled_hover_text(&why).clicked() {
+                                wish = Some((w, now));
+                                ui.close();
+                            }
+                        }
+                    }
+                    for (name, keys, w) in [(t!("Go to where it is declared"), "", Wish::Declaration), (t!("Set or remove a breakpoint"), "F9", Wish::Stop)] {
+                        if menu_ui::entry(ui, "", name, keys, true) {
+                            wish = Some((w, now));
+                        }
+                    }
+                    ui.separator();
                     let some = now.is_some_and(|c| !c.is_empty());
                     for (symbol, name, keys, on, w) in [
                         (icon::CUT, t!("Cut"), "Ctrl+X", some && !locked, Wish::Cut), (icon::COPY, t!("Copy"), "Ctrl+C", some, Wish::Copy),

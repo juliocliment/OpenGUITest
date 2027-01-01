@@ -72,6 +72,26 @@ enum Spot {
     Mapped(usize),
 }
 
+/// What has been done, and where somebody has to look because it is not known.
+fn looked_at(said: String, look: &[String]) -> String {
+    if look.is_empty() { said } else { tf!("{said}. Look at {}: a variable there may have it", openguitest_studio::session::some_of(look); said = said) }
+}
+
+/// An object of a map that is being changed: as it was, and as it is now in the boxes.
+struct Editing {
+    map: PathBuf,
+    alias: String,
+    was: Known,
+    now: Known,
+}
+
+/// Its name and its properties.
+#[derive(Clone, PartialEq)]
+struct Known {
+    name: String,
+    rows: Vec<(String, String)>,
+}
+
 #[derive(Default)]
 pub(super) struct Inspecting {
     /// Controls of the program instead of the objects of the map.
@@ -116,6 +136,8 @@ pub(super) struct Inspecting {
     follow: bool,
     /// Only the objects of the map that nothing uses, by the project and the changes that there were.
     only_unused: bool,
+    /// What is being changed of an object of the map and has not been applied. It is when something else is chosen or done.
+    editing: Option<Editing>,
     unused: Option<(PathBuf, u64, HashSet<String>)>,
     /// It is being asked whether to take out what is not used.
     pub clean: bool,
@@ -1470,7 +1492,9 @@ impl Studio {
             }
         }
         match choose {
-            Some(Spot::Mapped(i)) => self.choose_object(i),
+            // The places are the same after changing one.
+            Some(Spot::Mapped(i)) if self.apply_object() => self.choose_object(i),
+            Some(Spot::Mapped(_)) => {}
             Some(Spot::Control(o)) => self.choose_control(o),
             Some(Spot::Process(id)) => self.choose_process(id),
             Some(s @ Spot::Program(_)) => {
@@ -1503,7 +1527,17 @@ impl Studio {
             }
         };
         ui.label(RichText::new(title).font(FontId::new(18.0, theme::bold())).color(look().strong));
-        ui.label(RichText::new(detail).color(look().dim));
+        // Of the map, its name and how it is recognised are changed here.
+        let own = !self.inspecting.live && self.map_place().is_some();
+        if let Some(Spot::Mapped(i)) = self.inspecting.chosen.as_ref().filter(|_| own) {
+            let i = *i;
+            self.object_editor(ui, i);
+            if !matches!(self.inspecting.chosen, Some(Spot::Mapped(_))) {
+                return;
+            }
+        } else {
+            ui.label(RichText::new(detail).color(look().dim));
+        }
         match &alias {
             Some(a) => {
                 ui.horizontal(|ui| {
@@ -1560,6 +1594,91 @@ impl Studio {
         ui.add_space(6.0);
         if self.inspecting.live {
             self.object_members(ui, alias.as_deref());
+        }
+    }
+
+    /// The name of an object of the map and the properties by which it is recognised, to change them, and a way to take it out.
+    fn object_editor(&mut self, ui: &mut Ui, i: usize) {
+        let Some((alias, criteria)) = self.objects().get(i).map(|o| (o.alias.clone(), o.criteria.clone())) else { return };
+        let name = alias.rsplit('.').next().unwrap_or("").to_string();
+        let Some(map) = self.map_place().and_then(|p| self.projects().get(p)?.maps.last().cloned()) else { return };
+        let was = Known { name, rows: criteria };
+        // Of another map, or from before something else changed it, it is not this one.
+        let mut now = self.inspecting.editing.as_ref().filter(|e| e.map == map && e.alias == alias && e.was == was).map_or_else(|| was.clone(), |e| e.now.clone());
+        let (mut apply, mut leave, mut remove, mut gone) = (false, false, false, None);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.add_sized([70.0, 20.0], egui::Label::new(RichText::new(t!("Name")).color(look().dim)));
+            ui.add(TextEdit::singleline(&mut now.name).id_salt(("object name", &alias)).desired_width(260.0)).on_hover_text(t!("With another name, the tests, the scripts and the tables that use it change too"));
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new(t!("It is the control that has all this. In the values, * is any text")).small().color(look().dim));
+        for (n, (property, value)) in now.rows.iter_mut().enumerate() {
+            ui.horizontal(|ui| {
+                ui.add(TextEdit::singleline(property).id_salt(("object property", &alias, n)).hint_text(t!("Property")).desired_width(220.0));
+                ui.label(RichText::new("=").color(look().dim));
+                let room = (ui.available_width() - 36.0).clamp(120.0, 420.0);
+                ui.add(TextEdit::singleline(value).id_salt(("object value", &alias, n)).hint_text(t!("Value")).desired_width(room));
+                if theme::tool(ui, icon::DELETE, t!("Remove the property"), "", true) {
+                    gone = Some(n);
+                }
+            });
+        }
+        if let Some(n) = gone {
+            now.rows.remove(n);
+        }
+        let changed = now != was;
+        ui.horizontal_wrapped(|ui| {
+            if ui.add(theme::button(icon::ADD, t!("Add a property"))).clicked() {
+                now.rows.push(Default::default());
+            }
+            apply = ui.add_enabled(changed, Button::new(t!("Apply the changes"))).clicked();
+            leave = ui.add_enabled(changed, Button::new(t!("Leave it as it was"))).clicked();
+            remove = ui.add(theme::button(icon::DELETE, t!("Remove from the map"))).on_hover_text(t!("With what it has inside. Only when nothing uses it")).clicked();
+        });
+        ui.add_space(6.0);
+        self.inspecting.editing = (now != was && !leave).then(|| Editing { map, alias: alias.clone(), was, now });
+        if apply {
+            self.apply_object();
+        }
+        let Some(p) = self.map_place().filter(|_| remove && self.set_aside()) else { return };
+        self.message = Some(match self.session.remove_object(p, &alias) {
+            Ok(look) => {
+                self.inspecting.editing = None;
+                self.map_changed();
+                (true, looked_at(t!("Removed from the name mapping. It has to be saved").into(), &look))
+            }
+            Err(e) => (false, e),
+        });
+    }
+
+    /// Does what was being changed of an object of the map. When it cannot be, it stays as it was written and the reason is said.
+    pub(super) fn apply_object(&mut self) -> bool {
+        let Some(e) = self.inspecting.editing.take() else { return true };
+        // The map, or the project, may have gone meanwhile.
+        let Some(p) = self.projects().iter().position(|x| x.maps.last() == Some(&e.map)) else { return true };
+        let done = self.session.as_one(|s| {
+            if e.now.rows != e.was.rows {
+                s.set_object(p, &e.alias, &e.now.rows)?;
+            }
+            s.rename_object(p, &e.alias, &e.now.name)
+        });
+        match done {
+            Ok((files, look)) => {
+                let said = if files == 0 { t!("The name mapping has changed. It has to be saved").to_string() } else { tf!("The name mapping has changed, and {} that use it. It has to be saved", plan_ui::count(files, t!("file"), t!("files"))) };
+                let chosen = self.inspecting.chosen.clone().filter(|c| !self.inspecting.live && matches!(c, Spot::Mapped(_)));
+                self.map_changed();
+                if let Some(Spot::Mapped(i)) = chosen.filter(|_| self.inspected_project().is_some_and(|q| self.projects()[q].maps.last() == Some(&e.map))) {
+                    self.choose_object(i);
+                }
+                self.message = Some((true, looked_at(said, &look)));
+                true
+            }
+            Err(why) => {
+                self.message = Some((false, why));
+                self.inspecting.editing = Some(e);
+                false
+            }
         }
     }
 
@@ -1811,5 +1930,31 @@ impl Studio {
     pub(super) fn keep_for_tests(&mut self, x: i32, y: i32) {
         self.inspecting.pointing = Some(Instant::now());
         self.keep_pointed((x, y));
+    }
+}
+
+#[cfg(test)]
+impl Studio {
+    pub(super) fn objects_for_tests(&self) -> Vec<String> {
+        self.objects().iter().map(|o| o.alias.clone()).collect()
+    }
+
+    /// As if it had been typed in the boxes of the chosen one.
+    pub(super) fn edit_object_for_tests(&mut self, name: &str, first: &str) {
+        let Some(Spot::Mapped(i)) = self.inspecting.chosen else { panic!("no object is chosen") };
+        let o = self.objects()[i].clone();
+        let map = self.map_place().and_then(|p| self.projects()[p].maps.last().cloned()).unwrap();
+        let was = Known { name: o.alias.rsplit('.').next().unwrap().into(), rows: o.criteria.clone() };
+        let mut now = Known { name: name.into(), ..was.clone() };
+        now.rows[0].1 = first.into();
+        self.inspecting.editing = Some(Editing { map, alias: o.alias, was, now });
+    }
+
+    pub(super) fn forget_object_for_tests(&mut self) {
+        self.inspecting.editing = None;
+    }
+
+    pub(super) fn choose_object_for_tests(&mut self, i: usize) {
+        self.choose_object(i);
     }
 }

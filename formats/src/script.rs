@@ -344,24 +344,25 @@ pub fn problems(name: &str, text: &str, others: &HashMap<String, Unit>) -> Vec<P
             out.push(Problem { line, text, fatal: false, warning: false });
         }
     }
-    out.extend(crate::keys::wrong_in_code(text).into_iter().map(|(at, w)| Problem { line: line_of(text, at), text: w, fatal: false, warning: true }));
+    out.extend(crate::keys::wrong_in_code(None, text).into_iter().map(|(at, w)| Problem { line: line_of(text, at), text: w, fatal: false, warning: true }));
     out.sort_by_key(|p| p.line);
     out
 }
 
 /// Lines where a routine is called. With `own`, the script is the one of the routine, or uses its unit, and its
 /// name is enough; otherwise it has to be `Unit.Routine`.
-pub fn calls(text: &str, unit: &str, routine: &str, own: bool) -> Vec<usize> {
-    let pieces: Vec<_> = pieces(text).into_iter().filter(|p| p.1 != Piece::Comment).collect();
-    let word = |i: usize| &text[pieces[i].0.clone()];
-    let mut out: Vec<usize> = (0..pieces.len()).filter(|&i| {
-        if pieces[i].1 != Piece::Name || !word(i).eq_ignore_ascii_case(routine) {
+pub fn calls(language: Option<crate::languages::Language>, text: &str, unit: &str, routine: &str, own: bool) -> Vec<usize> {
+    let said = crate::rename::words(language, text);
+    let word = |i: usize| said[i].text;
+    let mut out: Vec<usize> = (0..said.len()).filter(|&i| {
+        if said[i].kind != Piece::Name || !word(i).eq_ignore_ascii_case(routine) {
             return false;
         }
         let member = i > 1 && word(i - 1) == ".";
-        let declared = i > 0 && ["procedure", "function"].iter().any(|k| k.eq_ignore_ascii_case(word(i - 1)));
+        // Not after the `End Sub` of the one before.
+        let declared = i > 0 && ["procedure", "function", "sub", "def"].iter().any(|k| k.eq_ignore_ascii_case(word(i - 1))) && !(i > 1 && ["end", "exit"].iter().any(|k| k.eq_ignore_ascii_case(word(i - 2))));
         if member { word(i - 2).eq_ignore_ascii_case(unit) } else { own && !declared }
-    }).map(|i| line_of(text, pieces[i].0.start)).collect();
+    }).map(|i| line_of(text, said[i].at.start)).collect();
     out.dedup();
     out
 }
@@ -423,9 +424,12 @@ mod tests {
 
     #[test]
     fn calls_are_found() {
-        assert_eq!(calls(TEXT, "A", "One", true), [15]);
-        assert_eq!(calls(TEXT, "A", "One", false), Vec::<usize>::new());
-        assert_eq!(calls(TEXT, "Other", "Two", false), [10]);
+        assert_eq!(calls(None, TEXT, "A", "One", true), [15]);
+        assert_eq!(calls(None, TEXT, "A", "One", false), Vec::<usize>::new());
+        assert_eq!(calls(None, TEXT, "Other", "Two", false), [10]);
+        use crate::languages::Language;
+        assert_eq!(calls(Some(Language::JavaScript), "function f() {\n  return `${Other.Two()}`;\n}", "Other", "Two", false), [2]);
+        assert_eq!(calls(Some(Language::VBScript), "Sub Two\nEnd Sub\nTwo", "A", "Two", true), [3]);
         assert_eq!((start_of_line("a\nbc\nd", 2), start_of_line("a\nbc\nd", 1)), (2, 0));
     }
 }

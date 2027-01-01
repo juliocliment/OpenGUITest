@@ -31,6 +31,23 @@ pub(super) fn extra_name(kind: ExtraKind) -> (&'static str, &'static str) {
     }
 }
 
+/// The same as `duty`, with its longest time when it has one: otherwise it would not be known why it is cut.
+fn limited(p: &Project) -> String {
+    match p.limit_field.as_ref().map_or("", |f| f.value.trim()) {
+        "" | "0" => duty(p),
+        minutes => tf!("{}, {minutes} min at most", duty(p); minutes = minutes),
+    }
+}
+
+/// What the suite says of it, and its file.
+fn noted(p: &Project) -> String {
+    let path = p.path.display().to_string();
+    match p.note_field.as_ref().map_or("", |f| f.value.trim()) {
+        "" => path,
+        note => format!("{note}\n\n{path}"),
+    }
+}
+
 /// What a project does in a suite.
 fn duty(p: &Project) -> String {
     let (on, all) = p.plan_size();
@@ -77,7 +94,7 @@ impl Studio {
         // By what they have; of where they are, the end is enough.
         let usual = {
             let room = ui.available_width() - ui.spacing().scroll.bar_width - ui.spacing().scroll.bar_inner_margin - NUMBER - 2.0 * BOX;
-            let place = |p: &Project| width_of(ui, &p.path.display().to_string()) + width_of(ui, &duty(p)) + 40.0;
+            let place = |p: &Project| width_of(ui, &p.path.display().to_string()) + width_of(ui, &limited(p)) + 40.0;
             let names = suite.projects.iter().map(|p| width_of(ui, &p.name) * 1.08 + 50.0).fold(0.0, f32::max);
             let places = suite.projects.iter().map(place).fold(0.0, f32::max);
             columns_ui::by_content(room, &[names, places], &[170.0, 120.0])
@@ -96,11 +113,11 @@ impl Studio {
             let bad = !project.problems.is_empty();
             TreeRow {
                 node: Node::Project(p), depth: 0, fold: None, line, icon: icon::PROJECT, mark: if bad { look().bad } else if project.enabled { look().warn } else { look().faint },
-                hint: if bad { project.problems.join("\n") } else { project.path.display().to_string() }, check: Some(project.enabled), right: duty(project), tag: None,
+                hint: if bad { project.problems.join("\n") } else { noted(project) }, check: Some(project.enabled), right: limited(project), tag: None,
                 second: Some(project.stops_field.as_ref().is_some_and(|f| f.value == "True")), cells: {
                     let mut place = Line::default();
                     let width = |t: &str| ui.painter().layout_no_wrap(t.to_string(), FontId::proportional(14.0), look().dim).size().x;
-                    let room = ui.available_width() - starts[0] - 34.0 - width(&duty(project));
+                    let room = ui.available_width() - starts[0] - 34.0 - width(&limited(project));
                     place.plain(&end_of_path(&project.path.display().to_string(), |t| width(t) <= room), look().dim);
                     vec![(starts[0], place)]
                 },
@@ -309,6 +326,11 @@ impl Studio {
         let changed = ui.add_enabled(!locked, egui::Checkbox::new(&mut on, t!("It runs with the suite"))).changed();
         if project.limit_field.is_some() {
             self.limit_box(ui, &Place::ProjectLimit(p), t!("For the whole project, when it runs with its suite. 0, without it"));
+        }
+        if self.session.field(&Place::ProjectNote(p)).is_some() {
+            ui.add_space(4.0);
+            ui.label(t!("Description"));
+            self.input(ui, &Place::ProjectNote(p), f32::INFINITY);
         }
         let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
         ui.add_space(6.0);

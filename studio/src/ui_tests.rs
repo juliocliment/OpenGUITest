@@ -346,7 +346,7 @@ fn everything_can_be_done_from_the_menus() {
     menu(&mut s, "Archivo", "Guardar todo");
     assert!(s.app.session.modified().is_empty());
     menu(&mut s, "Ver", "Ejecución");
-    assert!(s.app.running.shown);
+    assert!(s.app.low() == Some(low_ui::Low::Run));
     menu(&mut s, "Ver", "Colores");
     s.click("Claros");
     s.frame(vec![]);
@@ -698,7 +698,7 @@ fn everything_is_searched_and_leads_to_its_place() {
     let text = s.app.session.table(&cell).unwrap().rows[1][1].text.clone();
     assert!(!text.is_empty() && !said(&mut s, &text).is_empty());
     // What is not saved is found too, and a change of the suite does not lead to another place.
-    s.app.searching.shown = false;
+    s.app.close_low();
     s.app.go_to("First", Some(1));
     s.frame(vec![]);
     s.write("2000", "98765");
@@ -1536,8 +1536,8 @@ fn a_run_stops_and_goes_on_step_by_step() {
     // It is nearly half of the window, and its edge is dragged, up to a limit.
     let top = |s: &Screen| s.texts.iter().find(|t| t.0 == "En pausa en First").unwrap().1.top();
     let drag = |s: &mut Screen, by: f32| {
-        // The edge is over the title, after the margin.
-        let from = Pos2::new(900.0, top(s) - 11.0);
+        // The edge is over the tabs, that are over the title.
+        let from = Pos2::new(900.0, top(s) - 40.0);
         s.frame(vec![Event::PointerMoved(from)]);
         for (at, pressed) in [(from, true), (from + vec2(0.0, by), false)] {
             s.frame(vec![Event::PointerMoved(at)]);
@@ -1693,17 +1693,17 @@ fn a_test_runs_from_a_step() {
     s.app.session.insert_steps(&file, &[], n, &set("two", r#"ParamType="{D4E8B1C5-0D5E-4A3E-9A5B-0A6D5B2A9C11}" Expression="KeywordTests.First.Variables.one + 1""#)).unwrap();
     s.key(Key::S, Modifiers::CTRL);
     s.app.step = Some(vec![2, 0]);
-    s.key(Key::F10, Modifiers::NONE);
+    s.key(Key::F10, Modifiers::CTRL);
     assert!(s.app.message.as_ref().is_some_and(|m| m.1.contains("dentro de un bucle")), "{:?}", s.app.message);
     s.app.step = Some(vec![n]);
     s.app.session.settings.program = Some("not open".into());
-    s.key(Key::F5, Modifiers::CTRL);
+    s.key(Key::F5, Modifiers::CTRL | Modifiers::SHIFT);
     assert!(s.app.message.as_ref().is_some_and(|m| m.1.starts_with("not open no está abierto")), "{:?}", s.app.message);
     // One that nobody has opened.
     let own = 4_100_000_005u32;
     openguitest_studio::processes::pretend(own, std::path::Path::new(r"C:\Bin\tested by parts.exe"), "");
     s.app.session.settings.program = Some("tested by parts.exe".into());
-    s.key(Key::F5, Modifiers::CTRL);
+    s.key(Key::F5, Modifiers::CTRL | Modifiers::SHIFT);
     assert!(s.app.message.as_ref().is_some_and(|m| m.1.starts_with("Ojo: one con su valor inicial")), "{:?}", s.app.message);
     gate.open();
     wait_for(&mut s, "todo correcto, 1 test");
@@ -1816,6 +1816,8 @@ second line
     s.click("Detalles");
     s.frame(vec![]);
     assert!(s.sees("Comprobaciones (0)") && s.sees("Sin errores"), "{:?}", s.texts);
+    // And the tests that ran, with their groups at the left.
+    assert!(s.sees("Tests") && s.texts.iter().any(|t| t.0 == "Group"), "{:?}", s.texts);
     s.app.go_back(true);
     s.frame(vec![]);
     s.key(Key::F8, Modifiers::NONE);
@@ -2026,7 +2028,7 @@ fn the_objects_of_the_map_are_looked_up() {
     s.click("Ver en el inspector");
     s.frame(vec![]);
     // The property is not in the map: its object is shown.
-    assert!(s.sees("Aliases.APP.FormA.Accept") && s.sees("ObjectIdentifier = btnOk"), "{:?}", s.texts);
+    assert!(s.sees("Aliases.APP.FormA.Accept") && s.sees("ObjectIdentifier") && s.sees("btnOk"), "{:?}", s.texts);
     s.click("Ver dónde se usa");
     assert!(s.sees("En 1 paso de 1 test, "));
 }
@@ -3163,7 +3165,33 @@ fn the_problems_of_the_suite_are_listed() {
     // It shares its place with the search.
     s.key(Key::F, Modifiers::CTRL | Modifiers::SHIFT);
     s.frame(vec![]);
-    assert!(!s.app.health.shown && s.app.searching.shown);
+    assert_eq!(s.app.low(), Some(low_ui::Low::Search));
+    // Its tab brings it back, and a run in front does not change where F4 goes.
+    s.click("Problemas (1)");
+    s.frame(vec![]);
+    assert!(s.app.low() == Some(low_ui::Low::Problems) && s.sees("First   test · P · no se ejecuta"), "{:?}", s.texts);
+    s.click("Búsqueda");
+    s.frame(vec![]);
+    assert!(s.app.low() == Some(low_ui::Low::Search) && !s.sees("First   test · P · no se ejecuta"), "{:?}", s.texts);
+    s.app.toggle_health();
+    s.app.show_run();
+    s.frame(vec![]);
+    let before = s.app.chosen.clone();
+    s.key(Key::F4, Modifiers::NONE);
+    s.frame(vec![]);
+    assert!(s.app.chosen != before && s.app.low() == Some(low_ui::Low::Run) && !s.sees("First   test · P · no se ejecuta"));
+    // The button of the one in front closes the place.
+    s.app.press_low(low_ui::Low::Run);
+    s.frame(vec![]);
+    assert!(s.app.low().is_none() && !s.sees("Búsqueda"), "{:?} {:?}", s.app.low(), s.texts);
+    // While somebody types in the search, it is known; and another suite begins without it.
+    s.key(Key::F, Modifiers::CTRL | Modifiers::SHIFT);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.app.lows.typing);
+    let suite = s.app.session.suite.as_ref().unwrap().path.clone();
+    s.app.open_suite(&suite);
+    assert!(s.app.low().is_none() && s.app.lows.found.is_none());
 }
 
 /// A control that a run found in another way: the map learns it from the log, once.
@@ -4632,6 +4660,57 @@ fn the_variables_of_a_suite_have_their_tab() {
 }
 
 #[test]
+fn what_is_renamed_reaches_the_scripts_of_every_language() {
+    use openguitest_studio::languages::Language;
+    for (language, code, after) in [
+        (Language::JavaScript, "// Project.Variables.Rate\nfunction f(x) {\n  const t = { \"a\": ProjectSuite.Variables.Shared };\n  return `${Project.Variables.Rate} Rate` + KeywordTests.Begin.Run();\n}\n",
+            "// Project.Variables.Rate\nfunction f(x) {\n  const t = { \"a\": ProjectSuite.Variables.Common };\n  return `${Project.Variables.Price} Rate` + KeywordTests.Start.Run();\n}\n"),
+        (Language::VBScript, "' It's Project.Variables.Rate\nSub f\n  x = ProjectSuite.Variables.Shared & Project.Variables.Rate\n  KeywordTests.Begin.Run\nEnd Sub\n",
+            "' It's Project.Variables.Rate\nSub f\n  x = ProjectSuite.Variables.Common & Project.Variables.Price\n  KeywordTests.Start.Run\nEnd Sub\n"),
+        (Language::Python, "# It's Project.Variables.Rate\ndef f():\n  d = {\"a\": ProjectSuite.Variables.Shared, \"b\": Project.Variables.Rate}\n  KeywordTests.Begin.Run()\n",
+            "# It's Project.Variables.Rate\ndef f():\n  d = {\"a\": ProjectSuite.Variables.Common, \"b\": Project.Variables.Price}\n  KeywordTests.Start.Run()\n"),
+    ] {
+        let mut s = Screen::new(&format!("rename-{}", language.name()));
+        let whole = s.file(0).replace("</Root>", "\t<variables key=\"{V}\">\n\t\t<data Version=\"4\" />\n\t</variables>\n</Root>");
+        std::fs::write(s.dir.join("S/S.pjs"), whole).unwrap();
+        s.app = Studio::new(&s.ctx, Settings::default(), Some(s.dir.join("S/S.pjs")));
+        let suite = s.app.session.suite.as_ref().unwrap().path.clone();
+        let project = s.app.session.create_project_in(None, "Other", None, Some(language)).unwrap();
+        let p = s.app.projects().iter().position(|x| file_id(&x.path) == file_id(&project)).unwrap();
+        let folder = project.parent().unwrap().to_path_buf();
+        let test = s.app.session.create_test(p, "Begin", &folder, None, None).unwrap();
+        let unit = s.app.session.create_script(p, "Unit", &folder, None).unwrap();
+        s.app.session.add_variable(&suite, "Shared", Type::Text).unwrap();
+        s.app.session.add_variable(&project, "Rate", Type::Text).unwrap();
+        s.app.session.set_script(&unit, code).unwrap();
+        // They are used: they do not go, and nobody says that they are missing.
+        assert!(s.app.session.remove_variable(&suite, 0).unwrap_err().contains("Unit") && s.app.session.remove_variable(&project, 0).unwrap_err().contains("Unit"), "{language:?}");
+        assert_eq!(s.app.session.rename_declared(&suite, true, 0, "Common").unwrap(), 1, "{language:?}");
+        assert_eq!(s.app.session.rename_declared(&project, true, 0, "Price").unwrap(), 1, "{language:?}");
+        s.app.session.rename_file(ListKind::Keywords, &test, "Start").unwrap();
+        assert_eq!(s.app.session.script(&unit).unwrap().replace("\r\n", "\n"), after, "{language:?}");
+        // A script that another one asks for is used.
+        let ask = match language { Language::VBScript => "'USEUNIT Unit\n", Language::Python => "import Unit\n", _ => "//USEUNIT Unit\n" };
+        let other = s.app.session.create_script(p, "Second", &folder, None).unwrap();
+        let idle = |s: &Screen| s.app.session.idle_files().iter().any(|f| f.1 == file_id(&unit));
+        assert!(idle(&s), "{language:?}");
+        s.app.session.set_script(&other, ask).unwrap();
+        assert!(!idle(&s), "{language:?}");
+        // And it follows its name, with the one that calls a routine of it.
+        let call = if language == Language::Python { "def g():\n  Unit.f()\n" } else if language == Language::VBScript { "Sub g\n  Unit.f\nEnd Sub\n" } else { "function g() { Unit.f(); }\n" };
+        s.app.session.set_script(&other, &format!("{ask}{call}")).unwrap();
+        assert!(s.app.session.uses_of_routine("Unit", "f").iter().any(|u| u.name == "Second"), "{language:?}");
+        s.app.session.rename_file(ListKind::Scripts, &unit, "Tools").unwrap();
+        assert_eq!(s.app.session.script(&other).unwrap().replace("\r\n", "\n"), format!("{ask}{call}").replace("Unit", "Tools"), "{language:?}");
+        s.app.session.undo();
+        let lost = |s: &Screen| s.app.session.troubles().iter().flat_map(|x| &x.troubles).filter(|t| t.text.contains("no tiene la variable")).count();
+        assert_eq!(lost(&s), 0, "{language:?}");
+        s.app.session.set_script(&unit, code).unwrap();
+        assert_eq!(lost(&s), 2, "{language:?}");
+    }
+}
+
+#[test]
 fn the_variables_of_a_project_have_their_tab() {
     let mut s = Screen::new("projectvars");
     let before = everything(&s.dir);
@@ -4775,7 +4854,7 @@ fn the_bar_runs_what_was_opened_last() {
     s.frame(vec![]);
     assert!(s.app.script.is_some() && in_bar(&s, "First"));
     s.click("Ejecutar lo último abierto");
-    assert!(s.app.running.shown, "{:?}", s.app.message);
+    assert!(s.app.low() == Some(low_ui::Low::Run), "{:?}", s.app.message);
     // Meanwhile it can be stopped, and how it goes is seen.
     s.app.last_status(openguitest_studio::runner::Status { suite: "S".into(), test: "First".into(), number: 2, total: 5, failed: 1, ..Default::default() });
     s.frame(vec![]);
@@ -7038,6 +7117,321 @@ fn what_a_document_has_is_seen_and_changed() {
     assert!(s.sees("Añadir un archivo…") && !s.sees("two\nlines"), "{:?}", s.texts);
 }
 
+/// An entry that runs several times, or that stops the others, says it: the runner does it.
+#[test]
+fn what_an_entry_does_is_seen_and_changed() {
+    let mut s = Screen::new("times");
+    let (plan, suite) = (s.dir.join("P/P.mds"), s.dir.join("S/S.pjs"));
+    let text = std::fs::read_to_string(&plan).unwrap();
+    std::fs::write(&plan, text.replace("<testItem ", "<testItem count=\"1\" stopOnError=\"3\" description=\"\" ")).unwrap();
+    s.app.open_suite(&suite);
+    s.app.choose(Chosen::Project(0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(!s.texts.iter().any(|t| t.0.contains('×') || t.0.contains("Stop project")), "{:?}", s.texts);
+    let (times, failing, note) = (Place::ItemTimes(0, vec![0, 0]), Place::ItemFailing(0, vec![0, 0]), Place::ItemNote(0, vec![0, 0]));
+    assert!(["0", "x", "-1", ""].iter().all(|v| s.app.session.set(&times, v).is_err()) && s.app.session.set(&failing, "4").unwrap_err().contains("Lo que diga el proyecto"));
+    for (place, value) in [(&times, "5"), (&failing, "1"), (&note, "Slow & sure")] {
+        s.app.session.set(place, value).unwrap();
+    }
+    s.app.choose(Chosen::Item(0, vec![0, 0]));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Veces que se ejecuta") && s.sees("Si falla") && s.texts.iter().any(|t| t.0.contains("×5") && t.0.contains("Stop project")), "{:?}", s.texts);
+    s.app.save_all(None);
+    let now = std::fs::read_to_string(&plan).unwrap();
+    assert!(now.contains("count=\"5\" stopOnError=\"1\" description=\"Slow &amp; sure\"") && now.matches("count=\"1\"").count() + 1 == text.matches("<testItem ").count(), "{now}");
+}
+
+/// One that TestComplete keeps in the computer was seen as any other.
+#[test]
+fn a_persistent_variable_is_told_apart() {
+    let mut s = Screen::new("persistent");
+    let (project, test) = (s.dir.join("P/P.mds"), s.dir.join(FILES[3].0));
+    s.app.session.add_variable(&project, "Kept", Type::Text).unwrap();
+    s.app.choose(Chosen::Project(0));
+    s.app.side = declared_ui::Side::Variables;
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Persistente"), "{:?}", s.texts);
+    let i = s.app.session.declared(&project, true).unwrap().len() - 1;
+    let place = Place::Kept(project.clone(), i);
+    assert_eq!(s.app.session.field(&place).unwrap().value, "False");
+    s.app.session.set(&place, "True").unwrap();
+    s.app.session.save(&project, false).unwrap();
+    assert!(std::fs::read_to_string(&project).unwrap().contains("Name=\"Kept\" Type=\"String\" Local=\"True\""));
+    // In a test it means nothing.
+    s.app.session.open_test(&test).unwrap();
+    s.app.session.add_variable(&test, "Own", Type::Text).unwrap();
+    let k = s.app.projects()[0].keywords.iter().position(|k| file_id(&k.path) == file_id(&test)).unwrap();
+    s.app.choose(Chosen::Keyword(0, k));
+    s.app.side = declared_ui::Side::Variables;
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Valor inicial") && !s.sees("Persistente"), "{:?}", s.texts);
+}
+
+#[test]
+fn a_routine_goes_to_the_plan_and_to_where_it_is_declared() {
+    let mut s = Screen::new("routine-menu");
+    let tools = s.dir.join("P/Script/Tools.sd");
+    let other = s.app.session.create_script(0, "Second", &s.dir.join("P/Script"), None).unwrap();
+    s.app.session.open_script(&tools).unwrap();
+    s.app.session.set_script(&tools, "procedure Alone;\nbegin\nend;\n\nprocedure Needs(What);\nbegin\n  Alone;\nend;\n").unwrap();
+    s.app.session.set_script(&other, "uses Tools;\nprocedure Mine;\nbegin\n  Tools.Needs(1); Alone; nothing;\nend;\n").unwrap();
+    let units = s.app.session.units(0);
+    let text = s.app.session.script(&other).unwrap();
+    let of = |name: &str| script_ui::declaration(&text, text.find(name).unwrap() + 2, "Second", &units);
+    let said = |u: &str, r: &str| Some((u.to_string(), r.to_string()));
+    assert_eq!((of("Needs"), of("Alone"), of("Mine"), of("nothing"), of("(1")), (said("Tools", "Needs"), said("Tools", "Alone"), said("Second", "Mine"), None, None));
+    let before = s.app.projects()[0].items.len();
+    s.app.session.plan_routine(0, "tools", "Alone").unwrap();
+    let project = s.app.projects()[0].clone();
+    assert!(matches!(project.target(&project.items[before]), Some(suite::Target::Routine(u, "Alone")) if u.name == "Tools"));
+    assert!(s.app.session.plan_routine(0, "Lost", "x").is_err());
+    // The menu says it with its name, and why one does not run by itself.
+    let i = project.scripts.iter().position(|x| x.name == "Tools").unwrap();
+    s.app.choose(Chosen::Part(0, ListKind::Scripts, i));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let at = s.texts.iter().find(|t| t.0.contains("procedure Alone")).unwrap().1.left_top() + vec2(20.0, 8.0);
+    s.frame(vec![Event::PointerMoved(at), Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE }]);
+    s.frame(vec![Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE }]);
+    s.frame(vec![]);
+    assert!(s.sees("Ir a donde se declara") && s.sees("Ejecutar Alone"), "{:?}", s.texts);
+    // On another routine, the menu is of that one, though the cursor was not there.
+    s.key(Key::Escape, Modifiers::NONE);
+    s.frame(vec![]);
+    let text = s.texts.iter().find(|t| t.0.contains("procedure Alone")).unwrap().1;
+    let at = text.left_top() + vec2(20.0, text.height() * 6.5 / 8.0);
+    s.frame(vec![Event::PointerMoved(at), Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE }]);
+    s.frame(vec![Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE }]);
+    s.frame(vec![]);
+    assert!(s.sees("Ejecutar Needs") && !s.sees("Ejecutar Alone"), "{:?}", s.texts);
+}
+
+/// The name of an object of the map, how it is recognised, and taking it out: what uses it follows it, and what cannot be followed is said.
+#[test]
+fn an_object_of_the_map_is_changed() {
+    fn copy(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for f in std::fs::read_dir(from).unwrap().flatten().filter(|f| !["Log", "App"].iter().any(|n| f.file_name() == *n)) {
+            if f.path().is_dir() { copy(&f.path(), &to.join(f.file_name())) } else { drop(std::fs::copy(f.path(), to.join(f.file_name())).unwrap()) }
+        }
+    }
+    let mut s = Screen::new("object");
+    let shop = s.dir.join("Shop");
+    copy(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/CoffeeShop")), &shop);
+    s.app.open_suite(&shop.join("CoffeeShop.pjs"));
+    let p = s.app.projects().iter().position(|p| p.name == "Till").unwrap();
+    let (map, prices) = (shop.join("Till/NameMapping.tcNM"), shop.join("Till/Script/Prices.js"));
+    let before = s.app.session.now_for_tests(&map).unwrap();
+    let has = |s: &Screen, alias: &str| s.app.session.catalog(&s.app.projects()[p]).map.objects.iter().find(|o| o.alias == alias).map(|o| o.criteria.clone());
+    let alias = "Aliases.CoffeeShop.MainForm";
+
+    // Wrong names, and one that is beside it.
+    assert!(["", "1a", "a b", "é"].iter().all(|n| s.app.session.rename_object(p, &format!("{alias}.customer"), n).is_err()));
+    assert!(s.app.session.rename_object(p, &format!("{alias}.customer"), "Drink").unwrap_err().contains("Drink") && s.app.session.modified().is_empty());
+
+    // The tests that name it change. The script has it in a variable, and it is said where.
+    let (files, look) = s.app.session.rename_object(p, &format!("{alias}.drink"), "beverage").unwrap();
+    assert!(files > 1 && look.iter().any(|l| l.starts_with("Prices:")), "{files} {look:?}");
+    assert!(has(&s, &format!("{alias}.drink")).is_none() && has(&s, &format!("{alias}.beverage")).is_some());
+    let ana = shop.join("Till/KeywordTests/OrderForAna.tcKDTest");
+    let text = s.app.session.now_for_tests(&ana).unwrap();
+    assert!(text.contains("MainForm.beverage") && !text.contains("MainForm.drink"));
+    assert!(s.app.session.troubles().iter().flat_map(|x| &x.troubles).all(|t| !t.text.contains("drink")));
+    s.app.session.undo();
+    assert!(s.app.session.modified().is_empty());
+
+    // One that contains others: what is inside of it goes on being named, also in the scripts.
+    s.app.session.rename_object(p, alias, "Main").unwrap();
+    assert!(s.app.session.script(&prices).unwrap().contains("const shop = Aliases.CoffeeShop.Main;") && has(&s, "Aliases.CoffeeShop.Main.customer").is_some());
+    s.app.session.undo();
+
+    // How it is recognised: one changes, one comes and, without them, it is as it was.
+    let (customer, pair) = (format!("{alias}.customer"), |a: &str, b: &str| (a.to_string(), b.to_string()));
+    let was = has(&s, &customer).unwrap();
+    assert!(s.app.session.set_object(p, &customer, &[]).is_err() && s.app.session.set_object(p, &customer, &[pair("A", "1"), pair("A", "2")]).is_err() && s.app.session.set_object(p, &customer, &[pair("", "1")]).is_err());
+    let now = [pair("WinFormsControlName", "cust*"), pair("WndCaption", "a <b> & \"c\"")];
+    s.app.session.set_object(p, &customer, &now).unwrap();
+    assert_eq!(has(&s, &customer).unwrap(), now);
+    s.app.session.set_object(p, &customer, &now[1..]).unwrap();
+    assert_eq!(has(&s, &customer).unwrap(), now[1..]);
+    s.app.session.set_object(p, &customer, &now[..1]).unwrap();
+    s.app.session.set_object(p, &customer, &was).unwrap();
+    assert_eq!(s.app.session.now_for_tests(&map).unwrap(), before);
+    (0..4).for_each(|_| drop(s.app.session.undo()));
+
+    // Only one that nobody names goes.
+    assert!(s.app.session.remove_object(p, &customer).unwrap_err().contains("OrderForAna"));
+    s.app.session.set_object(p, &customer, &was).unwrap();
+    let free = s.app.session.unused(&s.app.session.catalog(&s.app.projects()[p]).map).into_iter().find(|a| a.split('.').count() > 3);
+    if let Some(free) = free {
+        let all = s.app.session.catalog(&s.app.projects()[p]).map.objects.len();
+        s.app.session.remove_object(p, &free).unwrap();
+        assert!(s.app.session.catalog(&s.app.projects()[p]).map.objects.len() < all);
+        s.app.session.undo();
+    }
+
+    // A name that only is in a text, or in the way of C#Script, is a use too.
+    let steps = shop.join("Till/Script/Steps.js");
+    s.app.session.open_script(&steps).unwrap();
+    for code in ["if (Aliases.CoffeeShop.WaitAliasChild(\"About\", 0).Exists) {}", "Aliases[\"CoffeeShop\"][\"About\"][\"Close\"]();"] {
+        s.app.session.set_script(&steps, code).unwrap();
+        for l in ["Till/KeywordTests", "WholeDay/KeywordTests"] {
+            for f in std::fs::read_dir(shop.join(l)).unwrap().flatten().filter(|f| std::fs::read_to_string(f.path()).is_ok_and(|t| t.contains("About"))) {
+                std::fs::remove_file(f.path()).unwrap();
+            }
+        }
+        assert!(s.app.session.remove_object(p, "Aliases.CoffeeShop.About").unwrap_err().contains("Steps"), "{code}");
+        s.app.session.rename_object(p, "Aliases.CoffeeShop.About", "AboutBox").unwrap();
+        assert_eq!(s.app.session.script(&steps).unwrap(), code.replace("About", "AboutBox"));
+        s.app.session.undo();
+    }
+    assert!(s.app.session.remove_object(p, "Aliases.CoffeeShop").unwrap_err().contains("es el programa que se prueba"));
+
+    // What is being changed is not lost when saving, nor goes to another object.
+    s.app.choose(Chosen::Map(p));
+    s.frame(vec![]);
+    let places = |s: &Screen, a: &str| s.app.objects_for_tests().iter().position(|x| x == a).unwrap_or_else(|| panic!("{a}: {:?}", s.app.objects_for_tests()));
+    let (one, two) = (places(&s, &customer), places(&s, &format!("{alias}.notes")));
+    s.app.choose_object_for_tests(one);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    s.app.edit_object_for_tests("client", "cust*");
+    s.frame(vec![]);
+    assert!(s.app.commit_all());
+    assert!(has(&s, &format!("{alias}.client")).is_some_and(|c| c[0].1 == "cust*") && has(&s, &customer).is_none());
+    s.app.choose_object_for_tests(two);
+    s.frame(vec![]);
+    s.app.edit_object_for_tests("total", "x");
+    assert!(!s.app.commit_all() && has(&s, &format!("{alias}.notes")).is_some());
+    s.app.forget_object_for_tests();
+    s.app.travel(true);
+
+    // In the window.
+    s.app.choose(Chosen::Map(p));
+    s.frame(vec![]);
+    let i = s.app.objects_for_tests().iter().position(|a| *a == customer).unwrap();
+    s.app.choose_object_for_tests(i);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Añadir una propiedad") && s.sees("WinFormsControlName") && s.sees("Quitar del mapa"), "{:?}", s.texts);
+    s.click("Quitar del mapa");
+    s.frame(vec![]);
+    assert!(s.app.message.as_ref().is_some_and(|m| !m.0 && m.1.contains("OrderForAna")), "{:?}", s.app.message);
+}
+
+/// The keys of TestComplete: the project, and the whole suite.
+#[test]
+fn the_project_and_the_suite_run_with_their_keys() {
+    let mut s = Screen::new("run-keys");
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<String>>::new()));
+    let keep = asked.clone();
+    fake_runner(&mut s, move |r| {
+        keep.lock().unwrap().push(r.rest.to_vec());
+        r.junit(r#"<testsuite name="S" tests="1"><testcase classname="S.P" name="Good" time="1"/></testsuite>"#);
+        0
+    });
+    s.click("First");
+    s.frame(vec![]);
+    // The second time, from the log of the first one; the third, from a script; and then the suite.
+    for (n, keys) in [Modifiers::CTRL, Modifiers::CTRL, Modifiers::CTRL, Modifiers::CTRL | Modifiers::ALT].into_iter().enumerate() {
+        if n == 2 {
+            s.app.choose(Chosen::Part(0, ListKind::Scripts, 0));
+            s.frame(vec![]);
+        }
+        s.key(Key::F5, keys);
+        for _ in patience() {
+            s.frame(vec![]);
+            if asked.lock().unwrap().len() > n && !s.app.busy() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Another one in the same second would have its folder.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+    }
+    // That is the menu of Windows.
+    s.app.go_to("First", None);
+    s.key(Key::F10, Modifiers::SHIFT);
+    assert!(!s.app.busy());
+    let all = asked.lock().unwrap().clone();
+    let with = |a: &[String], o: &str| a.iter().any(|x| x == o);
+    assert!(all.len() == 4 && all[..3].iter().all(|a| with(a, "--project") && !with(a, "--exact")) && !with(&all[3], "--project"), "{all:?}");
+}
+
+/// What a suite says of a project, and its longest time, in its table.
+#[test]
+fn the_table_of_the_suite_says_what_is_not_usual() {
+    let mut s = Screen::new("suite-table");
+    let suite = s.dir.join("S/S.pjs");
+    let text = std::fs::read_to_string(&suite).unwrap();
+    std::fs::write(&suite, text.replace("<testItem ", if text.contains("description=") { "<testItem " } else if text.contains("timeout=") { "<testItem description=\"\" " } else { "<testItem timeout=\"0\" description=\"\" " })).unwrap();
+    s.app.open_suite(&suite);
+    s.app.choose(Chosen::Suite);
+    s.frame(vec![]);
+    assert!(!s.texts.iter().any(|t| t.0.contains("como mucho")));
+    s.app.session.set(&Place::ProjectLimit(0), "30").unwrap();
+    s.app.session.set(&Place::ProjectNote(0), "By night").unwrap();
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.texts.iter().any(|t| t.0.contains("30 min como mucho")), "{:?}", s.texts);
+    s.app.choose(Chosen::Project(0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Descripción") && s.sees("By night"), "{:?}", s.texts);
+    s.app.save_all(None);
+    assert!(std::fs::read_to_string(&suite).unwrap().contains("timeout=\"30\"") && std::fs::read_to_string(&suite).unwrap().contains("description=\"By night\""));
+}
+
+#[test]
+fn steps_are_put_inside_of_a_new_one() {
+    let mut s = Screen::new("wrap");
+    let test = s.dir.join(FILES[3].0);
+    s.app.session.open_test(&test).unwrap();
+    let before = s.app.session.test(&test).unwrap().steps.len();
+    let whole = s.app.session.text_for_tests(&test).unwrap();
+    for (id, kind) in [("if", Kind::If), ("while", Kind::While), ("try", Kind::Try)] {
+        let text = openguitest_studio::steps::create(id, &Default::default()).unwrap();
+        let at = s.app.session.wrap_steps(&test, &Steps { parent: vec![], range: 0..1 }, &text).unwrap();
+        let now = s.app.session.test(&test).unwrap();
+        assert!(at == [0] && now.steps.len() == before && now.steps[0].kind == kind && now.steps[0].children.len() == 1, "{id}");
+        s.app.session.undo();
+        assert_eq!(s.app.session.text_for_tests(&test).unwrap(), whole);
+    }
+    // All those of the menu can have others inside, and one that cannot says it.
+    for id in steps_ui::WRAPPERS {
+        let near = openguitest_studio::steps::Near { object: Some("Aliases.App".into()), variable: Some("x".into()), rows: Some("x".into()), ..Default::default() };
+        let text = openguitest_studio::steps::create(id, &near).unwrap();
+        s.app.session.wrap_steps(&test, &Steps { parent: vec![], range: 0..1 }, &text).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let first = &s.app.session.test(&test).unwrap().steps[0];
+        assert!(steps_ui::contains(&first.kind) && first.children.len() == 1, "{id}");
+        s.app.session.undo();
+    }
+}
+
+#[test]
+fn the_tree_is_folded_and_says_where_its_files_are() {
+    let mut s = Screen::new("foldall");
+    s.app.change_list(&Node::Suite, lists_ui::Change::Fold);
+    s.frame(vec![]);
+    let few = s.texts.len();
+    s.app.change_list(&Node::Suite, lists_ui::Change::Unfold);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.texts.len() > few && s.sees("Tools") && s.sees("KeywordTests"), "{:?}", s.texts);
+    s.app.change_list(&Node::Project(0), lists_ui::Change::Fold);
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(!s.sees("KeywordTests") && s.sees("P"), "{:?}", s.texts);
+    let (test, suite) = (s.dir.join(FILES[3].0), s.dir.join("S/S.pjs"));
+    let is = |s: &Screen, n: &Node, f: &Path| s.app.where_is(n).is_some_and(|x| file_id(&x) == file_id(f));
+    assert!(is(&s, &Node::Suite, &suite) && is(&s, &Node::Project(0), &s.dir.join("P/P.mds")) && is(&s, &Node::Part(0, ListKind::Scripts, 0), &s.dir.join("P/Script/Tools.sd")));
+    assert!((0..s.app.projects()[0].keywords.len()).any(|i| is(&s, &Node::Keyword(0, i), &test)) && s.app.where_is(&Node::Logs).is_none());
+}
+
 /// Those of an entry, of a group and of a project in its suite. They are numbers.
 #[test]
 fn the_longest_times_are_changed() {
@@ -8014,7 +8408,30 @@ fn the_lists_of_a_project_are_made_empty() {
     }
     // There is only one of these; and the others open on what there is around.
     let kinds = s.app.new_in(&Node::Project(p));
-    assert!(!kinds.contains(&New::Events) && !kinds.contains(&New::Scenarios) && !kinds.contains(&New::Images));
+    assert!(!kinds.contains(&New::Events) && !kinds.contains(&New::Images));
+    // Of the scenarios, a file in the list that is already there, also from its own "+".
+    let e = s.app.projects()[p].extras.iter().position(|x| x.kind == suite::ExtraKind::Scenarios).unwrap();
+    assert!(s.app.new_in(&Node::Extra(p, e)) == [New::Scenarios]);
+    for (n, name) in ["Feature1", "Feature2"].into_iter().enumerate() {
+        open(&mut s, New::Scenarios, None);
+        assert!(!s.sees("Carpeta del archivo") && s.app.asking.as_ref().unwrap().name() == name, "{:?}", s.texts);
+        s.click("Crear");
+        s.frame(vec![]);
+        assert_eq!(entries(&s, suite::ExtraKind::Scenarios).unwrap().get(n).map(String::as_str), Some(name), "{:?}", s.app.message);
+        assert!(s.app.chosen == Some(Chosen::Extra(p, e)) && s.app.stored_at == Some((p, e, n)));
+    }
+    s.app.travel(true);
+    assert_eq!(entries(&s, suite::ExtraKind::Scenarios).unwrap(), ["Feature1"]);
+    // One that is on the disk is not offered, and what was typed for another kind goes on.
+    std::fs::write(s.app.projects()[p].extras[e].path.with_file_name("Feature2.feature"), "").unwrap();
+    open(&mut s, New::Scenarios, None);
+    assert_eq!(s.app.asking.as_ref().unwrap().name(), "Feature3");
+    open(&mut s, New::Test, None);
+    s.frame(vec![Event::Text("Login".into())]);
+    s.click("Scenarios");
+    s.frame(vec![]);
+    assert!(matches!(&s.app.asking, Some(lists_ui::Asking::Feature { name, .. }) if name == "Login"), "{:?}", s.texts);
+    (s.app.creating, s.app.asking) = (None, None);
     // With its list there is nothing new to make: the calculator is added from the disk, and it is called as its file.
     open(&mut s, New::App, None);
     assert!(s.app.creating.as_ref().unwrap().side == Side::Old && !s.sees("Nuevo") && s.sees("Elegir del disco…"), "{:?}", s.texts);
@@ -8157,7 +8574,7 @@ fn an_agent_works_in_the_window() {
     let (wrong, said) = ask(&mut s, "run", json!({"tests": ["First"], "wait": 50}));
     assert!(!wrong && said.contains("has ended, without errors") && said.contains("P · Group / First: right"), "{said}");
     assert!(given.lock().unwrap().join(" ").ends_with("--project P --exact Group / First --keep-map --no-retry"), "{given:?}");
-    assert!(s.app.running.shown && ask(&mut s, "run_stop", json!({})).0);
+    assert!(s.app.low() == Some(low_ui::Low::Run) && ask(&mut s, "run_stop", json!({})).0);
     // What it changes is seen at once, with its step, and only its own is undone and saved.
     s.app.session.settings.agents.edit = true;
     let (wrong, said) = ask(&mut s, "add_steps", json!({"test": "First", "steps": [{"kind": "comment", "description": "From an agent"}, {"kind": "delay"}]}));

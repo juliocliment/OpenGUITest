@@ -476,6 +476,9 @@ Name in the list	Nombre en la lista
 See in the inspector	Ver en el inspector
 How it is recognised and where it is used	Cómo se reconoce y dónde se usa
 Search	Buscar
+Search¦noun	Búsqueda
+New file of scenarios	Nuevo archivo de escenarios
+A .feature file, with a scenario to fill in. One that is already there is added from Scenarios	Un archivo .feature, con un escenario para rellenar. Uno que ya existe se añade desde Scenarios
 Choose an object of the name mapping	Elegir un objeto del mapa de nombres
 all the comparisons	todas las comparaciones
 at least one	al menos una
@@ -1066,7 +1069,7 @@ Run only the chosen steps	Ejecutar solo los pasos elegidos
 Shift+F5	Mayús+F5
 Set or remove a breakpoint	Poner o quitar un punto de parada
 Run step by step; when paused, go into what it calls	Ejecutar paso a paso; en una pausa, entrar en lo que llama
-When paused: next step	En una pausa: paso siguiente
+Run step by step; when paused, next step	Ejecutar paso a paso; en una pausa, paso siguiente
 When paused: leave the test or routine	En una pausa: salir del test o la rutina
 When paused: up to the chosen step or line	En una pausa: hasta el paso o la línea elegida
 When paused: evaluate an expression	En una pausa: evaluar una expresión
@@ -2742,3 +2745,57 @@ They name the folder of the original, in a script, a step or a connection: it is
 it says that it has {} rows and {} columns, and only {} rows are written	dice que tiene {} filas y {} columnas, y solo hay {} filas escritas
 it has the row {}, and says that there are {}	tiene la fila {}, y dice que hay {}
 The table is not right: {}	La tabla no es correcta: {}
+What the project says	Lo que diga el proyecto
+it has to be one of these: {}	tiene que ser uno de estos: {}
+How many times it runs each time that its turn comes. In the log, each one is apart	Cuántas veces se ejecuta cuando le toca. En el registro sale cada una aparte
+Times that it runs	Veces que se ejecuta
+If it fails	Si falla
+On error: what is done with the rest of the test and of the project	On error: qué se hace con el resto del test y del proyecto
+Run the whole suite	Ejecutar toda la suite
+Unfold all	Desplegar todo
+Fold all	Plegar todo
+It is not in the disk yet: it is when the changes are saved	Todavía no está en el disco: lo estará al guardar los cambios
+Persistent	Persistente
+TestComplete keeps its last value in this computer, and the next run begins with it. Here each run begins with the initial value	TestComplete guarda su último valor en este equipo, y la siguiente ejecución empieza con él. Aquí cada ejecución empieza con el valor inicial
+that step cannot have others inside	ese paso no puede tener otros dentro
+Put inside of a new one	Meter dentro de uno nuevo
+It needs the parameter {n}: it is run by a test that calls it	Necesita el parámetro {n}: la ejecuta un test que la llame
+Run {name}	Ejecutar {name}
+Only this routine, although it is not in the plan	Solo esta rutina, aunque no esté en el plan
+Add {name} to the plan	Añadir {name} al plan
+At the end of what its project runs	Al final de lo que ejecuta su proyecto
+Go to where it is declared	Ir a donde se declara
+There is no routine of the scripts with that name here	Aquí no hay ninguna rutina de los scripts con ese nombre
+{routine} is at the end of the plan. It has to be saved	{routine} está al final del plan. Falta guardarlo
+there is already another {new} there	ya hay otro {new} ahí
+the property {name} is twice	la propiedad {name} está dos veces
+an object needs at least one property, and each one its name	un objeto necesita al menos una propiedad, y cada una su nombre
+{} uses it, and is also in the project {}, that has it in another name mapping	{} lo usa, y también está en el proyecto {}, que lo tiene en otro mapa de nombres
+something of another project uses it	lo usa algo de otro proyecto
+it is used in {}	se usa en {}
+With another name, the tests, the scripts and the tables that use it change too	Con otro nombre cambian también los tests, los scripts y las tablas que lo usan
+It is the control that has all this. In the values, * is any text	Es el control que tiene todo esto. En los valores, * es cualquier texto
+Remove the property	Quitar la propiedad
+Add a property	Añadir una propiedad
+Apply the changes	Aplicar los cambios
+Remove from the map	Quitar del mapa
+With what it has inside. Only when nothing uses it	Con lo que tiene dentro. Solo si no lo usa nadie
+{said}. Look at {}: a variable there may have it	{said}. Mira {}: puede que ahí lo tenga una variable
+Removed from the name mapping. It has to be saved	Quitado del mapa de nombres. Falta guardarlo
+The name mapping has changed. It has to be saved	Ha cambiado el mapa de nombres. Falta guardarlo
+The name mapping has changed, and {} that use it. It has to be saved	Ha cambiado el mapa de nombres, y {} que lo usan. Falta guardarlo
+it is the program that is tested	es el programa que se prueba
+Tests	Tests
+Ctrl+Shift+F5	Ctrl+Mayús+F5
+Run its project	Ejecutar su proyecto
+Choose a project, or something of it, first	Elige antes un proyecto o algo de él
+TestComplete does not have scenarios in DelphiScript, and the language of a project cannot be changed later	TestComplete no tiene escenarios en DelphiScript, y el lenguaje de un proyecto no se puede cambiar después
+to the grid or the list of the open application, and the table is made with the rows that it has	hasta la rejilla o la lista de la aplicación abierta, y la tabla se hace con las filas que tenga
+If it is a grid or a list, press "Create a table with what it has"	Si es una rejilla o una lista, pulsa «Crear tabla con lo que tiene»
+{}, {minutes} min at most	{}, {minutes} min como mucho
+Choose the folder	Elige la carpeta
+Choose the program	Elige el programa
+Copies	Copias
+How many are opened each time that a test runs it	Cuántas se abren cada vez que un test lo ejecuta
+TestComplete opens it in the mode {mode}, that is changed there	TestComplete lo abre en el modo {mode}, que se cambia allí
+TestedApps.RunAll does not open it	TestedApps.RunAll no lo abre

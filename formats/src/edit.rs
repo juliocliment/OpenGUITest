@@ -145,6 +145,11 @@ pub fn replace(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>> {
 
 /// Puts some steps inside a new group with this name, where they are.
 pub fn group(doc: &Doc, steps: &Steps, name: &str) -> P<Vec<Edit>> {
+    wrap(doc, steps, &format!("<Operation Type=\"{{D993D251-65A9-4BED-A2EC-C2AC83739BAD}}\">\n\t<Data GroupName=\"{}\" />\n</Operation>", escape(name)))
+}
+
+/// The same inside of any other step that can have them, that comes without any.
+pub fn wrap(doc: &Doc, steps: &Steps, container: &str) -> P<Vec<Edit>> {
     let test = crate::keyword::KeywordTest::read(doc)?;
     let kind = |i: usize| test.step(&[&steps.parent[..], &[i]].concat()).map(|s| &s.kind);
     // An "Else" goes right after its "If", with nothing but comments in between.
@@ -157,7 +162,8 @@ pub fn group(doc: &Doc, steps: &Steps, name: &str) -> P<Vec<Edit>> {
         return Err(t!("a \"Catch\" or a \"Finally\" cannot be separated from its \"Try\": choose them together").into());
     }
     let inside = copy(doc, steps)?;
-    let text = format!("<Operation Type=\"{{D993D251-65A9-4BED-A2EC-C2AC83739BAD}}\">\n\t<Data GroupName=\"{}\" />\n\t<Children>\n{}\t</Children>\n</Operation>", escape(name), indented(&inside, 2, "\n"));
+    let end = container.rfind("</Operation>").filter(|_| !container.contains("<Children")).ok_or(t!("that step cannot have others inside"))?;
+    let text = format!("{}\t<Children>\n{}\t</Children>\n</Operation>", &container[..end], indented(&inside, 2, "\n"));
     read(doc, |root, lines| {
         let list = child(find(root, &steps.parent)?, "Children").ok_or(t!("that step is no longer there"))?;
         let all: Vec<_> = elements(list).collect();

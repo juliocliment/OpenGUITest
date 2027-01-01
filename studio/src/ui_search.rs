@@ -7,7 +7,6 @@ use openguitest_studio::session::replace::Fate;
 
 #[derive(Default)]
 pub(super) struct Searching {
-    pub shown: bool,
     query: Query,
     results: Results,
     /// What the results are of.
@@ -99,8 +98,7 @@ impl Studio {
     /// Opens the panel, with its box ready to type in.
     pub(super) fn open_search(&mut self, ctx: &egui::Context) {
         if self.session.suite.is_some() {
-            self.searching.shown = true;
-            self.health.shown = false;
+            self.show_low(low_ui::Low::Search);
             ctx.memory_mut(|m| m.request_focus(find_box("suite")));
         }
     }
@@ -193,8 +191,7 @@ impl Studio {
 
     /// Looks for a text, also for the captures.
     pub fn search_for(&mut self, text: &str) {
-        self.searching.shown = true;
-        self.health.shown = false;
+        self.show_low(low_ui::Low::Search);
         self.searching.query.text = text.into();
         self.look_everywhere();
     }
@@ -223,7 +220,7 @@ impl Studio {
             go |= ui.add_enabled(!self.searching.query.text.is_empty(), Button::new(t!("Search"))).clicked();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::tool(ui, icon::CLOSE, t!("Close the search"), "Esc", true) {
-                    self.searching.shown = false;
+                    self.close_low();
                 }
                 if let Some(done) = &self.searching.done {
                     let (r, n) = (&self.searching.results, self.searching.results.groups.iter().map(|g| g.hits.len()).sum::<usize>());

@@ -52,6 +52,8 @@ impl Default for Table {
 enum Shown {
     Test(usize),
     Error(usize, usize),
+    /// A scenario of a test.
+    Part(usize, openguitest_studio::trace::Part),
 }
 
 /// Parts of a circle, from the top and as a clock goes.
@@ -217,7 +219,13 @@ fn table(ui: &mut Ui, v: &mut LogView) {
     if v.table.backwards {
         tests.reverse();
     }
-    let rows: Vec<Shown> = tests.into_iter().flat_map(|t| std::iter::once(Shown::Test(t)).chain(v.tests[t].errors().into_iter().map(move |l| Shown::Error(t, l)))).collect();
+    let rows: Vec<Shown> = tests.into_iter().flat_map(|t| {
+        // Each error goes below its scenario, when the test is a file of them.
+        let (parts, errors) = (&v.scenes[t], v.tests[t].errors());
+        let loose = errors.iter().filter(|l| !parts.iter().any(|p| (p.line..p.end).contains(l))).map(|l| Shown::Error(t, *l)).collect::<Vec<_>>();
+        let inside = parts.iter().flat_map(|p| std::iter::once(Shown::Part(t, p.clone())).chain(errors.iter().filter(|l| (p.line..p.end).contains(l)).map(|l| Shown::Error(t, *l)).collect::<Vec<_>>())).collect::<Vec<_>>();
+        std::iter::once(Shown::Test(t)).chain(loose).chain(inside).collect::<Vec<_>>()
+    }).collect();
     let mut to = None;
     ui.spacing_mut().item_spacing.y = 0.0;
     ScrollArea::vertical().id_salt("log table").auto_shrink(false).show_rows(ui, ROW, rows.len(), |ui, range| {
@@ -242,6 +250,18 @@ fn table(ui: &mut Ui, v: &mut LogView) {
                     let done = theme::row(ui, Row { mark, icon: symbol, tight: true, line, cells: starts.iter().copied().zip(texts).collect(), ..Default::default() }).response;
                     if done.on_hover_cursor(CursorIcon::PointingHand).on_hover_text_at_pointer(&r.name).clicked() {
                         to = Some((*t, None));
+                    }
+                }
+                Shown::Part(t, p) => {
+                    let (began, time) = (v.tests[*t].started.as_ref().map_or(String::new(), |s| s.after(v.tests[*t].log[p.line].seconds)), clock(p.seconds));
+                    let plain = |text: &str| { let mut l = Line::default(); l.plain(text, look().dim); l };
+                    let mut texts = vec![plain(&began), plain(&time)];
+                    if several {
+                        texts.insert(0, Line::default());
+                    }
+                    let row = Row { depth: 1, right: String::new(), cells: starts.iter().copied().zip(texts).collect(), ..log_ui::part_row(p) };
+                    if theme::row(ui, row).response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text_at_pointer(&p.name).clicked() {
+                        to = Some((*t, Some(p.line)));
                     }
                 }
                 Shown::Error(t, l) => {

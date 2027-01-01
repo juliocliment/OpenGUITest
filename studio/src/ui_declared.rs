@@ -36,12 +36,12 @@ fn type_name(t: Type) -> &'static str {
     }
 }
 
-/// Width of each column: number, name, kind, optional, value, description and uses.
-fn widths(room: f32, variable: bool) -> [f32; 7] {
+/// Width of each column: number, name, kind, optional or kept, value, description and uses. `marked`, whether there is the fourth one.
+fn widths(room: f32, marked: bool) -> [f32; 7] {
     const NUMBER: f32 = 34.0;
     const KIND: f32 = 106.0;
     const USES: f32 = 74.0;
-    let optional = if variable { 0.0 } else { 66.0 };
+    let optional = if marked { 72.0 } else { 0.0 };
     let left = (room - NUMBER - KIND - USES - optional - 6.0 * 6.0).max(240.0);
     [NUMBER, left * 0.36, KIND, optional, left * 0.30, left * 0.34, USES]
 }
@@ -183,7 +183,9 @@ impl Studio {
             ui.add(egui::Label::new(RichText::new(hint).small().color(look().dim)).truncate());
         });
         ui.add_space(4.0);
-        let sizes = widths(ui.available_width() - 14.0, variable);
+        // Those of a test end with it.
+        let kept = variable && self.session.test(file).is_none();
+        let sizes = widths(ui.available_width() - 14.0, !variable || kept);
         let cell = |ui: &mut Ui, i: usize, add: &mut dyn FnMut(&mut Ui)| {
             if sizes[i] > 0.0 {
                 ui.allocate_ui_with_layout(vec2(sizes[i], ROW_HEIGHT - 4.0), Layout::left_to_right(Align::Center), |ui| {
@@ -196,7 +198,11 @@ impl Studio {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 for (i, name) in ["", t!("Name"), t!("Type¦kind"), t!("Optional"), t!("Default value"), t!("Description"), t!("Used in")].iter().enumerate() {
-                    let name = if variable && i == 4 { t!("Initial value") } else { name };
+                    let name = match i {
+                        4 if variable => t!("Initial value"),
+                        3 if kept => t!("Persistent"),
+                        _ => name,
+                    };
                     cell(ui, i, &mut |ui| {
                         ui.add_space(4.0);
                         ui.label(RichText::new(name).small().color(look().dim));
@@ -232,10 +238,11 @@ impl Studio {
                         });
                     });
                     cell(ui, 3, &mut |ui| {
-                        let place = Place::Optional(file.into(), i);
+                        let place = if kept { Place::Kept(file.into(), i) } else { Place::Optional(file.into(), i) };
+                        let hint = if kept { t!("TestComplete keeps its last value in this computer, and the next run begins with it. Here each run begins with the initial value") } else { t!("Whoever calls the test may not give it a value: it uses the default one") };
                         let Some(mut on) = self.session.field(&place).map(|f| f.value == "True") else { return };
                         ui.add_space(18.0);
-                        let r = ui.add_enabled(!locked, egui::Checkbox::without_text(&mut on)).on_hover_text(t!("Whoever calls the test may not give it a value: it uses the default one"));
+                        let r = ui.add_enabled(!locked, egui::Checkbox::without_text(&mut on)).on_hover_text(hint);
                         if r.changed() && self.commit() {
                             if let Err(e) = self.set(&place, if on { "True" } else { "False" }) {
                                 self.message = Some((false, e));

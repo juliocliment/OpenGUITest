@@ -132,6 +132,7 @@ impl Studio {
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Xml) => vec![New::Xml],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Db) => vec![New::Db],
             Node::Extra(_, e) if kind(e) == Some(ExtraKind::Objects) => vec![New::Object],
+            Node::Extra(_, e) if kind(e) == Some(ExtraKind::Scenarios) && project.language.is_some() => vec![New::Scenarios],
             _ => vec![],
         }
     }
@@ -144,7 +145,7 @@ impl Studio {
             out.push(New::Events);
         }
         // TestComplete does not have them in DelphiScript.
-        if project.language.is_some() && !self.has_list(p, ExtraKind::Scenarios) {
+        if project.language.is_some() {
             out.push(New::Scenarios);
         }
         if !self.has_list(p, ExtraKind::Images) {
@@ -169,6 +170,7 @@ impl Studio {
                 Some(ExtraKind::Xml) => Some(New::Xml),
                 Some(ExtraKind::Db) => Some(New::Db),
                 Some(ExtraKind::Objects) => Some(New::Object),
+                Some(ExtraKind::Scenarios) => Some(New::Scenarios),
                 _ => None,
             },
             _ => None,
@@ -214,7 +216,8 @@ impl Studio {
     fn begin(&self, a: &mut Adding, typed: Option<String>) -> Option<Asking> {
         a.given = self.free_new_name(a.now, lists_ui::project_of(&a.node));
         a.refused = None;
-        self.lists_asking(&a.node, a.now, typed.filter(|_| a.now.list().is_none_or(|_| a.now == New::Db)).unwrap_or_else(|| a.given.clone())).map_err(|e| a.refused = Some(e)).ok()
+        // The empty lists have no name.
+        self.lists_asking(&a.node, a.now, typed.filter(|_| a.now.list().is_none() || !a.given.is_empty()).unwrap_or_else(|| a.given.clone())).map_err(|e| a.refused = Some(e)).ok()
     }
 
     /// Looks apart for what there is around of the chosen kind and is not here yet, and takes what has come.
@@ -274,11 +277,16 @@ impl Studio {
 
     /// `Test1`, or the first one that is free.
     fn free_new_name(&self, kind: New, p: Option<usize>) -> String {
-        let base = kind.about().4;
+        // The list is made once, and then its files.
+        let feature = kind == New::Scenarios && p.is_some_and(|p| self.has_list(p, ExtraKind::Scenarios));
+        let base = if feature { "Feature" } else { kind.about().4 };
         let project = p.and_then(|p| self.projects().get(p));
         let of = |list: fn(&Project) -> Vec<&str>| project.map(list).unwrap_or_default();
+        // One that was taken out of the list is still on the disk.
+        let on_disk = |n: &str| feature && project.is_some_and(|p| p.extras.iter().any(|x| x.kind == ExtraKind::Scenarios && x.path.with_file_name(format!("{n}.feature")).exists()));
         let taken: Vec<&str> = match kind {
-            New::Suite | New::App | New::Region | New::File | New::Xml | New::Object | New::Events | New::Scenarios | New::Images => vec![],
+            New::Suite | New::App | New::Region | New::File | New::Xml | New::Object | New::Events | New::Images => vec![],
+            New::Scenarios => of(|p| p.extras.iter().filter(|x| x.kind == ExtraKind::Scenarios).flat_map(|x| &x.entries).map(|e| e.name.as_str()).collect()),
             New::Map => return base.into(),
             New::Db => of(|p| p.extras.iter().filter(|x| x.kind == ExtraKind::Db).flat_map(|x| &x.entries).map(|e| e.name.as_str()).collect()),
             New::Project => self.projects().iter().map(|p| p.name.as_str()).collect(),
@@ -286,7 +294,7 @@ impl Studio {
             New::Script => of(|p| p.scripts.iter().map(|k| k.name.as_str()).collect()),
             New::Table => of(|p| p.tables.iter().map(|k| k.name.as_str()).collect()),
         };
-        if base.is_empty() { String::new() } else { (1..).map(|n| format!("{base}{n}")).find(|n| !taken.iter().any(|t| t.eq_ignore_ascii_case(n))).unwrap() }
+        if base.is_empty() { String::new() } else { (1..).map(|n| format!("{base}{n}")).find(|n| !on_disk(n) && !taken.iter().any(|t| t.eq_ignore_ascii_case(n))).unwrap() }
     }
 
     pub(super) fn adding_window(&mut self, ctx: &egui::Context, mut a: Adding, mut asking: Option<Asking>) {
@@ -424,7 +432,7 @@ impl Studio {
             (New::Project, _) if a.now == New::Suite => t!("A project is added to the open suite, with its \"+\" in the tree").into(),
             (New::Project, _) => t!("A project does not go inside another one: it is added with the \"+\" of the suite").into(),
             (New::Map, Some(p)) if !p.maps.is_empty() => tf!("There can only be one name mapping in each project, and {} already has its own", p.name),
-            (New::Events | New::Scenarios | New::Images, Some(p)) if kind.list().is_some_and(|l| p.extras.iter().any(|x| x.kind == l.1)) => tf!("There can only be one {} in each project, and {} already has its own", kind.about().2, p.name),
+            (New::Events | New::Images, Some(p)) if kind.list().is_some_and(|l| p.extras.iter().any(|x| x.kind == l.1)) => tf!("There can only be one {} in each project, and {} already has its own", kind.about().2, p.name),
             (New::Scenarios, Some(p)) if p.language.is_none() => t!("TestComplete does not have scenarios in the projects of DelphiScript").into(),
             (_, Some(p)) => tf!("Only {} can be added here. To add {what}, use the \"+\" of {}", singular(a.now), p.name; what = what),
             _ if self.session.suite.is_none() => tf!("A suite with a project has to be opened or created first: {what} goes inside it"; what = what),

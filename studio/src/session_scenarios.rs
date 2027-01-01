@@ -61,6 +61,15 @@ impl Session {
         self.apply(vec![(file, edits)])
     }
 
+    /// An entry at the end of the plan of a project that runs a routine of one of its scripts.
+    pub fn plan_routine(&mut self, p: usize, unit: &str, routine: &str) -> Result<(), String> {
+        let project = self.project(p)?;
+        let key = project.scripts.iter().find(|s| s.name.eq_ignore_ascii_case(unit)).ok_or(tf!("the project does not have the script {unit}"; unit = unit))?.key.clone();
+        let (at, file) = (project.items.len(), self.project_file(p)?);
+        let edits = lists::insert_items(self.doc(&file)?, &[], at, &lists::new_routine(&new_id(), &key, routine))?;
+        self.apply(vec![(file, edits)])
+    }
+
     /// Whether a scenario can be run by its name: there is one, and only one.
     pub fn scenario_known(&self, project: &suite::Project, feature: &str, one: Option<&str>) -> bool {
         let file = project.extras.iter().filter(|x| x.kind == suite::ExtraKind::Scenarios).flat_map(|x| &x.entries).find(|e| e.name.eq_ignore_ascii_case(feature)).and_then(|e| e.file.clone());

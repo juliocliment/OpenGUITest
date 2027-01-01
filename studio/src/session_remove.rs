@@ -141,7 +141,7 @@ impl Session {
                     let uses = doc.zip(self.test_now(&k.path)).and_then(|(d, t)| rename::in_test(&d, &t, *kind, &part.name, "_").ok()).is_some_and(|e| !e.is_empty());
                     out.extend(uses.then(|| k.name.clone()));
                 }
-                out.extend(project.scripts.iter().filter(|s| file_id(&s.path) != id && self.script_text(&s.path).is_some_and(|t| rename::in_code(&t, *kind, &part.name, "_").is_some())).map(|s| s.name.clone()));
+                out.extend(project.scripts.iter().filter(|s| file_id(&s.path) != id && self.script_text(&s.path).is_some_and(|t| rename::in_script(crate::languages::Language::of(&s.path), &t, *kind, &part.name, "_", false).is_some())).map(|s| s.name.clone()));
                 out.extend(events(&part.path));
             }
             Goes::Whole(f) => out = self.users_of_whole(p, f),

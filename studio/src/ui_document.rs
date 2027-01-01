@@ -230,12 +230,27 @@ impl Studio {
             ui.memory_mut(|m| m.request_focus(id));
         }
         let mut colours = |ui: &Ui, text: &dyn egui::TextBuffer, _: f32| ui.fonts_mut(|f| f.layout_job(if gherkin { scenarios_ui::coloured(text.as_str()) } else { coloured(text.as_str(), xml) }));
+        // As high as there is room for, with the number of each line: it is how the errors say them.
+        const NUMBERS: i8 = 46;
+        let height = ui.text_style_height(&egui::TextStyle::Monospace);
+        let rows = ((ui.available_height() - 24.0) / height).floor().max(8.0) as usize;
         let left = ScrollArea::both().id_salt(("text", &d.file)).auto_shrink(false).show(ui, |ui| {
             if let Some(line) = go {
                 let top = ui.cursor().top() + ui.text_style_height(&egui::TextStyle::Monospace) * line as f32;
                 ui.scroll_to_rect(egui::Rect::from_min_size(egui::pos2(ui.cursor().left(), top), egui::vec2(1.0, 20.0)), Some(Align::Center));
             }
-            let r = ui.add(TextEdit::multiline(&mut d.text).id(id).interactive(!locked).code_editor().layouter(&mut colours).background_color(look().field_over_back).desired_width(f32::INFINITY).desired_rows(24));
+            let margin = Margin { left: NUMBERS, ..Margin::symmetric(4, 2) };
+            let out = TextEdit::multiline(&mut d.text).id(id).interactive(!locked).code_editor().layouter(&mut colours).background_color(look().field_over_back).margin(margin).desired_width(f32::INFINITY).desired_rows(rows).show(ui);
+            let (mut line, mut begins, seen) = (1, true, ui.clip_rect());
+            for row in &out.galley.rows {
+                let at = out.galley_pos + row.pos.to_vec2();
+                if begins && at.y + height > seen.top() && at.y < seen.bottom() {
+                    ui.painter().text(egui::pos2(out.galley_pos.x - 10.0, at.y), egui::Align2::RIGHT_TOP, line.to_string(), FontId::monospace(11.0), look().faint);
+                }
+                begins = row.ends_with_newline;
+                line += usize::from(begins);
+            }
+            let r = out.response;
             d.changed |= r.changed();
             r.lost_focus()
         }).inner;

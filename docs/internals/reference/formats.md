@@ -214,6 +214,7 @@ without steps inside has no `Children`.
 - `fn indented(fragment: &str, depth: usize, new_line: &str) -> String`: Lines of a fragment at another depth and with the line breaks of the file.
 - `fn replace(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>>`: Another kind of step in the place of one, all at once. `fresh` is as it begins: it takes the steps that the other had inside, whether it was disabled, how long it waits for its object and, among those that only say something, what they said.
 - `fn group(doc: &Doc, steps: &Steps, name: &str) -> P<Vec<Edit>>`: Puts some steps inside a new group with this name, where they are.
+- `fn wrap(doc: &Doc, steps: &Steps, container: &str) -> P<Vec<Edit>>`: The same inside of any other step that can have them, that comes without any.
 - `fn ungroup(doc: &Doc, path: &[usize]) -> P<(Vec<Edit>, usize)>`: Takes a group out and leaves what it had in its place: disabled, if the group was. Returns also how many steps there were.
 - `fn holds(kind: &Kind) -> bool`: Whether a kind of step can have others inside.
 - `fn set_method(doc: &Doc, path: &[usize], fresh: &str) -> P<Vec<Edit>>`: Another operation for a step: on the same object, or another routine, test or kind of message. `fresh` is a new step that does it: what both take stays as it was, like the point of a click, and so do the description that someone wrote, the wait and whether it is disabled.
@@ -422,7 +423,7 @@ Data that are made up, to feed a test: rows with a kind of value in each column.
 Names of the keys in what `Keys` types: `[Tab]`, `[Enter]`, `[F5]`... TestComplete looks at their capitals.
 
 - `fn typed(text: &str) -> (String, Vec<String>)`: What can be typed of a text, and what is said of each key that is left out for its capitals: for TestComplete `[TAB]` is not a key. It warns and goes on without it, and what comes next depends on that.
-- `fn wrong_in_code(code: &str) -> Vec<(usize, String)>`: The same in the calls to `Keys` of a script or an expression, with where each text is.
+- `fn wrong_in_code(language: Option<Language>, code: &str) -> Vec<(usize, String)>`: The same in the calls to `Keys` of a script or an expression, with where each text is.
 
 ## keyword.rs
 
@@ -572,9 +573,11 @@ The scripts that are not of DelphiScript: what language they have and their rout
 - `fn places(path: &Path, text: &str) -> Vec<Place>`: Where the routines of a script of another language are.
 - `fn bare(language: Language, text: &str) -> String`: The code with spaces where there are texts and comments, and the same lines. What is there is at the same place as in the text, also after a letter of several bytes.
 - `fn texts(language: Language, text: &str) -> Vec<(Range<usize>, Piece)>`: Where the texts and the comments are.
+- `fn code_inside(language: Language, before: &str, text: &str) -> Vec<Range<usize>>`: Where the code that a text has inside is: `${x}` in JavaScript, and `{x}` in an `f"…"` of Python. `before`, what there is before the text.
 - `fn functions_of(language: Language) -> &'static str`
 - `fn keywords(language: Language) -> impl Iterator<Item = &'static str>`
 - `fn pieces(path: &Path, text: &str) -> Vec<(Range<usize>, Piece)>`: The coloured pieces of a script, in the language that its file says.
+- `fn pieces_in(language: Option<Language>, text: &str) -> Vec<(Range<usize>, Piece)>`: The same of a code whose language is known, as that of a step.
 - `struct Words<'a>`: The words of a script without its comments, to know what it names.
 
 **`Words<'a>`**
@@ -590,6 +593,7 @@ The scripts that are not of DelphiScript: what language they have and their rout
 - `fn absent(path: &Path, text: &str) -> Vec<(usize, String)>`: What a script uses of TestComplete that is not here: its line, and `Mobile` or `aqFile.OpenBinaryFile`. Only what is surely one of its objects: before a point, not after another one, and not something that the script calls so.
 - `fn is_script(path: &Path) -> bool`: Whether a file is a script, of any language.
 - `fn is_name(c: char) -> bool`
+- `fn imported(bare: &str) -> Vec<&str>`: The same, each one where it is written.
 - `fn quoted(language: Option<Language>, text: &str) -> String`: A text as code of a language; without one, of DelphiScript.
 
 ## lib.rs
@@ -616,6 +620,7 @@ Changes in the lists: tests of a project (`.mds`), its keyword tests (`.tcKDT`) 
 - `fn new_tagged(id: &str, text: &str) -> P<String>`: An entry that runs all the tests with some tags. Its name says them.
 - `fn with_tags(doc: &Doc, path: &[usize], text: &str) -> P<Vec<Edit>>`: Other tags for one of them. If it was called as they were, it is called as the new ones.
 - `fn new_scenario(id: &str, feature: &str, one: Option<&str>) -> String`: An entry that runs a keyword test, with its parameters at their defaults. An entry that runs a feature, or one of its scenarios.
+- `fn new_routine(id: &str, script_key: &str, routine: &str) -> String`: An entry that runs a routine of a script, without parameters.
 - `fn new_item(name: &str, id: &str, test_key: &str, declared: &[Declared]) -> String`
 - `fn relative(from: &Path, to: &Path) -> String`: Way from a file to another one, with the bars of Windows.
 - `fn add_file(list: &Doc, name: &str, key: &str, file: &Path) -> P<Vec<Edit>>`: Adds a file to those that a list knows: a keyword test, a script, a table or a project.
@@ -678,6 +683,8 @@ control by its class and its Delphi name, inside those that contain it, and an a
 - `fn add(doc: &Doc, program: &str, chain: &[Control], mut id: impl FnMut() -> String) -> P<Mapped>`: Finds what is missing for a control to be used in a test, given with its containers, the outermost first. `program` is the name of the process.
 - `fn update(doc: &Doc, program: &str, tree: &[Tree], only: Option<&dyn Fn(&[usize]) -> bool>, mut id: impl FnMut() -> String) -> P<(Vec<Entry>, Vec<Edit>)>`: Compares the map with the controls that the program has now. Only the chosen ones change, or all of them. What the program does not have now stays: its window may not be open.
 - `fn recognise(doc: &Doc, path: &[String], before: &[(String, String)], values: &[(String, String)]) -> P<Vec<Edit>>`: Another way to recognise an object, given by its real names from its program: the values of the properties that it already has. It has to be recognised yet as `before` says: otherwise somebody has changed it.
+- `fn rename(doc: &Doc, alias: &str, new: &str) -> P<Vec<Edit>>`: Another name for an alias. The object that it stands for keeps its own.
+- `fn set_criteria(doc: &Doc, alias: &str, values: &[(String, String)]) -> P<Vec<Edit>>`: Other properties to recognise the object of an alias. What is the same is not touched, and the new ones go at the end.
 - `fn remove(doc: &Doc, gone: &HashSet<String>, named: &HashSet<String>) -> P<Vec<Edit>>`: Takes objects out of the map: those of `gone`, `aliases.app.form` in lower case, with everything inside them, and the real ones that only they stood for. `named` are the real ones that something uses by themselves, `sys.app.form`: those stay.
 
 ## members.rs
@@ -911,12 +918,19 @@ a file next to the list, and the three lists are written in the same way.
 
 Another name for a keyword test, a script or a table, everywhere it is named.
 
-- `fn in_code(code: &str, kind: ListKind, old: &str, new: &str) -> Option<String>`: Code with the new name, or nothing when it does not name it. Texts and comments stay as they are.
-- `fn variable_in_code(code: &str, old: &str, new: &str) -> Option<String>`: Code with another name for a variable of the project: `Project.Variables.Old`.
-- `fn suite_variable_in_code(code: &str, old: &str, new: &str) -> Option<String>`: Code with another name for a variable of the suite: `ProjectSuite.Variables.Old`, or `VariableByName('Old')`.
-- `fn variables_of(suite: bool, code: &str) -> (Vec<(usize, String)>, Vec<String>)`: The variables of the suite, or of the project, that a code takes for granted, with their places, and those that it makes.
+- `struct Word<'a>`: A word of a code: where it is, what it is, and how it is read.
+- `fn words(language: Option<Language>, code: &str) -> Vec<Word<'_>>`: The words of a code in its language, without its comments. What a text calculates inside is code too: `${x}` in JavaScript, and `{x}` in an `f"…"` of Python. `a["b"]` is read as `a.b`: it is how TestComplete writes C#Script and C++Script.
+- `fn in_code(language: Option<Language>, code: &str, kind: ListKind, old: &str, new: &str) -> Option<String>`: The code of a step with the new name, or nothing when it does not name it. Texts and comments stay as they are.
+- `fn in_script(language: Option<Language>, code: &str, kind: ListKind, old: &str, new: &str, itself: bool) -> Option<String>`: The same with a script. In the languages that are not DelphiScript only the one that asks for a unit knows it: `itself` is for its own file.
+- `fn hidden(language: Language, code: &str, unit: &str) -> bool`: Whether a script of another language has something of its own that is called as a unit that it asks for.
+- `fn variable_in_code(language: Option<Language>, code: &str, old: &str, new: &str) -> Option<String>`: Code with another name for a variable of the project: `Project.Variables.Old`.
+- `fn suite_variable_in_code(language: Option<Language>, code: &str, old: &str, new: &str) -> Option<String>`: Code with another name for a variable of the suite: `ProjectSuite.Variables.Old`, or `VariableByName('Old')`.
+- `fn variables_of(suite: bool, language: Option<Language>, code: &str) -> (Vec<(usize, String)>, Vec<String>)`: The variables of the suite, or of the project, that a code takes for granted, with their places, and those that it makes.
 - `fn variable_in_test(test: &KeywordTest, old: &str, new: &str) -> Result<Vec<Edit>, String>`: Changes in a test for another name of a variable of the project.
 - `fn in_test(doc: &Doc, test: &KeywordTest, kind: ListKind, old: &str, new: &str) -> Result<Vec<Edit>, String>`: Changes in a keyword test: the steps that use what is renamed, and the code that names it.
+- `fn aliases_in(language: Option<Language>, code: &str) -> Vec<String>`: The same, in lower case and with points.
+- `fn alias_in_code(language: Option<Language>, code: &str, alias: &str, new: &str) -> Option<String>`: Code with another name for an object of the map, `Aliases.App.Form`, also where something that it has inside is named.
+- `fn maybe_in_code(language: Option<Language>, code: &str, alias: &str) -> Vec<usize>`: The lines where a code names something of an object that is not written from `Aliases`, as `form.save` after `form = Aliases.App.Form`: it may be that one.
 - `fn in_list(doc: &Doc, key: &str, new: &str, file: &str) -> Result<Vec<Edit>, String>`: Changes in a list of files: the entry of the file with this key, that stays in its folder.
 - `fn in_plan(doc: &Doc, key: &str, old: &str, new: &str) -> Vec<Edit>`: Entries of a project that run a test and are called as it.
 - `fn in_table(doc: &Doc, old: &str, new: &str) -> Vec<Edit>`: The name that a table has inside.
@@ -947,7 +961,7 @@ DelphiScript as the editor sees it: coloured pieces, routines, and names that do
 - `fn start_of_line(text: &str, line: usize) -> usize`: Where a line begins, counting from 1.
 - `struct Problem`
 - `fn problems(name: &str, text: &str, others: &HashMap<String, Unit>) -> Vec<Problem>`: What is wrong in a script. `others` are the other units of its project, by name in lower case.
-- `fn calls(text: &str, unit: &str, routine: &str, own: bool) -> Vec<usize>`: Lines where a routine is called. With `own`, the script is the one of the routine, or uses its unit, and its name is enough; otherwise it has to be `Unit.Routine`.
+- `fn calls(language: Option<crate::languages::Language>, text: &str, unit: &str, routine: &str, own: bool) -> Vec<usize>`: Lines where a routine is called. With `own`, the script is the one of the routine, or uses its unit, and its name is enough; otherwise it has to be `Unit.Routine`.
 
 ## secrets.rs
 

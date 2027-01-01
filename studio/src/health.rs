@@ -69,8 +69,8 @@ const OF_PROGRAM: [&str; 14] = [
 
 /// Names of the map that a code uses and that are not there: `Aliases.APP.Form`. Only the program and its windows: what comes
 /// after may be a member of the object.
-pub fn unmapped(map: &Map, code: &str) -> Vec<(Level, String)> {
-    let pieces = script::pieces(code);
+pub fn unmapped(map: &Map, language: Option<Language>, code: &str) -> Vec<(Level, String)> {
+    let pieces = languages::pieces_in(language, code);
     let word = |i: usize| pieces.get(i).filter(|p| p.1 == Piece::Name).map(|p| &code[p.0.clone()]);
     let dot = |i: usize| pieces.get(i).is_some_and(|p| &code[p.0.clone()] == ".");
     let mut out: Vec<(Level, String)> = Vec::new();
@@ -82,7 +82,8 @@ pub fn unmapped(map: &Map, code: &str) -> Vec<(Level, String)> {
         let mut alias = format!("Aliases.{program}");
         let mut level = Level::Error;
         if map.has(&alias) {
-            let Some(window) = word(i + 4).filter(|_| dot(i + 3)) else { continue };
+            // What begins so is of the language: `$set`, `__getprop__`.
+            let Some(window) = word(i + 4).filter(|w| dot(i + 3) && !w.starts_with('$') && !w.starts_with("__")) else { continue };
             alias = format!("{alias}.{window}");
             if map.has(&alias) || OF_PROGRAM.contains(&window.to_lowercase().as_str()) {
                 continue;
@@ -203,13 +204,13 @@ fn missing(project: &Project, catalog: Option<&Catalog>, test: &KeywordTest, pat
                 out.extend(crate::keys::typed(&f.value).1.into_iter().map(|w| (Level::Warning, w)));
             }
             Format::Code | Format::Snippet => {
-                out.extend(crate::keys::wrong_in_code(&f.value).into_iter().map(|(_, w)| (Level::Warning, w)));
+                out.extend(crate::keys::wrong_in_code(f.language, &f.value).into_iter().map(|(_, w)| (Level::Warning, w)));
                 if step.kind == Kind::Code && languages::assigns(f.language, &f.value) {
                     let text = if f.language == Some(Language::Python) { t!("It gives a value to something, and TestComplete does not take that in a code snippet of Python: there it has to be an expression") } else { t!("In a code snippet of VBScript, TestComplete only compares with =: it gives no value to anything") };
                     out.push((Level::Warning, text.into()));
                 }
                 if let Some(c) = catalog {
-                    out.extend(unmapped(&c.map, &f.value).into_iter().map(|(l, a)| (l, said_unmapped(&a))));
+                    out.extend(unmapped(&c.map, f.language, &f.value).into_iter().map(|(l, a)| (l, said_unmapped(&a))));
                 }
             }
             _ => {}
@@ -252,16 +253,16 @@ struct Named {
 }
 
 impl Named {
-    fn code(&mut self, code: &str) {
-        self.pieces(script::pieces(code), code);
+    fn code(&mut self, language: Option<Language>, code: &str) {
+        self.words(&crate::rename::words(language, code));
     }
 
-    fn pieces(&mut self, pieces: Vec<(std::ops::Range<usize>, Piece)>, code: &str) {
-        let text = |i: usize| pieces.get(i).map_or("", |p| &code[p.0.clone()]);
+    fn words(&mut self, words: &[crate::rename::Word]) {
+        let text = |i: usize| words.get(i).map_or("", |w| w.text);
         let mut listed = false;
-        for (i, (_, kind)) in pieces.iter().enumerate() {
+        for (i, w) in words.iter().enumerate() {
             let low = text(i).to_lowercase();
-            match kind {
+            match w.kind {
                 Piece::Keyword => listed = low == "uses",
                 Piece::Symbol if low == ";" => listed = false,
                 Piece::Name if listed => { self.scripts.insert(low); }
@@ -299,7 +300,7 @@ impl Named {
             }
             for f in &s.fields {
                 match f.format {
-                    Format::Code | Format::Snippet => self.code(&f.value),
+                    Format::Code | Format::Snippet => self.code(f.language, &f.value),
                     Format::Text => self.text(&f.value),
                     _ => {}
                 }
@@ -326,7 +327,13 @@ impl Session {
             for s in &project.scripts {
                 read.entry(file_id(&s.path)).or_insert_with(|| {
                     let mut n = Named::default();
-                    self.script_text(&s.path).iter().for_each(|t| n.pieces(languages::pieces(&s.path, t), t));
+                    if let Some(t) = self.script_text(&s.path) {
+                        n.code(Language::of(&s.path), &t);
+                        // Those that it asks for: in the other languages it is a comment, `//USEUNIT`, or a text, `require("Unit")`.
+                        if Language::of(&s.path).is_some() {
+                            n.scripts.extend(languages::unit(&s.path, &s.name, &t).map(|u| u.uses).unwrap_or_default().into_iter().map(|u| u.to_lowercase()).chain(n.texts.iter().cloned().collect::<Vec<_>>()));
+                        }
+                    }
                     n
                 });
             }
@@ -382,12 +389,18 @@ impl Session {
         // The variables that some code makes, of the suite and of each project: any other one may find them.
         let (mut made, mut own): (HashSet<String>, Vec<HashSet<String>>) = (HashSet::new(), vec![HashSet::new(); projects.len()]);
         for (p, l) in projects.iter().flat_map(|(i, p)| p.keywords.iter().chain(&p.scripts).map(|l| (*i, l))) {
-            let text = if languages::is_script(&l.path) { self.script_text(&l.path) } else { self.text_now(&l.path) };
-            if let Some(t) = text.filter(|t| t.to_ascii_lowercase().contains("addvariable")) {
-                // In a test the quotes are written in another way.
-                let t = t.replace("&apos;", "'").replace("&quot;", "\"");
+            let script = languages::is_script(&l.path);
+            let text = if script { self.script_text(&l.path) } else { self.text_now(&l.path) };
+            let Some(t) = text.filter(|t| t.to_ascii_lowercase().contains("addvariable")) else { continue };
+            let mut codes = Vec::new();
+            if script {
+                codes.push((Language::of(&l.path), t));
+            } else if let Some(t) = self.test_now(&l.path) {
+                t.visit(&mut |s| codes.extend(s.fields.iter().filter(|f| matches!(f.format, Format::Code | Format::Snippet)).map(|f| (f.language, f.value.clone()))));
+            }
+            for (language, code) in codes {
                 for (suite, all) in [(true, &mut made), (false, &mut own[p])] {
-                    all.extend(crate::rename::variables_of(suite, &t).1.into_iter().map(|n| n.to_lowercase()));
+                    all.extend(crate::rename::variables_of(suite, language, &code).1.into_iter().map(|n| n.to_lowercase()));
                 }
             }
         }
@@ -415,9 +428,9 @@ impl Session {
     }
 
     /// The variables of the suite and of the project that a code uses and nobody makes: where, and what is said.
-    fn lost_variables(&self, project: &Project, code: &str, made: Made) -> Vec<(usize, String)> {
+    fn lost_variables(&self, project: &Project, language: Option<Language>, code: &str, made: Made) -> Vec<(usize, String)> {
         let lost = |suite: bool, there: &[Declared], made: &HashSet<String>| -> Vec<(usize, String)> {
-            crate::rename::variables_of(suite, code).0.into_iter().filter(|(_, n)| !made.contains(&n.to_lowercase()) && !declared(there, n)).collect()
+            crate::rename::variables_of(suite, language, code).0.into_iter().filter(|(_, n)| !made.contains(&n.to_lowercase()) && !declared(there, n)).collect()
         };
         let suite = lost(true, self.suite.as_ref().map_or(&[][..], |s| &s.variables), made.0).into_iter().map(|(at, n)| (at, tf!("The suite does not have the variable {n}: it will fail unless the command line gives it"; n = n)));
         let own = lost(false, &project.variables, made.1).into_iter().map(|(at, n)| (at, tf!("The project does not have the variable {n}: it will fail unless the command line gives it"; n = n)));
@@ -544,7 +557,7 @@ impl Session {
                             all.extend(called.into_iter().flat_map(|c| of_call(s, c, name)).map(|t| (Level::Warning, t)));
                         }
                         all.extend(t.step(&path).into_iter().flat_map(|s| &s.fields).filter(|f| f.of_suite || matches!(f.format, Format::Code | Format::Snippet))
-                            .flat_map(|f| if f.of_suite { self.lost_variables(project, &format!("ProjectSuite.Variables.{}", f.value), made) } else { self.lost_variables(project, &f.value, made) }).map(|(_, t)| (Level::Warning, t)));
+                            .flat_map(|f| if f.of_suite { self.lost_variables(project, None, &format!("ProjectSuite.Variables.{}", f.value), made) } else { self.lost_variables(project, f.language, &f.value, made) }).map(|(_, t)| (Level::Warning, t)));
                         let level = if conditional(t, &path) { Level::Warning } else { Level::Error };
                         all.extend(t.step(&path).into_iter().flat_map(|s| &s.fields).filter(|f| matches!(f.format, Format::Code | Format::Snippet)).flat_map(|f| of_code(f).used).filter(|(_, n)| lost_object(n))
                             .map(|(_, n)| (level, tf!("The project does not have the object {name}: what compares with it will fail"; name = n))));
@@ -574,10 +587,10 @@ impl Session {
                         let from = start + (l.len() - l.trim_start().len());
                         start += l.len();
                         if l.to_ascii_lowercase().contains("aliases.") && !comment(from) {
-                            all.extend(unmapped(&catalog.map, l).into_iter().map(|(level, a)| Trouble { spot: Spot::Line(n + 1), level, text: said_unmapped(&a), more: vec![] }));
+                            all.extend(unmapped(&catalog.map, Language::of(&s.path), l).into_iter().map(|(level, a)| Trouble { spot: Spot::Line(n + 1), level, text: said_unmapped(&a), more: vec![] }));
                         }
                     }
-                    all.extend(self.lost_variables(project, &text, made).into_iter().map(|(at, t)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: t, more: vec![] }));
+                    all.extend(self.lost_variables(project, Language::of(&s.path), &text, made).into_iter().map(|(at, t)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: t, more: vec![] }));
                     all.extend(crate::objects::named(&s.path, &text).used.into_iter().filter(|(_, n)| lost_object(n)).map(|(at, n)| Trouble { spot: Spot::Line(script::line_of(&text, at)), level: Level::Warning, text: tf!("The project does not have the object {name}: what compares with it will fail"; name = n), more: vec![] }));
                     all.extend(languages::absent(&s.path, &text).into_iter().map(|(n, what)| Trouble { spot: Spot::Line(n), level: Level::Warning, text: tf!("{} of TestComplete is not here: when it is used, the test fails", what), more: vec![] }));
                     all.sort_by_key(|t| if let Spot::Line(n) = t.spot { n } else { 0 });
@@ -589,7 +602,7 @@ impl Session {
         for (i, t) in project.tables.iter().enumerate() {
             let troubles = match self.table_now(&t.path) {
                 None => vec![Trouble { spot: Spot::Name, level: Level::Error, text: t!("It cannot be read").into(), more: vec![] }],
-                Some(x) => x.object.iter().flat_map(|o| unmapped(&catalog.map, &o.value)).map(|(level, a)| Trouble { spot: Spot::Control, level, text: said_unmapped(&a), more: vec![] }).collect(),
+                Some(x) => x.object.iter().flat_map(|o| unmapped(&catalog.map, None, &o.value)).map(|(level, a)| Trouble { spot: Spot::Control, level, text: said_unmapped(&a), more: vec![] }).collect(),
             };
             add(Of::List(ListKind::Tables, i), &t.name, &t.path, project.enabled, troubles);
         }

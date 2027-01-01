@@ -34,6 +34,39 @@ impl Studio {
     }
 
     pub(super) fn files_view(&mut self, ui: &mut Ui, p: usize, e: usize) {
+        // With room, the others stay beside the one that is seen, to go from one to another.
+        const LIST: f32 = 230.0;
+        let names: Vec<String> = self.projects().get(p).and_then(|x| x.extras.get(e)).map(|x| x.entries.iter().map(|n| n.name.clone()).collect()).unwrap_or_default();
+        let now = self.stored_at.filter(|s| (s.0, s.1) == (p, e) && s.2 < names.len()).map(|s| s.2);
+        let area = ui.available_rect_before_wrap();
+        let Some(now) = now.filter(|_| names.len() > 1 && area.width() > 820.0) else { return self.files_inside(ui, p, e) };
+        let middle = area.left() + LIST;
+        let mut see = None;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(area.min, egui::pos2(middle - 10.0, area.bottom()))), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let follow = std::mem::take(&mut self.stored.follow);
+            ScrollArea::vertical().id_salt(("file list", p, e)).auto_shrink(false).show_rows(ui, ROW, names.len(), |ui, range| {
+                if follow {
+                    theme::show_row(ui, now, range.start);
+                }
+                for i in range {
+                    let mut line = Line::default();
+                    line.plain(&names[i], look().text);
+                    if theme::row(ui, Row { selected: i == now, tight: true, ..Row::flat(icon::PAGE, look().accent, line) }).response.on_hover_text(&names[i]).clicked() && i != now {
+                        see = Some(i);
+                    }
+                }
+            });
+        });
+        ui.painter().vline(middle - 5.0, area.y_range(), egui::Stroke::new(1.0, look().line));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(egui::pos2(middle + 5.0, area.top()), area.max)), |ui| self.files_inside(ui, p, e));
+        // What is half typed goes before.
+        if let Some(i) = see.filter(|_| self.commit_document() && self.set_aside()) {
+            self.see_stored(p, e, i);
+        }
+    }
+
+    fn files_inside(&mut self, ui: &mut Ui, p: usize, e: usize) {
         let Some(extra) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)?.extras.get(e)) else { return };
         let (list, xml) = (extra.path.clone(), extra.kind == suite::ExtraKind::Xml);
         let all: Vec<(String, PathBuf)> = extra.entries.iter().map(|x| (x.name.clone(), x.file.clone().map(|f| if xml { xmls::document(&f) } else { f }).unwrap_or_default())).collect();
@@ -103,7 +136,10 @@ impl Studio {
                         }
                     });
                     let path = file.display().to_string();
-                    ui.add(egui::Label::new(RichText::new(if there { path.clone() } else { tf!("The file {} is missing", path) }).monospace().small().color(if there { look().dim } else { look().warn })).truncate()).on_hover_text(&path);
+                    let r = ui.add(egui::Label::new(RichText::new(if there { path.clone() } else { tf!("The file {} is missing", path) }).monospace().small().color(if there { look().dim } else { look().warn })).truncate().sense(egui::Sense::click())).on_hover_text(&path);
+                    if only.is_none() && there && r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        see = Some(i);
+                    }
                     if xml {
                         let checkpoint = file.with_extension("tcXmlCheckpoint");
                         let options = self.session.xml_options(&checkpoint);

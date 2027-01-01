@@ -255,7 +255,9 @@ impl Studio {
             let told = self.watched_told();
             self.tell_run(&told);
         }
-        self.running.shown = true;
+        if !self.lows.typing {
+            self.show_low(low_ui::Low::Run);
+        }
         self.show_here(stack.len().saturating_sub(1));
     }
 
@@ -549,12 +551,15 @@ impl Studio {
             self.toggle_stop_here();
         }
         if self.halted().is_none() {
-            if !self.busy() && pressed(Modifiers::NONE, Key::F11) {
+            // With Shift, F10 is the menu of Windows.
+            let alone = ctx.input(|i| !i.events.iter().any(|e| matches!(e, egui::Event::Key { key: Key::F10 | Key::F11, modifiers, .. } if modifiers.shift || modifiers.alt)));
+            if !self.busy() && alone && (pressed(Modifiers::NONE, Key::F11) || pressed(Modifiers::NONE, Key::F10)) {
                 self.run_stopped();
             }
             return;
         }
         if pressed(Modifiers::CTRL, Key::F12) {
+            self.show_low(low_ui::Low::Run);
             ctx.memory_mut(|m| m.request_focus(find_box("evaluate")));
         }
         // The ones with Shift first: the others would take them.

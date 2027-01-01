@@ -26,7 +26,7 @@ Each language is a text file of the folder `lang`, next to the program. A transl
 - **Run step by step** (`F11`), **Record** in the open test, and the **last report**; when the last run has no report, its log.
 - **Go to…** (`Ctrl+P`): any project, test, script, table, routine or object of the map, by a part of its name. During a run, its progress is shown there; clicking it opens its panel.
 - **Inspector**, which shows the controls of the open application, and next to it the same in a small window.
-- **Problems**, with how many there are; the **run** panel, and the **settings** (`Ctrl+,`).
+- **Problems**, with how many there are; the **run** panel, and the **settings** (`Ctrl+,`). The run, the problems and the search in the whole suite share the place below, each one in its tab.
 
 In a small window its buttons are smaller, and running step by step, the last report and the settings are only in the menus. The light and the dark colours are in the **View** menu.
 
@@ -48,6 +48,8 @@ The **Add** button, next to the search box, and the right button on the tree:
   Studio says which ones; for a test that is in no project this is not known, and what is missing appears in red. A check box says whether the tests also go into the plan.
 - **Groups**, and repeating, renaming, enabling or removing items. They are sorted by dragging them or with **Up** and **Down**.
 - **Projects:** adding them to the suite, sorting, disabling or removing them.
+- **What an entry of the plan does:** choosing it, at the right are how many times it runs, what is done if it fails, its longest time and its description. In the list, one that runs several times has `×5` after its name, and one with its own **On error** says which.
+- **See its folder**, with the right button on anything that has a file, or on its tab, opens it in the Explorer of Windows. On the suite and on a project, **Unfold all** and **Fold all**.
 
 **Add** is always the same window: on the left, all the kinds of item, in grey those that cannot be added there, with the reason when the mouse is over them; on the right, the tabs **New** and **Existing**. **New** also makes the list where the item goes, when the project does not have it: `TestedApps`, `Regions`, `Files`, `XML`, `DBTables`, `Objects`, `Events` or `Scenarios`, empty and in the folder that is chosen, and opens it to fill it. It opens on what fits
 the place from which it is asked for:
@@ -85,7 +87,9 @@ Removing something from a list does not delete its file. The file of a new test 
 - The button next to each value (`abc`, `123`, `var.`…) says where it comes from: text, variable of the test, of the project or of the suite, parameter, object, expression… In a "Set Variable Value" it says which of those variables it is.
 - A red dot warns of something that will fail: an `Else` without its `If`, a `Catch` or a `Finally` without its `Try`, or a test, table, routine, variable or parameter that is missing.
 
-In the **Variables** and **Parameters** tabs they are added and removed. A new parameter is also added to the plan of all the projects that use that test, so saving may write several files.
+**Put inside of a new one**, with the right button, puts the chosen steps inside of a new `If`, `While`, `For`, `Data-Driven Loop`, `Try` or *Performance - Group Check*.
+
+In the **Variables** and **Parameters** tabs they are added and removed. **Persistent**, in those of a project and of a suite, says whether TestComplete keeps the last value in the computer; the runner always begins with the initial one. A new parameter is also added to the plan of all the projects that use that test, so saving may write several files.
 
 ### Scripts and tables
 
@@ -101,11 +105,13 @@ Each project has in the tree its **Script** and, in `Stores`, its **Tables**. Fr
   the parameters of its test.
 - **Folding a script:** when the mouse is near the line numbers, the arrows of the routines, of the `begin`, `try`, `case` and `repeat` blocks and of the long comments appear. In the bar, fold all the routines and unfold everything. Only
   what is seen changes, not the file: searching, going to a line or undoing opens what hides it, and the arrow keys skip it. An error in a folded line is marked on the visible one.
-- **Scripts:** colours, search, menu with the right button, list of routines and **Who uses** with the name of a routine, which looks at the tests and scripts of the suite. It marks syntax errors and names that are not declared, or that belong to a
+- **Menu of a script**, with the right button: **Run** and **Add to the plan** the routine where the cursor is, when it needs no parameters; **Who uses** it; **Go to where it is declared**, with the cursor on a name; and a breakpoint.
+- **Scripts:** colours, search, list of routines and **Who uses** with the name of a routine, which looks at the tests and scripts of the suite. It marks syntax errors and names that are not declared, or that belong to a
   script missing in `uses`: the line is in red, with an icon before its number that says the reason when the mouse is over it. In the other languages only the syntax errors are marked, a moment after typing: the runner asks the engine of the language.
 - **Tables:** edited like a spreadsheet, with `Enter` and `Tab` to move between cells. On the right are chosen the control, which columns are the key, which cells are not compared and whether the control may have more rows. As in
   TestComplete, an integer typed by hand is compared as a number, and the rest, as text. Tables of version 14 are not read. A project without tables gets its first one with its **+**, in **Table**: its
   `Stores` and its list are created.
+- **Making a table from the window that adds it:** its target is dragged to the grid of the open application. The inspector opens with it chosen, where **Create a table with what it has** makes it.
 - **Taking a table from a control:** with the application open, choose the grid or the list in the inspector and press **Create a table with what it has**. It asks for the name and how many rows to keep, and can add
   to the test the step that compares it. Everything is undone together.
 - **Updating a table:** **Update from the application**, on the right. The window of the control has to be open. It only changes the rows that the table already looks at (those with the same key, or the first
@@ -123,7 +129,7 @@ answers an event is taken out, the window says it before, and a handler that no 
 
 Tests written in Gherkin, with the words of whoever uses the program: `Given`, `When`, `Then`. The language of the project cannot be DelphiScript, as in TestComplete.
 
-- **Write scenarios…**, at the right of a project, gives it its `Scenarios`. There, **Create** makes a file, and **Add one that exists…** copies a `.feature`.
+- **Write scenarios…**, at the right of a project, gives it its `Scenarios`. There, **Create** makes a file, and **Add one that exists…** copies a `.feature`. Once the project has it, **Scenarios** in the window of adding makes another file.
 - A file is seen with its text, that can be changed, and at its right its scenarios, that go to the plan with their `+`, and **the steps that no function of the scripts does**, or that several do. **Write their functions in …** adds one for each step, with `{arg}` where it has a value, that only says that it is not done yet.
 - **Run this scenario**, or **Run this file** when the cursor is out of all of them, runs it without the plan, and **Go to its function** opens the script where the step of the cursor is done. To go step by step, a breakpoint goes in that function: as in TestComplete, the lines of Gherkin do not have them.
 - In the settings of the project, whether each example counts as a test, and whether one that fails stops the others.
@@ -136,10 +142,11 @@ Tests written in Gherkin, with the words of whoever uses the program: `Given`, `
 - There can only be one run on each computer. If there is another one in progress, whoever launched it, nothing is touched and Studio says so.
 - **Run** opens the panel to follow it: tests, step in progress, picture of the application and log. It also shows a run that was not launched from Studio.
 - At the end, clicking an error goes to its step.
+- As in TestComplete, `Ctrl+F5` runs the project of what is open, or of the last thing opened, and `Ctrl+Alt+F5` the whole suite.
 
 The log stays in the `Log` folder of the suite or, when only a project or one of its tests runs, in that of the project.
 
-**Running from a step.** With the application already open and at the right point, `Ctrl+F5` continues the test from the chosen step to the end, and `F10` does only the chosen steps. Also with the right button on the step and in the
+**Running from a step.** With the application already open and at the right point, `Ctrl+Shift+F5` continues the test from the chosen step to the end, and `Ctrl+F10` does only the chosen steps. Also with the right button on the step and in the
 **Run** menu.
 
 - The variables begin with their initial value. Studio warns about those that the skipped steps filled.
@@ -153,6 +160,8 @@ expected comes from a variable or from code, or if the step has already changed.
 **A control that has changed.** With self-healing (**Settings**, or `--heal`), the warning *Object … was replaced with a similar object* has in its detail the button **Take it to the name mapping**: from then on the object is recognised by what it had in that run. It can be undone, and it is not done when somebody has changed that object since.
 
 ### Log
+
+In the details, the tests are at the left with the groups of the plan, and the first row shows all of them. An entry that runs a file of scenarios has below each one of them, also in the summary, with how it went and its time: the totals count it as one test, while TestComplete counts each scenario.
 
 **Logs of the suite**, below it in the tree, has the runs made with Studio, with `OpenGUITestRunner.exe` or with TestComplete, from the oldest to the latest. Those of a single project are in the logs of that project, and are
 kept in its `Log` folder; below are those of the suite, which are in its own. When a run made from Studio ends, its log opens by itself, and what was being seen keeps its tab; **See the log**, in the panel of the run, goes back to it. Those from elsewhere are opened with **Run** → **Open a log…**, choosing
@@ -186,7 +195,7 @@ In the menu of one, **Export** writes it in another format, in the file that is 
   internal properties are only seen in Java, WinForms and WPF. How they are recognised and what can be done with them is in [the runner guide](runner.md#applications-that-are-not-made-with-delphi).
 - **Debugging:** `F9`, or a click on the number, puts a breakpoint in a step or in a line of a script. The run stops before doing it, and the panel below shows what it is going to do, with the buttons to go on; the values, first the watched ones, those that the step uses and those that the last one has changed, with what they were; and what the last step left in the log. A value is changed by clicking it. When a test or a routine has been called, there is also the call stack. `F10` does the next
   step, `F11` goes into the test or routine that it calls, `Shift+F11` leaves it, `F4` goes on to the chosen step and `F5` goes on. Below, an expression is evaluated (`Ctrl+F12`), or watched to see it at each stop. With nothing running,
-  `F11` runs and stops at the first step. Breakpoints are not kept when closing.
+  `F11` and `F10` run and stop at the first step. Breakpoints are not kept when closing.
 - **Operations bar**, next to the steps: the kinds of action, in the groups of TestComplete, that fold and unfold with a click and stay so. The first one, **Frequently Used**, always has ten: the last ones that were added and, until there are ten, those that are more times in the open test and in its suite. One is dragged to its place in the test, or double-clicked to put it below the chosen step; what it does in particular, such as `Click` or `SetText`, is chosen
   later in the form. Searching also finds those operations by their name. The bar is put away with the button at its top, and unfolds from its strip; **Add step** has the same operations. A step that has just been added is green for a moment.
 - **Values of a step:** the name is dimmed when the value is the default one. The button on the right (`abc`, `123`, `var.`…) changes where it comes from.
@@ -306,6 +315,8 @@ of the mouse, on a row, has the same and copies its names.
 
 **From a step.** The target next to its object, in the panel of values, is dragged in the same way and changes it for the control where it is released; if it is not in the name mapping, it enters it. With the right button on the step, even
 if the test is read-only: **Highlight on the screen** brings the application to the front and shows where its control is, **Copy the full name**, **See in the name mapping** and **See in the open application**. Highlighting is also in the inspector and in the map. `Esc` cancels the dragging.
+
+**Changing an object of the name mapping.** In the map, choosing an object shows its name and the properties by which it is recognised, and they are changed there: a value may have `*`, that is any text. **Apply the changes** gives it its new name also in the tests, the scripts and the tables of the projects with that map, in one step to undo. A script that has the object in a variable, as `form.save` after `form := Aliases.App.Form`, is not changed: its line is said, to look at it. **Remove from the map** takes it out with what it has inside, only when nothing names it.
 
 **Keeping the name mapping up to date.** As in TestComplete, it does not have to be written by hand:
 

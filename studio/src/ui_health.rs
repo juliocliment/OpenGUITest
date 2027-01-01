@@ -6,7 +6,6 @@ use openguitest_studio::search::{Group, Spot};
 
 #[derive(Default)]
 pub(super) struct Health {
-    pub shown: bool,
     /// Looking at all of it takes up to half a second.
     pub known: find_ui::Behind<Vec<Sick>>,
     /// Also what nothing of the suite runs, and what may work.
@@ -54,9 +53,9 @@ impl Health {
 
 impl Studio {
     pub fn toggle_health(&mut self) {
-        self.health.shown = !self.health.shown && self.session.suite.is_some();
-        // They share the place.
-        self.searching.shown &= !self.health.shown;
+        if self.session.suite.is_some() {
+            self.press_low(low_ui::Low::Problems);
+        }
     }
 
     pub(super) fn health_panel(&mut self, ui: &mut Ui) {
@@ -81,7 +80,7 @@ impl Studio {
             ui.add_enabled(idle > 0, egui::Checkbox::new(&mut self.health.idle, tf!("Also what does not run ({idle})"; idle = idle))).on_hover_text(t!("Disabled tests and projects, or those that nothing of the execution plan reaches"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::tool(ui, icon::CLOSE, t!("Close the problems"), "", true) {
-                    self.health.shown = false;
+                    self.close_low();
                 }
                 ui.label(RichText::new(t!("F4 to go to the next one")).small().color(look().faint));
             });
@@ -148,7 +147,7 @@ impl Studio {
 
     /// The next problem or result, of what is being seen.
     pub(super) fn next_found(&mut self, by: isize) {
-        if self.health.shown { self.next_trouble(by) } else { self.next_hit(by) }
+        if self.lows.found == Some(low_ui::Low::Problems) { self.next_trouble(by) } else { self.next_hit(by) }
     }
 
     fn next_trouble(&mut self, by: isize) {

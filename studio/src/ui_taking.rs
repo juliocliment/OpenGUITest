@@ -28,6 +28,7 @@ pub(super) struct Taken {
 impl Studio {
     /// Asks for what the control chosen in the inspector has.
     pub(super) fn table_from(&mut self, object: u64, alias: &str, chain: Result<Vec<mapping::Control>, String>) {
+        self.table_name = self.table_name.take().filter(|n| n.0 == object);
         self.taking = Some(Taking::New { alias: alias.into(), chain });
         self.ask_rows(object);
     }
@@ -154,6 +155,7 @@ impl Studio {
         let base = alias.rsplit('.').next().unwrap_or(t!("Table")).to_string();
         let has = |n: &str| project.tables.iter().any(|t| t.name.eq_ignore_ascii_case(n));
         let name = if has(&base) { (1..).map(|i| format!("{base}{i}")).find(|n| !has(n)).unwrap() } else { base };
+        let name = self.table_name.take().map(|n| n.1).filter(|n| !has(n)).unwrap_or(name);
         let step = self.test_open().is_some();
         self.asking = Some(Asking::Part {
             project: p, kind: ListKind::Tables, language: None, copy_of: None, name, folder: 0, folders, object: alias, size: (columns, shown.rows.len().min(MOST)), taken: Some(Taken { shown, chain, step }), fresh: true, error: None,
