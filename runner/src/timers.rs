@@ -106,7 +106,7 @@ impl Object for List {
             "count" => Value::Int(all.borrow().len() as i64),
             "items" => match which() {
                 Some(i) => Value::obj(One(all.borrow()[i].clone())),
-                None => Value::obj(crate::absent::Absent(format!("Utils.Timers.Items({})", text(a, 0)))),
+                None => Value::obj(crate::absent::Absent::new(format!("Utils.Timers.Items({})", text(a, 0)))),
             },
             "delete" => {
                 if let Some(i) = which() {

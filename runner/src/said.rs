@@ -54,6 +54,32 @@ pub fn moved(title: &str) -> String {
     format!("The '{title}' window was moved/resized (see details).")
 }
 
+/// A window that has been made as big as the screen, or an icon, or as it was.
+pub fn shown(title: &str, how: &str) -> String {
+    format!("The '{title}' window was {how}.")
+}
+
+/// One that is still there when its time is over.
+pub fn not_closed(title: &str) -> String {
+    format!("The window '{title}' still exists in the system after the close command was used.")
+}
+
+pub fn process_not_closed(name: &str) -> String {
+    format!("Process \"{name}\" stayed in the system after the close command was used.")
+}
+
+pub fn lost(object: &str) -> String {
+    format!("The object \"{object}\" does not exist.")
+}
+
+pub fn unexpected(title: &str) -> String {
+    format!("Unexpected window: '{title}'")
+}
+
+pub const NOT_CLOSED: &str = "Could not close the unexpected window";
+pub const PREVENTED: &str = "The operation cannot be completed due to an unexpected window.";
+pub const STOPPED: &str = "The test run has stopped because your test project is configured to stop on errors.";
+
 pub fn closed(title: &str) -> String {
     format!("The '{title}' window was closed.")
 }
@@ -209,6 +235,9 @@ mod tests {
             (already("radio", true).unwrap(), "The radio button is already checked."),
             (already("check", false).unwrap(), "The check box is already unchecked."),
             (closed("Main"), "The 'Main' window was closed."),
+            (shown("Main", "maximized"), "The 'Main' window was maximized."),
+            (not_closed("Main"), "The window 'Main' still exists in the system after the close command was used."),
+            (process_not_closed("Shop"), "Process \"Shop\" stayed in the system after the close command was used."),
             (request("PUT", "http://x", None), "Sending the 'PUT' request to 'http://x'."),
             (request("PUT", "http://x", Some(200)), "The 'PUT' request to 'http://x' was sent with the status code 200."),
             (property("wItemList", 0, &text("0\r\n1\r\n2"), true, true).unwrap(), "The property checkpoint passed: wItemList equals (case-sensitive) \"0↵1↵2\"."),

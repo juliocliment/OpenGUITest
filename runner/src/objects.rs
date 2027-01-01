@@ -264,7 +264,10 @@ fn there(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool> {
     if o.is_absent() {
         return Ok(false);
     }
-    Ok(matches!(o.invoke(rt, "Exists", &[])?, Value::Bool(true)))
+    let wait = rt.config.auto_wait.replace(std::time::Duration::ZERO);
+    let found = o.invoke(rt, "Exists", &[]);
+    rt.config.auto_wait.set(wait);
+    Ok(matches!(found?, Value::Bool(true)))
 }
 
 /// `Objects.Name`, as it was when it was asked for: what is stored later with that name does not change it, as in TestComplete.

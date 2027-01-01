@@ -1852,6 +1852,119 @@ fn a_list_with_columns_is_used() {
     assert_eq!(said.map_err(|_| ()).unwrap(), "2 Vigo 3 Eva opened Eva opened Ana System.Windows.Forms.ListView");
 }
 
+/// A form of WinForms that is called as those of Delphi, from the alias of its program.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_form_goes_by_its_name_from_an_alias() {
+    const MAP: &str = r#"<Root><Nodes><Child Name="Sys" Key="{0}"><Child Name="App" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="openguitest-sample"/></Property></Properties></Child></Child></Nodes><LogicalNodes Name="Aliases"><Child Name="App" Owner="{1}"/></LogicalNodes></Root>"#;
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let mut rt = runtime(&[("U", "function f; var w; begin w := Aliases.App.Form1; w.WaitProperty('Exists', true, 20000); result := w.Name + w.said.wText + VarToStr(w.Exists); Options.Run.Timeout := 1000; result := result + VarToStr(Aliases.App.Form2.Exists); Options.Run.Timeout := 20000;
+        // It comes later, and it is of the process although another one has opened it.
+        w := Sys.Process('openguitest-sample').Later; result := result + ' ' + w.fine.FullName; end;
+        function g; begin result := VarToStr(aqObject.IsSupported(Sys.Process('openguitest-sample'), 'Nothing')); end;")]);
+    rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
+    rt.config.auto_wait = Duration::from_secs(20).into();
+    let mut open = std::process::Command::new(&exe).arg("columns").spawn().unwrap();
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
+    // Whether it has it is not waited for.
+    let begun = std::time::Instant::now();
+    let other = rt.call(&rt.find_routine(Some("u"), "g").unwrap(), vec![]).map(|v| v.text());
+    let waited = begun.elapsed();
+    let _ = (open.kill(), open.wait());
+    assert_eq!(said.map_err(|e| format!("{e:?}")).as_deref(), Ok("WinFormsObject(\"Form1\")nothingtruefalse Sys.Process(\"openguitest-sample\").WinFormsObject(\"Later\").WinFormsObject(\"fine\")"));
+    assert!(matches!(other, Ok(t) if t == "false") && waited < Duration::from_secs(10), "{waited:?}");
+}
+
+/// Each way of asking for an object waits for it, in WinForms and in WPF: each one is asked for before it is there.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn what_takes_long_to_come_is_waited_for() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    for (kind, property, ways) in [
+        ("forms", "WinFormsControlName", ["w.WinFormsObject('late0')", "w.late1", "w.Window('*BUTTON*', 'late2', 1)", "w.UIAObject('late3')", "p.WinFormsObject('late4')", "Aliases.App.Form.Late", "p.late6", "w.WinFormsObject('Button', 'late7')"]),
+        ("wpf", "WPFControlName", ["w.WPFObject('late0')", "w.WPFObject('StackPanel', '', 1).late1", "w.WPFObject('StackPanel', '', 1).WPFObject('late2')", "w.UIAObject('late3')", "p.WPFObject('HwndSource: late4')", "Aliases.App.Form.Late", "p.WPFObject('HwndSource: late6').WPFObject('late6')", "p.WPFObject('HwndSource: MainForm').WPFObject('MainForm').WPFObject('StackPanel', '', 1).WPFObject('Button', 'late7', 6)"]),
+    ] {
+        let map = format!(r#"<Root><Nodes><Child Name="Sys" Key="{{0}}"><Child Name="App" Key="{{1}}"><Properties><Property Name="ProcessName"><Value Value="openguitest-sample"/></Property></Properties><Child Name="Form" Key="{{2}}"><Properties><Property Name="WndCaption"><Value Value="Sample (Late)"/></Property></Properties><Child Name="Late" Key="{{3}}"><Properties><Property Name="{property}"><Value Value="late5"/></Property></Properties></Child></Child></Child></Child></Nodes><LogicalNodes Name="Aliases"><Child Name="App" Owner="{{1}}"><Child Name="Form" Owner="{{2}}"><Child Name="Late" Owner="{{3}}"/></Child></Child></LogicalNodes></Root>"#);
+        let all: String = ways.iter().map(|w| format!("o := {w}; result := result + VarToStr(o.Exists) + ' ' + VarToStr(o.Visible) + '|';")).collect();
+        let own = if kind == "forms" { "WinFormsObject" } else { "WPFObject" };
+        let mut rt = runtime(&[("U", &format!("function f; var p, w, o; begin p := Sys.WaitProcess('openguitest-sample', 20000); w := p.Window('*', 'Sample (Late)', 1); {all} end;
+            // By how it is called, as `Name` gives it.
+            function g; begin result := Sys.Process('openguitest-sample').Window('*', 'Sample (Late)', 1).FindChild('Name', '*{own}*late3*', 20).Name; end;"))]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
+        rt.config.auto_wait = Duration::from_secs(15).into();
+        let mut open = std::process::Command::new(&exe).args(["late", kind, "2000"]).spawn().unwrap();
+        let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text()).map_err(|e| format!("{e:?}"));
+        let called = rt.call(&rt.find_routine(Some("u"), "g").unwrap(), vec![]).map(|v| v.text()).map_err(|e| format!("{e:?}"));
+        let _ = (open.kill(), open.wait());
+        assert_eq!(said.as_deref(), Ok("true true|".repeat(8).as_str()), "{kind}");
+        assert_eq!(called, Ok(format!("{own}(\"late3\")")), "{kind}");
+    }
+}
+
+/// What a step asks of a control that comes in time is asked of it, and not answered without it.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_step_waits_for_what_takes_long_to_come() {
+    const MAP: &str = r#"<Root><Nodes><Child Name="Sys" Key="{0}"><Child Name="App" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="openguitest-sample"/></Property></Properties><Child Name="Form" Key="{2}"><Properties><Property Name="WndCaption"><Value Value="Sample (Late)"/></Property></Properties><Child Name="Late" Key="{3}"><Properties><Property Name="WinFormsControlName"><Value Value="late0"/></Property></Properties></Child></Child></Child></Child></Nodes><LogicalNodes Name="Aliases"><Child Name="App" Owner="{1}"><Child Name="Form" Owner="{2}"><Child Name="Late" Owner="{3}"/></Child></Child></LogicalNodes></Root>"#;
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    for code in ["Aliases.App.Form.Late.Exists", "Aliases.App.Form.Late.WaitProperty('Enabled', true, 300)", "Sys.Process('openguitest-sample').WinFormsObject('MainForm').WinFormsObject('late0').Exists"] {
+        let mut rt = runtime(&[]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
+        rt.config.auto_wait = Duration::from_secs(20).into();
+        let mut open = std::process::Command::new(&exe).args(["late", "forms", "4000"]).spawn().unwrap();
+        let said = rt.eval(&crate::syntax::parse_expression(code).unwrap()).map(|v| v.text().to_lowercase()).map_err(|e| format!("{e:?}"));
+        let _ = (open.kill(), open.wait());
+        assert_eq!(said.as_deref(), Ok("true"), "{code}");
+    }
+}
+
+/// How long each way of asking for what is not there takes, as in TestComplete: the time of the project, in any kind of program. Whether it has it is said at once.
+fn waited_in_vain(process: &str, window: &str) -> Vec<(String, bool)> {
+    let ways = ["c.NoSuch", "c.NoSuch.Exists", "c.NoSuch(1)", "p.NoSuch", "aqObject.GetPropertyValue(c, 'NoSuch')", "c.Window('NoClass', '*', 1)", "aqObject.IsSupported(c, 'NoSuch')", "c.Visible"];
+    let all: String = ways.iter().map(|w| format!("t := Win32API.GetTickCount; d := {w}; result := result + VarToStr(Win32API.GetTickCount - t) + ' ';")).collect();
+    let mut rt = runtime(&[("U", &format!("function f; var p, c, t, d; begin p := Sys.WaitProcess('{process}', 20000); c := {window}; {all} end;
+        function ready; var p, c; begin p := Sys.WaitProcess('{process}', 20000); c := {window}; result := c.WaitProperty('Visible', true, 20000); end;"))]);
+    rt.config.auto_wait = Duration::from_secs(20).into();
+    // It is found with time enough, and then the time is that of the test.
+    let ready = rt.call(&rt.find_routine(Some("u"), "ready").unwrap(), vec![]).map(|v| v.text());
+    assert!(ready.as_ref().is_ok_and(|r| r.eq_ignore_ascii_case("true")), "{process}: {ready:?}");
+    rt.config.auto_wait = Duration::from_secs(3).into();
+    let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text()).unwrap_or_else(|e| panic!("{process}: {e:?}"));
+    println!("{process}: {said}");
+    ways.iter().zip(said.split(' ')).map(|(w, t)| {
+        let t = t.parse::<u64>().unwrap();
+        // Twice the time would be another thing that TestComplete does not do.
+        assert!(t < 5800, "{process}, {w}: {t} ms");
+        (w.to_string(), t >= 2900)
+    }).collect()
+}
+
+const WAITED: [bool; 8] = [true, true, true, true, true, true, false, false];
+
+#[test]
+#[ignore = "opens windows for a moment; first, runner/sample/sample.ps1 and swing.ps1"]
+fn what_is_not_there_is_waited_for() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let sample = |kind: &str| { let mut c = std::process::Command::new(&exe); c.arg(kind); c };
+    for (mut program, process, window) in [
+        (sample("forms"), "openguitest-sample", "p.Window('*', 'Sample (*', 1)"), (sample("wpf"), "openguitest-sample", "p.Window('*', 'Sample (*', 1)"),
+        (std::process::Command::new("charmap.exe"), "charmap", "p.Window('#32770', '*', 1)"), (java_sample("swing"), "javaw", "p.SwingObject('MainFrame')"),
+    ] {
+        let mut open = program.spawn().unwrap();
+        let waited = std::panic::catch_unwind(|| waited_in_vain(process, window));
+        let _ = (open.kill(), open.wait());
+        let waited = waited.unwrap();
+        assert_eq!(waited.iter().map(|w| w.1).collect::<Vec<_>>(), WAITED, "{process}: {waited:?}");
+    }
+}
+
+#[test]
+#[ignore = "needs a program that is open"]
+fn what_a_program_of_delphi_does_not_have_is_waited_for() {
+    let waited = waited_in_vain(&std::env::var("OPENGUITEST_PROCESS").expect("OPENGUITEST_PROCESS"), "p.Window('*', '*', 1)");
+    assert_eq!(waited.iter().map(|w| w.1).collect::<Vec<_>>(), WAITED, "{waited:?}");
+}
+
 /// What is read of a window, and used by its text. Windows reads it, with the languages that it has.
 /// A set as the editor makes it, with the picture of a control and with a part of it.
 #[test]
@@ -2168,7 +2281,7 @@ fn two_copies_of_a_program_are_told_apart() {
     for p in &mut open {
         let _ = (p.kill(), p.wait());
     }
-    assert_eq!(said.unwrap(), "Sys.Process('openguitest-sample') Sys.Process('openguitest-sample', 2) 12false truefalsetrue true Sys.Process('openguitest-sample', 2).UIAObject('Sample_WPF_').UIAObject('Save') falsetrue");
+    assert_eq!(said.unwrap(), "Sys.Process('openguitest-sample') Sys.Process('openguitest-sample', 2) 12false truefalsetrue true Sys.Process(\"openguitest-sample\", 2).WPFObject(\"HwndSource: MainForm\").WPFObject(\"MainForm\").WPFObject(\"StackPanel\", \"\", 1).WPFObject(\"save\") falsetrue");
 }
 
 /// Controls of .NET that the map tells by their type, and those without a name of WinForms, that are called by their class and their caption.
@@ -2281,6 +2394,101 @@ fn what_cannot_be_seen_around_a_control_does_not_hide_it() {
     }
 }
 
+/// A window by the name that its program gives it, what is directly inside of it in the same way, and what can be done with a window and not with a control, as TestComplete
+/// 15.86 does it. And one that is asked to close and stays.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn a_window_goes_by_its_name_and_is_made_big_or_small() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    const FORMS: &str = "Check('by its name', b.MainForm.Name + b.mainform.Name, 'WinFormsObject(\"MainForm\")WinFormsObject(\"MainForm\")'); c := b.MainForm; Check('inside', c.save.Name + c.Customer.Name + c.count.Name, 'WinFormsObject(\"save\")WinFormsObject(\"customer\")WinFormsObject(\"count\")');
+        Check('no deeper', c.tabs.lines.Exists, false); Check('not one of its own', VarToStr(aqObject.IsSupported(b, 'MainForm')) + VarToStr(aqObject.IsSupported(c, 'customer')) + VarToStr(aqObject.IsSupported(c, 'Text')), 'falsefalsetrue'); Check('its own goes first', c.Width > 100, true);
+        c.Minimize; Check('small', c.WindowState.OleValue, 'Minimized'); c.Restore; Check('as it was', c.WindowState.OleValue, 'Normal'); c.Maximize; Check('big', c.WindowState.OleValue, 'Maximized'); c.Restore;
+        c.Position(50, 60, 500, 400); Check('moved', c.Left, 50); c.customer.Maximize; Log.Message('after');
+        Check('no property', VarToStr(aqObject.CheckProperty(c, 'customer', cmpNotEqual, 'x')) + VarToStr(aqObject.CheckProperty(c, 'customer', cmpNotContains, 'x')) + VarToStr(aqObject.CheckProperty(c, 'customer.wText', cmpEqual, '')) + VarToStr(c.WaitProperty('customer', 'x', 100)), 'falsefalsefalsefalse');
+        Check('its value', aqObject.GetPropertyValue(c, 'customer').Name, c.customer.Name); Check('a path of its own', aqObject.CheckProperty(c, 'Controls.Count', cmpGreater, 3), true);
+        c.save.PerformClick; c.ask.ClickButton; d := b.WaitWindow('#32770', 'Question', 1, 5000); d.Close(300); Check('it stays', d.Exists, true); Log.LockEvents(0); d.Close(200); Log.UnlockEvents; d.UIAObject('6').Click; c.Close; Check('closed', b.WaitProperty('Exists', false, 5000), true);";
+    const WPF: &str = "Check('not by its name', b.MainForm.Exists, false); c := b.WaitWindow('*', 'Sample (WPF)', 1, 5000); Check('what it shows', c.mainform.ObjectIdentifier, c.ObjectIdentifier); Check('behind a panel', c.customer.Exists, false);
+        Check('inside', c.WPFObject('tabs').lines.Exists, true); d := c.Width; c.Maximize; Check('big', c.Width > d, true); c.Restore; Check('as it was', c.Width, d); c.Minimize; Check('small', c.Left < -1000, true); c.Restore; Check('again', c.Width, d);";
+    for (kind, script) in [("forms", FORMS), ("wpf", WPF)] {
+        let mut rt = runtime(&[("U", &format!("procedure Check(what, is, wanted); begin if VarToStr(is) <> VarToStr(wanted) then raise what + ': ' + VarToStr(is) + ' / ' + VarToStr(wanted); end;
+            function f; var b, c, d; begin b := Sys.WaitProcess('openguitest-sample', 10000); b.WaitWindow('*', 'Sample (*', 1, 20000); {script} end;"))]);
+        rt.config.auto_wait = Duration::from_secs(3).into();
+        let mut open = std::process::Command::new(&exe).arg(kind).spawn().unwrap();
+        rt.log.start("p", "t");
+        let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+        rt.log.finish();
+        let _ = (open.kill(), open.wait());
+        let said: Vec<(Level, String)> = rt.log.results.borrow()[0].entries.iter().map(|e| (e.level, e.text.clone())).collect();
+        assert!(done.is_ok(), "{kind}: {:?} {said:#?}", done.err());
+        let has = |level: Level, text: &str| said.iter().any(|s| s.0 == level && s.1.contains(text));
+        assert!(has(Level::Event, ".Minimize") && has(Level::Event, ".Maximize") && has(Level::Event, ".Restore"), "{said:#?}");
+        if kind == "forms" {
+            assert!(has(Level::Error, "Unable to find the object Maximize") && has(Level::Message, "'Question' is still open after 300 ms") && !has(Level::Event, "'Question', 1).Close") && has(Level::Event, ".Close") && has(Level::Event, ".Position(50, 60, 500, 400)"), "{said:#?}");
+            // The one that is not written does not change the one before it.
+            assert!(has(Level::Event, "\"ask\").ClickButton") && said.iter().filter(|s| s.0 == Level::Message && s.1.contains("is still open after")).count() == 2, "{said:#?}");
+            assert!(has(Level::Error, "does not have a property named \"customer\"") && has(Level::Error, "Invalid property name."), "{said:#?}");
+        }
+    }
+}
+
+/// A process that is asked to close and stays is not said to be closed.
+#[test]
+fn a_process_that_stays_is_said() {
+    use crate::process::pretended::{One, open};
+    open(&[One { pid: 5, name: "sample", path: r"C:\one.exe" }]);
+    let rt = runtime(&[("U", "procedure f; begin Sys.Process('sample').Close(40); end;")]);
+    rt.log.start("p", "t");
+    rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).unwrap();
+    rt.log.finish();
+    let said: Vec<_> = rt.log.results.borrow()[0].entries.iter().map(|e| (e.level, e.text.clone())).collect();
+    assert_eq!(said, [(Level::Message, "sample.Close: the process is still open after 40 ms".to_string())]);
+    // The longest time of the test ends the wait.
+    let begun = std::time::Instant::now();
+    let rt = runtime(&[("U", "procedure f; begin Sys.Process('sample').Close; end;")]);
+    rt.log.start("p", "t");
+    rt.log.until.set(Some(begun + Duration::from_millis(50)));
+    assert!(matches!(rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]), Err(Flow::Stop { .. })) && begun.elapsed() < Duration::from_secs(20));
+}
+
+/// A window in the way, when the project stops at the first error: one error here, and the three of TestComplete in its log.
+#[test]
+#[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
+fn an_unexpected_window_is_said_as_in_testcomplete() {
+    let exe = std::env::current_exe().unwrap().ancestors().map(|f| f.join("openguitest-sample.exe")).find(|f| f.is_file()).expect("sample.ps1");
+    let home = std::env::temp_dir().join(format!("openguitest-unexpected-{}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("S.pjs"), "<?xml version=\"1.0\"?><Root key=\"{6511DB44-0000-0000-0000-000000000001}\"/>").unwrap();
+    let mut rt = runtime(&[("U", "function f; var w; begin w := Sys.WaitProcess('openguitest-sample', 10000).WaitWinFormsObject('MainForm', 20000); w.ask.ClickButton; Sys.Process('openguitest-sample').WaitWindow('#32770', 'Question', 1, 5000); w.save.ClickButton; Log.Message('no'); end;")]);
+    rt.config.auto_wait = Duration::from_secs(1).into();
+    rt.config.playback = Some(Default::default());
+    *rt.log.keeper.borrow_mut() = Some(crate::tclog::Keeper::new(&home.join("S.pjs"), &home.join("out")));
+    let mut open = std::process::Command::new(&exe).arg("forms").spawn().unwrap();
+    rt.log.start("p", "t");
+    (rt.log.stops.set(true), rt.log.told_to_stop.set(true));
+    let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+    let errors = rt.log.finish();
+    let _ = (open.kill(), open.wait());
+    let all = rt.log.results.borrow();
+    let last = all[0].entries.last().unwrap();
+    assert!(matches!(done, Err(Flow::Stop { .. })) && errors == 1, "{errors}");
+    assert_eq!(last.said.as_deref(), Some("Unexpected window: 'Question'"));
+    assert_eq!(last.also.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), [crate::said::NOT_CLOSED, crate::said::PREVENTED, crate::said::STOPPED]);
+    drop(all);
+    // Whoever answers its event keeps the error out: nothing stops, the window is closed and there is no error of any kind.
+    rt.project.units.insert("h".into(), Rc::new(parse_unit("H", "procedure Kept(Sender, Window, LogParams); begin LogParams.Locked := true; end;").unwrap()));
+    rt.project.unit_keys.insert("{K}".into(), "h".into());
+    rt.project.handlers = vec![("G".into(), openguitest_formats::events::Handler { event: "OnUnexpectedWindow".into(), name: "Kept".into(), moniker: "{K}Kept".into() })];
+    let mut open = std::process::Command::new(&exe).arg("forms").spawn().unwrap();
+    rt.log.start("p", "kept");
+    let done = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]);
+    let errors = rt.log.finish();
+    let _ = (open.kill(), open.wait());
+    let all = rt.log.results.borrow();
+    assert!(done.is_ok() && errors == 0 && all[1].entries.iter().all(|e| e.also.is_empty()), "{:?} {:?}", done.err(), all[1].entries.iter().map(|e| (&e.text, &e.also)).collect::<Vec<_>>());
+    drop(all);
+    let _ = std::fs::remove_dir_all(home);
+}
+
 /// A step on a control of a big window, when the map has around it something that is not there: the window is not read again in each one.
 #[test]
 #[ignore = "opens a window for a moment; first, runner/sample/sample.ps1"]
@@ -2291,13 +2499,13 @@ fn a_level_that_is_not_there_does_not_make_each_step_slow() {
     let map = format!(r#"<Root><Nodes>{}</Nodes><LogicalNodes Name="Aliases"><Child Name="App" Owner="{{App}}"><Child Name="Plain" Owner="{{Plain}}"/><Child Name="Behind" Owner="{{Behind}}"/><Child Name="Gone" Owner="{{Gone}}"/></Child></LogicalNodes></Root>"#,
         node("Sys", "Name", "Sys", &node("App", "ProcessName", "openguitest-sample", &node("Main", "WndClass", "HwndWrapper*", &(node("Plain", "WPFControlName", "b1500", "") + &level("Panel", "System.Windows.Controls.WrapPanel", "Behind") + &level("Lost", "System.Windows.Controls.Expander", "Gone"))))));
     let time = |name: &str| format!("x := Aliases.App.{name}.Exists; if not x then raise '{name}'; x := Aliases.App.{name}.Exists; aqPerformance.Start('t'); for i := 1 to 10 do x := Aliases.App.{name}.Exists; result := result + VarToStr(aqPerformance.Value('t') / 10) + ' ';");
-    let mut rt = runtime(&[("U", &format!("function f; var i, x; begin Aliases.App.Plain.WaitProperty('Exists', true, 20000); result := ''; {} end;", ["Plain", "Behind", "Gone"].map(time).concat()))]);
+    let mut rt = runtime(&[("U", &format!("function f; var i, x, w; begin Aliases.App.Plain.WaitProperty('Exists', true, 20000); result := ''; {} end;", ["Plain", "Behind", "Gone"].map(time).concat() + "w := Sys.Process('openguitest-sample').WaitWindow('HwndWrapper*', '*', 1, 1000); Options.Run.Timeout := 0; aqPerformance.Start('t'); for i := 1 to 10 do x := w.nosuch.Exists; result := result + VarToStr(aqPerformance.Value('t') / 10);"))]);
     rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
     rt.config.auto_wait = Duration::from_secs(5).into();
     let mut open = std::process::Command::new(&exe).arg("many").spawn().unwrap();
     let said = rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]).map(|v| v.text());
     let _ = (open.kill(), open.wait());
-    println!("plain, behind a panel and in one that is not there, ms: {said:?}");
+    println!("plain, behind a panel, in one that is not there, and a name that is nothing, ms: {said:?}");
     assert!(said.is_ok());
 }
 
@@ -2337,7 +2545,7 @@ fn looking_by_type_does_not_take_long() {
         let time = |what: &str| format!("aqPerformance.Start('t'); for i := 1 to 20 do begin {what} end; result := result + VarToStr(aqPerformance.Value('t') / 20) + ' ';");
         let all = [time("x := Aliases.App.ByName.Exists;"), time("x := Aliases.App.ByType.Exists;"), time("x := w.FindChild('ControlName', 'lost', 20).Exists;"), time("x := w.FindChild('ClrClassName', 'Lost', 20).Exists;"),
             time("x := w.FindChild('ClrFullClassName', 'Nothing.Lost', 20).Exists;")].concat();
-        let mut rt = runtime(&[("U", &format!("function f; var w, i, x; begin w := Sys.Process('openguitest-sample').{own}; w.Exists; result := ''; {all} end;"))]);
+        let mut rt = runtime(&[("U", &format!("function f; var w, i, x; begin w := Sys.Process('openguitest-sample').{own}; w.Exists; Options.Run.Timeout := 0; result := ''; {all} end;"))]);
         rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(&map).unwrap().root_element()).unwrap();
         rt.config.auto_wait = Duration::from_secs(5).into();
         let mut open = std::process::Command::new(&exe).arg(kind).spawn().unwrap();

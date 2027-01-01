@@ -414,7 +414,7 @@ impl Object for Document {
             "blockbytext" => {
                 Ok(match self.by_text(rt, &arg(a, 0).text(), &arg(a, 1))? {
                     Some(b) => self.give(&b),
-                    None => Value::obj(Absent(written("BlockByText", &a[..1.min(a.len())]))),
+                    None => Value::obj(Absent::new(written("BlockByText", &a[..1.min(a.len())]))),
                 })
             }
             // Without a table, an empty one.
@@ -469,7 +469,7 @@ impl Object for Grid {
                 let i = at(0)?;
                 let Some(header) = &self.header else {
                     rt.note(Level::Error, "the table has no header", "It is asked for with the last value of AsTable or DetectTable.");
-                    return Ok(Value::obj(Absent(written("Column", &a[..1.min(a.len())]))));
+                    return Ok(Value::obj(Absent::new(written("Column", &a[..1.min(a.len())]))));
                 };
                 usize::try_from(i).ok().and_then(|i| header.get(i)).map(|b| self.of.give(b)).ok_or_else(|| Flow::Error(format!("there is no column {i} in the table: it has {columns}")))
             }

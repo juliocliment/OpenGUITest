@@ -331,6 +331,8 @@ pub fn pair(kept: &[Kept], names: &[String]) -> Vec<Option<usize>> {
             "WinFormsObject" if number.is_some() => None,
             // What was kept without a number, when it was the only one that was seen.
             "WinFormsObject" if !alike.is_empty() => if let [one] = alike[..] { Some(one) } else { None },
+            // What was kept before those of WPF said their place.
+            "WPFObject" if number.is_none() && alike.iter().any(|i| !used[*i]) => alike.iter().copied().find(|i| !used[*i]),
             _ if args[1].is_empty() => all.get(nth).copied(),
             // In WPF, TestComplete counts those of the class, whatever they say.
             _ => match silent()[..] { [one] if nth == 0 => Some(*one), _ => number.and(all.get(nth)).copied().filter(|i| alike.contains(i)) },
@@ -460,6 +462,14 @@ mod tests {
         let names = [r#"WinFormsObject("Button", "Same", 1)"#, r#"WinFormsObject("Button", "Same", 2)"#].map(String::from);
         assert_eq!(pair(&[one(&names[1]), one(r#"WinFormsObject("Button", "Same")"#)], &names), [Some(1), Some(0)]);
         assert_eq!(pair(&[one(&names[0])], &[r#"WinFormsObject("Button", "Same")"#.into()]), [Some(0)]);
+    }
+
+    #[test]
+    fn one_of_wpf_that_was_kept_without_its_number_is_found() {
+        let one = |n: &str| Kept { name: n.into(), ..Default::default() };
+        let names = [r#"WPFObject("TabItem", "Lines", 1)"#, r#"WPFObject("TabItem", "Notes", 2)"#].map(String::from);
+        assert_eq!(pair(&[one(r#"WPFObject("TabItem", "Lines")"#), one(r#"WPFObject("TabItem", "Notes")"#)], &names), [Some(0), Some(1)]);
+        assert_eq!(pair(&[one(r#"WPFObject("TabItem", "Other")"#)], &names), [None]);
     }
 
     #[test]

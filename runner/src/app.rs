@@ -4,7 +4,7 @@
 //! `Place` and, if it is not enough with what Windows tells, its own agent.
 
 use crate::pictures::Taken;
-use crate::absent::{goes_on, lost};
+use crate::absent::lost;
 use crate::agent::{Agent, Trouble, Val};
 use crate::host::matches_pattern;
 use crate::process;
@@ -29,6 +29,7 @@ pub mod hand;
 pub mod heal;
 mod looking;
 pub mod seen;
+mod wpf;
 mod given;
 mod vcl;
 mod win;
@@ -489,6 +490,14 @@ fn doubted(rt: &Runtime, name: &str) {
 /// What is said of a control that was found and is not in its program any more, before anything is done with it.
 const GONE: &str = "the control is no longer there";
 
+/// What an attempt has given, or nothing when it has to be made again: that is not that there is nothing. That the program does not answer is not an answer while there is time to ask again: what reads its controls fails now and then for a moment.
+pub fn attempt<T>(done: Res<T>, limit: Instant) -> Res<Option<T>> {
+    match done {
+        Err(Flow::Error(why)) if why.contains(seen::NO_ANSWER) && Instant::now() < limit => Ok(None),
+        done => done.map(Some),
+    }
+}
+
 /// Pause between two looks at the program.
 pub fn pause() {
     std::thread::sleep(POLL);
@@ -561,7 +570,7 @@ fn ready(rt: &Runtime, p: Place) -> Res<Spot> {
         if playback.ignore_unexpected {
             return Ok(spot);
         }
-        unexpected(rt, front, playback)?;
+        unexpected(rt, p, front, playback)?;
     }
     fail("unexpected windows keep appearing")
 }
@@ -617,11 +626,12 @@ fn front_window(rt: &Runtime) -> Option<HWND> {
 
 /// Nobody expected this window, and it does not let the test go on. As TestComplete: it is an error and, when the test goes
 /// on after one, it is closed as somebody would: with the control that has the focus, Esc, Enter and its cross.
-fn unexpected(rt: &Runtime, window: HWND, playback: Playback) -> Res<()> {
+fn unexpected(rt: &Runtime, p: Place, window: HWND, playback: Playback) -> Res<()> {
     let mut title = [0u16; 256];
     let n = unsafe { GetWindowTextW(window, &mut title) } as usize;
     let open = || unsafe { IsWindowVisible(window).as_bool() };
-    let said = crate::events::LogParams::new(&format!("unexpected window: '{}' does not let the right one be used", String::from_utf16_lossy(&title[..n])), "", Default::default());
+    let title = String::from_utf16_lossy(&title[..n]);
+    let said = crate::events::LogParams::new(&format!("unexpected window: '{title}' does not let the right one be used"), "", Default::default());
     if rt.answers("OnUnexpectedWindow") {
         rt.tell("OnUnexpectedWindow", &[("Window", Value::obj(Window(window.0 as isize))), ("LogParams", Value::Obj(said.clone()))]);
         settle(rt);
@@ -630,13 +640,20 @@ fn unexpected(rt: &Runtime, window: HWND, playback: Playback) -> Res<()> {
             return rt.over();
         }
     }
+    let mut error = None;
     if !said.locked.get() {
+        rt.log.as_testcomplete(|| Some(crate::said::unexpected(&title)));
         rt.log.add(Level::Error, said.text(), "");
+        error = rt.log.written.get();
     }
-    if playback.stop_unexpected {
-        return Err(Flow::Stop { all: true });
+    let prevented = || (crate::said::PREVENTED, if let Value::Obj(o) = made(p) { format!("Object:\n{}", full_name(rt, &*o)) } else { String::new() });
+    // It ends here, and the window is left as it is.
+    if let Err(ends) = if playback.stop_unexpected { Err(Flow::Stop { all: true }) } else { rt.over() } {
+        if let Some(id) = error {
+            rt.log.also(id, &[(crate::said::NOT_CLOSED, "The run stops here, and it has not been tried.".into()), prevented()]);
+        }
+        return Err(ends);
     }
-    rt.over()?;
     let key = |code: u32| {
         let to = focused(window).unwrap_or(window);
         post(to, WM_KEYDOWN, code as usize, 1);
@@ -658,7 +675,11 @@ fn unexpected(rt: &Runtime, window: HWND, playback: Playback) -> Res<()> {
             return Ok(());
         }
     }
+    rt.log.as_testcomplete(|| Some(crate::said::NOT_CLOSED.into()));
     rt.note(Level::Error, "the unexpected window cannot be closed: it is not possible to go on", "");
+    if let Some(id) = rt.log.written.get() {
+        rt.log.also(id, &[prevented()]);
+    }
     Err(Flow::Stop { all: playback.window_ends_run })
 }
 
@@ -1212,9 +1233,13 @@ impl Alias {
         let Some(i) = rt.project.map.child(Some(self.0), name) else { return Ok(missing(name)) };
         let child = Alias(i, format!("{}.{}", self.1, rt.project.map.nodes[i].name));
         let limit = Instant::now() + rt.config.patient(Duration::from_millis(time.max(0) as u64));
-        while child.find(rt)?.is_none() {
+        loop {
+            let looked = attempt(child.find(rt), limit)?;
+            if let Some(Some(_)) = looked {
+                break;
+            }
             rt.over()?;
-            if Instant::now() >= limit {
+            if looked.is_some() && Instant::now() >= limit {
                 doubted(rt, &child.1);
                 return Ok(missing(name));
             }
@@ -1422,8 +1447,10 @@ pub fn missing(what: impl Into<String>) -> Value {
 
 /// Where a script looked for something.
 enum Asked {
-    Process(String, Option<u32>),
+    Process(String, Option<process::One>),
     Place(Place),
+    /// What a window of WPF has and the accessibility does not show: its number and its window.
+    Inner(i32, isize),
 }
 
 /// Something that may still come: whoever uses it waits for it, and whoever asks whether it is there does not.
@@ -1447,9 +1474,14 @@ impl Missing {
         while let Some((from, name, a)) = &self.1 {
             rt.over()?;
             let found = match from {
-                Asked::Process(name_of, pid) => Process { name: name_of.clone(), pid: *pid, index: 1 }.invoke(rt, name, a)?,
-                Asked::Place(p) if exists(rt, *p) => member(rt, self, *p, name, a)?,
+                Asked::Process(name_of, pid) => Process { name: name_of.clone(), pid: *pid, index: 1 }.invoke(rt, name, a),
+                Asked::Place(p) if exists(rt, *p) => member(rt, self, *p, name, a),
                 Asked::Place(_) => break,
+                Asked::Inner(id, window) => wpf::again(rt, *id, *window, name, a),
+            };
+            let Some(found) = attempt(found, limit)? else {
+                pause();
+                continue;
             };
             match found {
                 Value::Obj(o) if !o.as_any().is::<Missing>() => return Ok(o),
@@ -1469,6 +1501,39 @@ pub fn of_program(o: &dyn Object) -> bool {
 
 pub fn is_process(o: &dyn Object) -> bool {
     o.as_any().is::<Process>()
+}
+
+/// A process that is open, as that very one and no other with its name.
+pub fn that_process(o: &dyn Object) -> Option<Value> {
+    let p = o.as_any().downcast_ref::<Process>()?;
+    Some(Value::obj(Process { name: p.name.clone(), pid: Some(process::one(p.open()?)), index: p.index }))
+}
+
+/// What something that looks for objects gives when there is none.
+pub fn is_missing(o: &dyn Object) -> bool {
+    o.as_any().is::<Missing>()
+}
+
+/// `Exists` of an object that is looked for in each use: as any other use of it, in a script or in a step, it waits for the object as long as the project says. What is asked while it is
+/// stopped is answered at once.
+fn in_time(rt: &Runtime, me: &dyn Object, there: impl Fn() -> Res<bool>) -> Res<Value> {
+    let limit = Instant::now() + if crate::absent::stopped(rt) { Duration::ZERO } else { rt.config.patient(rt.config.auto_wait.get()) };
+    for turn in 0.. {
+        let looked = attempt(there(), limit)?;
+        if looked == Some(true) {
+            return Ok(Value::Bool(true));
+        }
+        if looked.is_some() && Instant::now() >= limit {
+            break;
+        }
+        if turn == 5 {
+            crate::status::action(|| format!("{} · waiting for it to exist", me.describe()));
+        }
+        rt.over()?;
+        pause();
+    }
+    doubted(rt, &me.describe());
+    Ok(Value::Bool(false))
 }
 
 fn made(p: Place) -> Value {
@@ -1523,7 +1588,7 @@ pub fn inside(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>> {
         return p.children(rt);
     }
     if !of_program(&**o) {
-        return Ok(process::all().into_iter().map(|(pid, name)| Rc::new(Process { name, pid: Some(pid), index: 1 }) as Rc<dyn Object>).collect());
+        return Ok(process::all().into_iter().map(|(pid, name)| Rc::new(Process { name, pid: Some(process::one(pid)), index: 1 }) as Rc<dyn Object>).collect());
     }
     let at = locate(rt, o)?;
     Ok(below(rt, Some(at))?.into_iter().filter_map(|p| if let Value::Obj(o) = made(p) { Some(o) } else { None }).collect())
@@ -1631,7 +1696,10 @@ fn awaited(rt: &Runtime, me: &dyn Object, low: &str, a: &[Value]) -> Res<Value> 
     let limit = Instant::now() + rt.config.patient(Duration::from_millis(time));
     loop {
         rt.over()?;
-        let found = me.invoke(rt, low.trim_start_matches("wait"), args)?;
+        let Some(found) = attempt(me.invoke(rt, low.trim_start_matches("wait"), args), limit)? else {
+            pause();
+            continue;
+        };
         if Instant::now() >= limit || !matches!(&found, Value::Obj(o) if o.as_any().is::<Missing>()) {
             return Ok(found);
         }
@@ -1658,6 +1726,9 @@ fn current(rt: &Runtime, o: &dyn Object) -> Res<Option<Place>> {
                 None => return Ok(None),
             },
         };
+        if foreign(rt) {
+            return match from { None => seen::named_form(rt, &x.name), Some(Place::Seen(n)) => seen::named_child(rt, n, &x.name).map(|v| if let Some(Value::Obj(o)) = v { o.as_any().downcast_ref::<seen::Control>().map(|c| Place::Seen(c.0)) } else { None }), _ => Ok(None) };
+        }
         let found = search(rt, from, vec![(String::new(), x.name.clone())])?;
         if let Some(Place::Delphi(o)) = found {
             crate::filling::note(rt, &x.label, || shown(rt, x), o);
@@ -1679,9 +1750,24 @@ fn in_its_quotes(name: &str) -> String {
     name.replace("('", "(\"").replace("')", "\")").replace("', '", "\", \"").replace("',", "\",").replace(", '", ", \"")
 }
 
+/// Whether it is looked for by the name of its program, that may be opened again, and not in the very one in which it was found.
+fn by_its_name(o: &dyn Object) -> bool {
+    let a = o.as_any();
+    a.is::<Alias>() || a.downcast_ref::<Unmapped>().is_some_and(|u| match &u.from { From::Program(_) => true, From::Object(f) => by_its_name(&**f) })
+}
+
 /// Waits for the object to exist.
 fn locate(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Place> {
     locate_ref(rt, &**o)
+}
+
+/// What takes the place of one that has been waited for, when that is wanted, or the error.
+fn not_there(rt: &Runtime, o: &dyn Object) -> Res<Place> {
+    if let Some(p) = o.as_any().downcast_ref::<Alias>().map(|a| heal::instead(rt, a)).transpose()?.flatten() {
+        return Ok(p);
+    }
+    let open = rt.agent.borrow().as_ref().is_some_and(Agent::alive);
+    lost(rt, &o.describe(), format!("{} does not exist{}", o.describe(), if open { not_seen(rt) } else { ": the application is not running".into() }))
 }
 
 fn locate_ref(rt: &Runtime, o: &dyn Object) -> Res<Place> {
@@ -1695,16 +1781,18 @@ fn locate_ref(rt: &Runtime, o: &dyn Object) -> Res<Place> {
         if turn == 5 {
             crate::status::action(|| format!("{} · waiting for it to exist", o.describe()));
         }
-        if let Some(p) = current(rt, o)? {
-            return Ok(p);
-        }
-        // One that has ended does not come back by itself.
-        if Instant::now() > limit || gone(rt) {
-            if let Some(p) = o.as_any().downcast_ref::<Alias>().map(|a| heal::instead(rt, a)).transpose()?.flatten() {
-                return Ok(p);
+        rt.over()?;
+        match attempt(current(rt, o), limit)? {
+            Some(Some(p)) => return Ok(p),
+            Some(None) => {}
+            None => {
+                pause();
+                continue;
             }
-            let open = rt.agent.borrow().as_ref().is_some_and(Agent::alive);
-            return lost(rt, &o.describe(), format!("{} does not exist{}", o.describe(), if open { not_seen(rt) } else { ": the application is not running".into() }));
+        }
+        // One that has ended does not come back by itself, but an alias is of any one that is opened.
+        if Instant::now() > limit || gone(rt) && !by_its_name(o) {
+            return not_there(rt, o);
         }
         turn += 1;
         pause();
@@ -1796,6 +1884,56 @@ pub fn act(rt: &Runtime, o: &Rc<dyn Object>, method: &str, args: &[Value]) -> Re
     o.invoke(rt, method, args)
 }
 
+/// What a script or a step gets with a name that an object does not have, `Form.save`. In .NET it may be something directly inside with that name, and in any program it is waited for as
+/// any other object, as TestComplete does: the window or the control may not be there yet. Only for who writes that name, and not when properties are read or looked for.
+pub fn awaited_member(rt: &Runtime, o: &Rc<dyn Object>, name: &str, a: &[Value]) -> Res<Option<Value>> {
+    let program = match o.as_any().downcast_ref::<Alias>() {
+        Some(a) if rt.project.map.is_process(a.0) => Some(Process { name: process_name(rt, a.0), pid: None, index: 1 }),
+        _ => o.as_any().downcast_ref::<Process>().map(|p| Process { name: p.name.clone(), pid: p.pid, index: p.index }),
+    };
+    let named = || -> Res<Option<Value>> {
+        if !a.is_empty() || !foreign(rt) {
+            return Ok(None);
+        }
+        if let Some(p) = &program {
+            return if p.reach(rt).is_ok() { Ok(seen::named_form(rt, name)?.map(made)) } else { Ok(None) };
+        }
+        if let Some(i) = o.as_any().downcast_ref::<wpf::Inner>() {
+            return wpf::named(rt, i.from(), name);
+        }
+        if let Some(Place::Seen(n)) = current(rt, &**o)? { seen::named_child(rt, n, name) } else { Ok(None) }
+    };
+    if let Some(p) = &program {
+        let _ = p.reach(rt);
+    }
+    // What is asked while it is stopped is answered at once.
+    let limit = Instant::now() + if crate::absent::stopped(rt) { Duration::ZERO } else { rt.config.patient(rt.config.auto_wait.get()) };
+    loop {
+        let looked = attempt(named(), limit)?;
+        if let Some(Some(found)) = looked {
+            return Ok(Some(found));
+        }
+        if looked.is_some() && (Instant::now() >= limit || gone(rt) && !by_its_name(&**o)) {
+            return Ok(None);
+        }
+        rt.over()?;
+        pause();
+        match o.invoke(rt, name, a) {
+            Err(Flow::Error(why)) if crate::absent::lacks(&why, name) => {}
+            // What does something is not done again: it may have been done.
+            other if ACTIONS.iter().any(|x| x.eq_ignore_ascii_case(name)) => return other.map(Some),
+            other => if let Some(given) = attempt(other, limit)? {
+                return Ok(Some(given));
+            },
+        }
+    }
+}
+
+/// Whether what an object does not have is said as of a program: also a panel of WPF.
+pub fn has_members(o: &dyn Object) -> bool {
+    of_program(o) || o.as_any().is::<wpf::Inner>()
+}
+
 /// Property given as text in a checkpoint: `Caption`, `Cells[0, 1]`, `Items.Count`.
 pub fn read_property(rt: &Runtime, o: &Rc<dyn Object>, property: &str) -> Res<Value> {
     let mut at = Value::Obj(o.clone());
@@ -1824,12 +1962,11 @@ pub fn read_property(rt: &Runtime, o: &Rc<dyn Object>, property: &str) -> Res<Va
 fn wait_property(rt: &Runtime, o: &dyn Object, args: &[Value]) -> Res<Value> {
     let [name, wanted, ..] = args else { return fail("WaitProperty needs a property and a value") };
     let time = args.get(2).map(|v| v.to_int()).transpose()?.filter(|t| *t >= 0).map_or(rt.config.patient(rt.config.auto_wait.get()), |t| Duration::from_millis(t as u64));
-    let limit = Instant::now() + time;
     crate::status::action(|| format!("{} · waiting for {}", o.describe(), name.text()));
     // It looks at the program as it is, without waiting for it to finish with the step before: it may be asked about
     // something that lasts very little.
     rt.unsettled.set(false);
-    let r = awaited_property(rt, o, &name.text(), wanted, limit);
+    let r = awaited_property(rt, o, &name.text(), wanted, time);
     // What has just appeared may not be ready yet: whoever uses it waits for the program.
     rt.unsettled.set(true);
     r
@@ -1845,8 +1982,13 @@ fn form_to_see<'a>(rt: &'a Runtime, o: &dyn Object, name: &str, wanted: &Value) 
     }
 }
 
-fn awaited_property(rt: &Runtime, o: &dyn Object, name: &str, wanted: &Value, limit: Instant) -> Res<Value> {
+/// A property is of an object that is there: first it is waited for as in any other use of it, and without it that is an error and not an answer. The time of the property begins then.
+/// Whether it exists is only asked for that time; a step waits for the object before, as in TestComplete.
+fn awaited_property(rt: &Runtime, o: &dyn Object, name: &str, wanted: &Value, time: Duration) -> Res<Value> {
     let begun = Instant::now();
+    let (exists, comes) = (name.eq_ignore_ascii_case("exists"), rt.config.patient(rt.config.auto_wait.get()));
+    let mut found = false;
+    let mut limit = begun + if !exists { time.max(comes) } else if wanted.same(&Value::Bool(true)) && !crate::absent::goes_on(rt) { comes + time } else { time };
     let form = form_to_see(rt, o, name, wanted);
     loop {
         // In the middle of something the program answers when it ends, and a progress window is no longer there by
@@ -1855,21 +1997,34 @@ fn awaited_property(rt: &Runtime, o: &dyn Object, name: &str, wanted: &Value, li
             if windows_of(rt, None).iter().any(|h| window_class(*h).eq_ignore_ascii_case(class)) {
                 return Ok(Value::Bool(true));
             }
+            rt.over()?;
             std::thread::sleep(Duration::from_millis(10));
             continue;
         }
         // An object that does not exist yet has no properties: keep waiting.
-        let place = current(rt, o)?;
+        rt.over()?;
+        // When it has not been possible to look, it is not known that it is not there.
+        let Some(place) = attempt(current(rt, o), limit)? else {
+            pause();
+            continue;
+        };
+        let ended = gone(rt) && !by_its_name(o);
+        if !exists && !found && (place.is_some() || ended || Instant::now() >= begun + comes) {
+            if place.is_none() {
+                not_there(rt, o)?;
+            }
+            (found, limit) = (true, Instant::now() + time);
+        }
         let now = match place {
-            None if name.eq_ignore_ascii_case("exists") => Ok(Value::Bool(false)),
+            None if exists => Ok(Value::Bool(false)),
             None => fail("does not exist"),
             Some(p) => member(rt, o, p, name, &[]),
         };
         if now.is_ok_and(|v| v.same(wanted)) {
             return Ok(Value::Bool(true));
         }
-        // Without the program nothing is going to change.
-        if gone(rt) || Instant::now() >= limit {
+        // Without the program nothing is going to change, but for an alias, that is of any one that is opened.
+        if ended || Instant::now() >= limit {
             if place.is_none() {
                 doubted(rt, &o.describe());
             }
@@ -1893,6 +2048,17 @@ const ACTIONS: [&str; 22] = [
     "openfile", "dblclickitem", "click", "clickr", "clickm", "dblclick", "dblclickr", "clickitem", "clickitemr", "selectitem", "clickitemxy", "clicktab", "clickcell", "clickcellr", "dblclickcell",
     "clickbutton", "setchecked", "settext", "keys", "drag", "hovermouse", "mousewheel",
 ];
+
+/// Whether an action is done here, or only a program that has it of its own may do it: then it is not known that it has been done until it is.
+fn done_here(p: Place, low: &str, a: &[Value]) -> bool {
+    match low {
+        "clickm" | "dblclickr" => false,
+        "clickitemr" => matches!(p, Place::Java(_)),
+        "dblclickitem" | "clickcellr" => matches!(p, Place::Seen(_) | Place::Java(_)),
+        "close" => a.len() <= 1,
+        _ => true,
+    }
+}
 
 /// Writes it down with its picture, when they are wanted for each step.
 pub fn note(rt: &Runtime, me: &dyn Object, place: Option<Placed>, name: &str, a: &[Value]) {
@@ -2030,6 +2196,9 @@ fn path_of(rt: &Runtime, me: &dyn Object) -> Option<Vec<String>> {
         }).collect());
     }
     if let Some(x) = any.downcast_ref::<Unmapped>() {
+        if foreign(rt) && let Ok(Some(Place::Seen(n))) = current(rt, x) {
+            return path_of(rt, &seen::Control(n));
+        }
         let mut path = match &x.from {
             From::Program(p) => vec![format!("Process('{p}')")],
             From::Object(o) => path_of(rt, &**o)?,
@@ -2086,7 +2255,7 @@ fn path_of(rt: &Runtime, me: &dyn Object) -> Option<Vec<String>> {
 
 /// Those of WinForms come as TestComplete writes them, `WinFormsObject("save")`: then, all that contains them goes in the same way.
 fn in_the_same_quotes(mut path: Vec<String>) -> Vec<String> {
-    let in_forms = |p: &String| p.starts_with("WinFormsObject(\"");
+    let in_forms = |p: &String| p.starts_with("WinFormsObject(\"") || p.starts_with("WPFObject(\"");
     if path.iter().any(in_forms) {
         path.iter_mut().filter(|p| !in_forms(p)).for_each(|p| *p = in_its_quotes(p));
     }
@@ -2122,6 +2291,10 @@ fn rest(rt: &Runtime) {
 }
 
 fn member(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) -> Res<Value> {
+    // Also of one whose program has ended: that is known there.
+    if name.eq_ignore_ascii_case("waitproperty") {
+        return wait_property(rt, me, a);
+    }
     let done = member_now(rt, me, p, name, a);
     let low = name.to_ascii_lowercase();
     // A text is not typed: it is put there.
@@ -2166,15 +2339,19 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         validate(rt, &me.describe(), made(p), a);
         return Ok(Value::Empty);
     }
+    // The message of this, when it has been written.
+    let mut noted = None;
     if !name.eq_ignore_ascii_case("waitproperty") {
         finish(rt);
-        if !rt.again.get() {
+        if !rt.again.get() && done_here(p, &low, a) {
             let_do(rt, p, &low, a)?;
+            rt.log.written.set(None);
             note(rt, me, Some(Placed(p)), name, a);
+            noted = rt.log.written.get();
         }
     }
     if let Place::Seen(n) = p {
-        if let Some(r) = seen::member(rt, me, n, &low, a) {
+        if let Some(r) = seen::member(rt, n, &low, a) {
             return r;
         }
     }
@@ -2351,24 +2528,40 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         }
         "close" if a.len() <= 1 => {
             not_blocked(rt, p)?;
-            let spot = describe(rt, p)?;
-            post(spot.window, WM_CLOSE, 0, 0);
+            let window = describe(rt, p)?.window;
+            let (title, time) = (window_text(window), a.first().map_or(Ok(CLOSING_WINDOW), Value::to_int)?.max(0) as u64);
+            post(window, WM_CLOSE, 0, 0);
+            let limit = Instant::now() + rt.config.patient(Duration::from_millis(time));
+            let open = || unsafe { IsWindow(Some(window)).as_bool() && IsWindowVisible(window).as_bool() };
+            while open() && Instant::now() < limit {
+                rt.over()?;
+                pause();
+            }
+            let stays = open();
             settle(rt);
+            if stays {
+                let text = format!("{}.Close: the window '{title}' is still open after {time} ms", shown(rt, me));
+                match noted {
+                    // It says that it is closed.
+                    Some(id) => rt.log.was_not(id, &text, crate::said::not_closed(&title)),
+                    None => {
+                        rt.log.as_testcomplete(|| Some(crate::said::not_closed(&title)));
+                        rt.note(Level::Message, text, "");
+                    }
+                }
+            }
             return Ok(Value::Empty);
         }
         "vclobject" => {
             let from = if let Place::Delphi(o) = p { Some(Place::Delphi(o)) } else { None };
             return Ok(match search(rt, from, vec![(String::new(), arg(0).text())])? {
                 Some(Place::Delphi(o)) => Value::obj(Native(o)),
-                _ => missing(format!("{}.{}", me.describe(), arg(0).text())),
+                _ => not_yet(Asked::Place(p), &low, a),
             });
         }
         low if AWAITED.contains(&low) => return awaited(rt, me, low, a),
         "uiaobject" | "winformsobject" | "wpfobject" => {
-            return Ok(match seen::child(rt, Some(p), &low, a)? {
-                Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
-                _ => missing(format!("{}.{}", me.describe(), arg(0).text())),
-            });
+            return Ok(seen::child_object(rt, Some(p), &low, a)?.unwrap_or_else(|| not_yet(Asked::Place(p), &low, a)));
         }
         // The one of a form of WinForms, and a menu of WPF.
         "stripmainmenu" | "wpfmenu" if matches!(p, Place::Seen(_)) => {
@@ -2408,6 +2601,15 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         "keypress" => return done(keys(rt, p, &arg(0).text())),
         "settabindex" => return done(click_tab(rt, p, &Value::Int(int(0)?))),
         "settop" | "setleft" if a.len() == 1 => return assign(rt, me, &low[3..], &[], arg(0)).map(|_| Value::Empty),
+        "maximize" | "minimize" | "restore" if a.is_empty() && let Place::Seen(n) = p && let Some(window) = seen::whole_window(rt, n) => {
+            not_blocked(rt, p)?;
+            let (how, said) = match low.as_str() { "maximize" => (SW_MAXIMIZE, "maximized"), "minimize" => (SW_MINIMIZE, "minimized"), _ => (SW_RESTORE, "restored") };
+            let title = window_text(window);
+            rt.action(|| crate::report::Action { text: format!("{}.{name}", shown(rt, me)), detail: format!("Object:\n{}", full_name(rt, me)), said: Some(crate::said::shown(&title, said)), ..Default::default() });
+            let _ = unsafe { ShowWindowAsync(window, how) };
+            settle(rt);
+            return Ok(Value::Empty);
+        }
         "position" if a.len() == 4 => {
             let Place::Delphi(o) = p else {
                 let window = describe(rt, p)?.window;
@@ -2418,7 +2620,9 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
                 // In pixels of the screen, as TestComplete, also when the program has other measures.
                 let [x, y, width, height] = [int(0)?, int(1)?, int(2)?, int(3)?].map(|n| n as i32);
                 unsafe { MoveWindow(window, x, y, width, height, true) }.map_err(|e| Flow::Error(format!("{}.Position: {}", me.describe(), e.message())))?;
-                rt.log.as_testcomplete(|| Some(crate::said::moved(&window_text(window))));
+                rt.action(|| crate::report::Action {
+                    text: format!("{}.{name}({x}, {y}, {width}, {height})", shown(rt, me)), detail: format!("Object:\n{}", full_name(rt, me)), said: Some(crate::said::moved(&window_text(window))), ..Default::default()
+                });
                 return Ok(Value::Empty);
             };
             return done(later(rt, o, "SetBounds", a));
@@ -2477,7 +2681,7 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         "wposition" => return fail(format!("'{name}' is not implemented")),
         _ => {}
     }
-    match p {
+    let own = match p {
         Place::Delphi(o) if crate::apart::wanted(rt, name) => begin(rt, vec![s("get"), Val::Obj(o), s(name), Val::List(a.iter().map(to_val).collect())]).map(|()| Value::Empty),
         Place::Delphi(o) => match get(rt, o, name, a) {
             // Index over an object without parentheses: Items(3).
@@ -2495,7 +2699,11 @@ fn member_now(rt: &Runtime, me: &dyn Object, p: Place, name: &str, a: &[Value]) 
         Place::Window(_) => fail(format!("{} has no '{name}'", me.describe())),
         Place::Seen(n) => seen::property(rt, me, n, name, a),
         Place::Java(n) => fx::property(rt, me, n, name, a),
+    };
+    if own.is_ok() && !done_here(p, &low, a) {
+        note(rt, me, Some(Placed(p)), name, a);
     }
+    own
 }
 
 /// First control, at any depth, whose property has the value.
@@ -2529,6 +2737,7 @@ pub fn find_object(rt: &Runtime, parent: &Rc<dyn Object>, wanted: &[(String, Str
         if Instant::now() >= limit || rt.log.late() {
             return fail(format!("{} has nothing with {}", parent.describe(), told(wanted)));
         }
+        rt.over()?;
         pause();
     }
 }
@@ -2664,24 +2873,27 @@ impl Object for Alias {
             return self.wait_child(rt, &n.text(), a.get(1).map_or(Ok(0), Value::to_int)?);
         }
         if program {
-            return Process { name: process_name(rt, self.0), pid: None, index: 1 }.invoke(rt, name, a);
+            let process = Process { name: process_name(rt, self.0), pid: None, index: 1 };
+            let low = name.to_ascii_lowercase();
+            if low == "exists" {
+                return in_time(rt, self, || Ok(process.open().is_some()));
+            }
+            // It may be about to be opened again. These are known without it, or wait by themselves.
+            if !["waitproperty", "mappedname", "parent", "validate", "processname", "name", "fullname"].contains(&&*low) {
+                in_time(rt, self, || Ok(process.open().is_some()))?;
+            }
+            return process.invoke(rt, name, a);
         }
         match name.to_ascii_lowercase().as_str() {
-            "exists" => {
-                let there = self.find(rt)?.is_some();
-                doubted(rt, &self.1);
-                return Ok(Value::Bool(there));
-            }
+            "exists" => return in_time(rt, self, || Ok(self.find(rt)?.is_some())),
             "waitproperty" => return wait_property(rt, self, a),
             "mappedname" => return Ok(Value::str(self.describe())),
-            // In a script these are an error like any other use of it; for a step, an answer.
-            "name" | "fullname" | "visible" | "visibleonscreen" if goes_on(rt) && self.find(rt)?.is_none() => drop(locate_ref(rt, self)?),
-            "name" | "fullname" => return Ok(Value::str(name_of(rt, self, name.len() > 4).map(|n| in_its_quotes(&n)).unwrap_or_else(|| self.describe()))),
-            // Asking about something that is not there is a normal question in these suites.
-            "visible" | "visibleonscreen" if self.find(rt)?.is_none() => {
-                doubted(rt, &self.1);
-                return Ok(Value::Bool(false));
+            // Only whether it exists is an answer without it. Who looks at it with the test stopped does not wait.
+            "name" | "fullname" | "visible" | "visibleonscreen" if !crate::absent::stopped(rt) => drop(locate_ref(rt, self)?),
+            "name" | "fullname" => {
+                return Ok(Value::str(name_of(rt, self, name.len() > 4).map(|n| in_its_quotes(&n)).unwrap_or_else(|| self.describe())));
             }
+            "visible" | "visibleonscreen" if self.find(rt)?.is_none() => return Ok(Value::Bool(false)),
             _ => {}
         }
         member_or_child(rt, Rc::new(Alias(self.0, self.1.clone())), name, a)
@@ -2737,9 +2949,10 @@ impl Object for Unmapped {
             finish(rt);
         }
         match name.to_ascii_lowercase().as_str() {
-            "exists" => return Ok(Value::Bool(current(rt, self)?.is_some())),
+            "exists" => return in_time(rt, self, || Ok(current(rt, self)?.is_some())),
             "waitproperty" => return wait_property(rt, self, a),
             "mappedname" => return Ok(Value::str(&self.label)),
+            "name" | "fullname" | "visible" | "visibleonscreen" if !crate::absent::stopped(rt) => drop(locate_ref(rt, self)?),
             "name" | "fullname" => return Ok(Value::str(name_of(rt, self, name.len() > 4).map(|n| in_its_quotes(&n)).unwrap_or_else(|| self.label.clone()))),
             "visible" | "visibleonscreen" if current(rt, self)?.is_none() => return Ok(Value::Bool(false)),
             _ => {}
@@ -2816,9 +3029,8 @@ impl Object for Missing {
     }
     fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
         match name.to_ascii_lowercase().as_str() {
-            "exists" | "visible" | "visibleonscreen" => Ok(Value::Bool(false)),
-            "waitproperty" => Ok(Value::Bool(a.get(1).is_some_and(|v| v.same(&Value::Bool(false))))),
-            "fullname" | "name" => Ok(Value::str(&self.0)),
+            "exists" => Ok(Value::Bool(false)),
+            "waitproperty" if a.first().is_some_and(|p| p.text().eq_ignore_ascii_case("exists")) => Ok(Value::Bool(a.get(1).is_some_and(|v| v.same(&Value::Bool(false))))),
             _ => self.arrived(rt)?.invoke(rt, name, a),
         }
     }
@@ -2846,7 +3058,8 @@ pub fn process_missing(rt: &Runtime, o: &Rc<dyn Object>) -> Res<bool> {
 /// A process of this session: the first one with that name or, when it was looked for, that very one.
 pub struct Process {
     name: String,
-    pid: Option<u32>,
+    /// Its number and when it was opened: Windows gives the number of one that has ended to another.
+    pid: Option<process::One>,
     /// Which one of those that are called alike, from 1: the first one that was opened. Not looked at with its number.
     index: usize,
 }
@@ -2864,7 +3077,7 @@ impl Process {
     /// Its number, while it is open.
     fn open(&self) -> Option<u32> {
         match self.pid {
-            Some(pid) => (!process::ends(pid, Duration::ZERO)).then_some(pid),
+            Some(one) => one.open(),
             None => process::nth(&self.name, self.index),
         }
     }
@@ -2896,21 +3109,41 @@ impl Process {
     }
 
     /// Asks it to close, as the button of its window does, and waits for it.
-    fn close(&self, rt: &Runtime, time: Duration) {
+    fn close(&self, rt: &Runtime, time: Duration) -> Res<()> {
         finish(rt);
-        let Some(pid) = self.open() else { return };
-        // Only to one: with two orders, a program that asks whether to close would ask it twice.
-        let title = main_window(pid).map(|h| {
-            let title = window_text(h);
-            post(h, WM_CLOSE, 0, 0);
-            title
-        });
-        if process::ends(pid, rt.config.patient(time)) {
-            rt.action(|| crate::report::Action {
-                text: format!("{}.Close", self.name), detail: title.map_or(String::new(), |t| format!("To its window '{t}'.")), said: Some(crate::said::process_closed(&self.name)), ..Default::default()
-            });
+        let Some(pid) = self.open() else { return Ok(()) };
+        let title = ask_to_close(pid);
+        self.closed(rt, pid, title, time, Instant::now() + rt.config.patient(time))
+    }
+
+    /// Whether it has ended in that time, in the log. Who runs the test, or its longest time, ends the wait.
+    fn closed(&self, rt: &Runtime, pid: u32, title: Option<String>, time: Duration, limit: Instant) -> Res<()> {
+        let detail = title.map_or(String::new(), |t| format!("To its window '{t}'."));
+        loop {
+            let left = limit.saturating_duration_since(Instant::now());
+            if process::ends(pid, left.min(Duration::from_millis(100))) {
+                rt.action(|| crate::report::Action { text: format!("{}.Close", self.name), detail, said: Some(crate::said::process_closed(&self.name)), ..Default::default() });
+                return Ok(());
+            }
+            if left.is_zero() {
+                rt.log.as_testcomplete(|| Some(crate::said::process_not_closed(&self.name)));
+                rt.note(Level::Message, format!("{}.Close: the process is still open after {} ms", self.name, time.as_millis()), detail);
+                return Ok(());
+            }
+            rt.over()?;
+            #[cfg(test)]
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
+}
+
+/// Only to one of its windows: with two orders, a program that asks whether to close would ask it twice. Its title.
+fn ask_to_close(pid: u32) -> Option<String> {
+    main_window(pid).map(|h| {
+        let title = window_text(h);
+        post(h, WM_CLOSE, 0, 0);
+        title
+    })
 }
 
 impl Object for Process {
@@ -2929,7 +3162,7 @@ impl Object for Process {
             "mappedname" => return Ok(Value::str(rt.project.map.process(&self.name).map_or(String::new(), |n| rt.project.map.written(n)))),
             "parent" => return Ok(crate::host::global("sys").unwrap_or(Value::Null)),
             "validate" => {
-                validate(rt, &self.name, Value::obj(Process { name: self.name.clone(), pid: self.own(), index: 1 }), a);
+                validate(rt, &self.name, Value::obj(Process { name: self.name.clone(), pid: self.own().map(process::one), index: 1 }), a);
                 return Ok(Value::Empty);
             }
             "processname" => return Ok(Value::str(&self.name)),
@@ -2939,12 +3172,23 @@ impl Object for Process {
                 let (wanted, ms) = (arg(1).truthy()?, arg(2).to_int()?.max(0) as u64);
                 let limit = Instant::now() + Duration::from_millis(ms);
                 while self.open().is_some() != wanted && Instant::now() < limit {
+                    rt.over()?;
                     pause();
                 }
                 return Ok(Value::Bool(self.open().is_some() == wanted));
             }
+            // The very one that was kept, when it has ended.
+            "terminate" if self.pid.is_some() && self.open().is_none() => {
+                rt.note(Level::Error, "The process is already terminated.", self.said());
+                return Ok(Value::Empty);
+            }
+            "close" if self.pid.is_some() && self.open().is_none() => {
+                let detail = "The close command did not find any visible top-level window in this process, but the process exits.".into();
+                rt.action(|| crate::report::Action { text: format!("{}.Close", self.name), detail, said: Some(crate::said::process_closed(&self.name)), ..Default::default() });
+                return Ok(Value::Empty);
+            }
             _ if self.open().is_none() => return lost(rt, &self.said(), format!("the process {} is not running", self.name)),
-            "close" => self.close(rt, a.first().map_or(Ok(CLOSING), |t| t.to_int().map(|t| Duration::from_millis(t.max(0) as u64)))?),
+            "close" => self.close(rt, a.first().map_or(Ok(CLOSING), |t| t.to_int().map(|t| Duration::from_millis(t.max(0) as u64)))?)?,
             "terminate" => {
                 if let Some(pid) = self.open() {
                     process::terminate(pid).map_err(|e| Flow::Error(format!("{} cannot be terminated: {e}", self.name)))?;
@@ -2982,7 +3226,7 @@ impl Object for Process {
             "findid" => {
                 let id = arg(0).to_int()?;
                 if self.open().is_some_and(|p| i64::from(p) == id) {
-                    return Ok(Value::obj(Process { name: self.name.clone(), pid: self.open(), index: 1 }));
+                    return Ok(Value::obj(Process { name: self.name.clone(), pid: self.open().map(process::one), index: 1 }));
                 }
                 // A window of another program is not one of this.
                 let mut owner = 0;
@@ -2995,22 +3239,19 @@ impl Object for Process {
             low if AWAITED.contains(&low) => return awaited(rt, self, low, a),
             "uiaobject" | "winformsobject" | "wpfobject" => {
                 self.reach(rt)?;
-                return Ok(match seen::child(rt, None, &low, a)? {
-                    Some(Place::Seen(n)) => Value::obj(seen::Control(n)),
-                    _ => not_yet(Asked::Process(self.name.clone(), self.own()), &low, a),
-                });
+                return Ok(seen::child_object(rt, None, &low, a)?.unwrap_or_else(|| not_yet(Asked::Process(self.name.clone(), self.own().map(process::one)), &low, a)));
             }
             "javafxobject" | "swingobject" | "awtobject" | "swtobject" => {
                 if !reach_java(rt, &self.name, self.own())? {
-                    return Ok(not_yet(Asked::Process(self.name.clone(), self.own()), &low, a));
+                    return Ok(not_yet(Asked::Process(self.name.clone(), self.own().map(process::one)), &low, a));
                 }
                 return Ok(match fx::child(rt, None, &low, a)? {
                     Some(p) => made(p),
-                    _ => not_yet(Asked::Process(self.name.clone(), self.own()), &low, a),
+                    _ => not_yet(Asked::Process(self.name.clone(), self.own().map(process::one)), &low, a),
                 });
             }
             "findall" | "findallchildren" | "findex" | "findchildex" | "waitchild" => {
-                let itself = || Some(Rc::new(Process { name: self.name.clone(), pid: self.open(), index: 1 }) as Rc<dyn Object>);
+                let itself = || Some(Rc::new(Process { name: self.name.clone(), pid: self.open().map(process::one), index: 1 }) as Rc<dyn Object>);
                 return looking::looked(rt, &low, a, itself, || self.children(rt)).unwrap_or(Ok(Value::Empty));
             }
             "childcount" => return self.children(rt).map(|all| Value::Int(all.len() as i64)),
@@ -3023,7 +3264,7 @@ impl Object for Process {
                 self.reach(rt)?;
                 return Ok(match search(rt, None, vec![(String::new(), arg(0).text())])? {
                     Some(Place::Delphi(o)) => Value::obj(Native(o)),
-                    _ => not_yet(Asked::Process(self.name.clone(), self.own()), &low, a),
+                    _ => not_yet(Asked::Process(self.name.clone(), self.own().map(process::one)), &low, a),
                 });
             }
             "window" => {
@@ -3034,7 +3275,7 @@ impl Object for Process {
                 }
                 let all = self.open().map(windows_of_process).unwrap_or_default();
                 let found = pick_window(all, &arg(0).text(), caption.as_deref(), a.get(2).map_or(Ok(1), Value::to_int)?.max(1) as usize);
-                return Ok(found.map_or_else(|| not_yet(Asked::Process(self.name.clone(), self.own()), &low, a), |h| Value::obj(Window(h.0 as isize))));
+                return Ok(found.map_or_else(|| not_yet(Asked::Process(self.name.clone(), self.own().map(process::one)), &low, a), |h| Value::obj(Window(h.0 as isize))));
             }
             "find" | "findchild" => {
                 let wanted = conditions(&arg(0), &arg(1))?;
@@ -3073,7 +3314,10 @@ impl Object for Process {
 }
 
 /// How long a program that is asked to close may take, when it is not said.
-const CLOSING: Duration = Duration::from_secs(5);
+const CLOSING: Duration = Duration::from_secs(60);
+
+/// The same for a window, in milliseconds. One that asks something before closing stays, and the test goes on.
+const CLOSING_WINDOW: i64 = 2000;
 
 /// What a process can do here.
 pub const OF_PROCESS: [&str; 57] = [
@@ -3092,7 +3336,7 @@ pub fn act_process(rt: &Runtime, name: &str, index: usize, method: &str, a: &[Va
     crate::status::action(|| format!("{name}.{method}"));
     let mut process = Process::named(name);
     if index > 1 {
-        process.pid = process::nth(name, index);
+        process.pid = process::nth(name, index).map(process::one);
         if process.pid.is_none() {
             return fail(format!("there are not {index} {name} processes running"));
         }
@@ -3196,13 +3440,16 @@ pub fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             };
             let limit = Instant::now() + Duration::from_millis(a.get(1).and_then(|v| v.to_int().ok()).unwrap_or(0).max(0) as u64);
             while p.open().is_none() && Instant::now() < limit {
+                if let Err(e) = rt.over() {
+                    return Some(Err(e));
+                }
                 pause();
             }
             Ok(Value::obj(p))
         }
         // The programs that are open: what is not a property of one of them is not found.
         "findchild" | "find" => conditions(a.first().unwrap_or(&Value::Empty), a.get(1).unwrap_or(&Value::Empty)).map(|wanted| {
-            let found = process::all().into_iter().map(|(pid, name)| Process { name, pid: Some(pid), index: 1 }).find(|p| {
+            let found = process::all().into_iter().map(|(pid, name)| Process { name, pid: Some(process::one(pid)), index: 1 }).find(|p| {
                 // Its name goes first: asking the rest to all of them takes long.
                 let (names, others): (Vec<_>, Vec<_>) = wanted.iter().partition(|w| w.0.eq_ignore_ascii_case("ProcessName"));
                 names.iter().all(|w| matches_pattern(&w.1, &p.name)) && others.iter().all(|(n, v)| OF_PROCESS.contains(&n.to_ascii_lowercase().as_str()) && !["close", "terminate"].contains(&n.to_ascii_lowercase().as_str())
@@ -3211,13 +3458,13 @@ pub fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
             found.map_or_else(|| missing(told(&wanted)), Value::obj)
         }),
         "desktop" => Ok(Value::obj(Desktop)),
-        low if let Some(v) = looking::looked(rt, low, a, || None, || Ok(process::all().into_iter().map(|(pid, name)| Rc::new(Process { name, pid: Some(pid), index: 1 }) as Rc<dyn Object>).collect())) => v,
+        low if let Some(v) = looking::looked(rt, low, a, || None, || Ok(process::all().into_iter().map(|(pid, name)| Rc::new(Process { name, pid: Some(process::one(pid)), index: 1 }) as Rc<dyn Object>).collect())) => v,
         "windowfromhandle" => looking::window_numbered(a.first().unwrap_or(&Value::Empty)),
         "restart" | "shutdown" => fail("a test does not restart the computer or turn it off"),
         // That of a process or, as many programs have none, that of a window.
         "findid" => a.first().map_or(Ok(0), Value::to_int).map(|id| {
             let one = process::all().into_iter().find(|p| i64::from(p.0) == id);
-            one.map_or_else(|| looking::window_numbered(&Value::Int(id)).unwrap_or_else(|_| missing(format!("Sys.FindId({id})"))), |(pid, name)| Value::obj(Process { name, pid: Some(pid), index: 1 }))
+            one.map_or_else(|| looking::window_numbered(&Value::Int(id)).unwrap_or_else(|_| missing(format!("Sys.FindId({id})"))), |(pid, name)| Value::obj(Process { name, pid: Some(process::one(pid)), index: 1 }))
         }),
         "mappedname" => Ok(Value::str("")),
         "parent" => Ok(Value::Null),
@@ -3230,7 +3477,7 @@ pub fn sys(rt: &Runtime, name: &str, a: &[Value]) -> Option<Res<Value>> {
         "childcount" => Ok(Value::Int(process::all().len() as i64)),
         "child" => a.first().map_or(Ok(0), Value::to_int).map(|i| {
             let one = usize::try_from(i).ok().and_then(|i| process::all().into_iter().nth(i));
-            one.map(|(pid, name)| Value::obj(Process { name, pid: Some(pid), index: 1 })).ok_or_else(|| Flow::Error(format!("List index out of bounds ({i})")))
+            one.map(|(pid, name)| Value::obj(Process { name, pid: Some(process::one(pid)), index: 1 })).ok_or_else(|| Flow::Error(format!("List index out of bounds ({i})")))
         }).and_then(|v| v),
         "keys" => {
             // To the window in use.
@@ -3326,8 +3573,16 @@ pub fn end_tested_app(rt: &Runtime, name: &str, how: &str, a: &[Value]) -> Res<V
     }
     let process = process::name_of(&exe.to_string_lossy()).to_string();
     let mut all = true;
-    for pid in open {
-        Process { name: process.clone(), pid: Some(pid), index: 1 }.invoke(rt, how, a)?;
+    // All of them are asked at once, and have the same time.
+    let time = a.first().map_or(Ok(CLOSING), |t| t.to_int().map(|t| Duration::from_millis(t.max(0) as u64)))?;
+    let (limit, mut titles) = (Instant::now() + rt.config.patient(time), vec![]);
+    if !ends {
+        finish(rt);
+        titles = open.iter().map(|pid| ask_to_close(*pid)).collect();
+    }
+    for (i, pid) in open.into_iter().enumerate() {
+        let one = Process { name: process.clone(), pid: Some(process::one(pid)), index: 1 };
+        if ends { drop(one.invoke(rt, how, a)?) } else { one.closed(rt, pid, titles[i].take(), time, limit)? }
         if process::ends(pid, if ends { Duration::from_secs(5) } else { Duration::ZERO }) {
             rt.log.as_testcomplete(|| Some(crate::said::ended(&exe.display().to_string(), ends)));
             rt.note(Level::Message, format!("{process} is not open any more (process {pid})"), "");
@@ -3355,7 +3610,7 @@ pub fn run_tested_app(rt: &Runtime, name: &str, count: Option<i64>, more: bool) 
         rt.log.as_testcomplete(|| Some(crate::said::already_open(&exe.display().to_string(), open.len(), missing)));
         rt.note(Level::Warning, format!("{} was open already ({}): {}", app.name, open.len(), if missing == 0 { "it is not opened again".into() } else { format!("only {missing} more opened") }), "");
     }
-    let mut last = open.first().map(|pid| Value::obj(Process { name: process::name_of(&exe.to_string_lossy()).into(), pid: Some(*pid), index: 1 }));
+    let mut last = open.first().map(|pid| Value::obj(Process { name: process::name_of(&exe.to_string_lossy()).into(), pid: Some(process::one(*pid)), index: 1 }));
     for _ in 0..missing {
         last = Some(open_tested_app(rt, &app)?);
     }
@@ -3411,7 +3666,7 @@ fn open_tested_app(rt: &Runtime, app: &crate::project::TestedApp) -> Res<Value> 
     } else if gone(rt) {
         rt.agent.borrow_mut().take();
     }
-    Ok(Value::obj(Process { name: process, pid: Some(pid), index: 1 }))
+    Ok(Value::obj(Process { name: process, pid: Some(process::one(pid)), index: 1 }))
 }
 
 /// A script usually prepares something for what comes next: it is waited for, but no more than for any other thing, because

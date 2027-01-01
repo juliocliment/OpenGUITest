@@ -717,7 +717,7 @@ impl record::Eyes for Seen {
 }
 
 /// Whether it is a window by itself, and not a part of another one.
-fn is_top(e: &IUIAutomationElement) -> bool {
+pub fn is_top(e: &IUIAutomationElement) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor};
     let h = unsafe { e.CachedNativeWindowHandle().or_else(|_| e.CurrentNativeWindowHandle()) }.map(|h| windows::Win32::Foundation::HWND(h.0)).unwrap_or_default();
     !h.is_invalid() && unsafe { GetAncestor(h, GA_ROOT) } == h

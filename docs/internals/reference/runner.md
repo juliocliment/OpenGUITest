@@ -11,11 +11,21 @@ nothing, and the script goes on. A `try` does not see it.
 
 Only in the code of the scripts. What a step of a keyword test looks at is an answer for that step, that knows what to do when there is none.
 
-- `struct Absent(pub String)`: An object that was looked for and is not there, by the way that it was asked for: `Window("X")`. As a value it is nothing: false, zero and an empty text.
+- `struct Absent(String, bool)`: An object that was looked for and is not there, by the way that it was asked for: `Window("X")`. As a value it is nothing: false, zero and an empty text. It never comes, although what was looked for does: that has to be asked for again. Only an alias is looked for in each use.  The second is whether asking it for another object says nothing, and the other is called alone: so are those of a process that `Sys.Process` has not found. In the rest it is one more use, and the other has the whole path: `late.other`.
+
+**`Absent`**
+
+- `fn new(name: impl Into<String>) -> Absent`
+
+**In the file**
+
 - `fn written(name: &str, args: &[Value]) -> String`: As TestComplete writes what was asked for.
+- `fn lacks(why: &str, name: &str) -> bool`: Whether an error says that an object does not have something. With a reason after it, it is not known, and it is another one.
 - `struct Lost`: An object that is not there, as an error keeps it: what the error says, and which one it is.
 - `fn lost<T>(rt: &Runtime, object: &str, why: String) -> Res<T>`: That an object does not exist: whoever uses it from a script goes on.
 - `fn goes_on(rt: &Runtime) -> bool`: Whether the code that runs is that of a script, and not something that a step or a pause asks for.
+- `fn stopped(rt: &Runtime) -> bool`: Whether somebody looks at the test while it is stopped.
+- `fn as_testcomplete(rt: &Runtime, why: &str)`: How TestComplete says an error, when it is that of an object that is not there: by its own name. Here it is said whole.
 - `fn says_lost(rt: &Runtime, why: &str) -> bool`: Whether an error is that of an object that is not there, and not another one.
 - `fn checked(rt: &Runtime, o: &Rc<dyn Object>, property: &str) -> Res<Option<Value>>`: A property of an object for a check of a script. Without the object, or without the property, it is said and there is nothing to check.
 - `fn asked(rt: &Runtime, o: &Rc<dyn Object>, name: &str, args: &[Value]) -> Res<Value>`: What a script gets when it asks an object for something.
@@ -259,8 +269,10 @@ picture that the map keeps. Here the texts by which it was recognised go first, 
 Controls of the programs that are not of Delphi, through UI Automation, the accessibility of Windows: any program says there which
 buttons, texts and lists it has, and lets them be used without the mouse. Fewer things than an agent inside, but the same ones for all.
 
+- `const NO_ANSWER: &str`: How an error begins when UI Automation, or the program, has failed: it does not say whether there is something.
 - `fn forget_refused(rt: &Runtime)`: From now on, only what UI Automation answers to what comes next counts.
 - `fn refused(rt: &Runtime) -> Option<String>`: Why what has just been looked for may be there without having been found.
+- `static FAILS: Cell<u32>`: How many times more it fails, as it does by itself now and then.
 - `fn element(rt: &Runtime, n: u32) -> Res<Element>`
 - `fn sort(e: &Element) -> String`
 - `fn pattern<T: Interface>(e: &Element, id: UIA_PATTERN_ID) -> Option<T>`
@@ -274,7 +286,7 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn searched(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: What is looked at by `FindAll` and the others inside of a control: what the accessibility gives and, in WinForms, those that are not shown, each one in its place. TestComplete gives them too.
 - `fn all_children(rt: &Runtime, n: u32) -> Res<Vec<Place>>`: The same as `Child` counts them in TestComplete: in WinForms the windows that are directly inside, in their order, also those that are not shown. What has no window, as the title bar, a cell or an item, is not an object there.
 - `fn child(rt: &Runtime, from: Option<Place>, how: &str, a: &[Value]) -> Res<Option<Place>>`: A control by one of its texts, for the scripts: `UIAObject('Save')`, `WinFormsObject('save')`. One of WinForms without a name, by its class, its caption and which one of those it is: `WinFormsObject('TabPage', 'Lines', 2)`.
-- `fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>>`: First control with that value in a property, for `FindChild`.
+- `fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>>`: First control with that value in a property, for `FindChild`. It is not waited for, but the program is, when it does not answer.
 - `fn says(rt: &Runtime, n: u32, name: &str) -> Option<String>`: The same, of one that has been found.
 - `fn describe(rt: &Runtime, n: u32) -> Res<Spot>`
 - `fn exists(rt: &Runtime, n: u32) -> bool`
@@ -297,9 +309,14 @@ buttons, texts and lists it has, and lets them be used without the mouse. Fewer 
 - `fn usual_value(s: &Seen, e: &Element, name: &str) -> Option<String>`: The value of one of them, for the inspector: without unfolding anything.
 - `fn cell_of_list(rt: &Runtime, n: u32, row: &Value, column: &Value) -> Res<Option<String>>`: What a list with columns has in one of them. `None`: it has no columns.
 - `fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<String>>)>`: A grid or a list, to compare it with a stored table.
-- `fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`: Members of TestComplete and of the accessibility itself. `None`: the usual way of doing it is enough.
+- `fn member(rt: &Runtime, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>>`: Members of TestComplete and of the accessibility itself. `None`: the usual way of doing it is enough.
 - `fn identifier_of(name: &str, id: &str, sort: &str) -> String`
 - `fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[Value]) -> Res<Value>`: Any other property that the accessibility knows, with its type.
+- `fn whole_window(rt: &Runtime, n: u32) -> Option<HWND>`: The window of something that is one by itself, and not a control: what can be made as big as the screen.
+- `fn named_child(rt: &Runtime, n: u32, name: &str) -> Res<Option<Value>>`: What is directly inside of one of WinForms with that name, that its program gives it: `Form.save`. Capitals do not matter, and it is not looked for deeper.
+- `fn of_peer(rt: &Runtime, window: isize, itself: bool, peers: &[i32]) -> Res<Option<u32>>`: The one that the accessibility calls so, in a window of WPF, or the window itself. Nothing when it does not have it.
+- `fn child_object(rt: &Runtime, from: Option<Place>, how: &str, a: &[Value]) -> Res<Option<Value>>`: A control by what a script calls it, with what the accessibility does not show when it is of WPF.
+- `fn named_form(rt: &Runtime, name: &str) -> Res<Option<Place>>`: A form of WinForms of the program, by its name: `Process.MainForm`.
 - `fn is_written(rt: &Runtime, n: u32) -> bool`: Whether something can be written in it from outside. The text of a label only changes from inside.
 - `fn of_net(rt: &Runtime, n: u32) -> Res<Option<Rc<dyn Object>>>`: The control as its program has it, when it is of .NET: all that it has, and not only what the accessibility tells. An entry of a menu of WinForms, that is not a control, has none.
 - `fn given(rt: &Runtime, e: &Element) -> Res<u32>`: The number of an element that comes from somewhere else.
@@ -361,6 +378,35 @@ Windows, messages and menus: the same for any program.
 - `fn loose_windows(pid: u32) -> Vec<HWND>`: Those that no other one of its program that is shown owns.
 - `fn main_window(pid: u32) -> Option<HWND>`: The window that closes a program when it is closed: the first one that is seen and that no other one owns. In Delphi it is usually that of `TApplication`, that has no size and passes it to the main form; when it is hidden, it is the owner of the others.
 
+## app/wpf.rs
+
+What a window of WPF has, as its program sees it: the accessibility does not show its panels, and TestComplete does. Each thing is asked from inside (`nodes`, in
+`agent/net/Door.cs`), with what contains it, its place among those of its type and its text.
+
+- `struct Node`: One thing of a window.
+- `fn nodes(rt: &Runtime) -> Res<Vec<Node>>`: All of them, of all the windows of the program, each one before what it has.
+
+**`Node`**
+
+- `fn written(&self) -> String`: `WPFObject("save")`, or its class, its text and its place, also when it is the only one.
+
+**In the file**
+
+- `fn called(rt: &Runtime) -> Res<Vec<(Vec<i32>, String)>>`: How TestComplete calls each one that the accessibility has, with what it calls it by.
+- `enum From`: Where something is looked for.
+- `fn child(rt: &Runtime, from: From, a: &[Value]) -> Res<Option<Value>>`: `WPFObject('StackPanel', '', 1)`, `WPFObject('left')`, `WPFObject('HwndSource: MainForm')`: what is nearer goes first, and of those, the first one.
+- `fn named(rt: &Runtime, from: From, name: &str) -> Res<Option<Value>>`: What is directly inside with that name, `Form.save`. Capitals do not matter.
+- `fn path(rt: &Runtime, n: u32) -> Option<Vec<String>>`: How TestComplete reaches a control from the process, each part as it writes it. Nothing for what comes from a template, that is not an object there.
+- `struct Inner`: A panel, or anything else that the accessibility does not show. It is not clicked nor typed in: it has what its program gives it and what it contains.
+
+**`Inner`**
+
+- `fn from(&self) -> From`
+
+**In the file**
+
+- `fn again(rt: &Runtime, id: i32, window: isize, name: &str, a: &[Value]) -> Res<Value>`: One of them, asked for something again.
+
 ## app.rs
 
 The program as seen by the tests: mapped objects, their TestComplete members (`wText`, `ClickItem`...)
@@ -377,6 +423,7 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn calm(rt: &Runtime, most: Duration)`: Waits until the program is idle, but not for long.
 - `fn sort_of(rt: &Runtime, o: u32) -> &'static str`: How a control is used.
 - `fn finish(rt: &Runtime)`: Waits for the step before, if nobody did.
+- `fn attempt<T>(done: Res<T>, limit: Instant) -> Res<Option<T>>`: What an attempt has given, or nothing when it has to be made again: that is not that there is nothing. That the program does not answer is not an answer while there is time to ask again: what reads its controls fails now and then for a moment.
 - `fn pause()`: Pause between two looks at the program.
 - `fn own_folders(rt: &Runtime) -> Vec<PathBuf>`: Folders of the programs that the project tests.
 - `fn numbered(o: u32) -> Rc<dyn Object>`: Object of the program by its number, to use it as from a script.
@@ -402,6 +449,8 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn picture_of_one_to_come(rt: &Runtime, program: &str, name: &str) -> String`: Why there is no picture of a control that was not in its program when it was looked for.
 - `fn of_program(o: &dyn Object) -> bool`: Whether an object is a program or something of one.
 - `fn is_process(o: &dyn Object) -> bool`
+- `fn that_process(o: &dyn Object) -> Option<Value>`: A process that is open, as that very one and no other with its name.
+- `fn is_missing(o: &dyn Object) -> bool`: What something that looks for objects gives when there is none.
 - `fn children_of(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>>`: What is inside of an object, as `Child` counts it.
 - `fn inside(rt: &Runtime, o: &Rc<dyn Object>) -> Res<Vec<Rc<dyn Object>>>`: The same, of any object: the programs that are open, for `Sys`.
 - `fn supports(rt: &Runtime, o: &Rc<dyn Object>, name: &str) -> Res<bool>`: Whether an object has a property or a method, without doing it. One that does not exist has them all, as in TestComplete.
@@ -419,6 +468,8 @@ program is made, in `vcl.rs` (Delphi). Another kind of program needs its own fil
 - `fn note_held(rt: &Runtime)`: Writes down what the program wanted to open with other programs, when it is not left to.
 - `fn close_leftovers(rt: &Runtime)`: Closes the windows that a failed test left waiting for an answer, so that the next one does not fail because of them. Only those: when nothing blocks the first window, it does nothing.
 - `fn act(rt: &Runtime, o: &Rc<dyn Object>, method: &str, args: &[Value]) -> Res<Value>`: Action of a keyword test: a method call, or an assignment when it names a property.
+- `fn awaited_member(rt: &Runtime, o: &Rc<dyn Object>, name: &str, a: &[Value]) -> Res<Option<Value>>`: What a script or a step gets with a name that an object does not have, `Form.save`. In .NET it may be something directly inside with that name, and in any program it is waited for as any other object, as TestComplete does: the window or the control may not be there yet. Only for who writes that name, and not when properties are read or looked for.
+- `fn has_members(o: &dyn Object) -> bool`: Whether what an object does not have is said as of a program: also a panel of WPF.
 - `fn read_property(rt: &Runtime, o: &Rc<dyn Object>, property: &str) -> Res<Value>`: Property given as text in a checkpoint: `Caption`, `Cells[0, 1]`, `Items.Count`.
 - `fn note(rt: &Runtime, me: &dyn Object, place: Option<Placed>, name: &str, a: &[Value])`: Writes it down with its picture, when they are wanted for each step.
 - `struct Placed(Place)`: Where an object is, for the log.
@@ -1311,6 +1362,15 @@ The programs that are open in this session of Windows.
 - `fn all() -> Vec<(u32, String)>`: Number and name of each one.
 - `fn find(name: &str) -> Option<u32>`
 - `fn alike(name: &str) -> Vec<u32>`: Those with a name, the first one that was opened before.
+- `struct One`: A process, and not another one that has its number later.
+- `fn one(pid: u32) -> One`
+
+**`One`**
+
+- `fn open(self) -> Option<u32>`: Its number, while it is open.
+
+**In the file**
+
 - `fn nth(name: &str, index: usize) -> Option<u32>`: One of those with a name, from 1.
 - `fn position(pid: u32) -> usize`: Which one it is among those with its name, from 1.
 - `fn with_java(name: &str) -> Option<u32>`: The first one of that name that has windows of Java that can be seen from the inside.
@@ -1321,6 +1381,7 @@ The programs that are open in this session of Windows.
 - `fn has_loaded(pid: u32, names: &[&str]) -> bool`: Whether a program has loaded one of those libraries.
 - `fn create(command: &str, folder: &Path, flags: u32) -> Result<(HANDLE, u32), String>`: Opens a program, and gives it and its number. It receives nothing of this one, not even where this one writes: whoever waits for the end of what this one says would wait for that program too.
 - `struct One`
+- `static LATER: std::cell::Cell<u64>`: How much later than the others those that are open have begun.
 - `fn open(all: &[One])`
 - `fn all() -> Option<Vec<(u32, String)>>`
 - `fn said(pid: u32, what: &str) -> Result<Said, String>`
@@ -1511,6 +1572,9 @@ Test log, printed while running and saved as HTML (for people) and JUnit XML (fo
 - `fn end_case(&self, name: &str, from: usize, begun: f64, seconds: f64)`
 - `fn finish(&self) -> usize`: Closes the test in progress and returns its number of errors.
 - `fn add(&self, level: Level, text: impl Into<String>, detail: impl Into<String>)`
+- `fn also(&self, id: usize, all: &[(&str, String)])`: What TestComplete writes besides a message: as errors, and only in its log.
+- `fn stopped_by_error(&self)`: The test ends because of an error, and its project says so: TestComplete writes it when the test has ended, after what it does to leave everything as it was.
+- `fn was_not(&self, id: usize, text: &str, said: String)`: What was written as done, in the message of that number, has not been done.
 - `fn found(&self, ending: &str, data: Vec<u8>)`: What the next error has found in the place of something stored, to be able to keep it. One that is too big is not.
 - `fn add_table(&self, text: String, table: Option<String>)`: An error of a table, with what the control had when it is known.
 - `fn add_picture(&self, text: String, detail: String, picture: &crate::screen::Picture) -> String`: A message with a picture that the test gives. It is kept whatever pictures there are of the run. Says where its file is, or nothing when this run keeps none.
@@ -1588,6 +1652,14 @@ for the rest, the log keeps the ones of this program.
 - `fn action(sort: &str, method: &str, a: &[Value], shown: &str) -> Option<String>`: What a method does on a control. `sort` is what it is: `button`, `check`, `radio`, `combo`, `edit`, `list`... `shown` is what is typed, or what is seen instead of a password.
 - `fn already(sort: &str, checked: bool) -> Option<String>`: A box that is already as it is asked for: it is not clicked.
 - `fn moved(title: &str) -> String`: A window that has been put in another place.
+- `fn shown(title: &str, how: &str) -> String`: A window that has been made as big as the screen, or an icon, or as it was.
+- `fn not_closed(title: &str) -> String`: One that is still there when its time is over.
+- `fn process_not_closed(name: &str) -> String`
+- `fn lost(object: &str) -> String`
+- `fn unexpected(title: &str) -> String`
+- `const NOT_CLOSED: &str`
+- `const PREVENTED: &str`
+- `const STOPPED: &str`
 - `fn closed(title: &str) -> String`
 - `fn activated(title: &str) -> String`
 - `fn process_closed(name: &str) -> String`
@@ -1899,6 +1971,7 @@ The questions and the answers are those of `inspect.rs`.
 
 **In the file**
 
+- `fn is_top(e: &IUIAutomationElement) -> bool`: Whether it is a window by itself, and not a part of another one.
 - `fn suits(pid: u32) -> bool`: Whether a process has to be looked at in this way: all but those of Delphi, of 32 bits.
 - `fn serve(pid: u32) -> Result<bool, String>`
 

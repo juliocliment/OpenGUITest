@@ -2,7 +2,7 @@
 //! buttons, texts and lists it has, and lets them be used without the mouse. Fewer things than an agent inside, but the same ones for all.
 
 use super::*;
-use crate::uia::{Seen, clr_of_window, last_part, type_name, window_of};
+use crate::uia::{Seen, clr_of_window, is_top, last_part, type_name, window_of};
 use openguitest_formats::namemap::identifier;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -16,8 +16,11 @@ const ORDER: Duration = Duration::from_millis(1500);
 /// How much more with the session locked: before each order, Windows spends 2 seconds trying to bring the program to the front, and there it cannot.
 const HELD_BACK: Duration = Duration::from_millis(2500);
 
+/// How an error begins when UI Automation, or the program, has failed: it does not say whether there is something.
+pub(super) const NO_ANSWER: &str = "the program does not answer: ";
+
 fn windows_says(e: windows::core::Error) -> Flow {
-    Flow::Error(format!("the program does not answer: {}", crate::uia::said(&e)))
+    Flow::Error(format!("{NO_ANSWER}{}", crate::uia::said(&e)))
 }
 
 /// From now on, only what UI Automation answers to what comes next counts.
@@ -36,11 +39,22 @@ pub(super) fn refused(rt: &Runtime) -> Option<String> {
 fn all_of_it<T>(rt: &Runtime, what: impl FnOnce() -> Res<T>) -> Res<T> {
     forget_refused(rt);
     let read = what()?;
-    refused(rt).map_or(Ok(read), |why| fail(format!("the program does not answer: {why}")))
+    refused(rt).map_or(Ok(read), |why| fail(format!("{NO_ANSWER}{why}")))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times more it fails, as it does by itself now and then.
+    pub static FAILS: Cell<u32> = const { Cell::new(0) };
 }
 
 /// The accessibility of the program that is being used now.
 fn with<T>(rt: &Runtime, what: impl FnOnce(&mut Seen) -> Res<T>) -> Res<T> {
+    #[cfg(test)]
+    if let Some(left) = FAILS.get().checked_sub(1) {
+        FAILS.set(left);
+        return Err(windows_says(windows::Win32::Foundation::E_FAIL.into()));
+    }
     let pid = rt.agent.borrow().as_ref().filter(|a| a.alive()).map(|a| a.pid).ok_or_else(|| Flow::Error("the application is not running".into()))?;
     let mut seen = rt.seen.borrow_mut();
     if seen.as_ref().is_none_or(|s| s.pid != pid) {
@@ -137,8 +151,9 @@ pub struct Kinds {
 
 /// What is known from inside of the windows of WPF.
 struct Inside {
-    /// The whole type of each control and its place among those of its type that are beside it, by the last number of what the accessibility calls it by.
-    seen: HashMap<i32, (String, i64)>,
+    /// The whole type of each control, its place among those of its type that are beside it and what contains it, or 0 when the accessibility does not have that. All by the last
+    /// number of what the accessibility calls them by.
+    seen: HashMap<i32, (String, i64, i32)>,
     /// The types and the names of what the accessibility does not show, as the panels.
     unseen: HashSet<(String, String)>,
 }
@@ -201,12 +216,12 @@ impl Types<'_> {
 
     fn in_wpf(&self, s: &Seen) -> Option<&Inside> {
         if self.kinds.wpf.get().is_none() && !self.silent.get() {
-            match self.ask("types", s.pid) {
+            match self.ask("types", s.pid, vec![]) {
                 Ok(said) => {
                     let (mut seen, mut unseen) = (HashMap::new(), HashSet::new());
-                    for p in said.list().chunks_exact(4) {
+                    for p in said.list().chunks_exact(5) {
                         // Without a number, the accessibility does not have it.
-                        if p[0].int() == 0 { unseen.insert((p[1].str().to_string(), p[3].str().to_string())); } else { seen.insert(p[0].int() as i32, (p[1].str().to_string(), p[2].int())); }
+                        if p[0].int() == 0 { unseen.insert((p[1].str().to_string(), p[3].str().to_string())); } else { seen.insert(p[0].int() as i32, (p[1].str().to_string(), p[2].int(), p[4].int() as i32)); }
                     }
                     let _ = self.kinds.wpf.set(Inside { seen, unseen });
                 }
@@ -220,10 +235,10 @@ impl Types<'_> {
     }
 
     /// What is asked from inside of all the windows of the program.
-    fn ask(&self, what: &str, pid: u32) -> Result<Val, String> {
+    fn ask(&self, what: &str, pid: u32, more: Vec<Val>) -> Result<Val, String> {
         let windows = windows_of_process(pid).iter().map(|h| Val::Int(h.0 as i64)).collect();
         let link = self.rt.agent.borrow_mut().as_mut().ok_or(crate::agent::Trouble::Gone).and_then(crate::agent::Agent::inside_net);
-        link.and_then(|l| l.borrow_mut().ask(vec![Val::Str(what.into()), Val::List(windows)])).map_err(|t| if let Flow::Error(m) = super::trouble(t) { m } else { String::new() })
+        link.and_then(|l| l.borrow_mut().ask([vec![Val::Str(what.into()), Val::List(windows)], more].concat())).map_err(|t| if let Flow::Error(m) = super::trouble(t) { m } else { String::new() })
     }
 
     /// Nothing when it cannot be known.
@@ -231,7 +246,7 @@ impl Types<'_> {
         let tops = windows_of_process(pid);
         let all: Vec<HWND> = tops.iter().flat_map(|t| std::iter::once(*t).chain(list_windows(Some(*t)))).collect();
         let wpf = all.iter().any(|h| window_class(*h).starts_with("HwndWrapper["));
-        let inside = if wpf { Some(self.ask("tree", pid).ok()?) } else { None };
+        let inside = if wpf { Some(self.ask("tree", pid, vec![]).ok()?) } else { None };
         Some(State(all.iter().map(|h| (h.0 as isize, unsafe { IsWindowVisible(*h) }.as_bool(), window_text(*h))).collect(), inside))
     }
 
@@ -698,8 +713,19 @@ pub(super) fn child(rt: &Runtime, from: Option<Place>, how: &str, a: &[Value]) -
     found.map(|e| place(rt, &e)).transpose()
 }
 
-/// First control with that value in a property, for `FindChild`.
+/// First control with that value in a property, for `FindChild`. It is not waited for, but the program is, when it does not answer.
 pub(super) fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>> {
+    let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());
+    loop {
+        if let Some(found) = attempt(with_properties_now(rt, from, wanted), limit)? {
+            return Ok(found);
+        }
+        rt.over()?;
+        pause();
+    }
+}
+
+fn with_properties_now(rt: &Runtime, from: Option<Place>, wanted: &[(String, String)]) -> Res<Option<Place>> {
     forget_refused(rt);
     let from = match from {
         Some(Place::Seen(n)) => Some(element(rt, n)?),
@@ -710,10 +736,20 @@ pub(super) fn with_properties(rt: &Runtime, from: Option<Place>, wanted: &[(Stri
     };
     let all = with(rt, |s| inside(s, from.as_ref(), TreeScope_Descendants).map_err(windows_says))?;
     let types = Types::new(rt);
+    let in_wpf = if wanted.iter().any(|(p, _)| p.eq_ignore_ascii_case("Name")) { wpf::called(rt) } else { Ok(vec![]) };
+    if let Err(Flow::Error(why)) = &in_wpf {
+        with(rt, |s| Ok(*s.refused.borrow_mut() = Some(format!("the names of its controls are not known: {why}"))))?;
+    }
+    let in_wpf = in_wpf.unwrap_or_default();
     // The types go the last: they have to be asked to each window.
     let (by_type, rest): (Vec<_>, Vec<_>) = wanted.iter().partition(|(p, _)| is_place(p) || TYPES.iter().any(|t| t.eq_ignore_ascii_case(p)));
     let found = with(rt, |s| Ok({
-        let fits = |e: &Element| rest.iter().all(|(p, w)| value_of(e, p).is_some_and(|v| matches_pattern(w, &v))) && by_type.iter().all(|(p, w)| types.is(s, e, p, w));
+        // `Name` is also how TestComplete calls it, `WinFormsObject("save")`.
+        let called = |e: &Element, p: &str, w: &str| p.eq_ignore_ascii_case("Name") && {
+            let own = if is_forms(e) { named_in_forms(rt, s, e) } else { s.identity(e).last().and_then(|i| in_wpf.iter().find(|x| x.0.contains(i))).map(|x| x.1.clone()) };
+            own.is_some_and(|n| matches_pattern(w, &n) || matches_pattern(w, &n.replace('"', "'")))
+        };
+        let fits = |e: &Element| rest.iter().all(|(p, w)| value_of(e, p).is_some_and(|v| matches_pattern(w, &v)) || called(e, p, w)) && by_type.iter().all(|(p, w)| types.is(s, e, p, w));
         let shown = all.into_iter().find(|e| fits(e));
         // In WinForms, one that is not shown and is before it goes first.
         let (order, before) = (Cell::new(None), shown.as_ref().and_then(window_of));
@@ -1514,7 +1550,7 @@ pub(super) fn whole_table(rt: &Runtime, n: u32) -> Res<(Vec<String>, Vec<Vec<Str
 }
 
 /// Members of TestComplete and of the accessibility itself. `None`: the usual way of doing it is enough.
-pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>> {
+pub(super) fn member(rt: &Runtime, n: u32, low: &str, a: &[Value]) -> Option<Res<Value>> {
     let arg = |i: usize| a.get(i).cloned().unwrap_or(Value::Empty);
     let int = |i: usize| a.get(i).map_or(0, |v| v.to_int().unwrap_or(0));
     let done = |r: Res<()>| r.map(|_| Value::Empty);
@@ -1577,10 +1613,7 @@ pub(super) fn member(rt: &Runtime, me: &dyn Object, n: u32, low: &str, a: &[Valu
             // Only choosing it is what a click does; to change it, it has to be opened.
             click(rt, m, None, button, low == "dblclickcell", int(2))
         })()),
-        "uiaobject" | "winformsobject" | "wpfobject" => child(rt, Some(Place::Seen(n)), low, a).map(|p| match p {
-            Some(Place::Seen(m)) => Value::obj(Control(m)),
-            _ => missing(format!("{}.{}", me.describe(), arg(0).text())),
-        }),
+        "uiaobject" | "winformsobject" | "wpfobject" => child_object(rt, Some(Place::Seen(n)), low, a).map(|o| o.unwrap_or_else(|| not_yet(Asked::Place(Place::Seen(n)), low, a))),
         "enabled" => unsafe { e.CurrentIsEnabled() }.map(|b| Value::Bool(b.as_bool())).map_err(windows_says),
         "readonly" | "wreadonly" => Ok(Value::Bool(Seen::property(&e, "IsReadOnly").is_some_and(|v| v == "True"))),
         "wfocus" | "focused" => unsafe { e.CurrentHasKeyboardFocus() }.map(|b| Value::Bool(b.as_bool())).map_err(windows_says),
@@ -1637,6 +1670,57 @@ pub(super) fn property(rt: &Runtime, me: &dyn Object, n: u32, name: &str, a: &[V
     })
 }
 
+/// The window of something that is one by itself, and not a control: what can be made as big as the screen.
+pub(super) fn whole_window(rt: &Runtime, n: u32) -> Option<HWND> {
+    let h = window_of(&element(rt, n).ok()?)?;
+    (unsafe { GetAncestor(h, GA_ROOT) } == h || super::is(rt, Place::Seen(n), &[Kind::Form])).then_some(h)
+}
+
+/// What is directly inside of one of WinForms with that name, that its program gives it: `Form.save`. Capitals do not matter, and it is not looked for deeper.
+pub(super) fn named_child(rt: &Runtime, n: u32, name: &str) -> Res<Option<Value>> {
+    let e = element(rt, n)?;
+    if is_forms(&e) {
+        let called = |p: &Place| matches!(p, Place::Seen(c) if element(rt, *c).is_ok_and(|e| string(unsafe { e.CurrentAutomationId() }).eq_ignore_ascii_case(name)));
+        return Ok(all_children(rt, n)?.into_iter().find(called).map(made));
+    }
+    if with(rt, |s| Ok(framework(s, &e)))? != "WPF" {
+        return Ok(None);
+    }
+    wpf::named(rt, wpf::From::Control(n), name)
+}
+
+/// The one that the accessibility calls so, in a window of WPF, or the window itself. Nothing when it does not have it.
+pub(super) fn of_peer(rt: &Runtime, window: isize, itself: bool, peers: &[i32]) -> Res<Option<u32>> {
+    let found = with(rt, |s| {
+        let Some(top) = s.of_window(hwnd(window)) else { return Ok(None) };
+        if itself {
+            return Ok(Some(top));
+        }
+        Ok(inside(s, Some(&top), TreeScope_Descendants).unwrap_or_default().into_iter().find(|e| s.identity(e).last().is_some_and(|i| *i != 0 && peers.contains(i))))
+    })?;
+    found.map(|e| given(rt, &e)).transpose()
+}
+
+/// A control by what a script calls it, with what the accessibility does not show when it is of WPF.
+pub(super) fn child_object(rt: &Runtime, from: Option<Place>, how: &str, a: &[Value]) -> Res<Option<Value>> {
+    let by_class = a.get(1).is_some_and(Value::is_text);
+    if !(how == "wpfobject" && by_class) && let Some(p) = child(rt, from, how, a)? {
+        return Ok(Some(made(p)));
+    }
+    if how != "wpfobject" {
+        return Ok(None);
+    }
+    wpf::child(rt, match from { Some(Place::Seen(n)) => wpf::From::Control(n), _ => wpf::From::Process }, a)
+}
+
+/// A form of WinForms of the program, by its name: `Process.MainForm`.
+pub(super) fn named_form(rt: &Runtime, name: &str) -> Res<Option<Place>> {
+    // Also one that another one has opened: it is of the process too.
+    let all = with(rt, |s| Ok(windows_of_process(s.pid).into_iter().filter_map(|h| s.of_window(h)).collect::<Vec<_>>()))?;
+    let found = all.into_iter().find(|e| is_forms(e) && string(unsafe { e.CurrentAutomationId() }).eq_ignore_ascii_case(name));
+    found.map(|e| place(rt, &e)).transpose()
+}
+
 /// Whether something can be written in it from outside. The text of a label only changes from inside.
 pub(super) fn is_written(rt: &Runtime, n: u32) -> bool {
     element(rt, n).is_ok_and(|e| pattern::<IUIAutomationValuePattern>(&e, UIA_ValuePatternId).is_some() || super::is(rt, Place::Seen(n), &[Kind::Edit]))
@@ -1673,6 +1757,9 @@ pub(super) fn written_in_net(rt: &Runtime, n: u32) -> Option<String> {
     if let Some(name) = with(rt, |s| Ok(named_in_forms(rt, s, &e))).ok()? {
         return Some(name);
     }
+    if kind == "WPF" && let Some(name) = wpf::path(rt, n).and_then(|mut p| p.pop()) {
+        return Some(name);
+    }
     let id = string(unsafe { e.CurrentAutomationId() });
     if !id.is_empty() && !id.bytes().all(|b| b.is_ascii_digit()) {
         return Some(format!("{method}(\"{id}\")"));
@@ -1703,9 +1790,12 @@ fn named_in_forms(rt: &Runtime, s: &Seen, e: &Element) -> Option<String> {
 
 /// The same, from the window that contains it.
 pub(super) fn path_in_net(rt: &Runtime, n: u32) -> Option<String> {
-    let mut out = vec![written_in_net(rt, n)?];
     let mut at = element(rt, n).ok()?;
-    while let Ok(up) = with(rt, |s| unsafe { s.walker.GetParentElement(&at) }.map_err(windows_says)) {
+    if with(rt, |s| Ok(framework(s, &at))).is_ok_and(|f| f == "WPF") && let Some(path) = wpf::path(rt, n) {
+        return Some(path.join("."));
+    }
+    let mut out = vec![written_in_net(rt, n)?];
+    while !is_top(&at) && let Ok(up) = with(rt, |s| unsafe { s.walker.GetParentElement(&at) }.map_err(windows_says)) {
         let Some(name) = given(rt, &up).ok().and_then(|n| written_in_net(rt, n)) else { break };
         out.insert(0, name);
         at = up;
@@ -1741,12 +1831,16 @@ fn marked_in(text: &str, both: u32) -> Res<String> {
 /// How it is reached from the window that contains it, for the log.
 pub(super) fn path(rt: &Runtime, n: u32) -> Option<Vec<String>> {
     let e = element(rt, n).ok()?;
+    if with(rt, |s| Ok(framework(s, &e))).is_ok_and(|f| f == "WPF") && let Some(path) = wpf::path(rt, n) {
+        return Some(path);
+    }
     with(rt, |s| Ok({
         let root = unsafe { s.ui.GetRootElement() }.ok();
         let (mut out, mut at) = (Vec::new(), Some(e));
         while let Some(x) = at.filter(|x| !root.as_ref().is_some_and(|r| unsafe { s.ui.CompareElements(x, r) }.is_ok_and(|b| b.as_bool()))) {
             out.insert(0, named_in_forms(rt, s, &x).unwrap_or_else(|| format!("UIAObject('{}')", own_identifier(&x))));
-            at = unsafe { s.walker.GetParentElement(&x) }.ok();
+            // The accessibility has a window inside of the one that opened it: in TestComplete it is of the process.
+            at = if is_top(&x) { None } else { unsafe { s.walker.GetParentElement(&x) }.ok() };
         }
         out
     })).ok()

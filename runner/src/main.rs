@@ -910,6 +910,7 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             let on_error = settings.on_error.or(playback.map(|p| item.on_error.unwrap_or(p.on_error))).unwrap_or_default();
             // In TestComplete, what stops the project stops the test too.
             rt.log.stops.set(matches!(on_error, settings::OnError::Test | settings::OnError::Suite) || on_error == settings::OnError::Project && settings.on_error.is_none() && follow);
+            rt.log.told_to_stop.set(rt.log.stops.get() && settings.on_error.is_none() && follow);
             rt.only_test.set(on_error == settings::OnError::Test);
             let mut source = rt.project.source_of(item);
             *rt.now.borrow_mut() = plan::place(&rt.project.items, item).map(|path| {
@@ -925,8 +926,15 @@ fn pass(o: &Options, settings: &settings::Settings, only: Option<&BTreeSet<usize
             status::test(&format!("{suite} · {name}"), &item.name);
             match rt.begin_test(&item.name, item.case && !matches!(rt.project.target(&item.moniker), Some(Target::Scenarios(..) | Target::Tags(_)))).and_then(|_| execute(&rt, item, keyword::Part { from: &o.from, to: &o.to })) {
                 Ok(_) | Err(Flow::Exit | Flow::Break | Flow::Continue | Flow::Jump(_)) => {}
-                Err(Flow::Error(m)) => rt.log.add(Level::Error, m, ""),
+                Err(Flow::Error(m)) => {
+                    absent::as_testcomplete(&rt, &m);
+                    rt.log.add(Level::Error, m, "");
+                }
                 Err(Flow::Stop { all }) => over |= all,
+            }
+            // Its last error was the last thing that it did.
+            if rt.log.stopping() {
+                rt.log.stopped_by_error();
             }
             app::finish(&rt);
             over |= rt.end_test();

@@ -19,7 +19,7 @@ fn state_of(c: &Counted) -> usize {
 
 /// These files have no state for it, and leaving it out or right would hide it: with a warning.
 fn not_run((project, name): &(String, String), why: &str) -> TestResult {
-    let warning = Entry { level: Level::Warning, text: format!("not run: {why}"), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false, from: vec![], stacked: false };
+    let warning = Entry { level: Level::Warning, text: format!("not run: {why}"), said: None, detail: String::new(), depth: 0, at: 0.0, steps: vec![], picture: None, mark: None, table: None, new: None, link: None, id: 0, look: Default::default(), drawn: false, from: vec![], stacked: false, also: vec![] };
     TestResult { project: project.clone(), name: name.clone(), source: Source::default(), begun: crate::dates::now(), seconds: 0.0, entries: vec![warning], cases: None }
 }
 
@@ -265,6 +265,8 @@ impl Keeper {
 
     fn message(&mut self, r: &TestResult, i: usize, owner: Option<usize>, results: &Path) -> String {
         let e: &Entry = &r.entries[i];
+        // Those that only TestComplete writes take a number too: its log is read in the order of the numbers.
+        let number = |id: usize| id + r.entries.iter().filter(|x| x.id < id).map(|x| x.also.len()).sum::<usize>();
         let seen = e.picture.as_ref().map(|p| self.picture(p, results, e.mark.is_some()));
         let level = if e.level == Level::Folder {
             // A folder looks as the worst that it has.
@@ -298,8 +300,8 @@ impl Keeper {
         let alone = seen.filter(|_| e.mark.is_none()).unwrap_or_default();
         out += &[
             prp("linkmessage", 'S', if let Some(Link::To(to)) = &e.link { to } else { "" }), prp("picture", 'S', &alone), prp("message", 'S', text), prp("remarks", 'S', &remarks), prp("link", 'S', &link), prp("unit id", 'I', e.from.first().map_or(-1, |c| self.units.iter().position(|u| *u == c.key).unwrap_or(0) as i64)), prp("child index", 'I', -1),
-            prp("priority", 'I', e.look.priority), prp("owner id", 'I', owner.map_or(-1, |o| r.entries[o].id as i64)), prp("type", 'I', level), prp("pictype", 'I', if alone.is_empty() || level == 4 { 0 } else { 2 }), prp("as html", 'B', 0),
-            prp("date", 'D', when), prp("id", 'I', e.id), prp("line no", 'I', e.from.first().map_or(-1, |c| i64::from(c.line))),
+            prp("priority", 'I', e.look.priority), prp("owner id", 'I', owner.map_or(-1, |o| number(r.entries[o].id) as i64)), prp("type", 'I', level), prp("pictype", 'I', if alone.is_empty() || level == 4 { 0 } else { 2 }), prp("as html", 'B', 0),
+            prp("date", 'D', when), prp("id", 'I', number(e.id)), prp("line no", 'I', e.from.first().map_or(-1, |c| i64::from(c.line))),
         ].concat();
         if e.stacked && !e.from.is_empty() {
             out += &(prp("stack beginning", 'I', self.calls.len()) + &prp("stack end", 'I', self.calls.len() + e.from.len() - 1));
@@ -312,7 +314,16 @@ impl Keeper {
         for (name, colour) in [("bkcolor", e.look.back), ("color", e.look.font)] {
             out += &colour.map_or(String::new(), |c| prp(name, 'I', c));
         }
-        node(&format!("message {}", e.id), &out)
+        let mut out = node(&format!("message {}", number(e.id)), &out);
+        for (k, (text, detail)) in e.also.iter().enumerate() {
+            let id = number(e.id) + 1 + k;
+            out += &node(&format!("message {id}"), &[
+                prp("linkmessage", 'S', ""), prp("picture", 'S', ""), prp("message", 'S', text), prp("remarks", 'S', detail), prp("link", 'S', ""), prp("unit id", 'I', e.from.first().map_or(-1, |c| self.units.iter().position(|u| *u == c.key).unwrap_or(0) as i64)),
+                prp("child index", 'I', -1), prp("priority", 'I', 300), prp("owner id", 'I', owner.map_or(-1, |o| number(r.entries[o].id) as i64)), prp("type", 'I', 3), prp("pictype", 'I', 0), prp("as html", 'B', 0),
+                prp("date", 'D', when), prp("id", 'I', id), prp("line no", 'I', e.from.first().map_or(-1, |c| i64::from(c.line))),
+            ].concat());
+        }
+        out
     }
 
     fn test(&mut self, r: &TestResult, results: &Path) -> String {
@@ -457,7 +468,7 @@ impl Keeper {
         let env = |n: &str| std::env::var(n).unwrap_or_default();
         std::fs::write(self.folder.join("Description.tcLog"), file(&[
             prp("root file name", 'S', "RootLogData.dat"), prp("completed", 'B', if total == 2 { 0 } else { -1 }), prp("root logdata name", 'S', &title), prp("warning count", 'I', total_of(all, Level::Warning)), prp("user name", 'S', env("USERNAME")),
-            prp("computer name", 'S', env("COMPUTERNAME")), prp("status", 'I', total), prp("stop time", 'D', stop), prp("error count", 'I', total_of(all, Level::Error)), prp("start time", 'D', self.begun), prp("test type", 'S', &title),
+            prp("computer name", 'S', env("COMPUTERNAME")), prp("status", 'I', total), prp("stop time", 'D', stop), prp("error count", 'I', total_of(all, Level::Error) + all.iter().flat_map(|r| &r.entries).map(|e| e.also.len()).sum::<usize>()), prp("start time", 'D', self.begun), prp("test type", 'S', &title),
         ].concat()))?;
         self.list(total)
     }
@@ -487,7 +498,7 @@ impl Keeper {
             }
             let seconds = r.map_or(0.0, |r| r.seconds);
             let said = |list: Vec<&String>, name: &str| node(&format!("{name}s"), &list.into_iter().enumerate().map(|(i, e)| node(&format!("{name}{i}"), &prp("msg", 'S', e))).collect::<String>());
-            let (warnings, errors) = (r.into_iter().flat_map(|r| &r.warnings).collect(), r.into_iter().flat_map(|r| r.errors.iter().map(|e| &e.0)).collect());
+            let (warnings, errors) = (r.into_iter().flat_map(|r| &r.warnings).collect(), r.into_iter().flat_map(|r| r.errors.iter().map(|e| &e.0).chain(&r.also)).collect());
             let n = p.1.len();
             p.1.push(node(&format!("test{n}"), &[
                 said(warnings, "warning"), said(errors, "error"), prp("status", 'I', state), prp("starttime", 'D', r.map_or(stop, |r| r.begun)), prp("duration", 'I', ms(seconds)),
@@ -866,6 +877,51 @@ mod tests {
         let logs: String = std::fs::read_dir(&folder).unwrap().filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok()).collect();
         assert!(logs.contains(&prp("line no", 'I', -1)) && logs.contains(&prp("unit id", 'I', -1)), "{logs}");
         std::fs::remove_dir_all(home.parent().unwrap()).unwrap();
+    }
+
+    /// What only TestComplete writes: in its log, after the error that it is of and with a number of its own, and not in what is counted here.
+    #[test]
+    fn what_stops_the_run_is_the_last_error_of_its_log() {
+        let home = std::env::temp_dir().join(format!("openguitest-stopped-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join("out")).unwrap();
+        let suite = home.join("S.pjs");
+        std::fs::write(&suite, "<?xml version=\"1.0\"?><Root key=\"{6511DB44-0000-0000-0000-000000000000}\"/>").unwrap();
+        let mut rt = crate::tests::runtime_of(&[("U.sd", "procedure f; begin try Log.Message('a'); Log.Error('b'); Log.Message('c'); finally Log.Message('end'); end; end;")]);
+        rt.log = Log::new(true);
+        rt.log.formats.set("log".parse().unwrap());
+        let keeper = Keeper::new(&suite, &home.join("out"));
+        let folder = keeper.folder().to_path_buf();
+        *rt.log.keeper.borrow_mut() = Some(keeper);
+        for told in [true, false] {
+            rt.log.start("P", if told { "first" } else { "second" });
+            (rt.log.stops.set(true), rt.log.told_to_stop.set(told));
+            assert!(matches!(rt.call(&rt.find_routine(Some("u"), "f").unwrap(), vec![]), Err(crate::value::Flow::Stop { all: false })));
+            assert_eq!(rt.log.finish(), 1);
+            rt.log.save(&home.join("out"), "S").unwrap();
+        }
+        let said: Vec<String> = std::fs::read_dir(&folder).unwrap().filter_map(|f| std::fs::read_to_string(f.unwrap().path()).ok()).filter(|t| t.contains(crate::said::STOPPED) && t.contains("name=\"message 0\"")).collect();
+        assert!(said.len() == 1 && said[0].contains("name=\"message 3\"") && !said[0].contains("name=\"message 4\""), "{said:?}");
+        assert_eq!(rt.log.results.borrow().iter().map(|r| r.entries.len()).collect::<Vec<_>>(), [3, 3]);
+        // After what the test does to leave everything as it was, and after the others of its kind.
+        assert_eq!(rt.log.results.borrow()[0].entries[2].also.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), [crate::said::STOPPED]);
+        rt.log.start("P", "window");
+        rt.log.told_to_stop.set(true);
+        rt.log.add(Level::Error, "a window", "");
+        (rt.log.stopping(), rt.log.stopped_by_error());
+        rt.log.also(rt.log.written.get().unwrap(), &[(crate::said::NOT_CLOSED, String::new()), (crate::said::PREVENTED, String::new())]);
+        rt.log.finish();
+        assert_eq!(rt.log.results.borrow_mut().pop().unwrap().entries[0].also.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), [crate::said::NOT_CLOSED, crate::said::PREVENTED, crate::said::STOPPED]);
+        // One that is not there, by its own name; here, whole.
+        let why = crate::absent::lost::<()>(&rt, "Aliases.Shop.Main.save", "Aliases.Shop.Main.save does not exist".into()).unwrap_err();
+        let crate::value::Flow::Error(why) = why else { panic!() };
+        crate::absent::as_testcomplete(&rt, &why);
+        rt.log.add(Level::Error, why, "");
+        let all = rt.log.results.borrow();
+        let last = all[1].entries.last().unwrap();
+        assert_eq!((last.text.as_str(), last.said.as_deref()), ("Aliases.Shop.Main.save does not exist", Some("The object \"save\" does not exist.")));
+        drop(all);
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

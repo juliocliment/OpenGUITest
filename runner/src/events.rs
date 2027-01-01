@@ -330,6 +330,7 @@ impl Runtime {
         crate::timers::answer(self)?;
         let Some(due) = self.log.due() else {
             if self.log.stopping() {
+                self.log.stopped_by_error();
                 self.by_error.set(true);
                 return Err(Flow::Stop { all: false });
             }
@@ -403,6 +404,7 @@ impl Runtime {
             self.log.add(level, text, more);
         } else {
             self.log.hold();
+            self.log.written.set(None);
         }
     }
 

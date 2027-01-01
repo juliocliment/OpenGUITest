@@ -68,7 +68,7 @@ pub fn alike(name: &str) -> Vec<u32> {
 fn begun(pid: u32) -> u64 {
     #[cfg(test)]
     if pretended::all().is_some() {
-        return pid.into();
+        return u64::from(pid) + pretended::LATER.get();
     }
     unsafe {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0 };
@@ -76,6 +76,24 @@ fn begun(pid: u32) -> u64 {
         let mut t = [Default::default(); 4];
         let [begun, ended, kernel, user] = &mut t;
         if GetProcessTimes(h.0, begun, ended, kernel, user).is_err() { 0 } else { u64::from(t[0].dwHighDateTime) << 32 | u64::from(t[0].dwLowDateTime) }
+    }
+}
+
+/// A process, and not another one that has its number later.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct One {
+    pid: u32,
+    begun: u64,
+}
+
+pub fn one(pid: u32) -> One {
+    One { pid, begun: begun(pid) }
+}
+
+impl One {
+    /// Its number, while it is open.
+    pub fn open(self) -> Option<u32> {
+        (!ends(self.pid, Duration::ZERO) && begun(self.pid) == self.begun).then_some(self.pid)
     }
 }
 
@@ -338,6 +356,8 @@ pub mod pretended {
     }
 
     thread_local! {
+        /// How much later than the others those that are open have begun.
+        pub static LATER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
         static OPEN: RefCell<Option<Vec<One>>> = const { RefCell::new(None) };
         static OPENED: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
     }

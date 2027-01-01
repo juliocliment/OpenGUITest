@@ -73,7 +73,7 @@ namespace OpenGUITest
                 int[] id = ((object[])asked[2]).Select(Convert.ToInt32).ToArray();
                 Action<Action> home;
                 object found = null;
-                if ((string)asked[3] == "WPF") found = InWpf(window, id, out home);
+                if (((string)asked[3]).StartsWith("WPF")) found = InWpf(window, id, (string)asked[3] == "WPF node", out home);
                 else found = InForms(window, out home);
                 return found == null ? 0 : Known(found, home);
             }
@@ -81,6 +81,12 @@ namespace OpenGUITest
             {
                 List<object> all = new List<object>();
                 InWpf(((object[])asked[1]).Select(w => new IntPtr(Convert.ToInt64(w))).ToArray(), all);
+                return all.ToArray();
+            }
+            if ((string)asked[0] == "nodes")
+            {
+                List<object> all = new List<object>();
+                All(((object[])asked[1]).Select(w => new IntPtr(Convert.ToInt64(w))).ToArray(), h => Nodes(h.RootVisual, all, new Dictionary<Type, int>(), 0, h.Handle.ToInt64()));
                 return all.ToArray();
             }
             if ((string)asked[0] == "tree")
@@ -206,7 +212,7 @@ namespace OpenGUITest
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static object InWpf(IntPtr window, int[] id, out Action<Action> home)
+        static object InWpf(IntPtr window, int[] id, bool node, out Action<Action> home)
         {
             System.Windows.Interop.HwndSource source = null;
             home = null;
@@ -220,7 +226,7 @@ namespace OpenGUITest
             System.Windows.Threading.Dispatcher thread = source.Dispatcher;
             home = a => thread.BeginInvoke(a);
             object found = null;
-            Within(home, () => found = Search(source.RootVisual, id));
+            Within(home, () => found = node ? ByNumber(source.RootVisual, id[0]) : Search(source.RootVisual, id));
             return found;
         }
 
@@ -236,8 +242,8 @@ namespace OpenGUITest
             }
         }
 
-        // All that these windows have, in fours: the last number of what the accessibility calls it by, its whole type, its place among those of its type that are beside it,
-        // and its name. What the accessibility does not have goes without a number.
+        // All that these windows have, in fives: the last number of what the accessibility calls it by, its whole type, its place among those of its type that are beside it,
+        // its name, and the number of what contains it, 0 when the accessibility does not have it. What the accessibility does not have goes without a number.
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void InWpf(IntPtr[] windows, List<object> all)
         {
@@ -245,9 +251,9 @@ namespace OpenGUITest
             {
                 HashSet<string> unseen = new HashSet<string>();
                 // The window itself is called by its handle.
-                all.AddRange(new object[] { (int)h.Handle.ToInt64(), h.RootVisual.GetType().FullName, 1, NameOf(h.RootVisual) });
-                Types(h.RootVisual, all, unseen, new Dictionary<Type, int>());
-                foreach (string t in unseen) all.AddRange(new object[] { 0, t.Split('\n')[0], 0, t.Split('\n')[1] });
+                all.AddRange(new object[] { (int)h.Handle.ToInt64(), h.RootVisual.GetType().FullName, 1, NameOf(h.RootVisual), 0 });
+                Types(h.RootVisual, all, unseen, new Dictionary<Type, int>(), 0, (int)h.Handle.ToInt64());
+                foreach (string t in unseen) all.AddRange(new object[] { 0, t.Split('\n')[0], 0, t.Split('\n')[1], 0 });
             });
         }
 
@@ -268,7 +274,7 @@ namespace OpenGUITest
 
         // `beside`: how many of each type there are before it in what contains it. What comes from a template is not one of them, but what it has inside is beside the others.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static void Types(System.Windows.DependencyObject at, List<object> all, HashSet<string> unseen, Dictionary<Type, int> beside)
+        static void Types(System.Windows.DependencyObject at, List<object> all, HashSet<string> unseen, Dictionary<Type, int> beside, int above, int window)
         {
             System.Windows.FrameworkElement f = at as System.Windows.FrameworkElement;
             bool own = f == null || f.TemplatedParent == null;
@@ -285,15 +291,76 @@ namespace OpenGUITest
             {
                 foreach (System.Windows.Automation.Peers.AutomationPeer p in new[] { peer, peer.EventsSource })
                 {
-                    if (p != null) all.AddRange(new object[] { p.GetHashCode(), e.GetType().FullName, place, NameOf(at) });
+                    if (p != null) all.AddRange(new object[] { p.GetHashCode(), e.GetType().FullName, place, NameOf(at), above });
                 }
             }
             Dictionary<Type, int> inside = own ? new Dictionary<Type, int>() : beside;
+            // The window goes by its own number.
+            if (own) above = window != 0 ? window : peer == null ? 0 : (peer.EventsSource ?? peer).GetHashCode();
             int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(at);
             // A panel gives first those that are behind, as the tabs that are not chosen: their place is that in which they were put.
             System.Windows.Controls.Panel panel = at as System.Windows.Controls.Panel;
             bool put = panel != null && panel.Children.Count == n;
-            for (int i = 0; i < n; i++) Types(put ? panel.Children[i] : System.Windows.Media.VisualTreeHelper.GetChild(at, i), all, unseen, inside);
+            for (int i = 0; i < n; i++) Types(put ? panel.Children[i] : System.Windows.Media.VisualTreeHelper.GetChild(at, i), all, unseen, inside, above, 0);
+        }
+
+        // What is not from a template, in nines: its number and that of what contains it, the two by which the accessibility may call it, its type, its place among those of its type
+        // that are beside it, its name, its text and its window.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Nodes(System.Windows.DependencyObject at, List<object> all, Dictionary<Type, int> beside, int above, long window)
+        {
+            System.Windows.FrameworkElement f = at as System.Windows.FrameworkElement;
+            if (f == null || f.TemplatedParent == null)
+            {
+                int place;
+                beside.TryGetValue(at.GetType(), out place);
+                beside[at.GetType()] = ++place;
+                System.Windows.UIElement e = at as System.Windows.UIElement;
+                System.Windows.Automation.Peers.AutomationPeer peer = e != null ? System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(e) : null;
+                int own = Number(at);
+                all.AddRange(new object[] { own, above, peer == null ? 0 : peer.GetHashCode(), peer == null || peer.EventsSource == null ? 0 : peer.EventsSource.GetHashCode(), at.GetType().FullName, place, NameOf(at), TextOf(at, 0), window });
+                above = own;
+                beside = new Dictionary<Type, int>();
+            }
+            int n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(at);
+            System.Windows.Controls.Panel panel = at as System.Windows.Controls.Panel;
+            bool put = panel != null && panel.Children.Count == n;
+            for (int i = 0; i < n; i++) Nodes(put ? panel.Children[i] : System.Windows.Media.VisualTreeHelper.GetChild(at, i), all, beside, above, window);
+        }
+
+        // Never 0, that is nothing.
+        static int Number(object o)
+        {
+            int n = RuntimeHelpers.GetHashCode(o);
+            return n == 0 ? 1 : n;
+        }
+
+        // What it says: that of a title or of a label. What is written in a box is not its text.
+        static string TextOf(object o, int deep)
+        {
+            if (o is string) return (string)o;
+            if (deep > 3) return "";
+            System.Windows.Controls.TextBlock block = o as System.Windows.Controls.TextBlock;
+            if (block != null) return block.Text ?? "";
+            System.Windows.Window window = o as System.Windows.Window;
+            if (window != null) return window.Title ?? "";
+            System.Windows.Controls.HeaderedContentControl headed = o as System.Windows.Controls.HeaderedContentControl;
+            if (headed != null) return TextOf(headed.Header, deep + 1);
+            System.Windows.Controls.HeaderedItemsControl items = o as System.Windows.Controls.HeaderedItemsControl;
+            if (items != null) return TextOf(items.Header, deep + 1);
+            System.Windows.Controls.ContentControl content = o as System.Windows.Controls.ContentControl;
+            return content != null && (deep == 0 || content.Content is string) ? TextOf(content.Content, deep + 1) : "";
+        }
+
+        static object ByNumber(System.Windows.DependencyObject at, int number)
+        {
+            if (at == null || Number(at) == number) return at;
+            for (int i = 0, n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i < n; i++)
+            {
+                object found = ByNumber(System.Windows.Media.VisualTreeHelper.GetChild(at, i), number);
+                if (found != null) return found;
+            }
+            return null;
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]

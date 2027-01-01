@@ -327,6 +327,8 @@ fn choose_in(rt: &Runtime, spot: &Spot, i: usize, combo: bool, shift: i64) -> Re
                     return fail("the list does not open, neither with the mouse nor with a message");
                 }
             }
+            // It is seen before the program has attended that the button was released: with the mouse already over the list, that folds it again.
+            settle(rt);
         }
         info.hwndList
     } else {

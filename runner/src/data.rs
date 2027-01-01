@@ -287,7 +287,7 @@ pub fn ddt(rt: &Runtime, low: &str, a: &[Value]) -> Option<Res<Value>> {
         "driverbyname" => {
             let name = arg(a, 0).text();
             let found = rt.drivers.borrow().iter().find(|d| d.name.eq_ignore_ascii_case(&name)).cloned();
-            Ok(found.map_or_else(|| Value::obj(crate::absent::Absent(format!("DDT.DriverByName(\"{name}\")"))), |d| Value::obj(Handle(d))))
+            Ok(found.map_or_else(|| Value::obj(crate::absent::Absent::new(format!("DDT.DriverByName(\"{name}\")"))), |d| Value::obj(Handle(d))))
         }
         "currentdriver" => match rt.drivers.borrow().last() {
             Some(d) => Ok(Value::obj(Handle(d.clone()))),

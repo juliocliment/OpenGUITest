@@ -1,5 +1,5 @@
 // A program that is not of Delphi, for the tests of the runner: the same window made with WinForms or with WPF. sample.ps1 compiles it.
-//   openguitest-sample.exe forms|wpf|classic|task|columns|drawn|many      classic: as forms, with a menu of those that Windows draws; task: only a dialog of Windows, that ends with 1 with its OK
+//   openguitest-sample.exe forms|wpf|classic|task|columns|drawn|many|late      classic: as forms, with a menu of those that Windows draws; task: only a dialog of Windows, that ends with 1 with its OK
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -26,6 +26,7 @@ static class Sample {
         if (args.Length > 0 && args[0] == "columns") { Columns(); return; }
         if (args.Length > 0 && args[0] == "drawn") { Drawn(); return; }
         if (args.Length > 0 && args[0] == "many") { Many(); return; }
+        if (args.Length > 2 && args[0] == "late") { Late(args[1] == "wpf", int.Parse(args[2])); return; }
         if (args.Length > 0 && args[0] == "wpf") Wpf(); else Forms(args.Length > 0 && args[0] == "classic");
     }
 
@@ -130,15 +131,45 @@ static class Sample {
 
     // A list with columns: its rows only answer over their texts, and it says which one has been clicked twice.
     static void Columns() {
-        var form = new System.Windows.Forms.Form { Text = "Sample (Columns)", Width = 520, Height = 260 };
+        var form = new System.Windows.Forms.Form { Name = "Form1", Text = "Sample (Columns)", Width = 520, Height = 260 };
         var said = new System.Windows.Forms.Label { Name = "said", Text = "nothing", Dock = System.Windows.Forms.DockStyle.Bottom };
         var list = new System.Windows.Forms.ListView { Name = "trips", View = System.Windows.Forms.View.Details, Dock = System.Windows.Forms.DockStyle.Fill };
+        // Another one that it has opened, when it has been seen for a while.
+        form.Shown += (s, e) => {
+            var later = new System.Windows.Forms.Timer { Interval = 1500, Enabled = true };
+            later.Tick += (o, a) => { later.Stop(); var own = new System.Windows.Forms.Form { Name = "Later", Text = "Later (Columns)", Width = 200, Height = 120, ShowInTaskbar = false, StartPosition = System.Windows.Forms.FormStartPosition.Manual, Left = form.Left, Top = form.Bottom + 20 }; own.Controls.Add(new System.Windows.Forms.Button { Name = "fine", Text = "Fine" }); own.Show(form); };
+        };
         foreach (var c in new[] { "Who", "Where", "Days" }) list.Columns.Add(c, 140);
         list.Items.Add(new System.Windows.Forms.ListViewItem(new[] { "Ana", "Lugo", "3" }));
         list.Items.Add(new System.Windows.Forms.ListViewItem(new[] { "Eva", "Vigo", "5" }));
         list.DoubleClick += (o, e) => said.Text = list.SelectedItems.Count == 0 ? "no one" : "opened " + list.SelectedItems[0].Text;
         form.Controls.Add(list); form.Controls.Add(said);
         System.Windows.Forms.Application.Run(form);
+    }
+
+    // What is not there at first: late0, late1... come one after another, each one after this time. The fifth and the seventh are windows.
+    static void Late(bool wpf, int every) {
+        int n = 0;
+        var clock = new WF.Timer { Interval = every, Enabled = true };
+        if (!wpf) {
+            var form = new WF.Form { Name = "MainForm", Text = "Sample (Late)", Width = 520, Height = 300 };
+            clock.Tick += (s, e) => {
+                string name = "late" + n++;
+                if (n == 5 || n == 7) new WF.Form { Name = name, Text = name, Width = 200, Height = 120, ShowInTaskbar = false }.Show();
+                else form.Controls.Add(new WF.Button { Name = name, Text = name, Top = 25 * n, Width = 100 });
+                if (n == 8) clock.Stop();
+            };
+            WF.Application.Run(form);
+            return;
+        }
+        var panel = new WC.StackPanel();
+        clock.Tick += (s, e) => {
+            string name = "late" + n++;
+            if (n == 5 || n == 7) new Window { Name = name, Title = name, Width = 200, Height = 120, ShowInTaskbar = false }.Show();
+            else panel.Children.Add(new WC.Button { Name = name, Content = name });
+            if (n == 8) clock.Stop();
+        };
+        new Application { ShutdownMode = ShutdownMode.OnMainWindowClose }.Run(new Window { Name = "MainForm", Title = "Sample (Late)", Width = 520, Height = 300, Content = panel });
     }
 
     // Two thousand controls, to see how long it takes to look for one.

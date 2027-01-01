@@ -185,7 +185,15 @@ fn set_variable(rt: &Runtime, name: &str, v: Value) {
 fn holds(rt: &Runtime, c: &Cond) -> Res<bool> {
     match c {
         Cond::Compare(op, l, r) => {
-            let (l, r) = (value(rt, l)?, value(rt, r)?);
+            let before = rt.deciding.replace(true);
+            let both = value(rt, l).and_then(|l| Ok((l, value(rt, r)?)));
+            rt.deciding.set(before);
+            let (l, r) = both?;
+            // What an object that is not there gives is not true nor false, nor anything else, as a null.
+            let nothing = |v: &Value| matches!(v, Value::Obj(o) if app::is_nowhere(&**o));
+            if *op <= 5 && (nothing(&l) && !r.is_empty() || nothing(&r) && !l.is_empty()) {
+                return Ok(*op == 1);
+            }
             // A control compared with a text stands for its contents.
             let contents = |a: &Value, b: &Value| match a {
                 Value::Obj(o) if b.is_text() => app::contents(rt, o),
@@ -416,10 +424,11 @@ fn object_is(rt: &Runtime, o: &Value, check: ObjectCheck) -> Res<bool> {
     };
     let Value::Obj(o) = o else { return nowhere(o.text()) };
     let read = |p: &str| o.invoke(rt, p, &[]).and_then(|v| v.truthy());
-    // It may be about to come: before ending the test it is waited for, as in TestComplete. One that was looked for and was not there has already been.
-    let limit = Instant::now() + rt.config.patient(rt.config.auto_wait.get());
+    // It may be about to come, whatever is asked, also that it does not exist: it is waited for twice as long as any other object, as in TestComplete. One that was looked for and was not
+    // there has already been.
+    let limit = Instant::now() + 2 * rt.config.patient(rt.config.auto_wait.get());
     while !read("Exists")? {
-        if matches!(check, ObjectCheck::Exists | ObjectCheck::NotExists) || crate::app::is_nowhere(&**o) || Instant::now() > limit {
+        if crate::app::is_nowhere(&**o) || Instant::now() >= limit {
             return nowhere(o.describe());
         }
         rt.over()?;
@@ -434,6 +443,12 @@ fn object_is(rt: &Runtime, o: &Value, check: ObjectCheck) -> Res<bool> {
         ObjectCheck::Disabled => read("Enabled").map(|v| !v),
         ObjectCheck::Unknown => fail("unknown check of an object"),
     }
+}
+
+/// A step that has failed, in the log.
+fn failed(rt: &Runtime, why: String) {
+    crate::absent::as_testcomplete(rt, &why);
+    rt.note(Level::Error, why, "");
 }
 
 fn step(rt: &Runtime, op: &Op) -> Res<()> {
@@ -484,8 +499,13 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             })();
             match done {
                 Ok(v) => frame(rt, |f| f.last = v),
-                // Like TestComplete: a failed action is an error in the log and the test goes on.
-                Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
+                // Like TestComplete: a failed action is an error in the log and the test goes on. What was waited for is neither true nor false: an "If" on it ends the test.
+                Err(Flow::Error(m)) => {
+                    if method.eq_ignore_ascii_case("waitproperty") {
+                        frame(rt, |f| f.last = Value::obj(Lost(format!("the last result is not known: {m}"))));
+                    }
+                    failed(rt, m);
+                }
                 Err(e) => return Err(e),
             }
         }
@@ -496,7 +516,7 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             let args = values(rt, args)?;
             match app::act(rt, &found, action, &args) {
                 Ok(v) => frame(rt, |f| f.last = v),
-                Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
+                Err(Flow::Error(m)) => failed(rt, m),
                 Err(e) => return Err(e),
             }
         }
@@ -591,6 +611,11 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
             match app::read_property(rt, &o, &property) {
                 Ok(actual) => compare(rt, args, &format!("{}.{property}", crate::app::shown(rt, &*o)), &actual, Level::Checkpoint)?,
                 Err(Flow::Error(m)) => {
+                    if crate::absent::says_lost(rt, &m) {
+                        rt.log.as_testcomplete(|| Some("Unable to verify a value with the property checkpoint, because the target object does not exist.".into()));
+                    } else if !m.contains(" has no '") { crate::absent::as_testcomplete(rt, &m) } else {
+                        rt.log.as_testcomplete(|| Some(format!("Unable to perform a property checkpoint, because the object does not have a property named \"{property}\".")));
+                    }
                     rt.note(Level::Error, m, "");
                     frame(rt, |f| f.last = Value::Bool(false));
                 }
@@ -686,12 +711,12 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         Kind::Process { name, method, index, args } => match app::act_process(rt, name, *index, method, &values(rt, args)?) {
             Ok(v) => frame(rt, |f| f.last = v),
             // As with the controls: the test goes on.
-            Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
+            Err(Flow::Error(m)) => failed(rt, m),
             Err(e) => return Err(e),
         },
         Kind::Image { set, item, action, args } => match crate::images::step(rt, set, item, action, &values(rt, args)?) {
             Ok(v) => frame(rt, |f| f.last = v),
-            Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
+            Err(Flow::Error(m)) => failed(rt, m),
             Err(e) => return Err(e),
         },
         // What fails is an error in the log, and the test goes on. It leaves whether the text was there, or what was asked of it.
@@ -714,7 +739,7 @@ fn step(rt: &Runtime, op: &Op) -> Res<()> {
         // It leaves nothing, as its documentation says.
         Kind::CheckOcr(args) => {
             match (|| crate::ocr::check(rt, &named(rt, args, "SearchArea")?, &named(rt, args, "Text")?.text()))() {
-                Err(Flow::Error(m)) => rt.note(Level::Error, m, ""),
+                Err(Flow::Error(m)) => failed(rt, m),
                 r => r?,
             }
             frame(rt, |f| f.last = Value::Empty);
@@ -1220,7 +1245,7 @@ mod tests {
         };
         assert_eq!(all(true, true, false), [true, false, true, false, false, true]);
         assert_eq!(all(true, false, true), [true, false, false, true, true, false]);
-        // One that comes a little later is waited for, but not to know whether it exists.
+        // One that comes a little later is waited for, also to know whether it exists.
         struct Late(std::cell::Cell<u32>);
         impl Object for Late {
             fn describe(&self) -> String {
@@ -1236,8 +1261,15 @@ mod tests {
         }
         let late = || Value::obj(Late(Default::default()));
         rt.config.auto_wait.set(Duration::from_secs(600));
-        assert!(!object_is(&rt, &late(), ObjectCheck::Exists).unwrap() && object_is(&rt, &late(), ObjectCheck::NotExists).unwrap());
+        assert!(object_is(&rt, &late(), ObjectCheck::Exists).unwrap() && !object_is(&rt, &late(), ObjectCheck::NotExists).unwrap());
         assert!(object_is(&rt, &late(), ObjectCheck::Visible).unwrap() && !object_is(&rt, &late(), ObjectCheck::Disabled).unwrap());
+        // Twice as long as an object is waited for, and not for ever.
+        rt.config.auto_wait.set(Duration::from_millis(500));
+        for c in [ObjectCheck::Exists, ObjectCheck::NotExists] {
+            let begun = Instant::now();
+            assert_eq!(object_is(&rt, &Value::obj(Control { there: false, visible: true, enabled: true }), c).unwrap(), c == ObjectCheck::NotExists);
+            assert!((Duration::from_millis(1000)..Duration::from_millis(1450)).contains(&begun.elapsed()), "{c:?}: {:?}", begun.elapsed());
+        }
         rt.config.auto_wait.set(Duration::ZERO);
         // Of something that is not there only that can be asked.
         let gone = Value::obj(Control { there: false, visible: true, enabled: true });
@@ -1247,6 +1279,36 @@ mod tests {
                 assert!(matches!(object_is(&rt, o, c), Err(Flow::Error(why)) if why.ends_with("object does not exist")), "{c:?}");
             }
         }
+    }
+
+    /// Of an object that is not there only `Exists` can be checked. In a condition, what it has is nothing, and it is said.
+    #[test]
+    fn what_is_not_there_is_not_hidden() {
+        const MAP: &str = r#"<Root><Nodes><Child Name="Sys" Key="{0}"><Child Name="App" Key="{1}"><Properties><Property Name="ProcessName"><Value Value="openguitest-nothing"/></Property></Properties><Child Name="Form" Key="{2}"><Properties><Property Name="WndCaption"><Value Value="None"/></Property></Properties></Child></Child></Child></Nodes><LogicalNodes Name="Aliases"><Child Name="App" Owner="{1}"><Child Name="Form" Owner="{2}"/></Child></LogicalNodes></Root>"#;
+        let mut rt = crate::tests::runtime_of(&[]);
+        rt.project.map = openguitest_formats::names::NameMap::load(roxmltree::Document::parse(MAP).unwrap().root_element()).unwrap();
+        rt.config.auto_wait.set(Duration::from_millis(20));
+        rt.keyword_frames.borrow_mut().push(KeywordFrame { test: "t".into(), params: Default::default(), variables: Default::default(), last: Value::Empty });
+        let expression = |code: &str| Arg::Expr(Rc::new(crate::syntax::parse_expression(code).unwrap()));
+        let named = |name: &str, arg: Arg| Named { name: name.into(), arg };
+        let errors = || rt.log.results.borrow().last().unwrap().entries.iter().filter(|e| e.level == Level::Error).count();
+        for (property, wanted, wrong) in [("VisibleOnScreen", false, 1), ("Visible", false, 1), ("Name", false, 1), ("Enabled", true, 1), ("Exists", false, 0)] {
+            rt.log.start("P", "T");
+            let args = vec![named("Object", expression("Aliases.App.Form")), named("Property", Arg::Value(Value::str(property))), named("Condition", Arg::Value(Value::Int(0))), named("Value", Arg::Value(Value::Bool(wanted)))];
+            step(&rt, &Op { kind: Kind::CheckProperty(args), wait: None, children: vec![] }).unwrap();
+            assert_eq!(errors(), wrong, "{property}");
+        }
+        for (code, wrong) in [("Aliases.App.Form.Visible", 1), ("Aliases.App.Form.Enabled", 1), ("Aliases.App.Form.Exists", 0)] {
+            rt.log.start("P", "T");
+            assert!(!holds(&rt, &Cond::Compare(0, expression(code), Arg::Value(Value::Bool(true)))).unwrap(), "{code}");
+            assert_eq!(errors(), wrong, "{code}");
+        }
+        // Nor is it false, and it is different from both.
+        for (code, op, wanted, met) in [("Visible", 0, false, false), ("Enabled", 0, false, false), ("Enabled", 1, false, true), ("Exists", 0, false, true)] {
+            assert_eq!(holds(&rt, &Cond::Compare(op, expression(&format!("Aliases.App.Form.{code}")), Arg::Value(Value::Bool(wanted)))).unwrap(), met, "{code} {op}");
+        }
+        // Outside of a condition it is an error of the step.
+        assert!(matches!(rt.eval(&crate::syntax::parse_expression("Aliases.App.Form.Visible").unwrap()), Err(Flow::Error(why)) if why.contains("does not exist")));
     }
 
     #[test]

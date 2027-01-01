@@ -46,6 +46,8 @@ pub struct Entry {
     /// Who called whom, the last one first, and whether the message says it: otherwise only where it was written is known.
     pub from: Vec<Called>,
     pub stacked: bool,
+    /// Errors that TestComplete writes after this one and here are not apart: their text and their detail. They are only in its log, and do not count as others.
+    pub also: Vec<(String, String)>,
 }
 
 /// A routine or a keyword test in progress.
@@ -177,6 +179,8 @@ pub struct Counted<'a> {
     /// As this program says them, and as TestComplete does.
     pub errors: Vec<(String, String)>,
     pub warnings: Vec<String>,
+    /// Those that only TestComplete writes, `Entry::also`.
+    pub also: Vec<String>,
 }
 
 /// The tests of a run, as TestComplete counts them. One that has others inside does not have their errors: it says that they failed.
@@ -192,7 +196,7 @@ pub fn counted(results: &[TestResult]) -> Vec<Counted<'_>> {
             let inside: Vec<&Case> = all[..i].iter().filter(|x| x.range.start >= c.range.start && x.range.end <= c.range.end && x.begun >= c.begun).collect();
             let children: Vec<&Case> = inside.iter().copied().filter(|x| !inside.iter().any(|y| !std::ptr::eq(*x, *y) && y.range.start <= x.range.start && y.range.end >= x.range.end && !y.range.is_empty())).collect();
             // The entry goes without its groups.
-            let mut one = Counted { project: &r.project, name: if cases.is_some() { c.name.clone() } else { r.name.rsplit(" / ").next().unwrap_or(&r.name).into() }, begun: c.begun, seconds: c.seconds, errors: vec![], warnings: vec![] };
+            let mut one = Counted { project: &r.project, name: if cases.is_some() { c.name.clone() } else { r.name.rsplit(" / ").next().unwrap_or(&r.name).into() }, begun: c.begun, seconds: c.seconds, errors: vec![], warnings: vec![], also: vec![] };
             for (at, e) in r.entries.iter().enumerate().take(c.range.end).skip(c.range.start) {
                 if let Some(child) = children.iter().find(|x| x.range.contains(&at)) {
                     if at == child.range.start && failed(child) {
@@ -201,6 +205,7 @@ pub fn counted(results: &[TestResult]) -> Vec<Counted<'_>> {
                     }
                     continue;
                 }
+                one.also.extend(e.also.iter().map(|a| a.0.clone()));
                 match e.level {
                     Level::Error => one.errors.push((e.text.clone(), e.said.clone().unwrap_or_else(|| e.text.clone()))),
                     Level::Warning => one.warnings.push(e.text.clone()),
@@ -241,6 +246,12 @@ pub struct Log {
     /// A test ends at its first error.
     pub stops: Cell<bool>,
     stopping: Cell<bool>,
+    /// The number of the last message that was going to be written, or nothing when it was not: the log is locked or off, or whoever answers its event has kept it out.
+    pub written: Cell<Option<usize>>,
+    /// It is the project what says that it ends, and not who runs it.
+    pub told_to_stop: Cell<bool>,
+    /// It has ended so.
+    by_project: Cell<bool>,
     /// How many tests are going to run.
     pub total: Cell<usize>,
     /// What somebody asks of the run with the buttons of its window.
@@ -275,7 +286,7 @@ pub struct Log {
 
 impl Log {
     pub fn new(quiet: bool) -> Log {
-        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), from: Default::default(), new: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), total: Cell::new(0), hold: Default::default(), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
+        Log { results: Default::default(), open: Default::default(), dress: Default::default(), locked: Default::default(), started: Cell::new(Instant::now()), enabled: Cell::new(true), steps: Default::default(), failed: Default::default(), said: Default::default(), from: Default::default(), new: Default::default(), stops: Cell::new(false), stopping: Cell::new(false), told_to_stop: Cell::new(false), by_project: Cell::new(false), written: Cell::new(None), total: Cell::new(0), hold: Default::default(), until: Cell::new(None), limit: Cell::new(None), project: Cell::new(None), item: Cell::new(None), groups: Default::default(), folder: Default::default(), over: Cell::new(false), skipped: Default::default(), formats: Default::default(), keeper: Default::default(), pictures: Default::default(), shots: Default::default(), how: Default::default(), indicator: Default::default(), quiet }
     }
 
     /// Changes the texts of the indicator, that the status window shows.
@@ -319,6 +330,7 @@ impl Log {
 
     /// Something is going to be done in the program and nothing is written: the last picture is not of now any more.
     pub fn quiet_action(&self) {
+        self.written.set(None);
         if let Some(s) = &mut *self.shots.borrow_mut() {
             s.stale();
         }
@@ -326,6 +338,7 @@ impl Log {
 
     /// Something that is going to be done in the program. It has its picture only when each step has it.
     pub fn action(&self, said: impl FnOnce() -> Action) {
+        self.written.set(None);
         if self.enabled.get() {
             let said = said();
             self.as_testcomplete(|| said.said.clone());
@@ -363,6 +376,7 @@ impl Log {
         self.steps.borrow_mut().clear();
         self.failed.take();
         self.stopping.set(false);
+        self.by_project.set(false);
         self.results.borrow_mut().push(TestResult { project: project.into(), name: name.into(), source, begun: crate::dates::now(), seconds: 0.0, entries: vec![], cases: None });
     }
 
@@ -380,6 +394,10 @@ impl Log {
 
     /// Closes the test in progress and returns its number of errors.
     pub fn finish(&self) -> usize {
+        let last = self.results.borrow().last().and_then(|r| r.entries.iter().map(|e| e.id).max());
+        if let Some(id) = last.filter(|_| self.by_project.take()) {
+            self.also(id, &[(crate::said::STOPPED, "The project, or the entry of the plan, stops at the first error (On error). To go on after one, choose Continue running there.".into())]);
+        }
         let mut all = self.results.borrow_mut();
         let Some(r) = all.last_mut() else { return 0 };
         r.seconds = self.started.get().elapsed().as_secs_f64();
@@ -400,6 +418,7 @@ impl Log {
 
     /// Gives its position in the test, or nothing when it is not written.
     fn write(&self, level: Level, text: String, detail: String, mark: Option<Mark>, seen: bool) -> Option<usize> {
+        self.written.set(None);
         let said = self.said.take();
         let new = self.new.take().filter(|_| level == Level::Error);
         let (from, stacked) = self.from.take().unwrap_or_default();
@@ -418,7 +437,7 @@ impl Log {
             }
         }
         let (at, depth) = self.results.borrow().last().map_or((0, 0), |r| self.place(r, folder));
-        let entry = Entry { level, text, said, detail, look, depth, id: 0, drawn: false, from, stacked, at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, new, link: None,
+        let entry = Entry { level, text, said, detail, look, depth, id: 0, drawn: false, from, stacked, at: self.started.get().elapsed().as_secs_f64(), picture: None, mark: None, table: None, new, link: None, also: vec![],
             steps: if level == Level::Error { self.failed.take().unwrap_or_else(|| self.steps.borrow().clone()) } else { vec![] } };
         if level == Level::Event && let Some((most, kept)) = &mut *self.locked.borrow_mut() {
             if *most > 0 {
@@ -450,6 +469,7 @@ impl Log {
                 let ((left, top), (right, bottom)) = (inside(m.area[0], m.area[1])?, inside(m.area[2], m.area[3])?);
                 Some(Mark { area: [left, top, right, bottom], point: m.point.and_then(|p| inside(p.0, p.1)) })
             });
+            self.written.set(Some(r.entries.len()));
             r.entries.insert(at, Entry { picture: seen, mark, id: r.entries.len(), ..entry });
         }
         Some(at)
@@ -459,6 +479,33 @@ impl Log {
     fn with(&self, at: Option<usize>, change: impl FnOnce(&mut Entry)) {
         if let Some(e) = at.and_then(|i| self.results.borrow_mut().last_mut()?.entries.get_mut(i).map(|e| change(e))) {
             let () = e;
+        }
+    }
+
+    /// What TestComplete writes besides a message: as errors, and only in its log.
+    pub fn also(&self, id: usize, all: &[(&str, String)]) {
+        if self.keeper.borrow().is_none() {
+            return;
+        }
+        if let Some(e) = self.results.borrow_mut().last_mut().and_then(|r| r.entries.iter_mut().find(|e| e.id == id)) {
+            e.also.extend(all.iter().map(|(t, d)| ((*t).to_string(), d.clone())));
+        }
+    }
+
+    /// The test ends because of an error, and its project says so: TestComplete writes it when the test has ended, after what it does to leave everything as it was.
+    pub fn stopped_by_error(&self) {
+        self.by_project.set(self.told_to_stop.get());
+    }
+
+    /// What was written as done, in the message of that number, has not been done.
+    pub fn was_not(&self, id: usize, text: &str, said: String) {
+        let mut all = self.results.borrow_mut();
+        let Some(e) = all.last_mut().and_then(|r| r.entries.iter_mut().find(|e| e.id == id)) else { return };
+        e.level = Level::Message;
+        e.text = text.into();
+        e.said = e.said.is_some().then_some(said);
+        if !self.quiet {
+            println!("{}", line(e));
         }
     }
 
