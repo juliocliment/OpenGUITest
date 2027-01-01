@@ -446,6 +446,34 @@ impl Line {
 
 /// One of the views of the same thing, side by side. Says whether it has been pressed.
 pub fn side(ui: &mut Ui, icon: &str, name: &str, current: bool) -> bool {
+    side_or_icon(ui, icon, name, current, true)
+}
+
+/// The same for all of them, one after another: without room for their names, only the current one says its own. Gives the one that has been pressed.
+pub fn sides(ui: &mut Ui, all: &[(&str, String, bool)]) -> Option<usize> {
+    let wide: f32 = all.iter().map(|(_, name, _)| ui.painter().layout_no_wrap(name.clone(), FontId::proportional(13.0), look().dim).size().x + 46.0).sum();
+    let named = wide <= ui.available_width();
+    let mut pressed = None;
+    for (i, (icon, name, current)) in all.iter().enumerate() {
+        if side_or_icon(ui, icon, name, *current, named || *current) {
+            pressed = Some(i);
+        }
+    }
+    pressed
+}
+
+fn side_or_icon(ui: &mut Ui, icon: &str, name: &str, current: bool, named: bool) -> bool {
+    if !named {
+        let (rect, r) = ui.allocate_exact_size(vec2(36.0, 27.0), Sense::click());
+        if r.hovered() {
+            ui.painter().rect_filled(rect, 0.0, look().hover);
+        }
+        ui.painter().vline(rect.right() - 0.5, rect.y_range(), Stroke::new(1.0, look().line));
+        paint_symbol(ui.painter(), rect.center(), icon, 13.0, look().dim);
+        #[cfg(test)]
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("tool", name.to_string())), rect));
+        return r.on_hover_text(name).clicked();
+    }
     let text = ui.painter().layout_no_wrap(name.into(), FontId::proportional(13.0), if current { look().strong } else { look().dim });
     let (rect, r) = ui.allocate_exact_size(vec2(text.size().x + 46.0, 27.0), Sense::click());
     let painter = ui.painter_at(rect);
@@ -506,6 +534,13 @@ pub struct Row {
     pub line: Line,
     /// Other columns: where each one begins, from the left of the row, and what it says.
     pub cells: Vec<(f32, Line)>,
+    /// How many places of `place_tool` there are at its end.
+    pub buttons: u8,
+}
+
+/// How far the name of a row of a tree begins, after its boxes.
+pub fn before_name(depth: usize) -> f32 {
+    6.0 + depth as f32 * INDENT + 18.0 + 21.0
 }
 
 impl Row {
@@ -522,6 +557,16 @@ pub struct RowResponse {
     pub second_clicked: bool,
     /// In its number, or before it.
     pub number_clicked: bool,
+    /// The texts that did not fit, whole.
+    pub cut: Vec<String>,
+}
+
+impl RowResponse {
+    /// What is said of the row when the mouse is on it: first, whole, what did not fit.
+    pub fn hint(&self, hint: String) -> String {
+        let cut: Vec<&str> = self.cut.iter().map(|t| t.trim()).filter(|t| !hint.lines().any(|l| l == *t)).chain(Some(hint.as_str()).filter(|h| !h.is_empty())).collect();
+        cut.join("\n")
+    }
 }
 
 /// Brings a row of a list into view, in the middle when it was not there. `first` is the first one painted.
@@ -621,6 +666,10 @@ pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
         painter.galley(pos2(end, rect.center().y - text.size().y / 2.0), text, shade);
         end -= 12.0;
     }
+    if row.buttons > 0 {
+        end = end.min(rect.right() - 6.0 - 24.0 * f32::from(row.buttons));
+    }
+    let mut cut = Vec::new();
     let starts: Vec<f32> = row.cells.iter().map(|c| rect.left() + c.0).collect();
     let texts = std::iter::once((x, row.line)).chain(row.cells.into_iter().map(|(at, l)| (rect.left() + at + 7.0, l)));
     for (i, (from, line)) in texts.enumerate() {
@@ -631,12 +680,16 @@ pub fn row(ui: &mut Ui, row: Row) -> RowResponse {
         let mut job = line.0;
         job.wrap = egui::text::TextWrapping { max_width: (to - from).max(10.0), max_rows: 1, break_anywhere: true, ..Default::default() };
         let galley = painter.layout_job(job);
+        if galley.elided {
+            cut.push(galley.text().to_string());
+        }
         painter.galley(pos2(from, rect.center().y - galley.size().y / 2.0), galley, look().text);
     }
     let on_fold = row.fold.is_some() && response.interact_pointer_pos().is_some_and(|p| hit.contains(p));
     let [on_check, on_second] = [(row.check, boxes[0]), (row.second, boxes[1])].map(|(b, area)| b.is_some() && response.interact_pointer_pos().is_some_and(|p| area.expand(5.0).contains(p)));
     let on_number = row.number.is_some() && response.interact_pointer_pos().is_some_and(|p| p.x < rect.left() + 38.0);
     RowResponse {
+        cut,
         number_clicked: response.clicked() && on_number,
         check_clicked: response.clicked() && on_check, second_clicked: response.clicked() && on_second,
         fold_clicked: row.fold.is_some() && (response.clicked() && on_fold || response.double_clicked() && !on_fold && !on_check && !on_second), response,

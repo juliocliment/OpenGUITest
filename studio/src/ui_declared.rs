@@ -84,13 +84,11 @@ impl Studio {
 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            for (side, symbol, name) in list {
-                let current = self.side == side;
-                if theme::side(ui, symbol, &name, current) && self.set_aside() {
-                    self.side = side;
-                    self.declared_row = 0;
-                    self.variable_uses = None;
-                }
+            let shown: Vec<_> = list.iter().map(|(side, symbol, name)| (*symbol, name.clone(), self.side == *side)).collect();
+            if let Some(i) = theme::sides(ui, &shown).filter(|_| self.set_aside()) {
+                self.side = list[i].0;
+                self.declared_row = 0;
+                self.variable_uses = None;
             }
         });
     }

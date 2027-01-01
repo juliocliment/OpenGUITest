@@ -3574,6 +3574,18 @@ fn keyword_test(folder: &std::path::Path, variables: &str, ops: &str) -> (Vec<(L
 
 const SAY_LAST: &str = r#"<Operation Type="{BFB3C418-0}"><Data MessageType="0"><Parameters><Parameter Name="MessageText" ParamType="{D44DB91E-FD74-4F67-BE3D-951A1238A9AD}" /></Parameters></Data></Operation>"#;
 
+/// With a table that was never filled, any control would be right: it is an error, that says why.
+#[test]
+fn a_table_with_nothing_is_not_right() {
+    let file = std::env::temp_dir().join(format!("openguitest-nothing-{}.tcTbl", std::process::id()));
+    std::fs::write(&file, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Root signature=\"{F1D3EE30-C2A8-4AFF-801C-1D39E2C902F0}\" version=\"14.0\" />").unwrap();
+    let mut rt = runtime(&[("U", "function f; begin result := Tables.Empty.Check; end;")]);
+    rt.project.tables.insert("empty".into(), file.clone());
+    let done = rt.call(&rt.find_routine(None, "f").unwrap(), vec![]).map(|v| v.text());
+    assert!(matches!(&done, Err(Flow::Error(e)) if e.contains("there is nothing to compare with")), "{done:?}");
+    std::fs::remove_file(file).unwrap();
+}
+
 /// A decimal that is not a number is kept in a step as Windows writes it.
 #[test]
 fn a_step_has_what_is_not_a_number() {

@@ -433,7 +433,7 @@ impl Studio {
 
     /// The name of the chosen group, to be written.
     fn name_group(&mut self, file: &Path) {
-        if let Some(path) = self.step.clone().filter(|_| !self.recent.no_values) {
+        if let Some(path) = self.step.clone().filter(|_| !self.values_are_folded()) {
             self.fresh_name = Some(Place::Step(file.into(), path, 0));
         }
     }

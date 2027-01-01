@@ -633,7 +633,7 @@ What is open and what has been changed: everything the window does, without the 
 - `fn repeat_items(&mut self, p: usize, items: &Steps) -> Result<Steps, String>`: Repeats entries right after them: they run the same tests.
 - `fn add_group(&mut self, p: usize, parent: &[usize], index: usize, name: &str) -> Result<(), String>`
 - `fn put_tagged(&mut self, p: usize, at: (&[usize], usize), old: Option<&[usize]>, text: &str) -> Result<(), String>`: An entry that runs all the tests with some tags, or other ones for one that there is already.
-- `fn with_tags(&self, project: &suite::Project, text: &str) -> Result<Vec<String>, String>`: The tests and the routines of a project that some tags choose, by their names: `Test`, or `Unit.Routine`. One that needs a value is said too, though it is left out when running.
+- `fn with_tags(&self, project: &suite::Project, text: &str) -> Result<Vec<String>, String>`: The tests, the routines and the scenarios of a project that some tags choose, by their names. To ask for many, `tagged::Tagged`: this one reads all of them each time.
 - `fn test_folders(&self, p: usize) -> Vec<PathBuf>`: Folders where the tests of a project are, the most used first.
 - `fn create_test(&mut self, p: usize, name: &str, folder: &Path, copy_of: Option<&Path>, at: Option<(&[usize], usize)>) -> Result<PathBuf, String>`: Creates a keyword test, empty or as a copy of another one, in a project. `at` is where it goes in the list of tests; without it, only other tests can use it. Returns its file.
 - `fn all_tests(&self) -> Vec<(String, PathBuf)>`: Every keyword test next to the suite: name and file.
@@ -937,6 +937,18 @@ first frame of the editor is seen. For now it is only shown with `OPENGUITEST_ST
 - `fn show(title: &str, about: &str, light: bool, icon: &'static [u8])`: Shows it, with what is being opened. It does not wait for it.
 - `fn close()`: The editor is seen: it is no longer needed.
 
+## tagged.rs
+
+What the tags of a project choose, ready to be asked many times: a plan can have a thousand entries that choose by them, and reading the tests, the scripts and the scenarios is what takes the time.
+
+- `fn files_read() -> usize`: How many files have been read to know their tags, in this thread: the tests look at it.
+- `struct Tagged`: The tests, the routines and the scenarios of a project with their tags, as they were when they were read.
+
+**`Tagged`**
+
+- `fn new(session: &Session, project: &suite::Project) -> Tagged`
+- `fn with(&self, text: &str) -> Chosen`: Those that some tags choose, by their names: `Test`, `Unit.Routine` or `Feature: Scenario`. One that needs a value is said too, though it is left out when running.
+
 ## tclog.rs
 
 The logs that TestComplete leaves in the `Log` folder of a suite, seen as those of the runner.
@@ -1063,8 +1075,10 @@ Colours, fonts and the row that the tree and the steps share.
 **In the file**
 
 - `fn side(ui: &mut Ui, icon: &str, name: &str, current: bool) -> bool`: One of the views of the same thing, side by side. Says whether it has been pressed.
+- `fn sides(ui: &mut Ui, all: &[(&str, String, bool)]) -> Option<usize>`: The same for all of them, one after another: without room for their names, only the current one says its own. Gives the one that has been pressed.
 - `fn under_tab(ui: &mut Ui, name: &str, current: bool) -> bool`: A tab with a line below. Whether it has been pressed.
 - `struct Row`: How a row of a list looks.
+- `fn before_name(depth: usize) -> f32`: How far the name of a row of a tree begins, after its boxes.
 
 **`Row`**
 
@@ -1073,6 +1087,13 @@ Colours, fonts and the row that the tree and the steps share.
 **In the file**
 
 - `struct RowResponse`
+
+**`RowResponse`**
+
+- `fn hint(&self, hint: String) -> String`: What is said of the row when the mouse is on it: first, whole, what did not fit.
+
+**In the file**
+
 - `fn show_row(ui: &Ui, at: usize, first: usize)`: Brings a row of a list into view, in the middle when it was not there. `first` is the first one painted.
 - `fn just_come(painter: &egui::Painter, rect: Rect, fresh: f32)`: Over what has just come to a list: how much it stands out, from 0 to 1.
 - `fn halt_arrow(painter: &egui::Painter, c: egui::Pos2)`: Where a run is stopped.
@@ -1269,6 +1290,8 @@ The steps in columns, as in TestComplete: object, operation, value and descripti
 - `fn cells(s: &Step, sentence: &[Part], starts: &[f32]) -> (Line, Vec<(f32, Line)>)`: The cells of a step: what goes in the first one, and the others where they begin.
 - `struct Fixed`: A column with a fixed width, before the others: a number or a box.
 - `fn parts(saved: &[f32], usual: &[f32]) -> Vec<f32>`: Parts of the width that were saved, when they are still good for a table, or the usual ones.
+- `fn by_content(width: f32, wanted: &[f32], least: &[f32]) -> Vec<f32>`: Where the columns begin, as parts of the width, by what they have: `wanted` is how wide each one would be for all that it says, and `least` what it has whatever it is. What is missing is taken from the widest ones, and what is left is shared by how much they have.
+- `fn widest<'a>(ui: &Ui, lines: impl Iterator<Item = (f32, &'a Line)>) -> f32`: How wide the longest of some texts is.
 - `fn head(ui: &mut Ui, id: &str, fixed: &[Fixed], names: &[(&str, &str)], parts: &mut [f32]) -> (Vec<f32>, bool)`: Names of the columns of a table, that can be made wider: `parts` is where the second one and the following ones begin, in what the fixed ones leave. Returns it in points, and whether someone has moved one.
 
 **`Studio`**
@@ -1302,6 +1325,7 @@ depend on where it is asked for.
 - `fn adding_window(&mut self, ctx: &egui::Context, mut a: Adding, mut asking: Option<Asking>)`
 - `fn why_not(&self, a: &Adding, kind: New) -> String`: Why something cannot be added from where the window has been opened, and where it can.
 - `fn row_buttons(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> Option<Change>`: The other buttons of a row of the tree: a project is run, and the logs are deleted, all from their list and not one by one.
+- `fn buttons_of(&self, node: &Node) -> u8`: How many buttons the two of them put at the end of a row: its name leaves their room.
 - `fn new_button(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> bool`: The `+` at the end of a row of the tree. Whether it has been pressed.
 - `fn add_menu(&self, ui: &mut Ui, node: &Node, all: bool) -> Option<Change>`: `Añadir`, in the menu of a place of the tree: what it is, when there is only one thing.
 - `fn add_existing(&mut self, node: &Node, files: &[PathBuf], plan: bool) -> Result<(), (usize, String)>`: Files that already exist, each one by what it is. How many have entered, and why not the next one, when one cannot.
@@ -1432,13 +1456,16 @@ changed here.
 The columns at the sides: the projects, the operations and the values. Each one stays fixed or is put away: then only a strip with its
 name is left, that unfolds it over the rest until something else is clicked.
 
+- `enum Fit`: How a column of the sides is in the window, whatever somebody has chosen for it.
 - `enum Drawer`
 - `struct Drawers`
 
 **`Studio`**
 
+- `fn fit_drawers(&mut self, window: f32, values: bool) -> (Fit, Fit)`: How the projects and the values are in this frame. `values` is whether they have something to say of what is chosen.
+- `fn values_are_folded(&self) -> bool`: Whether the values are only a strip, because somebody has put them away or because there is no room.
 - `fn toggle_drawer(&mut self, which: Drawer)`: Fixed if it was put away, and the other way round.
-- `fn drawer(&mut self, ui: &mut Ui, which: Drawer, fits: bool)`: One of the columns, as it was left. Without `fits` there is no room to have it fixed, and only the strip is there.
+- `fn drawer(&mut self, ui: &mut Ui, which: Drawer, fit: Fit)`: One of the columns, as it was left or as it fits.
 
 ## ui_events.rs
 

@@ -557,7 +557,7 @@ impl Studio {
                     let bad = self.running.results.iter().filter(|r| !r.errors().is_empty()).count();
                     let skipped = self.running.results.iter().filter(|r| r.skipped).count();
                     let left = if skipped > 0 { tf!(", {skipped} not run"; skipped = skipped) } else { String::new() };
-                    (tf!("{}: {bad} of {} tests with errors{left}", self.running.title, self.running.results.len(); bad = bad, left = left), look().bad)
+                    (tf!("{}: {bad} of {} with errors{left}", self.running.title, plan_ui::count(self.running.results.len(), "test", "tests"); bad = bad, left = left), look().bad)
                 }
                 End::Busy(why) => (tf!("Not launched: {why}. Nothing was touched"; why = why), look().warn),
                 End::Failed(why) => (tf!("It could not be run: {why}"; why = why), look().bad),

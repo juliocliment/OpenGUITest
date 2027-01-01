@@ -69,6 +69,37 @@ pub(super) fn parts(saved: &[f32], usual: &[f32]) -> Vec<f32> {
     if good { saved } else { usual }.to_vec()
 }
 
+/// Where the columns begin, as parts of the width, by what they have: `wanted` is how wide each one would be for all that it says, and `least` what it has whatever it
+/// is. What is missing is taken from the widest ones, and what is left is shared by how much they have.
+pub(super) fn by_content(width: f32, wanted: &[f32], least: &[f32]) -> Vec<f32> {
+    let width = width.max(1.0);
+    let whole: Vec<f32> = wanted.iter().zip(least).map(|(w, l)| w.max(*l).max(width * LEAST)).collect();
+    let total: f32 = whole.iter().sum();
+    let given: Vec<f32> = if total <= width {
+        whole.iter().map(|w| w + (width - total) * w / total).collect()
+    } else {
+        // No wider than this, the same for all.
+        let (mut low, mut high) = (0.0, width);
+        for _ in 0..30 {
+            let most = (low + high) / 2.0;
+            let sum: f32 = whole.iter().zip(least).map(|(w, l)| w.min(l.max(most))).sum();
+            if sum <= width { low = most } else { high = most }
+        }
+        whole.iter().zip(least).map(|(w, l)| w.min(l.max(low))).collect()
+    };
+    let total: f32 = given.iter().sum();
+    let mut at = 0.0;
+    given[..given.len() - 1].iter().map(|g| { at += g / total; at }).collect()
+}
+
+/// How wide the longest of some texts is.
+pub(super) fn widest<'a>(ui: &Ui, lines: impl Iterator<Item = (f32, &'a Line)>) -> f32 {
+    // Only those with the most letters are measured: there may be a thousand.
+    let mut all: Vec<(f32, &Line)> = lines.collect();
+    all.sort_by(|a, b| (b.0 + b.1.0.text.chars().count() as f32 * 7.0).total_cmp(&(a.0 + a.1.0.text.chars().count() as f32 * 7.0)));
+    all.iter().take(4).map(|(before, l)| before + ui.painter().layout_job(l.0.clone()).size().x).fold(0.0, f32::max)
+}
+
 /// Names of the columns of a table, that can be made wider: `parts` is where the second one and the following ones begin, in
 /// what the fixed ones leave.
 /// Returns it in points, and whether someone has moved one.
@@ -147,6 +178,23 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn columns_have_what_they_need() {
+        let of = |width: f32, wanted: [f32; 3]| {
+            let p = by_content(width, &wanted, &[140.0, 140.0, 80.0]);
+            [p[0] * width, (p[1] - p[0]) * width, (1.0 - p[1]) * width].map(|w| w.round())
+        };
+        // All of them fit: what is left is for who has more.
+        assert_eq!(of(900.0, [300.0, 200.0, 100.0]), [450.0, 300.0, 150.0]);
+        // They do not: the one with little keeps it, and the others share the rest.
+        assert_eq!(of(440.0, [300.0, 250.0, 60.0]), [180.0, 180.0, 80.0]);
+        assert!(of(440.0, [300.0, 150.0, 900.0]).iter().all(|w| (140.0..=150.0).contains(w)));
+        for width in [200.0, 360.0, 800.0] {
+            let all = of(width, [5000.0, 10.0, 0.0]);
+            assert!(all.iter().all(|w| *w > 0.0) && (all.iter().sum::<f32>() - width).abs() < 2.0, "{all:?}");
+        }
+    }
 
     #[test]
     fn columns_always_have_room() {

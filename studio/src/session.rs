@@ -1985,21 +1985,9 @@ impl Session {
         self.apply(vec![(file, edits)])
     }
 
-    /// The tests and the routines of a project that some tags choose, by their names: `Test`, or `Unit.Routine`. One that needs a value is said too, though it is left out when running.
+    /// The tests, the routines and the scenarios of a project that some tags choose, by their names. To ask for many, `tagged::Tagged`: this one reads all of them each time.
     pub fn with_tags(&self, project: &suite::Project, text: &str) -> Result<Vec<String>, String> {
-        let wanted = openguitest_formats::tags::Wanted::read(text)?;
-        let tests = project.keywords.iter().filter(|k| self.test_now(&k.path).is_some_and(|t| wanted.fits(&t.tags))).map(|k| k.name.clone());
-        let routines = project.scripts.iter().flat_map(|s| {
-            let text = self.script_text(&s.path).unwrap_or_default();
-            let all = openguitest_formats::tags::of_script(&text);
-            let of = |name: &str| all.iter().find(|t| t.0.eq_ignore_ascii_case(name)).map(|t| t.1.clone()).unwrap_or_default();
-            openguitest_formats::script::routines(&text).into_iter().filter(|r| wanted.fits(&of(&r.name))).map(|r| format!("{}.{}", s.name, r.name)).collect::<Vec<_>>()
-        });
-        let scenarios = project.extras.iter().filter(|x| x.kind == suite::ExtraKind::Scenarios).flat_map(|x| &x.entries).flat_map(|e| {
-            let read = e.file.as_ref().and_then(|f| self.feature(f).ok()).unwrap_or_default();
-            read.scenarios.iter().filter(|s| read.fits(s, &wanted)).map(|s| format!("{}: {}", e.name, s.name)).collect::<Vec<_>>()
-        });
-        Ok(tests.chain(routines).chain(scenarios).collect())
+        crate::tagged::Tagged::new(self, project).with(text).map(|all| all.to_vec())
     }
 
     /// Edits that add an entry for a test to the list of a project.

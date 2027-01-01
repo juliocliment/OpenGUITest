@@ -19,6 +19,7 @@ pub mod search;
 pub mod session;
 pub mod settings;
 pub mod engines;
+pub mod tagged;
 pub mod tclog;
 pub mod trace;
 pub mod updates;

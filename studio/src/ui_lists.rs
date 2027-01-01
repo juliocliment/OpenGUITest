@@ -822,7 +822,7 @@ impl Studio {
         let accept = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         // Which ones they are, before accepting it.
         if let Some(project) = tagged.and_then(|p| self.projects().get(p)) {
-            match self.session.with_tags(project, name) {
+            match self.tagged(project).with(name) {
                 Ok(all) if name.trim() == "@" || name.trim().is_empty() => drop(all),
                 Ok(all) if all.is_empty() => note(ui, t!("No test of the project has them")),
                 Ok(all) => note(ui, &tf!("It runs {}: {}", plan_ui::count(all.len(), "test", "tests"), all.join(", "))),

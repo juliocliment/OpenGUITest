@@ -37,6 +37,7 @@ fn duty(p: &Project) -> String {
     match all {
         0 => t!("without tests in its plan").into(),
         _ if on == all => count(all, "test", "tests"),
+        1 => t!("0 of 1 test").into(),
         _ => tf!("{on} of {all} tests"; on = on, all = all),
     }
 }
@@ -58,7 +59,8 @@ impl Studio {
     pub(super) fn suite_view(&mut self, ui: &mut Ui) {
         let Some(suite) = &self.session.suite else { return };
         let on = suite.projects.iter().filter(|p| p.enabled).count();
-        let about = tf!("{} · {on} run", count(suite.projects.len(), t!("project"), t!("projects")); on = on);
+        let projects = count(suite.projects.len(), t!("project"), t!("projects"));
+        let about = if on == 1 { tf!("{} · 1 runs", projects) } else { tf!("{} · {on} run", projects; on = on) };
         let modified = self.session.is_modified(&suite.path);
         heading(ui, icon::SUITE, look().accent, &suite.name, modified, &about, |ui| {
             beside(ui, &about, look().dim);
@@ -72,7 +74,15 @@ impl Studio {
             ui.add(egui::Label::new(RichText::new(t!("They run in this order. Drag one to move it")).small().color(look().dim)).truncate());
         });
         ui.add_space(2.0);
-        let mut parts = columns_ui::parts(&self.recent.suite_columns, &[0.36]);
+        // By what they have; of where they are, the end is enough.
+        let usual = {
+            let room = ui.available_width() - ui.spacing().scroll.bar_width - ui.spacing().scroll.bar_inner_margin - NUMBER - 2.0 * BOX;
+            let place = |p: &Project| width_of(ui, &p.path.display().to_string()) + width_of(ui, &duty(p)) + 40.0;
+            let names = suite.projects.iter().map(|p| width_of(ui, &p.name) * 1.08 + 50.0).fold(0.0, f32::max);
+            let places = suite.projects.iter().map(place).fold(0.0, f32::max);
+            columns_ui::by_content(room, &[names, places], &[170.0, 120.0])
+        };
+        let mut parts = columns_ui::parts(&self.recent.suite_columns, &usual);
         let (starts, moved) = columns_ui::head(ui, "suite", &[
             Fixed { name: "", hint: "", width: NUMBER }, Fixed { name: t!("Runs"), hint: t!("Enabled: it runs with the suite"), width: BOX },
             Fixed { name: t!("Stop on failure"), hint: t!("Stop on error: if it fails, the projects below do not run"), width: BOX },
@@ -125,7 +135,7 @@ impl Studio {
         let (on, all) = project.plan_size();
         let helpers = project.keywords.iter().filter(|k| project.entries_of(k).is_empty()).count();
         let modified = self.session.is_modified(&project.path);
-        let about = tf!("{on} of {all} run"; on = on, all = all);
+        let about = if on == 1 { tf!("1 of {all} runs"; all = all) } else { tf!("{on} of {all} run"; on = on, all = all) };
         heading(ui, icon::PROJECT, look().warn, &project.name, modified, &about, |ui| {
             beside(ui, &about, look().dim).map(|r| r.on_hover_text(match helpers {
                 0 => t!("All its keyword tests are here").into(),
@@ -141,15 +151,30 @@ impl Studio {
             self.plan_bar(ui, p, &mut action);
         }
         ui.add_space(2.0);
-        let mut parts = columns_ui::parts(&self.recent.plan_columns, &[0.34, 0.66]);
+        // By what they have, until somebody moves them.
+        let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
+        let mut rows = Vec::new();
+        self.item_rows(p, project, &project.items, &[], true, &[0.0; 2], &mut rows);
+        let usual = {
+            let room = ui.available_width() - ui.spacing().scroll.bar_width - ui.spacing().scroll.bar_inner_margin - BOX - 6.0;
+            let cells = |i: usize| columns_ui::widest(ui, rows.iter().filter_map(|r| Some((12.0, &r.cells.get(i)?.1))));
+            let names = columns_ui::widest(ui, rows.iter().map(|r| (theme::before_name(r.depth) + 6.0, &r.line)));
+            let title = |t: &str| width_of(ui, t) + 8.0;
+            // What goes before a name, as how deep it is, is not of the text: the two of them have the same room to be read.
+            let before = (theme::before_name(rows.iter().map(|r| r.depth).max().unwrap_or(0)) + 6.0).min(room / 3.0).max(0.0);
+            let texts = columns_ui::by_content(room - before, &[names - before, cells(0), cells(1)], &[90.0, 90.0, title(t!("Parameters"))]);
+            texts.iter().map(|at| (at * (room - before) + before) / room.max(1.0)).collect::<Vec<_>>()
+        };
+        let mut parts = columns_ui::parts(&self.recent.plan_columns, &usual);
         let (starts, moved) = columns_ui::head(ui, "plan", &[Fixed { name: t!("Runs"), hint: t!("A group that is not checked does not run what it has inside either"), width: BOX + 6.0 }],
             &[(t!("Name"), ""), (t!("What it runs"), t!("Execution entity: the keyword test or the routine")), (t!("Parameters"), t!("The values that it receives: they are changed on the right"))], &mut parts);
         if moved {
             self.recent.plan_columns = parts;
         }
         let Some(project) = self.session.suite.as_ref().and_then(|s| s.projects.get(p)) else { return };
-        let mut rows = Vec::new();
-        self.item_rows(p, project, &project.items, &[], true, &starts, &mut rows);
+        for r in &mut rows {
+            r.cells.iter_mut().zip(&starts).for_each(|(c, at)| c.0 = *at);
+        }
         if rows.is_empty() {
             ui.label(RichText::new(match project.keywords.len() {
                 0 => t!("This project has no tests").into(),
@@ -240,8 +265,9 @@ impl Studio {
                     out.fix = done.response.double_clicked();
                     out.choose = Some(r.node);
                 }
-                if !r.hint.is_empty() {
-                    done.response.on_hover_text_at_pointer(r.hint);
+                let hint = done.hint(r.hint);
+                if !hint.is_empty() {
+                    done.response.on_hover_text_at_pointer(hint);
                 }
             }
         });

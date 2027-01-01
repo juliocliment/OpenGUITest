@@ -10,8 +10,11 @@ use openguitest_studio::session::{Place, Problem, Session};
 use openguitest_studio::settings::{Recent, Settings};
 use openguitest_studio::steps::{self, Catalog};
 use openguitest_studio::suite::{self, ListKind, Project, Target, TestItem, file_id};
+use openguitest_studio::tagged::Tagged;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 #[path = "ui_agents.rs"]
 mod agents_ui;
@@ -293,6 +296,8 @@ pub struct Studio {
     insides: find_ui::Behind<Vec<find_ui::Named>>,
     /// Tests that nobody uses in their project.
     idle: find_ui::Behind<HashSet<(usize, PathBuf)>>,
+    /// What the tags of each project choose, for a version of the session.
+    tagged: RefCell<(u64, HashMap<PathBuf, Rc<Tagged>>)>,
     /// How many steps of each kind the suite has, looked at once.
     usual: find_ui::Behind<HashMap<&'static str, usize>>,
     /// The defaults of the parameters of the tests.
@@ -564,7 +569,7 @@ impl Studio {
         theme::apply(ctx);
         let mut s = Studio {
             adding: None, drop_at: None, palette_search: String::new(), session: Session::new(settings), suites: vec![], chosen: None, test: None, step: None, anchor: None, copied: String::new(),
-            objects: Default::default(), in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
+            objects: Default::default(), in_tree: None, debugging: debug_ui::Debugging::default(), drawers: drawers_ui::Drawers::default(), awaiting: None, removing: None, stored_at: None, erasing: None, exporting: None, exported: None, dragging: false, catalog: None, picker: None, running: run_ui::Running::default(), agents: Default::default(), log: None, past: vec![], inspecting: inspect_ui::Inspecting::default(), updating: None, taking: None, health: health_ui::Health::default(), finder: None, insides: find_ui::Behind::default(), idle: find_ui::Behind::default(), tagged: Default::default(), usual: find_ui::Behind::default(), defaults: find_ui::Behind::default(), which: None, inside: None, last_opened: None, offer: None, failed_table: None, asking: None, creating: None, tabs: tabs_ui::Tabs::default(), menus: menu_ui::Menus::default(), side: declared_ui::Side::Steps, declared_row: 0, variable_uses: None, fresh_name: None, searching: search_ui::Searching::default(), app_uses: None, app_row: 0, regions: regions_ui::Regions::default(), images: images_ui::Images::default(), stored: files_ui::StoredFiles::default(), databases: databases_ui::Databases::default(), scenarios: scenarios_ui::Scenarios::default(), answers: events_ui::Answers::default(), new_header: String::new(), reading: None, drafts: vec![], attention: None, asking_data: None, columns_seen: Default::default(), completing: offers_ui::Completing::default(), disk: disk_ui::Disk::default(), app_opening: None, app_files: HashMap::new(), app_open: apps_ui::Open::default(), app_process: None, app_ask: None, app_stopping: None, updates: updates_ui::Updates::default(), windows_light: false, frames: 0, settings_seen: None, options: None, zoomed: 100, script: None, table: None, moving: None, open_nodes: HashSet::new(),
             folded: HashSet::new(), filter: String::new(), search: String::new(), typing: None, message: None, ask: None,
             save: false, leaving: false, recent: Recent::default(), titled: String::new(), offered: vec![], examples: vec![], follow_tree: false, follow_plan: false, follow: false,
         };
@@ -736,11 +741,21 @@ impl Studio {
         self.defaults.wait();
     }
 
+    /// What the tags of a project choose, as it is now: they are read again only when something has changed, saved or not.
+    fn tagged(&self, project: &suite::Project) -> Rc<Tagged> {
+        let mut known = self.tagged.borrow_mut();
+        if known.0 != self.session.version {
+            *known = (self.session.version, HashMap::new());
+        }
+        known.1.entry(project.path.clone()).or_insert_with(|| Rc::new(Tagged::new(&self.session, project))).clone()
+    }
+
     /// What was found out of another suite.
     fn forget_known(&mut self) {
         self.health.known = find_ui::Behind::default();
         self.insides = find_ui::Behind::default();
         self.idle = find_ui::Behind::default();
+        self.tagged = Default::default();
         self.usual = find_ui::Behind::default();
         self.defaults = find_ui::Behind::default();
         (self.finder, self.which, self.last_opened) = (None, None, None);
@@ -824,7 +839,7 @@ impl Studio {
                     self.folded.remove(&path[..n]);
                 }
                 self.search.clear();
-                if self.recent.no_values {
+                if self.values_are_folded() {
                     self.drawers.open = Some(Drawer::Values);
                 }
             }
@@ -1206,8 +1221,16 @@ impl Studio {
         let alarm = matches!(self.message, Some((false, _)));
         egui::Panel::bottom("status").frame(margin(12, 3).fill(if alarm { look().alarm } else { look().panel })).show(ui, |ui| self.status_bar(ui));
         let suite = self.session.suite.is_some();
+        // Going to a step shows the steps.
+        if self.follow {
+            self.side = declared_ui::Side::Steps;
+        }
+        let steps = self.side == declared_ui::Side::Steps;
+        // Of the suite there is nothing to say: its table needs the room. The other parts have everything in the middle.
+        let values = suite && steps && !matches!(self.chosen, Some(Chosen::Suite | Chosen::Extra(..) | Chosen::Log(_) | Chosen::Map(_) | Chosen::Live));
+        let (left, right) = self.fit_drawers(ui.available_width(), values);
         if suite {
-            self.drawer(ui, Drawer::Projects, true);
+            self.drawer(ui, Drawer::Projects, left);
         }
         if self.running.shown {
             // Stopped there is more to see: it has its own height, nearly half of the window.
@@ -1220,15 +1243,8 @@ impl Studio {
         if suite && self.health.shown {
             low_panel(ui, "health", margin(12, 8).fill(look().panel), 260.0, 120.0, |ui| self.health_panel(ui));
         }
-        // The other parts have everything in the middle.
-        // Going to a step shows the steps.
-        if self.follow {
-            self.side = declared_ui::Side::Steps;
-        }
-        let steps = self.side == declared_ui::Side::Steps;
-        // Of the suite there is nothing to say: its table needs the room.
-        if suite && steps && !matches!(self.chosen, Some(Chosen::Suite | Chosen::Extra(..) | Chosen::Log(_) | Chosen::Map(_) | Chosen::Live)) {
-            self.drawer(ui, Drawer::Values, true);
+        if values {
+            self.drawer(ui, Drawer::Values, right);
         }
         if suite && (!self.tabs.list.is_empty() || self.can_travel(true)) {
             egui::Panel::top("tabs").frame(margin(2, 0).fill(look().panel)).show(ui, |ui| self.tab_bar(ui));
@@ -1243,7 +1259,11 @@ impl Studio {
         if suite && self.log.is_some() && matches!(self.chosen, Some(Chosen::Log(_))) {
             egui::Panel::bottom("log sides").frame(margin(0, 0).fill(look().panel)).show(ui, |ui| self.log_sides(ui));
         }
-        egui::CentralPanel::no_frame().frame(margin(12, 10).fill(look().back)).show(ui, |ui| if suite { self.steps(ui) } else { self.start_page(ui) });
+        egui::CentralPanel::no_frame().frame(margin(12, 10).fill(look().back)).show(ui, |ui| {
+            #[cfg(test)]
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("tool", "the middle".to_string())), ui.max_rect().expand2(egui::vec2(12.0, 10.0))));
+            if suite { self.steps(ui) } else { self.start_page(ui) }
+        });
         self.picking(&ctx);
         self.finding(&ctx);
         self.which_suite(&ctx);
@@ -1547,8 +1567,8 @@ impl Studio {
             }
             for r in rows.into_iter().skip(range.start).take(range.len()) {
                 let selected = self.is_chosen(&r.node);
-                let done = theme::row(ui, Row { depth: r.depth, fold: r.fold, selected, mark: r.mark, icon: r.icon, line: r.line, right: r.right, tag: r.tag, ..Default::default() });
                 let node = r.node.clone();
+                let done = theme::row(ui, Row { depth: r.depth, fold: r.fold, selected, mark: r.mark, icon: r.icon, line: r.line, right: r.right, tag: r.tag, buttons: self.buttons_of(&node), ..Default::default() });
                 done.response.context_menu(|ui| action = action.take().or(self.node_menu(ui, &node)));
                 let button = self.row_buttons(ui, &node, done.response.rect);
                 if let Some(change) = button {
@@ -1566,8 +1586,9 @@ impl Studio {
                         n => choose = Some(n),
                     }
                 }
-                if !r.hint.is_empty() {
-                    done.response.on_hover_text_at_pointer(r.hint);
+                let hint = done.hint(r.hint);
+                if !hint.is_empty() {
+                    done.response.on_hover_text_at_pointer(hint);
                 }
             }
         });
@@ -1917,7 +1938,7 @@ impl Studio {
                 }
                 Some(Target::Tags(tag)) => {
                     runs("Tags - ", if tag.is_empty() { item.tags().unwrap_or("…") } else { tag });
-                    let all = item.tags().and_then(|t| self.session.with_tags(project, t).ok()).unwrap_or_default();
+                    let all = item.tags().and_then(|t| self.tagged(project).with(t).ok()).unwrap_or_default();
                     (look().good, icon::TAG, tf!("Runs all the tests with those tags:\n{}", all.join("\n")))
                 }
                 None if item.group || item.moniker.is_empty() => (look().dim, icon::FOLDER, String::new()),
@@ -2054,8 +2075,8 @@ impl Studio {
         self.step_bar(ui, &file, locked);
         ui.add_space(4.0);
         if !locked {
-            let fits = ui.available_width() > palette_ui::ROOM;
-            self.drawer(ui, Drawer::Operations, fits);
+            let fit = if ui.available_width() > palette_ui::ROOM { drawers_ui::Fit::Usual(f32::INFINITY) } else { drawers_ui::Fit::Away };
+            self.drawer(ui, Drawer::Operations, fit);
         }
         let rows = self.step_rows();
         if rows.is_empty() {
@@ -2160,7 +2181,7 @@ impl Studio {
             let anchor = self.step.as_ref().filter(|s| wide && s.len() == path.len() && s[..s.len() - 1] == path[..path.len() - 1]).map(|s| self.anchor.unwrap_or(s[s.len() - 1]));
             self.anchor = anchor;
             self.step = Some(path);
-            if values && self.recent.no_values {
+            if values && self.values_are_folded() {
                 self.drawers.open = Some(Drawer::Values);
             }
         }

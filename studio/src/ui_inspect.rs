@@ -1144,7 +1144,10 @@ impl Studio {
             None => (t!("Object inspector").into(), false),
         };
         let about = match (live, self.inspecting.link.is_some()) {
-            (false, _) => tf!("{} objects of {}", self.objects().len(), project.map(|p| p.name.as_str()).unwrap_or_default()),
+            (false, _) => {
+                let of = project.map(|p| p.name.as_str()).unwrap_or_default();
+                if self.objects().len() == 1 { tf!("1 object of {}", of) } else { tf!("{} objects of {}", self.objects().len(), of) }
+            }
             (true, true) => {
                 let names: Vec<&str> = self.inspecting.link.iter().flat_map(|l| l.programs()).map(|p| p.1).filter(|n| !n.is_empty()).collect();
                 tf!("Connected with {}", if names.is_empty() { t!("the application").into() } else { names.join(", ") })
@@ -1248,7 +1251,7 @@ impl Studio {
             return;
         }
         let (n, all) = (self.inspecting.unused.as_ref().map_or(0, |u| u.2.len()), self.objects().len());
-        let title = tf!("Remove {n} objects from the name mapping"; n = n);
+        let title = if n == 1 { t!("Remove 1 object from the name mapping").into() } else { tf!("Remove {n} objects from the name mapping"; n = n) };
         let about = tf!("No test, script, table or plan of any project in the folder of the suites names them, not only of this one. The map goes from {all} objects to {}. If a script builds the name of an object on the fly, it is not noticed here. It can be undone, and the file does not change until it is saved.", all - n; all = all);
         let mut yes = None;
         let (_, leave) = dialog_ui::dialog(ctx, "clean map", 540.0, dialog_ui::Head { icon: icon::DELETE, shade: look().warn, title: &title, about: &about }, |ui| {

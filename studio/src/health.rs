@@ -8,6 +8,7 @@ use crate::script::{self, Piece};
 use crate::search::{Of, Spot};
 use crate::session::{Session, some_of};
 use crate::steps::Catalog;
+use crate::tagged::Tagged;
 use crate::suite::{ExtraKind, ListKind, Listed, Project, Target, TestItem, file_id};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -330,10 +331,11 @@ impl Session {
                 });
             }
             let (mut tests, mut scripts): (HashSet<String>, HashSet<String>) = Default::default();
+            let tagged = std::cell::LazyCell::new(|| Tagged::new(self, project));
             project.each_item(&mut |_, item: &TestItem, _| match project.target(item) {
                 Some(Target::Keyword(k)) => drop(tests.insert(k.name.to_lowercase())),
                 Some(Target::Routine(s, _)) => drop(scripts.insert(s.name.to_lowercase())),
-                Some(Target::Tags(_)) => for n in item.tags().and_then(|t| self.with_tags(project, t).ok()).unwrap_or_default() {
+                Some(Target::Tags(_)) => for n in item.tags().and_then(|t| tagged.with(t).ok()).iter().flat_map(|all| all.iter()) {
                     match n.split_once('.') {
                         Some((unit, _)) => drop(scripts.insert(unit.to_lowercase())),
                         None => drop(tests.insert(n.to_lowercase())),
@@ -434,6 +436,8 @@ impl Session {
         let mut plan: Vec<Trouble> = project.problems.iter().cloned().chain(same).map(|text| Trouble { spot: Spot::Name, level: Level::Error, text, more: vec![] }).collect();
         let mut run: HashSet<String> = HashSet::new();
         let mut featured: HashSet<String> = HashSet::new();
+        // Read once, and only when something of the plan asks for them.
+        let tagged = std::cell::LazyCell::new(|| Tagged::new(self, project));
         project.each_item(&mut |path, item: &TestItem, on| {
             let missing = match project.target(item) {
                 Some(Target::Keyword(k)) => {
@@ -452,7 +456,7 @@ impl Session {
                     }
                     (!self.scenario_known(project, f, one)).then(|| tf!("{}: there has to be one scenario with that name in {f}, and only one", item.name; f = f))
                 }
-                Some(Target::Tags(_)) => match item.tags().map(|t| (t, self.with_tags(project, t))) {
+                Some(Target::Tags(_)) => match item.tags().map(|t| (t, tagged.with(t))) {
                     Some((_, Err(e))) => Some(format!("{}: {e}", item.name)),
                     Some((t, Ok(all))) if all.is_empty() => Some(tf!("{}: no test of the project has the tags {t}", item.name; t = t)),
                     Some((_, Ok(all))) => {
@@ -636,7 +640,7 @@ impl Session {
                         let first = left.first()?;
                         let (line, step) = (first.step.line, first.step.written());
                         let text = if first.functions == 0 { tf!("{}: line {line}: no function answers «{step}»", r.name; line = line, step = step) } else { tf!("{}: line {line}: {n} functions answer «{step}»", r.name; line = line, n = first.functions, step = step) };
-                        let text = if left.len() > 1 { tf!("{text}, and {n} steps more"; text = text, n = left.len() - 1) } else { text };
+                        let text = if left.len() == 2 { tf!("{text}, and 1 step more"; text = text) } else if left.len() > 2 { tf!("{text}, and {n} steps more"; text = text, n = left.len() - 1) } else { text };
                         (if featured.contains(&r.name.to_lowercase()) { Level::Error } else { Level::Warning }, text)
                     }
                 };

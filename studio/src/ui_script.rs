@@ -423,7 +423,8 @@ impl Studio {
         let locked = self.session.locked(&v.file);
         let modified = v.changed || self.session.is_modified(&v.file);
         let users = self.session.suite.as_ref().map_or(0, |s| s.projects.iter().filter(|p| p.scripts.iter().any(|x| file_id(&x.path) == file_id(&v.file))).count());
-        let about = tf!("{} lines · {}", v.text.matches('\n').count() + 1, if v.routines.len() == 1 { t!("1 routine").into() } else { tf!("{} routines", v.routines.len()) });
+        let lines = plan_ui::count(v.text.matches('\n').count() + 1, t!("line¦count"), t!("lines"));
+        let about = format!("{lines} · {}", if v.routines.len() == 1 { t!("1 routine").into() } else { tf!("{} routines", v.routines.len()) });
         let language = Language::called(Language::of(&v.file));
         heading_of(ui, icon::CODE, look().violet, (&name_of(&v.file), language), modified, &about, |ui| {
             beside(ui, &about, look().dim);
@@ -502,7 +503,10 @@ impl Studio {
                 ui.separator();
             }
             ui.spacing_mut().item_spacing.x = 2.0;
-            let r = ui.add(TextEdit::singleline(&mut v.find).id(find_box("script")).hint_text(t!("Search in the script")).desired_width(200.0).background_color(look().field_over_back)).on_hover_text(t!("Ctrl+F. Enter, the next one; Shift+Enter, the previous one"));
+            // Narrower with little room: what goes after it takes this.
+            const AFTER: f32 = 330.0;
+            let wide = (ui.available_width() - AFTER).clamp(70.0, 200.0);
+            let r = ui.add(TextEdit::singleline(&mut v.find).id(find_box("script")).hint_text(t!("Search in the script")).desired_width(wide).background_color(look().field_over_back)).on_hover_text(t!("Ctrl+F. Enter, the next one; Shift+Enter, the previous one"));
             if r.changed() {
                 v.current = None;
             }
@@ -544,7 +548,14 @@ impl Studio {
                 v.line.clear();
             }
             ui.add_space(4.0);
-            ui.label(RichText::new(place).small().color(look().dim));
+            let small = |t: &str| ui.painter().layout_no_wrap(t.into(), FontId::proportional(12.0), look().dim).size().x + 4.0;
+            let (at, kind) = (small(&place), small(&format!(" · {ends}")));
+            if at <= ui.available_width() {
+                ui.label(RichText::new(place).small().color(look().dim));
+            }
+            if kind > ui.available_width() {
+                return;
+            }
             ui.label(RichText::new(format!(" · {ends}")).small().color(look().faint)).on_hover_text(if ends == "LF" { t!("Each line of the file ends in LF, as in Unix. It is respected when saving") } else { t!("Each line of the file ends in CR LF, as in Windows. It is respected when saving") });
         });
         if let Some(f) = fold_all {
@@ -987,14 +998,14 @@ impl Studio {
         }
         if let Some((name, list)) = uses {
             let count: usize = list.iter().map(|u| (u.steps.len() + u.lines.len()).max(1)).sum();
-            heading(ui, if count == 0 { tf!("Nobody uses {name}"; name = name) } else { tf!("{name}: {count} uses in {} places", list.len(); name = name, count = count) });
+            heading(ui, if count == 0 { tf!("Nobody uses {name}"; name = name) } else { tf!("{name}: {} in {}", plan_ui::count(count, t!("use"), t!("uses")), plan_ui::count(list.len(), t!("place"), t!("places")); name = name) });
             ScrollArea::vertical().id_salt("script uses").auto_shrink(false).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for u in list {
                     let script = !u.lines.is_empty();
                     let mut line = Line::default();
                     line.plain(&u.name, look().text);
-                    line.small(&if !script && u.steps.is_empty() { t!("   event").into() } else if script { tf!("   line {}", u.lines.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) } else { tf!("   {} steps", u.steps.len()) }, look().faint);
+                    line.small(&if !script && u.steps.is_empty() { t!("   event").into() } else if script { tf!("   line {}", u.lines.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) } else { format!("   {}", plan_ui::count(u.steps.len(), t!("step"), t!("steps"))) }, look().faint);
                     if theme::row(ui, if script { Row::flat(icon::CODE, look().violet, line) } else { Row::flat(icon::TEST, look().accent, line) }).response.clicked() {
                         leave = Some(u.clone());
                     }

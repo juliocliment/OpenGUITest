@@ -6,6 +6,37 @@ use eframe::egui::{Align2, Area, Id, Order, Panel, Rect, Sense, Stroke, pos2};
 
 /// Width of what is left of a column that is put away.
 const STRIP: f32 = 26.0;
+/// What the middle has at least: it is what one works in.
+const MIDDLE: f32 = 460.0;
+
+/// How a column of the sides is in the window, whatever somebody has chosen for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Fit {
+    /// As it was left, and it can be made this wide.
+    Usual(f32),
+    /// Narrower than it was left.
+    Tight(f32),
+    /// Only its strip, until the window is wider.
+    Away,
+}
+
+/// How the projects and the values fit in a window, by how wide they were left; nothing for one that is not there or is put away, and `strips` of those. The values
+/// give way first, then the projects, and then they fold in the same order.
+fn fitted(window: f32, projects: Option<f32>, values: Option<f32>, strips: f32) -> (Fit, Fit) {
+    let (p_least, v_least) = (*Drawer::Projects.measures().2.start(), *Drawer::Values.measures().2.start());
+    let room = window - MIDDLE - strips;
+    let (p, v) = (projects.unwrap_or(0.0), values.unwrap_or(0.0));
+    if p + v <= room {
+        return (Fit::Usual(room - v), Fit::Usual(room - p));
+    }
+    match (projects, values) {
+        (Some(_), Some(_)) if room - p >= v_least => (Fit::Usual(room - v_least), Fit::Tight(room - p)),
+        (Some(_), Some(_)) if room - v_least >= p_least => (Fit::Tight(room - v_least), Fit::Tight(v_least)),
+        (Some(_), Some(_)) => (fitted(window, projects, None, strips + STRIP).0, Fit::Away),
+        (Some(_), None) => (if room >= p_least { Fit::Tight(room) } else { Fit::Away }, Fit::Away),
+        _ => (Fit::Away, if room >= v_least { Fit::Tight(room) } else { Fit::Away }),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Drawer {
@@ -18,6 +49,10 @@ pub(super) enum Drawer {
 pub(super) struct Drawers {
     /// The one that is unfolded over the rest.
     pub open: Option<Drawer>,
+    /// How wide the projects and the values were left, when they had room.
+    left: [Option<f32>; 2],
+    /// Of them, those that are folded only because there is no room.
+    folded: [bool; 2],
 }
 
 impl Drawer {
@@ -44,6 +79,22 @@ impl Drawer {
 }
 
 impl Studio {
+    /// How the projects and the values are in this frame. `values` is whether they have something to say of what is chosen.
+    pub(super) fn fit_drawers(&mut self, window: f32, values: bool) -> (Fit, Fit) {
+        let width = |which: Drawer, i: usize| self.drawers.left[i].unwrap_or(which.measures().1);
+        let (no_projects, no_values) = (self.recent.no_projects, self.recent.no_values);
+        let projects = (!no_projects).then(|| width(Drawer::Projects, 0));
+        let strips = STRIP * (u8::from(no_projects) + u8::from(values && no_values)) as f32;
+        let fit = fitted(window, projects, (values && !no_values).then(|| width(Drawer::Values, 1)), strips);
+        self.drawers.folded = [!no_projects && fit.0 == Fit::Away, values && !no_values && fit.1 == Fit::Away];
+        fit
+    }
+
+    /// Whether the values are only a strip, because somebody has put them away or because there is no room.
+    pub(super) fn values_are_folded(&self) -> bool {
+        self.recent.no_values || self.drawers.folded[1]
+    }
+
     fn put_away(&mut self, which: Drawer) -> &mut bool {
         match which { Drawer::Projects => &mut self.recent.no_projects, Drawer::Operations => &mut self.recent.no_palette, Drawer::Values => &mut self.recent.no_values }
     }
@@ -54,28 +105,50 @@ impl Studio {
         if !self.set_aside() {
             return;
         }
+        // Without room there is nothing to choose: it unfolds over the rest.
+        if (which, true) == (Drawer::Projects, self.drawers.folded[0]) || (which, true) == (Drawer::Values, self.drawers.folded[1]) {
+            self.drawers.open = if self.drawers.open == Some(which) { None } else { Some(which) };
+            return;
+        }
         let away = self.put_away(which);
         *away = !*away;
         self.drawers.open = None;
         self.recent.save();
     }
 
-    /// One of the columns, as it was left. Without `fits` there is no room to have it fixed, and only the strip is there.
-    pub(super) fn drawer(&mut self, ui: &mut Ui, which: Drawer, fits: bool) {
+    /// One of the columns, as it was left or as it fits.
+    pub(super) fn drawer(&mut self, ui: &mut Ui, which: Drawer, fit: Fit) {
         let (id, usual, range) = which.measures();
+        let fits = fit != Fit::Away;
+        #[cfg(test)]
+        let note = |ui: &Ui, rect: Rect| ui.ctx().data_mut(|d| d.insert_temp(Id::unique(("tool", format!("drawer {}", which.name()))), rect));
         if !*self.put_away(which) && fits {
             if self.drawers.open == Some(which) {
                 self.drawers.open = None;
             }
-            which.panel(id).frame(which.frame()).default_size(usual).size_range(range).show(ui, |ui| {
+            // The narrower one is another panel: so the usual one goes on being as it was left.
+            let panel = match fit {
+                Fit::Tight(width) => which.panel((id, "tight")).exact_size(width).resizable(false),
+                Fit::Usual(most) => which.panel(id).default_size(usual).size_range(*range.start()..=most.clamp(*range.start(), *range.end())),
+                Fit::Away => return,
+            };
+            let rect = panel.frame(which.frame()).show(ui, |ui| {
                 self.drawer_head(ui, which, true, fits);
                 self.inside(ui, which);
-            });
+            }).response.rect;
+            #[cfg(test)]
+            note(ui, rect);
+            if let (Fit::Usual(_), Some(left)) = (fit, self.drawers.left.get_mut(match which { Drawer::Projects => 0, Drawer::Values => 1, Drawer::Operations => 2 })) {
+                *left = Some(rect.width());
+            }
             return;
         }
         let strip = which.panel((id, "strip")).frame(Frame::new().fill(look().panel)).exact_size(STRIP).resizable(false).show(ui, |ui| self.strip(ui, which)).inner;
+        #[cfg(test)]
+        note(ui, strip);
         if self.drawers.open == Some(which) {
-            self.unfolded(ui, which, strip, usual + 20.0, fits);
+            // Not out of the window, however small it is.
+            self.unfolded(ui, which, strip, (usual + 20.0).min(ui.ctx().content_rect().width() - 2.0 * STRIP - 40.0), fits);
         }
     }
 
@@ -149,6 +222,31 @@ impl Studio {
         if (!menu && (outside || escape && !busy) || self.adding.is_some()) && self.set_aside() {
             self.drawers.open = None;
             ctx.request_repaint();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_middle_has_room() {
+        let at = |window| fitted(window, Some(290.0), Some(370.0), 0.0);
+        assert_eq!(at(1400.0), (Fit::Usual(570.0), Fit::Usual(650.0)));
+        assert_eq!(at(1100.0), (Fit::Usual(340.0), Fit::Tight(350.0)));
+        assert_eq!(at(1000.0), (Fit::Tight(240.0), Fit::Tight(300.0)));
+        assert_eq!(at(800.0), (Fit::Usual(314.0), Fit::Away));
+        assert_eq!(at(750.0), (Fit::Tight(264.0), Fit::Away));
+        assert_eq!(at(600.0), (Fit::Away, Fit::Away));
+        // With one put away, the other one has its room.
+        assert_eq!(fitted(900.0, None, Some(370.0), STRIP).1, Fit::Usual(414.0));
+        for window in (480..1700).step_by(7).map(|w| w as f32) {
+            for (p, v) in [(290.0, 370.0), (700.0, 700.0), (240.0, 300.0)] {
+                let of = |f, left| match f { Fit::Usual(most) => { assert!(left <= most); left } Fit::Tight(w) => { assert!(w < left); w } Fit::Away => STRIP };
+                let fit = fitted(window, Some(p), Some(v), 0.0);
+                assert!(window - of(fit.0, p) - of(fit.1, v) >= MIDDLE - 0.01 || fit == (Fit::Away, Fit::Away), "{window} {p} {v} {fit:?}");
+            }
         }
     }
 }

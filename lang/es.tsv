@@ -779,6 +779,7 @@ The project has no map that says which program is tested	El proyecto no tiene un
 The application is busy: trying again…	La aplicación está ocupada: se vuelve a intentar…
 Object inspector	Inspector de objetos
 {} objects of {}	{} objetos de {}
+1 object of {}	1 objeto de {}
 Connected with {}	Conectado con {}
 the application	la aplicación
 Not connected	Sin conexión
@@ -792,6 +793,7 @@ The controls that there are now on the screen, with their values	Los controles q
 Name mapping	Mapa de nombres
 The names by which the tests know the controls. They are in a file of the project, and the application is not needed	Los nombres con los que los tests conocen los controles. Están en un archivo del proyecto, y no hace falta la aplicación
 Remove {n} objects from the name mapping	Quitar {n} objetos del mapa de nombres
+Remove 1 object from the name mapping	Quitar 1 objeto del mapa de nombres
 No test, script, table or plan of any project in the folder of the suites names them, not only of this one. The map goes from {all} objects to {}. If a script builds the name of an object on the fly, it is not noticed here. It can be undone, and the file does not change until it is saved.	No los nombra ningún test, script, tabla ni plan de ningún proyecto de la carpeta de las suites, no solo de esta. El mapa pasa de {all} objetos a {}. Si un script forma el nombre de un objeto sobre la marcha, aquí no se nota. Se puede deshacer, y el archivo no cambia hasta que guardes.
 {} from the name mapping. It has to be saved	{} del mapa de nombres. Falta guardarlo
 object removed	objeto quitado
@@ -1230,7 +1232,9 @@ At its size (1)	A su tamaño (1)
 Point out the control	Señalar el control
 without tests in its plan	sin tests en su plan
 {on} of {all} tests	{on} de {all} tests
+0 of 1 test	0 de 1 test
 {} · {on} run	{} · {on} se ejecutan
+{} · 1 runs	{} · 1 se ejecuta
 They run in this order. Drag one to move it	Se ejecutan en este orden. Arrastra uno para moverlo
 Runs	Se ejecuta
 Enabled: it runs with the suite	Enabled: se ejecuta con la suite
@@ -1239,6 +1243,7 @@ Stop on error: if it fails, the projects below do not run	Stop on error: si fall
 Location	Ubicación
 The suite has no projects	La suite no tiene proyectos
 {on} of {all} run	{on} de {all} se ejecutan
+1 of {all} runs	1 de {all} se ejecuta
 All its keyword tests are here	Todos sus keyword tests están aquí
 It also has {}: others call them, and they are in KeywordTests	Además tiene {}: los llaman otros, y están en KeywordTests
 Disabled in the suite	Desactivado en la suite
@@ -1386,7 +1391,7 @@ Paused in the window of the run	En pausa desde el recuadro de la ejecución
  · {} with errors	 · {} con errores
 {}: everything right, {}	{}: todo correcto, {}
 , {skipped} not run	, {skipped} sin ejecutar
-{}: {bad} of {} tests with errors{left}	{}: {bad} de {} tests con errores{left}
+{}: {bad} of {} with errors{left}	{}: {bad} de {} con errores{left}
 Not launched: {why}. Nothing was touched	No se ha lanzado: {why}. No se ha tocado nada
 It could not be run: {why}	No se ha podido ejecutar: {why}
 There is no run in progress	No hay ninguna ejecución en marcha
@@ -1403,7 +1408,6 @@ It is not known which step it is: {text}	No se sabe qué paso es: {text}
 It is one of {n} similar steps, this is the first one: {text}	Es uno de {n} pasos parecidos, este es el primero: {text}
 The project does not have the script {unit}	El proyecto no tiene el script {unit}
 {unit} does not have the routine {routine}	{unit} no tiene la rutina {routine}
-{} lines · {}	{} líneas · {}
 {users} projects use it	Lo usan {users} proyectos
 Of this suite, and maybe others: a change affects all of them	De esta suite, y puede que otros: un cambio les afecta a todos
 Undo in the script	Deshacer en el script
@@ -1431,8 +1435,9 @@ line¦count	línea
 lines	líneas
 Who uses {name}	Quién usa {name}
 Nobody uses {name}	Nadie usa {name}
-{name}: {count} uses in {} places	{name}: {count} usos en {} sitios
-   {} steps	   {} pasos
+{name}: {} in {}	{name}: {} en {}
+use	uso
+uses	usos
 {} is not in this suite	{} no está en esta suite
 execution plan	plan de ejecución
 row {r}, column {c}	fila {r}, columna {c}
@@ -1541,6 +1546,7 @@ param.	parám.
 last	últ.
 empty	vacío
  · the control can have more rows	 · el control puede tener más filas
+It has nothing: neither columns nor rows	No tiene nada: ni columnas ni filas
 It is in an old format that cannot be read here	Está en un formato antiguo que no se puede leer aquí
 Add row	Añadir fila
 Duplicate row	Duplicar fila
@@ -2389,7 +2395,9 @@ there is no feature in the file	el archivo no tiene ninguna característica (Fea
 without a name	sin nombre
 {n} functions answer it: there has to be only one	Lo hacen {n} funciones: tiene que haber solo una
 {n} functions written in {}. They have to be filled in	{n} funciones escritas en {}. Hay que rellenarlas
+1 function written in {}. It has to be filled in	1 función escrita en {}. Hay que rellenarla
 {text}, and {n} steps more	{text}, y {n} pasos más
+{text}, and 1 step more	{text}, y 1 paso más
 {} added to the plan	{} añadido al plan
 {} is no longer in the project. Its file stays on the disk	{} ya no está en el proyecto. Su archivo sigue en el disco
 {}: line {line}: no function answers «{step}»	{}: línea {line}: ninguna función hace «{step}»

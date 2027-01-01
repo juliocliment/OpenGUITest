@@ -565,6 +565,18 @@ impl Studio {
         }
     }
 
+    /// How many buttons the two of them put at the end of a row: its name leaves their room.
+    pub(super) fn buttons_of(&self, node: &Node) -> u8 {
+        let locked = self.session.suite.as_ref().is_none_or(|s| self.session.locked(&s.path));
+        match node {
+            // The one to run is the second one, whether the other one is there or not.
+            Node::Project(_) if !self.busy() => 2,
+            Node::Logs if !self.past.is_empty() => 2,
+            Node::Suite | Node::Project(_) if !locked => 1,
+            _ => 0,
+        }
+    }
+
     /// The `+` at the end of a row of the tree. Whether it has been pressed.
     pub(super) fn new_button(&self, ui: &mut Ui, node: &Node, row: egui::Rect) -> bool {
         // Only where everything that there can be is offered.

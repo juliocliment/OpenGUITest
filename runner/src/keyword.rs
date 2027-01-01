@@ -745,7 +745,9 @@ fn compare(rt: &Runtime, args: &[Named], what: &str, actual: &Value, good: Level
 
 fn table(rt: &Runtime, name: &str) -> Res<Table> {
     let path = rt.project.tables.get(&name.to_lowercase()).ok_or_else(|| Flow::Error(format!("the table '{name}' does not exist")))?;
-    load_table(path).map_err(Flow::Error)
+    let t = load_table(path).map_err(Flow::Error)?;
+    // With nothing to compare with, anything would be right.
+    if t.columns.is_empty() && t.rows.is_empty() { fail(format!("the table '{name}' has nothing: there is nothing to compare with")) } else { Ok(t) }
 }
 
 /// Runs all the tests and routines of the project that fit some tags, each one in its own folder of the log.

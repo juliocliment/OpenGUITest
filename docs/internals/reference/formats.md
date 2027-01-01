@@ -1103,6 +1103,7 @@ cell changes only its text.
 
 **`Table`**
 
+- `fn is_empty(&self) -> bool`: Whether there is nothing in it, not even its columns: there is nothing to change, nor to compare with.
 - `fn read(doc: &Doc) -> P<Table>`
 
 **In the file**

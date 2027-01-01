@@ -341,7 +341,7 @@ impl Studio {
             Act::Remove(i) => return self.ask_to_remove(Node::Stored(p, e, i)),
             Act::Plan(i, one) => self.rearrange(|s| s.session.plan_scenario(p, &all[i].name, one.as_deref())).map(|()| Some(tf!("{} added to the plan", one.as_deref().unwrap_or(&all[i].name)))),
             Act::Write(script, lines) => match now {
-                Some(r) => self.rearrange(|s| s.session.write_functions(&script, &r.file, &lines)).map(|n| Some(tf!("{n} functions written in {}. They have to be filled in", name_of(&script); n = n))),
+                Some(r) => self.rearrange(|s| s.session.write_functions(&script, &r.file, &lines)).map(|n| Some(if n == 1 { tf!("1 function written in {}. It has to be filled in", name_of(&script)) } else { tf!("{n} functions written in {}. They have to be filled in", name_of(&script); n = n) })),
                 None => Ok(None),
             },
             Act::Script => {

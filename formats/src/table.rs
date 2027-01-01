@@ -105,10 +105,19 @@ fn old_table(text: &str) -> Option<Table> {
 }
 
 impl Table {
+    /// Whether there is nothing in it, not even its columns: there is nothing to change, nor to compare with.
+    pub fn is_empty(&self) -> bool {
+        !self.old && self.columns.is_empty() && self.rows.is_empty() && self.object.is_none()
+    }
+
     pub fn read(doc: &Doc) -> P<Table> {
         doc.read(|root, offset| {
             if let Some(old) = child(root, "tableData") {
                 return old_table(old.attribute("value").unwrap_or("")).ok_or(t!("old table that is not understood").into());
+            }
+            // One that TestComplete made and has nothing yet.
+            if root.has_tag_name("Root") && elements(root).next().is_none() {
+                return Ok(Table { name: String::new(), object: None, columns: vec![], rows: vec![], partial: false, old: false });
             }
             let t = child(root, "Table").ok_or(t!("it is not a table"))?;
             let inside = |tag: &str| child(t, tag).into_iter().flat_map(elements).collect::<Vec<_>>();
@@ -526,6 +535,15 @@ mod tests {
         let mut b = bring(d, &t, &shown(r), whole).unwrap();
         d.apply(std::mem::take(&mut b.edits)).unwrap();
         (b, Table::read(d).unwrap().rows.iter().map(|r| r.iter().map(|c| c.text.clone()).collect()).collect())
+    }
+
+    /// As TestComplete leaves one that was made and never filled.
+    #[test]
+    fn a_table_can_have_nothing() {
+        let d = doc("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Root signature=\"{F1D3EE30-C2A8-4AFF-801C-1D39E2C902F0}\" version=\"14.0\" />\r\n");
+        let t = Table::read(&d).unwrap();
+        assert!(t.is_empty() && set_cell(&d, 0, 0, "x").is_err() && insert_row(&d, 0, &[]).is_err());
+        assert!(Table::read(&doc("<Root><Other /></Root>")).is_err() && Table::read(&doc("<Other />")).is_err());
     }
 
     #[test]

@@ -20,7 +20,7 @@ fn size(ctx: &egui::Context) -> Size {
     if window.x >= 1150.0 && window.y >= 640.0 { BIG } else { SMALL }
 }
 
-/// From this width of the window, also the buttons that are hardly missed: they are in the menus too.
+/// From this width of the window, also the buttons that are hardly missed: they are in the menus too. That of the settings is always there.
 const ALL: f32 = 1000.0;
 
 /// What is said of a button.
@@ -130,7 +130,7 @@ impl Studio {
                 self.inspector_button(ui, said.inspector);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if all && tool(ui, size, Tool { icon: icon::SLIDERS, shade: look().text, name: t!("Settings"), keys: "Ctrl+," }, true) {
+                if tool(ui, size, Tool { icon: icon::SLIDERS, shade: look().text, name: t!("Settings"), keys: "Ctrl+," }, true) {
                     self.open_options(0);
                 }
                 self.panel_buttons(ui);
@@ -202,7 +202,7 @@ impl Studio {
         let window = ui.ctx().content_rect().width();
         let size = size(ui.ctx());
         // Each button is as wide as it is high, at least.
-        let buttons = if window >= ALL { 15.0 } else { 12.0 };
+        let buttons = if window >= ALL { 15.0 } else { 13.0 };
         let fixed = 205.0 + buttons * (size.height + 5.0);
         let suite = self.session.suite.as_ref().map(|s| width_of(ui, &short(&s.name, 28))).unwrap_or_default();
         let play = if self.busy() { width_of(ui, t!("Stop")) } else { self.target().map(|t| width_of(ui, &short(&self.target_name(&t).0, 34))).unwrap_or_default() };
@@ -407,9 +407,29 @@ impl Studio {
     /// How the run goes, also one that was not begun here. It opens its panel.
     fn progress(&mut self, ui: &mut Ui, status: Option<Status>) {
         let s = status.unwrap_or_default();
-        let (rect, r) = ui.allocate_exact_size(vec2((ui.available_width() - 6.0).max(60.0), size(ui.ctx()).height), Sense::click());
+        let height = size(ui.ctx()).height;
+        let so_far = if s.total == 0 { t!("Starting…").into() } else if self.busy() { tf!("{} of {}", s.number, s.total) } else { tf!("Application in use: {} · {} of {}", s.suite, s.number, s.total) };
+        let paused = (s.total > 0 && (s.held || s.paused.is_some())).then(|| t!("Paused"));
+        let failures = (s.failed > 0).then(|| plan_ui::count(s.failed, t!("failure"), t!("failures")));
+        // Cut, it has to say something: if not, only its icon, and the rest with the mouse on it.
+        const ENOUGH: f32 = 130.0;
+        let room = ui.available_width() - 6.0;
+        let needed = 20.0 + width_of(ui, &so_far) + paused.map_or(0.0, |p| width_of(ui, p) + 12.0);
+        let small = room < needed.min(ENOUGH);
+        let (rect, r) = ui.allocate_exact_size(vec2(if small { height } else { room }, height), Sense::click());
+        #[cfg(test)]
+        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("tool", "progress".to_string())), rect));
         if r.hovered() {
             ui.painter().rect_filled(rect, 5.0, look().raised);
+        }
+        let whole = [paused.map(String::from), Some(so_far.clone()), failures.clone()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        let r = r.on_hover_text(format!("{whole}\n{}", t!("Show or hide the run")));
+        if r.clicked() {
+            self.running.shown = !self.running.shown;
+        }
+        if small {
+            theme::paint_symbol(ui.painter(), rect.center(), icon::TIMER, size(ui.ctx()).icon - 2.0, if failures.is_some() { look().bad } else if paused.is_some() { look().warn } else { look().text });
+            return;
         }
         let painter = ui.painter_at(rect);
         let font = FontId::proportional(13.0);
@@ -418,17 +438,17 @@ impl Studio {
         let say = |x: f32, text: String, shade: Color32, align: egui::Align2| painter.text(pos2(x, rect.center().y), align, text, font.clone(), shade).width() + 12.0;
         const LEFT: egui::Align2 = egui::Align2::LEFT_CENTER;
         if s.total == 0 {
-            say(left, t!("Starting…").into(), look().dim, LEFT);
+            say(left, so_far, look().dim, LEFT);
         } else {
-            let so_far = if self.busy() { tf!("{} of {}", s.number, s.total) } else { tf!("Application in use: {} · {} of {}", s.suite, s.number, s.total) };
             // First of all: with little room, what goes after is not seen.
-            if s.held || s.paused.is_some() {
-                left += say(left, t!("Paused").into(), look().warn, LEFT);
+            if let Some(p) = paused {
+                left += say(left, p.into(), look().warn, LEFT);
             }
-            left += say(left, so_far, look().text, LEFT);
-            if s.failed > 0 {
-                right -= say(right, plan_ui::count(s.failed, t!("failure"), t!("failures")), look().bad, egui::Align2::RIGHT_CENTER);
+            // The failures, only beside the rest whole.
+            if let Some(f) = failures.filter(|f| left + width_of(ui, &so_far) + width_of(ui, f) + 24.0 <= right) {
+                right -= say(right, f, look().bad, egui::Align2::RIGHT_CENTER);
             }
+            left += say(left, cut(ui, &so_far, right - left), look().text, LEFT);
             // With room, also the name of the test.
             if right - left > 420.0 {
                 left += say(left, short(&s.test, 34), look().dim, LEFT);
@@ -442,9 +462,6 @@ impl Studio {
                     painter.rect_filled(Rect::from_min_max(bar.min, pos2(end, bar.bottom())), 3.0, shade);
                 }
             }
-        }
-        if r.on_hover_text(t!("Show or hide the run")).clicked() {
-            self.running.shown = !self.running.shown;
         }
     }
 

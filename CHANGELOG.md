@@ -10,6 +10,11 @@ What is new for who uses OpenGUITest.
 - `wSelection` says the text that is marked in a text box.
 - A keyword test with a `For` loop that has no variable was not read, and none of it ran.
 - In Python, the objects have `__getprop__`, `__setprop__` and `__callmethod__`, as in TestComplete.
+- **Studio opens at once a project with many entries that choose their tests by tags**: with 1,265 of them it was more than a minute with the processor busy, and now it is a second. The plan and the box where the tags are typed are faster too.
+- **Studio in a small window, or with the screen at 150 %**: the values and the projects give way to the steps, get narrower and fold by themselves, and come back when there is room. The button of the settings is always in the bar.
+- **Long names in Studio** end in "…" before the buttons of the tree, and are whole with the mouse on them; the same for the application that is in use, in the bar, that is only an icon when it does not fit. The columns of the plan of a project, and of the projects of a suite, are as wide as what they have, until they are moved.
+- Studio said "1 run" and "1 steps": with one, it is said as it should.
+- **A table that was made and never filled is seen with nothing**, and its file is not touched: it was an error. A step that compares with it fails, and says why.
 - **`check` said that thirteen functions of DelphiScript did not exist**, as `Round`, `DateToStr`, `IntToHex` or `CreateVariantArray`, though the runner has them, and was very slow with many scenarios, as the list of problems of Studio: 3 seconds instead of 13 in a project with 183 features.
 - **Controls that are found by their picture: the image repository**, with the step **Image Based Action** and `ImageRepository.Set.Image.Click()` in the scripts. The windows of the application are looked at even when something is over them. In Studio the pictures are taken too: a target is dragged to a control of the open application, or a `.png` is added, and the part that is looked for is chosen over it; a control may have several. Their name, that changes in the steps too, and their tolerance are changed there.
   - **They are found at any scale of the screen**: a picture taken at 150 % works in a computer at 100 %, and TestComplete does not find it. The log says when it happens, and `--same-scale` turns it off.

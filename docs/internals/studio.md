@@ -22,6 +22,7 @@
 | `session_db.rs`, `session_scenarios.rs` | The rows of databases, and the scenarios with the functions that answer them |
 | `session_disk.rs` | What other programs change |
 | `health.rs` | Everything that would not work, without running it |
+| `tagged.rs` | What the tags of a project choose. The files are read once, and it is asked for each entry of the plan; the window keeps it until the session has another version |
 | `session_objects.rs` | The objects of `Stores`: what is compared, and their values |
 | `session_images.rs` | The image repository: its sets, and the pictures of each one |
 | `search.rs` | Looking for a text in the whole suite |
@@ -38,7 +39,7 @@ calculated, and is calculated again when that changes.
 
 | Files | Part |
 |---|---|
-| `ui.rs`, `ui_menu.rs`, `ui_bar.rs`, `ui_tabs.rs`, `ui_drawers.rs` | The frame: tree, menus, bar, tabs and the columns at the sides, that are fixed or unfold from a strip |
+| `ui.rs`, `ui_menu.rs`, `ui_bar.rs`, `ui_tabs.rs`, `ui_drawers.rs` | The frame: tree, menus, bar, tabs and the columns at the sides, that are fixed or unfold from a strip. How they give way to the middle in a small window is in `fitted`, and does not change what was chosen |
 | `ui_steps.rs`, `ui_columns.rs`, `ui_palette.rs`, `ui_declared.rs` | A test: its steps, the operations, its variables and parameters |
 | `ui_script.rs`, `ui_offers.rs`, `ui_table.rs` | Scripts, the names that are offered, and tables |
 | `guide.rs`, `ui_guide.rs` | The guides of `docs`, that go inside the program: what they have, and their window. It understands only what they use, and a test says when there is something else |

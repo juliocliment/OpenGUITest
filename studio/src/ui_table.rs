@@ -75,6 +75,10 @@ impl Studio {
             ui.label(RichText::new(t!("It is in an old format that cannot be read here")).color(look().warn));
             return;
         }
+        if t.is_empty() {
+            ui.label(RichText::new(t!("It has nothing: neither columns nor rows")).color(look().dim));
+            return;
+        }
         let locked = self.session.locked(&file);
         let mut change = None;
         if !locked {
@@ -236,7 +240,7 @@ impl Studio {
     pub(super) fn table_side(&mut self, ui: &mut Ui) {
         let Some(v) = &self.table else { return };
         let (file, name, (r, c)) = (v.file.clone(), v.name.clone(), v.cell);
-        let Some(t) = self.session.table(&file).filter(|t| !t.old).cloned() else { return };
+        let Some(t) = self.session.table(&file).filter(|t| !t.old && !t.is_empty()).cloned() else { return };
         let editable = !self.session.locked(&file);
         let (mut change, mut remove_column) = (None, false);
         ui.label(RichText::new(t!("Control to compare with")).small().color(look().dim));

@@ -27,6 +27,8 @@ struct Screen {
     dir: PathBuf,
     /// What was painted last: text and place.
     texts: Vec<(String, Rect)>,
+    /// Those that the edge of something cuts in the middle of a letter.
+    halved: Vec<(String, Rect)>,
     time: f64,
     /// How many rows are pointed out because they have just come.
     fresh: usize,
@@ -70,7 +72,7 @@ impl Screen {
         let mut settings = Settings::default();
         settings.runner = Some(dir.clone());
         let app = Studio::new(&ctx, settings, Some(dir.join("S/S.pjs")));
-        let mut s = Screen { size: vec2(1600.0, 900.0), ctx, app, dir, texts: vec![], passed: Default::default(), time: 0.0, fresh: 0, orders: vec![] };
+        let mut s = Screen { size: vec2(1600.0, 900.0), ctx, app, dir, texts: vec![], halved: vec![], passed: Default::default(), time: 0.0, fresh: 0, orders: vec![] };
         s.app.open_nodes.extend([Node::Project(0), Node::Tests(0)]);
         // It takes room from the steps: only for its own test.
         s.app.recent.no_palette = true;
@@ -96,10 +98,25 @@ impl Screen {
                 _ => {}
             }
         }
-        output.shapes.iter().for_each(|s| look(&s.shape, &mut self.texts));
+        self.halved.clear();
+        for s in &output.shapes {
+            let from = self.texts.len();
+            look(&s.shape, &mut self.texts);
+            let cut = |r: &Rect| r.is_finite() && r.intersects(s.clip_rect) && (r.left() < s.clip_rect.left() - 1.0 || r.right() > s.clip_rect.right() + 1.0);
+            self.halved.extend(self.texts[from..].iter().filter(|t| cut(&t.1)).cloned());
+        }
         self.passed.extend(self.texts.iter().map(|t| t.0.clone()));
         let good = theme::look().good;
         self.fresh = output.shapes.iter().filter(|s| matches!(&s.shape, Shape::Rect(r) if r.fill == good && r.rect.width() == 4.0)).count();
+    }
+
+    /// Where a button was painted in the last frames, since `forget`, or a part of the window.
+    fn place(&self, name: &str) -> Option<Rect> {
+        self.ctx.data(|d| d.get_temp::<Rect>(egui::Id::unique(("tool", name.to_string()))))
+    }
+
+    fn forget(&self) {
+        self.ctx.data_mut(|d| d.remove_by_type::<Rect>());
     }
 
     fn sees(&self, text: &str) -> bool {
@@ -385,11 +402,11 @@ fn the_tree_and_the_plans_are_like_those_of_testcomplete() {
     s.app.open_suite(&s.dir.join("S/S.pjs"));
     s.frame(vec![]);
     // The suite: its projects, and whether they run.
-    assert!(s.sees("1 proyecto · 1 se ejecutan") && s.sees("1 test") && !s.sees("KeywordTests"));
+    assert!(s.sees("1 proyecto · 1 se ejecuta") && s.sees("1 test") && !s.sees("KeywordTests"));
     let row = s.texts.iter().filter(|(x, r)| x == "P" && r.left() > 400.0).last().unwrap().1;
     s.click_at(row.center());
     // The project: what it runs, and not the test that only helps.
-    assert!(s.app.chosen == Some(Chosen::Project(0)) && s.sees("1 de 1 se ejecutan") && s.sees("who = A & B") && !s.sees("Helper"));
+    assert!(s.app.chosen == Some(Chosen::Project(0)) && s.sees("1 de 1 se ejecuta") && s.sees("who = A & B") && !s.sees("Helper"));
     // Its box disables it.
     let first = s.texts.iter().filter(|(x, r)| x == "First" && r.left() > 400.0).last().unwrap().1;
     let head = s.texts.iter().find(|(x, _)| x == "Se ejecuta").unwrap().1;
@@ -996,7 +1013,7 @@ fn it_goes_on_where_it_was() {
     s.frame(vec![]);
     let at = s.texts.iter().find(|(t, _)| t.starts_with("S   ")).expect("the last suite is offered").1.center();
     s.click_at(at);
-    assert!(s.sees("KeywordTests") || s.sees("1 proyecto · 1 se ejecutan"), "{:?}", s.texts);
+    assert!(s.sees("KeywordTests") || s.sees("1 proyecto · 1 se ejecuta"), "{:?}", s.texts);
 }
 
 /// The examples that come with the program are offered to who begins, after what is recent, and each suite only once.
@@ -6308,14 +6325,15 @@ fn nothing_is_over_anything_in_a_narrow_window() {
         }
         seen[0] |= !bar.iter().any(|t| t.0 == "Abrir");
         seen[1] |= bar.iter().any(|t| t.0 == long);
+        let middle = s.place("the middle").unwrap();
         // The name in the middle, and how many run.
-        let name = s.texts.iter().find(|t| t.1.top() > 100.0 && t.1.top() < 131.0 && (310.0..width as f32 - 372.0).contains(&t.1.left()) && !t.0.ends_with("ejecutan") && t.0.starts_with(|c| c < '\u{E000}')).unwrap_or_else(|| panic!("{width}: {:?}", s.texts)).1;
-        let about = s.texts.iter().find(|t| t.0.ends_with("se ejecutan")).map(|t| t.1);
+        let name = s.texts.iter().find(|t| t.1.top() > 100.0 && t.1.top() < 131.0 && middle.x_range().contains(t.1.left()) && !t.0.ends_with("ejecuta") && t.0.starts_with(|c| c < '\u{E000}')).unwrap_or_else(|| panic!("{width}: {:?}", s.texts)).1;
+        let about = s.texts.iter().find(|t| t.0.ends_with("se ejecuta")).map(|t| t.1);
         assert!(about.is_none_or(|a| name.right() < a.left()), "{width}: {name:?} {about:?}");
         seen[2] |= about.is_some();
         // The names of the columns, that are on the same line.
         let line = s.texts.iter().find(|t| t.0 == "Se ejecuta").unwrap().1.center().y;
-        let mut names: Vec<_> = s.texts.iter().filter(|t| (t.1.center().y - line).abs() < 4.0 && (310.0..width as f32 - 372.0).contains(&t.1.left())).cloned().collect();
+        let mut names: Vec<_> = s.texts.iter().filter(|t| (t.1.center().y - line).abs() < 4.0 && middle.x_range().contains(t.1.left())).cloned().collect();
         names.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
         for two in names.windows(2) {
             assert!(two[0].1.right() <= two[1].1.left(), "{width}: {two:?}");
@@ -6323,6 +6341,134 @@ fn nothing_is_over_anything_in_a_narrow_window() {
     }
     // Both ways have been seen.
     assert_eq!(seen, [true; 3]);
+}
+
+/// In small windows, and with a screen that makes everything bigger, everything is where it can be seen and pressed, with names of sixty letters.
+#[test]
+fn everything_fits_in_a_small_window() {
+    use openguitest_studio::runner::Status;
+    let mut s = Screen::new("small");
+    let long = "A_Name_Of_Sixty_Letters_That_Somebody_Wrote_For_His_Own_Test";
+    assert_eq!(long.len(), 60);
+    {
+        let suite = s.app.session.suite.as_mut().unwrap();
+        suite.name = long.into();
+        suite.projects[0].name = long.into();
+        suite.projects[0].items[0].children[0].name = long.into();
+        suite.projects[0].keywords[0].name = long.into();
+    }
+    s.app.open_nodes.extend([Node::Parts(0, ListKind::Scripts), Node::Stores(0)]);
+    // The name of the suite that is in use is longer than any place for it.
+    let used = Status { suite: long.into(), test: long.into(), number: 3, total: 12, failed: 2, passed: 1, ..Default::default() };
+    // The size of the window in points: at 100 %, at 125 % and at 150 %.
+    for (width, height) in [(800.0, 480.0), (820.0, 480.0), (960.0, 576.0), (1000.0, 600.0), (1092.0, 614.0), (1366.0, 768.0), (1600.0, 900.0)] {
+        for view in ["suite", "plan", "item", "test", "variables", "script", "table"] {
+            for running in [false, true] {
+                let what = format!("{width}x{height} {view} {running}");
+                s.app.side = declared_ui::Side::Steps;
+                s.app.choose(match view { "suite" => Chosen::Suite, "plan" => Chosen::Project(0), "item" => Chosen::Item(0, vec![0, 0]), "script" => Chosen::Part(0, ListKind::Scripts, 0), "table" => Chosen::Part(0, ListKind::Tables, 0), _ => Chosen::Keyword(0, 0) });
+                if view == "variables" {
+                    s.app.side = declared_ui::Side::Variables;
+                }
+                s.size = vec2(width, height);
+                s.app.running.status = running.then(|| used.clone());
+                s.frame(vec![]);
+                s.app.running.status = running.then(|| used.clone());
+                s.forget();
+                s.frame(vec![]);
+                let window = Rect::from_min_size(Pos2::ZERO, s.size);
+                // The columns and the middle, one beside the other.
+                let middle = s.place("the middle").unwrap();
+                let left = s.place("drawer Proyectos").unwrap();
+                assert!(left.right() <= middle.left() + 1.0 && middle.width() >= 459.0, "{what}: {left} {middle}");
+                if let Some(right) = s.place("drawer Valores") {
+                    assert!(middle.right() <= right.left() + 1.0 && right.right() <= width + 0.5, "{what}: {middle} {right}");
+                    assert_eq!(right.width() < 30.0, width < 1000.0, "{what}");
+                } else {
+                    assert!((middle.right() - width).abs() < 1.5, "{what}: {middle}");
+                }
+                // The bar: one after another, and the last one is reached.
+                let mut bar: Vec<(&str, Rect)> = ["Nuevo", "Guardar", "Deshacer", "Rehacer", "Ejecutar lo último abierto", "Qué ejecutar y cómo", "Grabar", "Inspector aparte", "Ir a", "progress", "Problemas", "Ejecución", "Ajustes"].into_iter().filter_map(|n| Some((n, s.place(n)?))).collect();
+                bar.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+                assert!(bar.windows(2).all(|w| w[0].1.right() <= w[1].1.left() + 1.5), "{what}: {bar:?}");
+                assert!(bar.len() == 12 && bar.last().unwrap().0 == "Ajustes" && bar.iter().all(|b| window.contains_rect(b.1)), "{what}: {bar:?}");
+                // The name of the project, and the two buttons after it.
+                let (play, add) = (s.place(&format!("Ejecutar {long}")).unwrap(), s.place(&format!("Añadir a {long}")).unwrap());
+                let name = s.texts.iter().find(|t| t.0 == long && left.contains_rect(t.1) && (t.1.center().y - play.center().y).abs() < 4.0).unwrap_or_else(|| panic!("{what}: {:?}", s.texts)).1;
+                assert!(name.right() <= play.left() && play.right() <= add.left() + 2.5 && add.right() <= left.right(), "{what}: {name} {play} {add}");
+                // No text goes out of its place, but for the names of the tabs, that are moved.
+                let tabs = middle.top();
+                let halved: Vec<_> = s.halved.iter().filter(|t| !(t.1.bottom() <= tabs && t.1.top() > left.top() - 2.0)).collect();
+                assert!(halved.is_empty(), "{what}: {halved:?}");
+                // What is below is of the middle.
+                for t in s.texts.iter().filter(|t| t.0.starts_with("Variables (") || t.0.starts_with("Parámetros (") || t.0 == "Propiedades") {
+                    assert!(t.1.left() >= middle.left() && t.1.right() <= middle.right(), "{what}: {t:?} {middle}");
+                }
+                if view == "plan" {
+                    let of = |t: &str| s.texts.iter().find(|x| x.0 == t && middle.contains(x.1.center())).unwrap_or_else(|| panic!("{what}: {t} {:?}", s.texts)).1.left();
+                    let (name, runs, values) = (of("Nombre"), of("Qué ejecuta"), of("Parámetros"));
+                    assert!(runs - name >= 150.0 && values - runs >= 90.0, "{what}: {name} {runs} {values}");
+                }
+            }
+        }
+    }
+}
+
+/// The values fold by themselves when the window is small, and come back as they were: nobody has put them away.
+#[test]
+fn the_columns_give_way_and_come_back() {
+    let mut s = Screen::new("giveway");
+    s.click("First");
+    s.click("Delay");
+    let width = |s: &Screen, which: &str| s.place(&format!("drawer {which}")).unwrap().width();
+    let at = |s: &mut Screen, w: f32| {
+        s.size = vec2(w, 600.0);
+        s.frame(vec![]);
+        s.frame(vec![]);
+        (width(s, "Proyectos").round(), width(s, "Valores").round())
+    };
+    let usual = at(&mut s, 1600.0);
+    assert!(usual.0 >= 280.0 && usual.1 >= 360.0, "{usual:?}");
+    assert!(at(&mut s, 1000.0).1 < usual.1 && s.sees("Tipo de acción"));
+    let small = at(&mut s, 800.0);
+    assert!(small.0 == usual.0 && small.1 < 30.0, "{small:?}");
+    assert!(!s.sees("Tipo de acción") && !s.app.recent.no_values);
+    // From its strip, over the steps and inside of the window.
+    s.click("Valores");
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Tipo de acción") && s.halved.iter().all(|t| t.1.right() < 800.0), "{:?}", s.halved);
+    s.key(Key::Escape, Modifiers::NONE);
+    // With the keyboard, it is not put away for later.
+    let least = at(&mut s, 600.0);
+    assert!(least.0 < 30.0 && least.1 < 30.0, "{least:?}");
+    s.key(Key::B, Modifiers::CTRL);
+    assert!(s.app.drawers.open == Some(Drawer::Projects) && !s.app.recent.no_projects);
+    s.key(Key::B, Modifiers::CTRL);
+    assert!(s.app.drawers.open.is_none());
+    assert_eq!(at(&mut s, 1600.0), usual);
+}
+
+/// The columns of the plan are as wide as what they have, until somebody moves them.
+#[test]
+fn the_plan_gives_room_to_what_it_has() {
+    let mut s = Screen::new("planroom");
+    s.app.choose(Chosen::Project(0));
+    s.size = vec2(1500.0, 700.0);
+    let starts = |s: &mut Screen| {
+        s.frame(vec![]);
+        s.frame(vec![]);
+        let middle = s.place("the middle").unwrap();
+        ["Nombre", "Qué ejecuta", "Parámetros"].map(|t| s.texts.iter().find(|x| x.0 == t && middle.contains(x.1.center())).unwrap().1.left())
+    };
+    let before = starts(&mut s);
+    s.app.session.suite.as_mut().unwrap().projects[0].items[0].children[0].name = "A_Name_Of_Sixty_Letters_That_Somebody_Wrote_For_His_Own_Test".into();
+    let after = starts(&mut s);
+    assert!(after[1] - after[0] > before[1] - before[0] + 20.0, "{before:?} {after:?}");
+    s.app.recent.plan_columns = vec![0.2, 0.5];
+    let moved = starts(&mut s);
+    s.app.session.suite.as_mut().unwrap().projects[0].items[0].children[0].name = "x".into();
+    assert_eq!(starts(&mut s), moved);
 }
 
 /// What is written is what TestComplete 15.86 writes.
@@ -6913,6 +7059,94 @@ fn the_plan_chooses_by_tags() {
     s.key(Key::S, Modifiers::CTRL);
     let kept = std::fs::read_to_string(s.dir.join("P/P.mds")).unwrap();
     assert!(kept.contains(r#"testMoniker="*|*""#) && kept.contains(r#"value="@fast and not @web""#), "{kept}");
+}
+
+/// What some tags choose is the same as reading everything for each entry, that is what was done; and each file is read only once, however many entries there are.
+#[test]
+fn the_tags_are_read_once() {
+    use openguitest_studio::tagged::{Tagged, files_read};
+    use openguitest_studio::languages::Language;
+    use openguitest_studio::{gherkin, script, steps};
+    use openguitest_formats::tags;
+    let mut s = Screen::new("tags-once");
+    let (test, tools) = (s.dir.join(FILES[3].0), s.dir.join("P/Script/Tools.sd"));
+    s.app.session.open_test(&test).unwrap();
+    s.app.session.set(&Place::Tags(test.clone()), "@fast @Web").unwrap();
+    s.app.session.open_script(&tools).unwrap();
+    s.app.session.set_script(&tools, "// @fast\nprocedure One;\nbegin\nend;\n\n// @slow @web\nprocedure Two;\nbegin\nend;\n\nprocedure Three;\nbegin\nend;\n").unwrap();
+    let js = s.app.session.create_project_in(None, "Js", None, Some(Language::JavaScript)).unwrap();
+    let p = s.app.projects().iter().position(|x| file_id(&x.path) == file_id(&js)).unwrap();
+    s.app.session.create_scenarios(p).unwrap();
+    let file = s.app.session.add_feature(p, "Login", None).unwrap();
+    s.app.session.open_script(&file).unwrap();
+    s.app.session.set_script(&file, "@web\nFeature: Login\n\n  @fast\n  Scenario: Right\n    Given it is open\n\n  Scenario Outline: Many\n    Given it is <n>\n\n    @slow\n    Examples:\n      | n |\n      | 1 |\n").unwrap();
+
+    let before = |session: &Session, project: &suite::Project, text: &str| -> Result<Vec<String>, String> {
+        let wanted = tags::Wanted::read(text)?;
+        let mut out: Vec<String> = project.keywords.iter().filter(|k| session.test_now(&k.path).is_some_and(|t| wanted.fits(&t.tags))).map(|k| k.name.clone()).collect();
+        for s in &project.scripts {
+            let text = session.script_text(&s.path).or_else(|| steps::read_script(&s.path).ok()).unwrap_or_default();
+            let all = tags::of_script(&text);
+            out.extend(script::routines(&text).iter().filter(|r| wanted.fits(&all.iter().find(|t| t.0.eq_ignore_ascii_case(&r.name)).map(|t| t.1.clone()).unwrap_or_default())).map(|r| format!("{}.{}", s.name, r.name)));
+        }
+        for e in project.extras.iter().filter(|x| x.kind == suite::ExtraKind::Scenarios).flat_map(|x| &x.entries) {
+            let read: gherkin::Feature = e.file.as_ref().and_then(|f| session.feature(f).ok()).unwrap_or_default();
+            out.extend(read.scenarios.iter().filter(|s| read.fits(s, &wanted)).map(|s| format!("{}: {}", e.name, s.name)));
+        }
+        Ok(out)
+    };
+    let mut found = 0;
+    for project in s.app.projects() {
+        let once = Tagged::new(&s.app.session, project);
+        for text in ["@fast", "@web", "@Web", "@slow", "@none", "", "not @fast", "@fast or @slow", "@web and not @slow", "(@fast", "fast", "@fast and"] {
+            let told = before(&s.app.session, project, text);
+            found += told.as_ref().map_or(0, Vec::len);
+            assert_eq!(once.with(text).map(|all| all.to_vec()), told, "{} {text}", project.name);
+            assert_eq!(s.app.session.with_tags(project, text), told, "{} {text}", project.name);
+        }
+    }
+    assert!(found > 20 && s.app.session.with_tags(&s.app.projects()[p], "@web").unwrap() == ["Login: Right", "Login: Many"], "{found}");
+
+    // Many entries, and each file is read once by each one that looks at the project.
+    for n in 0..30 {
+        s.app.session.put_tagged(0, (&[], 0), None, if n % 3 == 0 { "@fast" } else { "@slow" }).unwrap();
+    }
+    let files = s.app.projects()[0].keywords.len() + s.app.projects()[0].scripts.len();
+    let read = |what: &dyn Fn()| { let from = files_read(); what(); files_read() - from };
+    assert_eq!(read(&|| drop(s.app.session.troubles())), files);
+    assert_eq!(read(&|| drop(s.app.session.idle_files())), files);
+
+    // In the plan, when it is seen and not in each frame; and what is changed and not saved is seen.
+    s.app.choose(Chosen::Project(0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let from = files_read();
+    for _ in 0..5 {
+        s.frame(vec![]);
+    }
+    assert_eq!(files_read(), from);
+    let chosen = |s: &Screen| s.app.tagged(&s.app.projects()[0]).with("@fast").unwrap().to_vec();
+    assert_eq!(chosen(&s), ["First", "Tools.One"]);
+    s.app.session.set(&Place::Tags(test.clone()), "@other").unwrap();
+    assert_eq!(chosen(&s), ["Tools.One"]);
+    s.app.session.undo();
+    assert_eq!(chosen(&s), ["First", "Tools.One"]);
+}
+
+/// A table that was made and never filled is seen with nothing, is not a problem, and its file stays as it was.
+#[test]
+fn a_table_with_nothing_is_seen() {
+    let mut s = Screen::new("empty-table");
+    let file = s.dir.join("P/Stores/Tables/Prices.tcTbl");
+    let empty = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n<Root signature=\"{F1D3EE30-C2A8-4AFF-801C-1D39E2C902F0}\" version=\"14.0\" />\r\n";
+    std::fs::write(&file, empty).unwrap();
+    assert!(!s.app.session.troubles().iter().any(|t| file_id(&t.file) == file_id(&file)));
+    s.app.choose(Chosen::Part(0, ListKind::Tables, 0));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("No tiene nada: ni columnas ni filas") && !s.sees("Añadir fila"), "{:?} {:?}", s.app.message, s.texts);
+    s.app.session.save(&file, false).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), empty);
 }
 
 /// The rows of a database: they are created with where they come from, the runner reads them, and what is looked at in them is chosen.
