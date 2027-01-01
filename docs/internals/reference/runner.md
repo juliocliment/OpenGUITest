@@ -626,6 +626,7 @@ Data for the tests: `DDT`, that goes through the rows of a sheet or of a CSV fil
 
 **`TableVariable`**
 
+- `fn wrong(&self) -> Option<&str>`: Why it cannot be used, for `check`.
 - `fn with(name: &str, inside: &openguitest_formats::keyword::Inside) -> TableVariable`: With the rows that its file has.
 
 ## databases.rs

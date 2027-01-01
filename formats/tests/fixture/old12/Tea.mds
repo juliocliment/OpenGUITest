@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Root signature="{362A8EE5-675E-43A9-869D-06ECE80B0CB4}" version="12.0">
+	<children>
+		<child name="TestedApps" key="{0000000B-0000-4000-8000-000000000000}" type="Tested Applications" typeId="{90D101C8-80C7-48D4-9055-2E451B9BCD75}" pluginName="">
+			<data path="TestedApps\TestedApps.tcTAs" />
+		</child>
+		<child name="KeywordTests" key="{0000000C-0000-4000-8000-000000000000}" type="Keyword Testing" typeId="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" pluginName="Keyword Testing">
+			<data path="KeywordTests\KeywordTests.tcKDT" />
+		</child>
+		<child name="NameMapping" key="{0000000E-0000-4000-8000-000000000000}" type="Name Mapping" typeId="{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}" pluginName="NameMapping">
+			<data path="NameMapping.tcNM" />
+		</child>
+		<child name="Script" key="{0000000D-0000-4000-8000-000000000000}" type="Script" typeId="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" pluginName="Script">
+			<data path="Script\Script.tcScript" />
+		</child>
+	</children>
+	<folders>
+		<folder caption="Advanced" description="A logical folder that is used to organize project items and elements." moniker="{69583268-92F3-49FA-B573-C831F5ABC27B}">
+			<references>
+				<ref key="{0000000D-0000-4000-8000-000000000000}" />
+			</references>
+		</folder>
+	</folders>
+	<config language="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" />
+	<testItems key="{0000000F-0000-4000-8000-000000000000}">
+		<children>
+			<testItem name="Group" key="{00000015-0000-4000-8000-000000000000}" group="True" enabled="True" testMoniker="" count="1" timeout="0" stopOnError="2" stopOnException="2" description="">
+				<testParameters />
+				<children>
+					<testItem name="Pour" key="{00000016-0000-4000-8000-000000000000}" group="False" enabled="True" testMoniker="KDT\{0000001F-0000-4000-8000-000000000000}" count="2" timeout="0" stopOnError="0" stopOnException="2" description="">
+						<testParameters />
+						<children />
+					</testItem>
+				</children>
+			</testItem>
+		</children>
+	</testItems>
+	<variables key="{00000010-0000-4000-8000-000000000000}">
+		<data Version="3">
+			<Items>
+				<Variable Name="Kind" Type="{123F0C0F-44B4-4BAF-B0E6-F3F89FD873B5}" Local="False">
+					<DefValue StrValue="5400E900" />
+				</Variable>
+			</Items>
+		</data>
+	</variables>
+	<settings key="{00000011-0000-4000-8000-000000000000}">
+		<settingsVersion value="12.50" />
+		<setting name="KeyPressingDelay" type="2" value="5" />
+		<setting name="{3AE91BBD-F37D-40E6-B49D-D2F1EF68E285}" type="1" value="True" />
+		<setting name="{0BE15905-46A9-40D6-9BE2-892EC4AABBD4}" type="1" value="False" />
+		<setting name="{18FD096E-E6B8-4D3D-9619-71670FC81D48}" type="1" value="True" />
+		<setting name="Playback_ErrHandling_OnWarning" type="6" rowIndex="1" colIndex="0">
+			<columns>
+				<column type="5" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" />
+				<row val0="Stop test item" />
+			</data>
+		</setting>
+	</settings>
+	<analysis key="{00000012-0000-4000-8000-000000000000}" />
+</Root>

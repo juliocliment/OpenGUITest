@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE Nodes [
+
+<!ENTITY % NameValue "CDATA">
+<!ENTITY % PropType "(I|S|D|L|H|B)">
+<!ENTITY % VersionValue "CDATA">
+
+<!ELEMENT Prp (#PCDATA)>
+<!ELEMENT Node (Node|Prp)*>
+<!ELEMENT Nodes (Node)+>
+
+<!ATTLIST Nodes version CDATA "1">
+
+<!ATTLIST Node name CDATA #REQUIRED>
+
+<!ATTLIST Prp name CDATA #REQUIRED>
+<!ATTLIST Prp type CDATA #REQUIRED>
+<!ATTLIST Prp value CDATA #REQUIRED>
+]>
+<Nodes version="1">
+	<Node name="root">
+		<Node name="parameters">
+			<Prp name="key" type="S" value="{00000052-0000-4000-8000-000000000000}"/>
+		</Node>
+		<Node name="settings">
+			<Prp name="settingsversion" type="S" value="7.52"/>
+		</Node>
+		<Node name="testdata">
+			<Node name="children">
+				<Node name="child0">
+					<Node name="data">
+						<Prp name="description" type="S" value="Runs all the tested applications."/>
+						<Prp name="isalltestedapps" type="B" value="-1"/>
+						<Node name="parameters"/>
+					</Node>
+					<Prp name="type" type="S" value="{66F32D5F-A5DB-420E-9CB4-3DB7CADE2692}"/>
+				</Node>
+				<Node name="child1">
+					<Node name="children">
+						<Node name="child0">
+							<Node name="data">
+								<Node name="objectsyntax">
+									<Prp name="code" type="S" value="Aliases.Till.Main.Sell;"/>
+									<Prp name="langid" type="S" value="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}"/>
+								</Node>
+								<Node name="parameters">
+									<Node name="parameter0">
+										<Prp name="defvartype" type="I" value="3"/>
+										<Prp name="name" type="S" value="ClientX"/>
+										<Prp name="paramtype" type="S" value="{EFBF9355-5127-43E4-B03E-D06E65C8181F}"/>
+										<Prp name="defvaluetype" type="I" value="1"/>
+										<Prp name="vartype" type="I" value="3"/>
+										<Prp name="valuetype" type="I" value="1"/>
+										<Prp name="defvaluevalue" type="I" value="-1"/>
+										<Prp name="valuevalue" type="I" value="12"/>
+									</Node>
+									<Node name="parameter1">
+										<Prp name="defvartype" type="I" value="12"/>
+										<Prp name="name" type="S" value="Item"/>
+										<Prp name="paramtype" type="S" value="{EFBF9355-5127-43E4-B03E-D06E65C8181F}"/>
+										<Prp name="vartype" type="I" value="8"/>
+										<Prp name="valuetype" type="I" value="6"/>
+										<Prp name="valuevalue" type="S" value='Té "verde"'/>
+									</Node>
+									<Prp name="langid" type="S" value="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}"/>
+								</Node>
+								<Prp name="action" type="S" value="Click"/>
+								<Prp name="description" type="S" value="Clicks 'Sell'."/>
+								<Prp name="descriptionedited" type="B" value="-1"/>
+								<Prp name="invokekind" type="I" value="-1"/>
+								<Prp name="initialized" type="B" value="-1"/>
+							</Node>
+							<Prp name="type" type="S" value="{575D0372-CCEB-4D0F-AFE8-D2004F108913}"/>
+						</Node>
+						<Prp name="childcount" type="I" value="1"/>
+					</Node>
+					<Node name="data">
+						<Prp name="description" type="S" value=""/>
+						<Prp name="langid" type="S" value="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}"/>
+						<Node name="root">
+							<Node name="left">
+								<Prp name="defvartype" type="I" value="0"/>
+								<Prp name="name" type="S" value=""/>
+								<Prp name="paramtype" type="S" value="{2B146992-A675-4CF3-9B71-7EE4A1CA11B2}"/>
+								<Prp name="expression" type="S" value="Aliases.Till.Main.wText"/>
+							</Node>
+							<Node name="right">
+								<Prp name="defvartype" type="I" value="0"/>
+								<Prp name="name" type="S" value=""/>
+								<Prp name="paramtype" type="S" value="{EFBF9355-5127-43E4-B03E-D06E65C8181F}"/>
+								<Prp name="vartype" type="I" value="8"/>
+								<Prp name="valuetype" type="I" value="6"/>
+								<Prp name="valuevalue" type="S" value=""/>
+							</Node>
+							<Prp name="operator" type="I" value="1"/>
+							<Prp name="type" type="I" value="1"/>
+						</Node>
+					</Node>
+					<Prp name="type" type="S" value="{EEDC9229-5F2A-4450-980E-7EB218C67090}"/>
+				</Node>
+				<Node name="child2">
+					<Node name="data">
+						<Prp name="description" type="S" value="Runs a script routine."/>
+						<Node name="parameters"/>
+						<Prp name="testname" type="S" value="Boil"/>
+						<Prp name="unit" type="S" value="Kitchen"/>
+					</Node>
+					<Prp name="type" type="S" value="{206B0810-0B42-45AB-90F5-9F8DF0D669D2}"/>
+				</Node>
+				<Node name="child3">
+					<Node name="data">
+						<Prp name="description" type="S" value="Compares a picture."/>
+						<Node name="parameters">
+							<Node name="parameter0">
+								<Prp name="defvartype" type="I" value="12"/>
+								<Prp name="name" type="S" value="Picture2"/>
+								<Prp name="paramtype" type="S" value="{FC0DF733-E97F-46DD-8307-EA4DFF891298}"/>
+								<Prp name="expression" type="S" value="Aliases.Till.Main"/>
+							</Node>
+							<Node name="parameter1">
+								<Prp name="defvartype" type="I" value="11"/>
+								<Prp name="name" type="S" value="Mouse"/>
+								<Prp name="paramtype" type="S" value="{EFBF9355-5127-43E4-B03E-D06E65C8181F}"/>
+								<Prp name="defvaluetype" type="I" value="7"/>
+								<Prp name="vartype" type="I" value="11"/>
+								<Prp name="valuetype" type="I" value="7"/>
+								<Prp name="defvaluevalue" type="B" value="0"/>
+								<Prp name="valuevalue" type="B" value="-1"/>
+							</Node>
+							<Prp name="langid" type="S" value="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}"/>
+						</Node>
+					</Node>
+					<Prp name="type" type="S" value="{6ECD3595-FDE1-4A02-9ACF-D3E3633EF21A}"/>
+				</Node>
+				<Node name="child4">
+					<Node name="data">
+						<Prp name="action" type="S" value="Click"/>
+						<Prp name="description" type="S" value="Opens a menu."/>
+						<Prp name="menutype" type="I" value="2"/>
+						<Prp name="preferredmenu" type="S" value="PopupMenu"/>
+						<Node name="objectsyntax">
+							<Prp name="code" type="S" value="Aliases.Till.Main"/>
+							<Prp name="langid" type="S" value="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}"/>
+						</Node>
+						<Node name="parameters">
+							<Node name="parameter0">
+								<Prp name="defvartype" type="I" value="12"/>
+								<Prp name="name" type="S" value="Item"/>
+								<Prp name="paramtype" type="S" value="{EFBF9355-5127-43E4-B03E-D06E65C8181F}"/>
+								<Prp name="vartype" type="I" value="8"/>
+								<Prp name="valuetype" type="I" value="6"/>
+								<Prp name="valuevalue" type="S" value="File|Exit"/>
+							</Node>
+							<Prp name="langid" type="S" value="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}"/>
+						</Node>
+					</Node>
+					<Prp name="type" type="S" value="{CE294ABA-E13B-4B94-AFC8-FA8F4249123D}"/>
+				</Node>
+				<Node name="child5">
+					<Node name="data">
+						<Prp name="description" type="S" value="Posts an error."/>
+						<Prp name="messagetype" type="I" value="1"/>
+						<Node name="parameters">
+							<Node name="parameter0">
+								<Prp name="defvartype" type="I" value="12"/>
+								<Prp name="name" type="S" value="Str"/>
+								<Prp name="paramtype" type="S" value="{EFBF9355-5127-43E4-B03E-D06E65C8181F}"/>
+								<Prp name="vartype" type="I" value="8"/>
+								<Prp name="valuetype" type="I" value="6"/>
+								<Prp name="valuevalue" type="S" value="Closed"/>
+							</Node>
+							<Prp name="langid" type="S" value="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}"/>
+						</Node>
+					</Node>
+					<Prp name="type" type="S" value="{BFB3C418-1303-46B3-9B24-3624AB5EB529}"/>
+				</Node>
+				<Prp name="childcount" type="I" value="6"/>
+			</Node>
+			<Node name="data">
+				<Node name="extenders">
+					<Node name="{800193e8-4656-48c9-a7dc-10ff396c56a4}">
+						<Node name="bitmap0">
+							<Prp name="bitmap" type="H" value="617162696EA8841601000000AB"/>
+							<Prp name="name" type="S" value="Aliases.Till.Main"/>
+						</Node>
+						<Node name="bitmap1">
+							<Prp name="bitmap" type="H" value="617162696E00000001000000CD"/>
+							<Prp name="name" type="S" value="Aliases.Till"/>
+						</Node>
+					</Node>
+				</Node>
+			</Node>
+			<Prp name="description" type="S" value=""/>
+			<Prp name="key" type="S" value="{00000051-0000-4000-8000-000000000000}"/>
+			<Prp name="type" type="S" value="{79147B28-EE20-4294-B773-1D3787FBF37B}"/>
+		</Node>
+		<Node name="variables">
+			<Node name="datav3">
+				<Node name="var0">
+					<Node name="defvalue">
+						<Prp name="intvalue" type="I" value="3"/>
+					</Node>
+					<Prp name="category" type="H" value=" "/>
+					<Prp name="descr" type="H" value=" "/>
+					<Prp name="local" type="B" value="0"/>
+					<Prp name="name" type="S" value="Cups"/>
+					<Prp name="type" type="S" value="{88422C25-DDF4-4EA1-B7CC-95779A023F5D}"/>
+				</Node>
+			</Node>
+			<Prp name="key" type="S" value="{00000053-0000-4000-8000-000000000000}"/>
+			<Prp name="version" type="I" value="3"/>
+		</Node>
+		<Prp name="signature" type="S" value="{B9D9273E-7266-43E0-BF02-97F168593604}"/>
+		<Prp name="version" type="S" value="7.0"/>
+	</Node>
+</Nodes>

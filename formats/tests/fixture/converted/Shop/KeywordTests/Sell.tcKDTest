@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{B9D9273E-7266-43E0-BF02-97F168593604}" version="15.0">
+	<TestData Description="" Key="{00000001-1111-4000-8000-000000000000}" Type="{79147B28-EE20-4294-B773-1D3787FBF37B}">
+		<Data>
+			<Extenders>
+				<NodeBitmaps>
+					<Bitmap Name="Aliases.Till" Data="01" />
+					<Bitmap Name="Aliases.Till.Main" Data="02" />
+				</NodeBitmaps>
+			</Extenders>
+		</Data>
+		<Children />
+	</TestData>
+	<Variables Version="4" Key="{00000047-0000-4000-8000-000000000000}">
+		<Items>
+			<Variable Name="Drink" Type="String" Local="False">
+				<DefValue StrValue="Té &quot;verde&quot;" />
+			</Variable>
+			<Variable Name="Empty" Type="String" Local="False">
+				<DefValue />
+			</Variable>
+			<Variable Name="Menu" Type="Table" Local="False">
+				<DefValue RowCount="1" ColumnCount="1">
+					<Columns ColumnName0="Name" />
+					<Row No="0" Cell0="Tea" />
+				</DefValue>
+			</Variable>
+			<Variable Name="Cups" Type="Integer" Local="False">
+				<DefValue IntValue="2" />
+			</Variable>
+			<Variable Name="Odd" Type="{00000063-0000-4000-8000-000000000000}" Local="False">
+				<DefValue />
+			</Variable>
+		</Items>
+	</Variables>
+	<Parameters Key="{00000002-1111-4000-8000-000000000000}" />
+</Root>

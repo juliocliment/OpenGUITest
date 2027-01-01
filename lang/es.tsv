@@ -2104,7 +2104,35 @@ Everything goes back to how it is on the disk. It cannot be undone.	Todo vuelve 
 Discard all the changes?	¿Descartar todos los cambios?
 What is half typed is lost too	También se pierde lo que está a medio escribir
 Discard all the changes…	Descartar todos los cambios…
-{}: an old version of TestComplete wrote it, in another format. Opening and saving it with a newer one changes it	{}: lo escribió una versión antigua de TestComplete, en otro formato. Al abrirlo y guardarlo con una más nueva se convierte
+{}: an old version of TestComplete wrote it, in another format. It has to be converted before	{}: lo escribió una versión antigua de TestComplete, en otro formato. Antes hay que convertirlo
+{}: it is not a suite (.pjs) nor a project (.mds)	{}: no es una suite (.pjs) ni un proyecto (.mds)
+{}: there is nothing to convert, it is already in the format of now	{}: no hay nada que convertir, ya está en el formato actual
+{}: {}. The copy is not complete	{}: {}. La copia no está completa
+{}: it is not empty. The copy needs a new folder, or an empty one	{}: no está vacía. La copia necesita una carpeta nueva o vacía
+{}: it is inside the folder that is copied	{}: está dentro de la carpeta que se copia
+the old files of this kind are not converted	los archivos antiguos de este tipo no se convierten
+it does not have what the old files have	no tiene lo que tienen los archivos antiguos
+its variables are of a version that is not known: {}	sus variables son de una versión que no se conoce: {}
+{}, in {}	{}, en {}
+{} ({} times), in {}	{} ({} veces), en {}
+Converted	Convertidos
+Not converted: they are copied as they were	No convertidos: se copian como estaban
+They are not in the disk	No están en el disco
+Not copied, because they are out of the folder or in one that is not: the copy may use the same ones	No copiados, porque están fuera de la carpeta o en una que no se copia: la copia puede usar los mismos
+Folders that are not copied	Carpetas que no se copian
+What the new files do not have	Lo que no tienen los archivos nuevos
+The copy could not be made	No se ha podido hacer la copia
+{} has been converted	{} se ha convertido
+{} has been converted in part	{} se ha convertido en parte
+The copy has {} files, and {} are in the new format	La copia tiene {} archivos, y {} están en el formato nuevo
+The copy has {} files, and {} are in the new format. Below is what it lacks	La copia tiene {} archivos, y {} están en el formato nuevo. Debajo está lo que le falta
+Convert {}	Convertir {}
+TestComplete 11 or an earlier version wrote it, in another format. A copy of its folder can be converted to that of now; the original does not change	Lo escribió TestComplete 11 o una versión anterior, en otro formato. Se puede convertir una copia de su carpeta al actual; el original no cambia
+Folder for the copy	Carpeta para la copia
+It has to be new or empty. Everything in the folder of the suite is copied to it	Tiene que ser nueva o estar vacía. Se copia en ella todo lo de la carpeta de la suite
+Converting…	Convirtiendo…
+Open the copy	Abrir la copia
+Convert a copy	Convertir una copia
 the scripts of the project are of {}, and this one is of {}	los scripts del proyecto son de {}, y este es de {}
 Python for the scripts	Python para los scripts
 Scripts	Scripts
@@ -2695,3 +2723,22 @@ Change a stored object	Cambiar un objeto guardado
 a table is not changed into something else: its rows would be lost	una tabla no se cambia por otra cosa: se perderían sus filas
 The rows are in the variable, and here they are only seen: they are changed in TestComplete	Las filas están en la variable, y aquí solo se ven: se cambian en TestComplete
 And {} more	Y {} más
+Variables/Type {}, that stays as it was	Variables/Type {}, que se queda como estaba
+it has something that is not known: {}	tiene algo que no se conoce: {}
+the low-level procedures are not supported	los procedimientos de bajo nivel no se admiten
+Converted, but not compared with TestComplete, that leaves them as they were	Convertidos, pero sin comparar con TestComplete, que los deja como estaban
+it has several configurations, and only the maps with one are converted	tiene varias configuraciones, y solo se convierten los mapas con una
+it has properties whose value is a variable, and how they are written now is not known	tiene propiedades cuyo valor es una variable, y no se sabe cómo se escriben ahora
+the property {} of {} does not have a value	la propiedad {} de {} no tiene valor
+the property {} of {} has a value of a type that is not known: {}	la propiedad {} de {} tiene un valor de un tipo que no se conoce: {}
+Their paths led to the original, and now they lead to the copy	Sus rutas llevaban al original, y ahora llevan a la copia
+They do not say whether a window over the application is an error. Here it is not; TestComplete puts that it is when it opens them	No dicen si una ventana encima de la aplicación es un error. Aquí no lo es; TestComplete pone que sí al abrirlos
+settings that TestComplete 15 does not have, or has in another way	ajustes que TestComplete 15 no tiene, o tiene de otra forma
+it is not in UTF-8	no está en UTF-8
+it has more than {} levels	tiene más de {} niveles
+it does not have the form of a keyword test	no tiene la forma de un test
+They name the folder of the original, in a script, a step or a connection: it is not changed, and the copy will use it	Nombran la carpeta del original, en un script, un paso o una conexión: no se cambia, y la copia la usará
+{} ({} times)	{} ({} veces)
+it says that it has {} rows and {} columns, and only {} rows are written	dice que tiene {} filas y {} columnas, y solo hay {} filas escritas
+it has the row {}, and says that there are {}	tiene la fila {}, y dice que hay {}
+The table is not right: {}	La tabla no es correcta: {}

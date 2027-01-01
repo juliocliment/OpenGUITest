@@ -99,6 +99,11 @@ fn look(files: &[PathBuf]) -> Result<(Findings, String), String> {
                 }
             }
             stored_objects(&p, &item.project, &mut all);
+            for (_, v) in p.keywords.values().flat_map(|k| &k.variables).chain(&p.variables) {
+                if let crate::value::Value::Obj(o) = v && let Some(why) = o.as_any().downcast_ref::<crate::data::TableVariable>().and_then(|t| t.wrong()) {
+                    *all.problems.entry(format!("{}: {why}", p.name)).or_default() += 1;
+                }
+            }
             for a in p.apps.borrow().iter().filter(|a| a.mode != openguitest_formats::apps::SIMPLE) {
                 *all.later.entry(format!("opening a program as {}  [{}: TestedApps.{}]", a.mode, p.name, a.name)).or_default() += 1;
             }

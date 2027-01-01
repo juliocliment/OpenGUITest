@@ -161,11 +161,15 @@ impl Studio {
             return;
         };
         let rows: Vec<Vec<String>> = t.rows.iter().take(MOST).map(|r| r.iter().map(openguitest_studio::keyword::Cell::shown).collect()).collect();
+        let wrong = t.wrong.clone();
         let (columns, more) = (t.columns.clone(), t.rows.len().saturating_sub(MOST));
         let head = dialog_ui::Head { icon: icon::TABLE, shade: look().good, title: &name, about: t!("The rows are in the variable, and here they are only seen: they are changed in TestComplete") };
         let mut close = false;
         let (_, leave) = dialog_ui::dialog(ctx, "rows", 620.0, head, |ui| {
             shown(ui, &columns, &rows);
+            if let Some(why) = &wrong {
+                ui.add(egui::Label::new(RichText::new(tf!("The table is not right: {}", why)).color(look().bad)).wrap());
+            }
             if more > 0 {
                 dialog_ui::note(ui, &tf!("And {} more", plan_ui::count(more, t!("row"), t!("rows"))));
             }

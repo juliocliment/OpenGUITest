@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{AA2F3067-5C9B-4CCF-89D4-1F93CE1C510F}" version="15.0">
+	<children>
+		<child name="menu_txt" key="{0000003F-0000-4000-8000-000000000000}">
+			<data signature="{FC92F8D9-8A57-4D74-B8B4-479AA50BF647}" version="15.0" caption="menu_txt" ID="{0000003F-0000-4000-8000-000000000000}" FileName="Files\menu.txt" Update="True" />
+		</child>
+		<child name="bill_txt" key="{00000040-0000-4000-8000-000000000000}">
+			<data signature="{FC92F8D9-8A57-4D74-B8B4-479AA50BF647}" version="15.0" caption="bill_txt" ID="{00000040-0000-4000-8000-000000000000}" FileName="Files\bill.txt" Update="False" />
+		</child>
+	</children>
+</Root>

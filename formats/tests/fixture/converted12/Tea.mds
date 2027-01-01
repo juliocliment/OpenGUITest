@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{362A8EE5-675E-43A9-869D-06ECE80B0CB4}" version="15.0">
+	<children>
+		<folder name="Advanced" moniker="{69583268-92F3-49FA-B573-C831F5ABC27B}">
+			<child name="Script" key="{0000000D-0000-4000-8000-000000000000}" type="Script" typeId="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" pluginName="Script" path="Script\Script.tcScript" />
+		</folder>
+		<child name="TestedApps" key="{0000000B-0000-4000-8000-000000000000}" type="Tested Applications" typeId="{90D101C8-80C7-48D4-9055-2E451B9BCD75}" pluginName="" path="TestedApps\TestedApps.tcTAs" />
+		<child name="KeywordTests" key="{0000000C-0000-4000-8000-000000000000}" type="Keyword Testing" typeId="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" pluginName="Keyword Testing" path="KeywordTests\KeywordTests.tcKDT" />
+		<child name="NameMapping" key="{0000000E-0000-4000-8000-000000000000}" type="Name Mapping" typeId="{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}" pluginName="NameMapping" path="NameMapping.tcNM" />
+	</children>
+	<config language="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" />
+	<testItems key="{0000000F-0000-4000-8000-000000000000}" version="14">
+		<children>
+			<testItem name="Group" key="{00000015-0000-4000-8000-000000000000}" group="True" parallel="False" enabled="True" load="False" testMoniker="" count="1" timeout="0" stopOnError="3" stopOnException="2" description="" tmsData="" testCase="True" lnID="{00000000-0000-0000-0000-000000000000}">
+				<testParameters />
+				<children>
+					<testItem name="Pour" key="{00000016-0000-4000-8000-000000000000}" group="False" parallel="False" enabled="True" load="False" testMoniker="KDT\{0000001F-0000-4000-8000-000000000000}" count="2" timeout="0" stopOnError="0" stopOnException="2" description="" tmsData="" testCase="True" lnID="{00000000-0000-0000-0000-000000000000}">
+						<testParameters />
+						<environments activeCloud="CBT" />
+						<children />
+					</testItem>
+				</children>
+			</testItem>
+		</children>
+	</testItems>
+	<variables key="{00000010-0000-4000-8000-000000000000}">
+		<data Version="4">
+			<Items>
+				<Variable Name="Kind" Type="String" Local="False">
+					<DefValue StrValue="Té" />
+				</Variable>
+			</Items>
+		</data>
+	</variables>
+	<settings key="{00000011-0000-4000-8000-000000000000}">
+		<settingsVersion value="15.86" />
+		<setting name="KeyPressingDelay" type="2" value="5" />
+		<setting name="Playback_ErrHandling_OnError" type="6" rowIndex="1" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="2" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+				<row val0="Stop current item" val1="2" />
+				<row val0="Stop and rerun current item" val1="4" />
+			</data>
+		</setting>
+		<setting name="Playback_ErrHandling_OnWarning" type="6" rowIndex="1" colIndex="0">
+			<columns>
+				<column type="5" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" />
+				<row val0="Stop current item" />
+			</data>
+		</setting>
+		<setting name="Playback_Runtime_UseCaseSensitiveParameters" type="1" value="False" />
+		<setting name="Playback_StopOnError" type="1" value="True" />
+		<setting name="Playback_UnexpectedWndHandling_StopExecution" type="1" value="True" />
+	</settings>
+	<analysis key="{00000012-0000-4000-8000-000000000000}" />
+</Root>

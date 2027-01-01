@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" version="11.40">
+	<children>
+		<child name="Unit2" key="{00000033-0000-4000-8000-000000000000}" path="Unit2.sd" />
+		<child name="Unit1" key="{00000034-0000-4000-8000-000000000000}" path="Unit1.sd" />
+	</children>
+</Root>

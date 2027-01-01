@@ -693,6 +693,8 @@ pub struct Inside {
     pub rows: Vec<Vec<Cell>>,
     /// The types of its cells that TestComplete does not read either, and where: `7 in Born`. Those are a text, as it is written.
     pub unknown: Vec<String>,
+    /// Why it cannot be read: it has no rows then, and whoever uses it has to fail.
+    pub wrong: Option<String>,
 }
 
 /// What one of its cells has.
@@ -737,7 +739,16 @@ fn inside_of(n: Node) -> Option<Inside> {
     let most = |from: Node, name: &str| from.attributes().filter_map(|a| a.name().strip_prefix(name)?.parse::<usize>().ok()).map(|i| i + 1).max().unwrap_or(0);
     let names = child(value, "Columns");
     let has = names.map_or(0, |c| most(c, "ColumnName")).max(rows.iter().map(|r| most(*r, "Cell")).max().unwrap_or(0));
-    let width = has.max(count("ColumnCount").unwrap_or(0).min(4096));
+    let width = has.max(count("ColumnCount").unwrap_or(0));
+    // Those that are not written are empty. There is a limit for these, that the file could not have: one that says more is not right.
+    const EMPTY: usize = 1_000_000;
+    let high = rows.len().max(count("RowCount").unwrap_or(0));
+    if width > has.max(4096) || (high - rows.len()).saturating_mul(width.max(1)) > EMPTY {
+        return Some(Inside { wrong: Some(tf!("it says that it has {} rows and {} columns, and only {} rows are written", high, width, rows.len())), ..Inside::default() });
+    }
+    if let Some(no) = rows.iter().filter_map(|r| r.attribute("No")?.parse::<usize>().ok()).find(|n| *n >= high) {
+        return Some(Inside { wrong: Some(tf!("it has the row {}, and says that there are {}", no, high)), ..Inside::default() });
+    }
     let columns = (0..width).map(|i| names.and_then(|c| c.attribute(format!("ColumnName{i}").as_str())).map_or_else(|| format!("Column{i}"), |name| xml::decode_base64(name).unwrap_or_else(|| name.into()))).collect::<Vec<String>>();
     let mut unknown: Vec<String> = vec![];
     let known = ["0", "1", "2", "3", "4", "5", "8", "11"];
@@ -769,14 +780,14 @@ fn inside_of(n: Node) -> Option<Inside> {
     let mut out: Vec<Vec<Cell>> = vec![];
     for (at, r) in rows.iter().enumerate() {
         // Each one says its place.
-        let place = r.attribute("No").and_then(|n| n.parse::<usize>().ok()).filter(|n| *n < rows.len().max(count("RowCount").unwrap_or(0).min(1_000_000))).unwrap_or(at);
+        let place = r.attribute("No").and_then(|n| n.parse::<usize>().ok()).unwrap_or(at);
         if out.len() <= place {
             out.resize(place + 1, vec![Cell::Text(String::new()); width]);
         }
         out[place] = (0..width).map(|i| cell(*r, i)).collect();
     }
-    out.resize(out.len().max(count("RowCount").unwrap_or(0).min(1_000_000)), vec![Cell::Text(String::new()); width]);
-    Some(Inside { columns, rows: out, unknown })
+    out.resize(high, vec![Cell::Text(String::new()); width]);
+    Some(Inside { columns, rows: out, unknown, wrong: None })
 }
 
 fn data_of(n: Node) -> Option<Data> {
@@ -1282,6 +1293,24 @@ mod tests {
             assert!(t.unknown.is_empty());
             assert_eq!((all[1].inside.as_ref(), all[0].field.editable()), (Some(&Inside::default()), false));
         }
+    }
+
+    /// The rows that are only said are there, empty: a loop goes through them in TestComplete. A size that cannot be true is an error, and not fewer rows.
+    #[test]
+    fn a_table_has_the_rows_that_it_says() {
+        let read = |high: &str, wide: usize, rows: &str| {
+            let text = format!(r#"<Items><Variable Name="V" Type="Table"><DefValue RowCount="{high}" ColumnCount="{wide}"><Columns />{rows}</DefValue></Variable></Items>"#);
+            variables(roxmltree::Document::parse(&text).unwrap().root_element(), 0)[0].inside.clone().unwrap()
+        };
+        let t = read("60000", 10, r#"<Row No="0" Cell0="a" /><Row No="59999" Cell0="z" />"#);
+        assert_eq!((t.rows.len(), &t.rows[59999][0], &t.rows[59998][0], t.wrong), (60000, &Cell::Text("z".into()), &Cell::Text(String::new()), None));
+        for (high, wide, rows) in [("150000", 10, r#"<Row No="0" />"#), ("4000000000", 1, ""), ("1", 4_000_000_000, ""), ("2", 1, r#"<Row No="5" Cell0="a" />"#)] {
+            let t = read(high, wide, rows);
+            assert!(t.rows.is_empty() && t.wrong.is_some(), "{high} {wide}");
+        }
+        // Those that are written have no limit.
+        let many: String = (0..120_000).map(|n| format!(r#"<Row No="{n}" Cell9="x" />"#)).collect();
+        assert_eq!(read("120000", 10, &many).rows.len(), 120_000);
     }
 
     #[test]

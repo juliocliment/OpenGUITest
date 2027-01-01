@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{362A8EE5-675E-43A9-869D-06ECE80B0CB4}" version="15.0">
+	<children>
+		<folder name="Advanced" moniker="{69583268-92F3-49FA-B573-C831F5ABC27B}">
+			<child name="Script" key="{0000000D-0000-4000-8000-000000000000}" type="Script" typeId="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" pluginName="Script" path="Script\Script.tcScript" />
+			<child name="Events" key="{0000000E-0000-4000-8000-000000000000}" type="Events" typeId="{E7ABA87F-E873-4452-9921-6F4BAAEB2BCC}" pluginName="" path="Events\Events.tcAX" />
+		</folder>
+		<child name="KeywordTests" key="{0000000C-0000-4000-8000-000000000000}" type="Keyword Testing" typeId="{9576DAFD-0ADD-41A8-9897-C72F150AF6BB}" pluginName="Keyword Testing" path="KeywordTests\KeywordTests.tcKDT" />
+		<child name="NameMapping" key="{00000009-0000-4000-8000-000000000000}" type="Name Mapping" typeId="{5DCBAC3B-D39C-497C-9BE8-744CBADD37AA}" pluginName="NameMapping" path="NameMapping\NameMapping.tcNM" />
+		<child name="Stores" key="{0000000F-0000-4000-8000-000000000000}" type="Stores" typeId="{5238AF17-5FE2-48FF-8BCC-9803A975A4F4}" pluginName="Stores" path="Stores\Stores.tcStores" />
+		<child name="TestedApps" key="{0000000B-0000-4000-8000-000000000000}" type="Tested Applications" typeId="{90D101C8-80C7-48D4-9055-2E451B9BCD75}" pluginName="" path="TestedApps\TestedApps.tcTAs" />
+	</children>
+	<config language="{9E432E59-33EF-4EAA-95C6-63FC35AF69EE}" />
+	<testItems key="{00000012-0000-4000-8000-000000000000}" version="14">
+		<children>
+			<testItem name="Group" key="{00000014-0000-4000-8000-000000000000}" group="True" parallel="False" enabled="True" load="False" testMoniker="" count="1" timeout="0" stopOnError="2" stopOnException="3" description="" tmsData="" testCase="True" lnID="{00000000-0000-0000-0000-000000000000}">
+				<testParameters />
+				<children>
+					<testItem name="Sell" key="{00000015-0000-4000-8000-000000000000}" group="False" parallel="False" enabled="True" load="False" testMoniker="KDT\{0000001F-0000-4000-8000-000000000000}" count="1" timeout="0" stopOnError="2" stopOnException="3" description="" tmsData="" testCase="True" lnID="{00000000-0000-0000-0000-000000000000}">
+						<testParameters />
+						<environments activeCloud="CBT" />
+						<children />
+					</testItem>
+				</children>
+			</testItem>
+			<testItem name="Tea" key="{00000016-0000-4000-8000-000000000000}" group="False" parallel="False" enabled="True" load="False" testMoniker="{00000021-0000-4000-8000-000000000000}Serve" count="1" timeout="0" stopOnError="1" stopOnException="3" description="" tmsData="" testCase="True" lnID="{00000000-0000-0000-0000-000000000000}">
+				<testParameters>
+					<param0 name="cups" type="3" localVarName="" varType="3" value="2" />
+					<param1 name="price" type="0" localVarName="Total" />
+				</testParameters>
+				<environments activeCloud="CBT" />
+				<children />
+			</testItem>
+		</children>
+	</testItems>
+	<variables key="{00000013-0000-4000-8000-000000000000}">
+		<data Version="4">
+			<Items>
+				<Variable Name="Total" Type="Double" Local="True">
+					<DefValue FloatValue="2.5" />
+				</Variable>
+				<Variable Name="Prices" Type="Table" Local="False">
+					<DefValue RowCount="3" ColumnCount="2">
+						<Columns ColumnName0="Name" ColumnName1="Price" />
+						<Row No="0" Cell0="Té" />
+						<Row No="2" Cell1="3" />
+					</DefValue>
+				</Variable>
+				<Variable Name="Waiter" Type="String" Local="False" Descr="Who serves">
+					<DefValue StrValue="&lt;Ana&gt;" />
+				</Variable>
+				<Variable Name="Nothing" Type="String" Local="False">
+					<DefValue />
+				</Variable>
+			</Items>
+		</data>
+	</variables>
+	<settings key="{00000011-0000-4000-8000-000000000000}">
+		<settingsVersion value="15.86" />
+		<setting name="CLRBridge_SelectedComponents" type="6" rowIndex="0" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="1" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Tea.dll" val1="True" />
+			</data>
+		</setting>
+		<setting name="OpenApps_PriorityOfObjects" type="6" rowIndex="10" colIndex="0">
+			<columns>
+				<column type="5" enabled="True" />
+			</columns>
+			<data>
+				<row val0="NativeMSAA" />
+				<row val0="NativeDelphiObject" />
+				<row val0="NativeSlObject" />
+				<row val0="NativeWebObject" />
+				<row val0="NativeTextObject" />
+				<row val0="NativeChromeObject" />
+				<row val0="NativeFirefoxObject" />
+				<row val0="NativeJavaFXObject" />
+				<row val0="NativeSAPObject" />
+				<row val0="NativeQtObject" />
+				<row val0="NativeWebDriverObject" />
+			</data>
+		</setting>
+		<setting name="Playback_ErrHandling_OnError" type="6" rowIndex="1" colIndex="1">
+			<columns>
+				<column type="5" enabled="True" />
+				<column type="2" enabled="True" />
+			</columns>
+			<data>
+				<row val0="Continue running" val1="0" />
+				<row val0="Stop project" val1="1" />
+				<row val0="Stop current item" val1="2" />
+				<row val0="Stop and rerun current item" val1="4" />
+			</data>
+		</setting>
+		<setting name="Playback_Runtime_DelayBetweenEvents" type="2" value="50" />
+		<setting name="Playback_Runtime_UseCaseSensitiveParameters" type="1" value="False" />
+		<setting name="Playback_StopOnError" type="1" value="True" />
+		<setting name="Playback_UnexpectedWndHandling_StopExecution" type="1" value="True" />
+	</settings>
+	<analysis key="{0000000A-0000-4000-8000-000000000000}" />
+	<scc key="{00000000-0000-0000-0000-000000000000}" name="">
+		<data />
+	</scc>
+	<issueTracking key="{00000010-0000-4000-8000-000000000000}">
+		<Templates>
+			<Template Id="{1EB17ADF-E4EB-404D-97DC-AD758A1E8C1D}" ConnectionId="{00000000-0000-0000-0000-000000000000}" Description="This template is used by TestComplete&apos;s Log subsystem to post test results to an issue-tracking system. You can also use it at your desire." Name="CreateWorkItem" IsSystem="True" ItemTypeName="" ProjectName="" IsEditing="False" ItemId="">
+				<Fields>
+					<Field ItemId="{CEA1ED6A-65C1-4FD4-A786-C39AFF85BE56}" AliasIsRequired="True" DBFieldNameIsRequired="False" Value="" DBFieldName="" Alias="Subject" />
+					<Field ItemId="{D9C510A1-602E-4E75-83F9-F81FEE0A7983}" AliasIsRequired="True" DBFieldNameIsRequired="False" Value="" DBFieldName="" Alias="Description" />
+				</Fields>
+			</Template>
+		</Templates>
+	</issueTracking>
+</Root>

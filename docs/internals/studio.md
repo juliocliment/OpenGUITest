@@ -47,6 +47,7 @@ calculated, and is calculated again when that changes.
 | `ui_invent.rs` | The window that makes a CSV file with made-up rows. What they have is in `formats/src/invent.rs` |
 | `ui_plan.rs`, `ui_properties.rs`, `ui_apps.rs`, `ui_regions.rs`, `ui_images.rs`, `ui_files.rs`, `ui_events.rs`, `ui_databases.rs`, `ui_objects.rs`, `ui_scenarios.rs`, `ui_document.rs` | The rest of a project, and what a stored file has inside |
 | `ui_create.rs`, `ui_lists.rs`, `ui_remove.rs` | Adding, arranging and taking out |
+| `ui_convert.rs` | The window that converts a copy of an old suite, with `formats/src/convert.rs` |
 | `ui_inspect.rs`, `ui_browse.rs`, `ui_members.rs`, `ui_aim.rs`, `ui_mapping.rs`, `ui_taking.rs`, `ui_record.rs` | What needs the program open: the inspector, pointing, the map, tables and recording |
 | `ui_run.rs`, `ui_debug.rs`, `ui_log.rs`, `ui_log_summary.rs`, `ui_accept.rs`, `ui_picture.rs` | Running, stopping, and the log |
 | `ui_search.rs`, `ui_find.rs`, `ui_health.rs`, `ui_options.rs`, `ui_updates.rs`, `ui_disk.rs`, `splash.rs` | Searching, problems, settings, versions, changes from outside, and the small window while it opens |

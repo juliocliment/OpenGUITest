@@ -72,6 +72,48 @@ What can be typed at a place of a script: names of the map, routines, things of 
 - `fn at(names: &Names, unit: &str, text: &str, at: usize, asked: bool) -> Option<Offers>`: A script of DelphiScript, or the code of a step.
 - `fn at_in(names: &Names, path: &Path, unit: &str, text: &str, at: usize, asked: bool) -> Option<Offers>`: `path` says the language. `asked`: also without having typed anything, and what has the word in the middle. Without it, a word that is already whole offers nothing.
 
+## convert/map.rs
+
+The maps of names until TestComplete 11: the objects had numbers in place of the values of their properties, that were apart, in a `Storage`. The later ones have them inside.
+They are made as those of TestComplete 15, with the same information.
+
+TestComplete 15.86 leaves these maps as they are when it converts a suite, so there is nothing to compare the result with, and it is said.
+
+- `fn oldest(root: Old, _: &mut dyn FnMut() -> String) -> P<El>`: One in `<Nodes>`, of TestComplete 7 or 8.
+- `fn numbered(text: &str) -> P<Option<Made>>`: One of TestComplete 9 to 11: version 4, already in `<Root>`, with the lists numbered. Nothing, when it is of a later one.
+
+## convert/steps.rs
+
+The keyword tests of TestComplete 7 and 8, that were also `<Nodes>`: the same as now with the names in small letters, and the lists numbered.
+
+- `fn test(root: Old, id: &mut dyn FnMut() -> String) -> P<El>`: A whole test. One with something that is not known is not converted: its steps would do another thing, and nobody would see it.
+
+## convert.rs
+
+Suites of older versions in the format of now, that of TestComplete 15: those of TestComplete 11 or earlier, `<Nodes version="1">`, that cannot be read without this, and
+those of 12 and 14, `<Root version="12.0">`, that are only brought up to date. They are never changed where they are: everything goes to a folder of its own, and
+what is old is written there again.
+
+The rule of never writing an XML from a tree is for the files that are changed, where what is not understood has to stay. Here a new file is made from one in another
+format, so nothing of its text can stay: what does not get to the new one is counted and said (see [`Report::lost`]).
+
+How each file ends was measured with TestComplete 15.86, that converts a suite when it opens and saves it.
+
+- `struct Report`: What has been done. The files are as they are inside the folder of the suite.
+
+**`Report`**
+
+- `fn whole(&self) -> bool`: Whether the copy has everything that the suite names, in the new format, and does not use the original.
+- `fn told(&self) -> Vec<(String, Vec<String>)>`: What there is to say, by parts: the title of each one and its lines.
+
+**In the file**
+
+- `struct Made`: What a file becomes: its new text, and what is not in it.
+- `fn convert(from: &Path, to: &Path, id: &mut dyn FnMut() -> String) -> P<Report>`: Copies the folder of a suite or a project to another one, that is new or empty, with its old files converted.
+- `fn is_old_file(path: &Path) -> bool`: Whether a file is of those that are converted.
+- `fn suite_of(project: &Path) -> Option<PathBuf>`: The suite that has an old project, in its folder or in one of the two above.
+- `fn file(path: &Path, text: &str, id: &mut dyn FnMut() -> String) -> P<Option<Made>>`: The new text of a file, by its extension; nothing when it is already right. The error is why it has to stay as it is.
+
 ## create.rs
 
 New projects and suites. A project is made from another one: its settings, its name mapping, its scripts and its
@@ -1195,6 +1237,8 @@ the characters it needs. What is not touched stays the same byte by byte.
 
 **In the file**
 
+- `fn is_old(path: &Path, text: &str) -> bool`: Whether it is in the format of TestComplete 11 and before, that `convert` changes. Without what it usually says of its own format, only a file of TestComplete is: other programs may have `Nodes` too.
+- `fn splice(text: &str, mut edits: Vec<Edit>) -> (String, Vec<Edit>)`: The new text, and the edits that would bring back the old one.
 - `fn read_text(path: &Path) -> Result<String, String>`: Text of a file that is only read, whatever its encoding: some scripts and settings are not in UTF-8.
 - `fn escape(value: &str) -> String`: Escapes a value the way TestComplete does, both in attributes and in texts.
 - `fn decode_hex(value: &str) -> Option<String>`: Texts that XML would spoil (line breaks, control characters) are kept as UTF-16 in hexadecimal.

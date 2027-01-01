@@ -40,7 +40,7 @@ cargo test --profile testing -p openguitest-runner
 
 ## Rules
 
-- **Never write an XML file from a tree.** Every change is a list of `Edit`: pieces of the original text that are replaced. What is not touched stays the same, byte by byte.
+- **Never write an XML file from a tree.** Every change is a list of `Edit`: pieces of the original text that are replaced. What is not touched stays the same, byte by byte. Only `convert.rs` does, because it makes new files from those of another format, and says what it leaves out.
 - **What is written has to be as TestComplete writes it.** Look at real files before writing something new. New steps come from `formats/src/templates.xml`.
 - **What is not understood is shown and kept,** never dropped. If the runner cannot do something, it says so: a test must never look right when a step did nothing.
 - **The programs only do what the tests say.** They do not open, close, reset or simulate anything by themselves. What protects the computer is an option, off by default.

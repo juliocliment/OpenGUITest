@@ -281,7 +281,11 @@ impl Studio {
         }
         let mut suites = suite::suites_with(&file);
         match suites.len() {
-            0 => self.message = Some((false, tf!("No suite of its folder has the project {}: open a suite and add it", name_of(&file)))),
+            0 => {
+                if !self.offer_to_convert(&file) {
+                    self.message = Some((false, tf!("No suite of its folder has the project {}: open a suite and add it", name_of(&file))));
+                }
+            }
             1 => self.request(Next::Project(suites.remove(0), file)),
             _ => self.which = Some(Which { project: file, suites }),
         }

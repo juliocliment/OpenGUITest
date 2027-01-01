@@ -4836,6 +4836,45 @@ fn a_project_is_opened_inside_its_suite() {
     assert!(s.app.message.as_ref().unwrap().1.contains("Ninguna suite de su carpeta tiene el proyecto Alone"));
 }
 
+/// A suite of TestComplete 11 or earlier is not opened: a copy is converted, what has been done is said, and the copy is opened.
+#[test]
+fn an_old_suite_is_converted_and_opened() {
+    let mut s = Screen::new("convert");
+    let old = s.dir.join("Old");
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../formats/tests/fixture/old");
+    for f in ["Shop.pjs", "Shop/Shop.mds", "Shop/Script/Script.tcScript", "Shop/Script/Bar.sd", "Shop/KeywordTests/KeywordTests.tcKDT", "Shop/KeywordTests/Buy.tcKDTest"] {
+        std::fs::create_dir_all(old.join(f).parent().unwrap()).unwrap();
+        std::fs::copy(from.join(f), old.join(f)).unwrap();
+    }
+    let before = std::fs::read(old.join("Shop.pjs")).unwrap();
+    s.app.open_file(old.join("Shop.pjs"));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    assert!(s.sees("Convertir Shop") && s.sees("el original no cambia") && s.app.is_asking(), "{:?}", s.texts);
+    // What was open is still there.
+    s.click("Cancelar");
+    assert!(s.app.converting.is_none() && s.app.session.suite.as_ref().unwrap().path.ends_with("S/S.pjs") && !s.dir.join("Old-converted").exists());
+    // From its project, it is the same suite. A folder with something is not touched.
+    s.app.open_file(old.join("Shop/Shop.mds"));
+    s.frame(vec![]);
+    s.frame(vec![]);
+    let given = s.dir.join("Old-converted").display().to_string();
+    let taken = s.dir.join("S").display().to_string();
+    s.write(&given, &taken);
+    s.click("Convertir una copia");
+    wait_for(&mut s, "no está vacía");
+    s.write(&taken, &given);
+    s.click("Convertir una copia");
+    wait_for(&mut s, "Shop se ha convertido en parte");
+    // The window takes its new size.
+    (0..6).for_each(|_| s.frame(vec![]));
+    assert!(s.sees("La copia tiene 6 archivos, y 5 están en el formato nuevo") && s.sees("No están en el disco"), "{:?}", s.texts);
+    s.click("Abrir la copia");
+    assert!(s.app.converting.is_none() && s.app.session.suite.as_ref().unwrap().path == s.dir.join("Old-converted/Shop.pjs"), "{:?}", s.app.message);
+    assert_eq!(s.app.projects().iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Other", "Shop"]);
+    assert_eq!(std::fs::read(old.join("Shop.pjs")).unwrap(), before);
+}
+
 /// A test or a script by itself opens its suite, and is shown there.
 #[test]
 fn a_loose_file_is_opened_inside_its_project() {

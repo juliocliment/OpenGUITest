@@ -1,5 +1,5 @@
 # The tests look at every byte of these files, also at the ends of their lines.
-formats/tests/fixture/* -text
+formats/tests/fixture/** -text
 # As TestComplete writes them, also in the zip of the code.
 examples/** -text
 *.ico binary

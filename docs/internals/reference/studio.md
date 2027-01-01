@@ -518,6 +518,7 @@ What is open and what has been changed: everything the window does, without the 
 - `struct Added`: What has been added to a project with a test.
 - `enum Problem`: Why something was not saved.
 - `fn some_of(names: &[String]) -> String`: The first names of a list, and how many more there are.
+- `fn new_id() -> String`
 - `fn read_before(path: &Path)`: Begins to read a suite that is going to be opened at once: meanwhile, the window is made.
 
 **`Session`**
@@ -1298,6 +1299,17 @@ The steps in columns, as in TestComplete: object, operation, value and descripti
 
 - `fn columns_head(&mut self, ui: &mut Ui) -> Vec<f32>`: Names of the columns, that can be made wider. Returns where they begin.
 
+## ui_convert.rs
+
+The window that appears when what is opened is of TestComplete 11 or earlier: it converts a copy, says what has been done, and opens it.
+
+- `struct Converting`: What is being converted, from the question to what has been done.
+
+**`Studio`**
+
+- `fn offer_to_convert(&mut self, file: &Path) -> bool`: Offers to convert what could not be opened, if it is old. A project goes with its suite.
+- `fn convert_window(&mut self, ctx: &egui::Context)`
+
 ## ui_create.rs
 
 The window that adds something: new, or that already exists. It is always the same one, and what it offers, and what is chosen when it opens,
@@ -1682,6 +1694,7 @@ Creating and arranging tests, groups and projects in the tree.
 
 **In the file**
 
+- `fn with_button(ui: &mut Ui, text: &mut String, choose: impl FnOnce() -> Option<PathBuf>) -> egui::Response`: A box with a button that chooses what goes in it.
 - `fn project_of(node: &Node) -> Option<usize>`
 
 ## ui_log.rs

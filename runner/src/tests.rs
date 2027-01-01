@@ -3994,6 +3994,32 @@ fn rows_come_from_the_variable_itself() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// A loop goes through all the rows that a table says, also those that are not written. One that says what cannot be true fails: with fewer rows the test would be right.
+#[test]
+fn a_loop_has_all_the_rows_that_the_table_says() {
+    let folder = std::env::temp_dir().join(format!("openguitest-sizes-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let code = |c: &str| format!(r#"<Operation Type="{{DCEB53DA-0}}"><Data CodeExpression="{c}" /></Operation>"#);
+    let each = format!(r#"<Operation Type="{{94838C49-0}}"><Data VariableType="4" VariableName="V"><Records FromBegin="True" ToEnd="True" StartRecord="1" StopIndex="1" /></Data><Children>{}</Children></Operation>"#,
+        code("KeywordTests.T.Variables.N := KeywordTests.T.Variables.N + 1"));
+    let ops = each + &code("Log.Message(IntToStr(KeywordTests.T.Variables.N))");
+    let table = |high: &str, no: &str| format!(r#"<Variable Name="N" Type="Integer" Local="False"><DefValue IntValue="0" /></Variable><Variable Name="V" Type="Table" Local="False"><DefValue RowCount="{high}" ColumnCount="10"><Columns /><Row No="{no}" Cell0="a" /></DefValue></Variable>"#);
+    let r = keyword_test(&folder, &table("500", "3"), &ops);
+    assert_eq!((r.0.iter().map(|e| e.1.as_str()).collect::<Vec<_>>(), &r.1), (vec!["500"], &None));
+    for (high, no) in [("150000", "0"), ("2", "7")] {
+        let r = keyword_test(&folder, &table(high, no), &ops);
+        assert!(r.1.as_ref().is_some_and(|e| e.contains("the table V is not right")), "{r:?}");
+    }
+    // `check` says it before.
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../formats/tests/fixture/converted12/Tea.mds");
+    let text = std::fs::read_to_string(from).unwrap().replace("<Variable Name=\"Kind\"", &format!("{}<Variable Name=\"Kind\"", table("150000", "0")));
+    let project = folder.join("Tea.mds");
+    std::fs::write(&project, text).unwrap();
+    let found = crate::check::findings(&[project]).unwrap().0;
+    assert!(found.iter().any(|f| f.contains("Tea: the table V is not right")), "{found:?}");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// As TestComplete 15.86 takes them from the same files: numbers of Excel are decimals, dates are dates and what is empty is Null.
 #[test]
 fn rows_come_from_excel_and_from_a_database() {

@@ -1,0 +1,8 @@
+function Serve(cups, price);
+begin
+  Log.Message(cups);
+end;
+
+procedure Broken(Sender, LogParams);
+begin
+end;

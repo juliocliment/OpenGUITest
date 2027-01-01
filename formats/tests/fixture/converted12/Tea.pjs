@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{24B6FA0B-0143-461A-9758-AEB9E9A9428B}" version="15.0" key="{00000001-0000-4000-8000-000000000000}">
+	<children>
+		<child name="Tea" key="{00000002-0000-4000-8000-000000000000}" path="Tea.mds" />
+	</children>
+	<testItems key="{00000003-0000-4000-8000-000000000000}">
+		<children>
+			<testItem key="{00000002-0000-4000-8000-000000000000}" enabled="True" timeout="0" stopOnError="True" description="" />
+		</children>
+	</testItems>
+	<variables key="{00000004-0000-4000-8000-000000000000}" />
+	<analysis key="{00000005-0000-4000-8000-000000000000}" />
+</Root>

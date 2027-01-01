@@ -1144,7 +1144,7 @@ fn language_box(ui: &mut Ui, language: &mut Option<Language>, fixed: bool) {
 }
 
 /// A box with a button that chooses what goes in it.
-fn with_button(ui: &mut Ui, text: &mut String, choose: impl FnOnce() -> Option<PathBuf>) -> egui::Response {
+pub(super) fn with_button(ui: &mut Ui, text: &mut String, choose: impl FnOnce() -> Option<PathBuf>) -> egui::Response {
     ui.horizontal(|ui| {
         let r = ui.add(TextEdit::singleline(text).margin(Margin::symmetric(8, 7)).desired_width(ui.available_width() - 70.0));
         if ui.button(t!("Choose…")).clicked() {

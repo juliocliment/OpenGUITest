@@ -11,6 +11,7 @@ from the defaults. The file is not needed.
 .\OpenGUITestRunner.exe run My_Suite      # by its name, or the path of a .pjs or a .mds
 .\OpenGUITestRunner.exe list My_Suite     # the tests that would run
 .\OpenGUITestRunner.exe check My_Suite    # what is missing, without opening the application
+.\OpenGUITestRunner.exe convert C:\Old\My_Suite.pjs C:\New    # a copy of an old suite, in the format of now
 .\OpenGUITestRunner.exe --help
 ```
 
@@ -99,6 +100,24 @@ All of this can be fixed in `conf\runner.ini`, in the folder of the program. Whi
   during the run, as a text.
 
 `--quiet` removes the status window. The exit code is 0 if everything goes well, 1 if a test fails, 2 if it could not run and 3 if there was another run in progress.
+
+### Suites of older versions
+
+A suite that TestComplete 11 or an earlier version wrote is in another format, and cannot be run. `convert` makes a copy of it in that of TestComplete 15. One of 12 or 14 is brought up to date in the same way. TestComplete is not needed.
+
+```powershell
+.\OpenGUITestRunner.exe convert C:\Old\My_Suite.pjs C:\New
+```
+
+- **The original does not change.** Everything in the folder of the suite, or of the project, is copied to the other one, that has to be new or empty. The runs that are in a folder `Log`, when there is nothing of the suite with them, and the folders of a version control, such as `.git`, are not: they stay with the original.
+- **The copy does not touch the original:** a path of a list, of a tested application, of a picture, or of the data of a variable or of a database, that led to the folder of the original leads to the copy, and the summary says in which files. **What is written in the scripts and in the steps does not change:** a script that says `C:\Old\data.txt` still uses it. The summary says which files name that folder, and how many times; they have to be looked at by hand. It does not look in the files that are not of TestComplete, as an `.ini` or a `.udl`, nor in the scripts that are not in UTF-8.
+- It converts the suites, the projects, the lists of scripts, of tests and of the stores, the tested applications, the events, the keyword tests and the name mapping. What is not converted is copied as it was, and is said, with why: a test with a step that has something that is not known, a stored object (`.tcObject`), a file that is not in UTF-8, and the low-level procedures, that are not supported.
+- **At the end it says** what it has converted; what it could not; the files that the suite names and are not in the disk; those that are named and not copied, because they are out of the folder or in one that is not copied; and what the old files said and the new ones do not. Most of the latter is what TestComplete leaves out too, as the settings that it does not have any more.
+- Settings that the project did not have are not added. One makes a difference, and is said: without *Ignore overlapping window*, a window over the application is not an error here; TestComplete puts that it is when it opens the project.
+- TestComplete does not convert a suite when one of its files is missing. Here the rest is converted.
+- **The name mapping** of TestComplete 11 or earlier is converted too. TestComplete leaves it as it was, so there is nothing to compare it with, and the summary says it.
+
+It ends with 0 when the copy has everything, 1 when something could not be converted, is not in the disk, is not copied or still names the folder of the original, and 2 when there is no copy: the folder has something, or the suite is already in the format of now.
 
 ### Whose settings are followed
 

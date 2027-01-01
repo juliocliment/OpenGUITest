@@ -208,7 +208,7 @@ pub(crate) fn some_of(names: &[String]) -> String {
     }
 }
 
-fn new_id() -> String {
+pub fn new_id() -> String {
     let mut g = windows_sys::core::GUID::from_u128(0);
     // It only fails without an operating system behind.
     unsafe { windows_sys::Win32::System::Com::CoCreateGuid(&mut g) };

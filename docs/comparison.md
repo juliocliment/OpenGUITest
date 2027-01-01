@@ -1,6 +1,6 @@
 # Comparison with TestComplete
 
-This document lists the features of **TestComplete 15.86** and whether **OpenGUITest** supports them, in the version that this document comes with. Last updated: 31 December 2026.
+This document lists the features of **TestComplete 15.86** and whether **OpenGUITest** supports them, in the version that this document comes with. Last updated: 1 January 2027.
 
 - ✅ **Yes.** · 🟡 **Partly:** the note says what is missing. · ❌ **No.**
 - "Yes" means that, well configured, it does what TestComplete does, whatever it is made with; not that it is identical in every case. Details and limits are in the guides of the [runner](runner.md) and of [Studio](studio.md).
@@ -17,7 +17,7 @@ This document lists the features of **TestComplete 15.86** and whether **OpenGUI
 | Steps: creating them in the editor | 59 | 0 | 23 | 82 | **72 %** | 72 % | ███████░░░ |
 | Languages | 7 | 0 | 0 | 7 | **100 %** | 100 % | ██████████ |
 | Script objects | 30 | 8 | 7 | 45 | **67 %** | 84 % | ███████▒░░ |
-| Everyday work ◦ | 17 | 3 | 2 | 22 | **77 %** | 91 % | ████████▒░ |
+| Everyday work ◦ | 17 | 4 | 2 | 23 | **74 %** | 91 % | ███████▒▒░ |
 | Exporting results | 6 | 0 | 0 | 6 | **100 %** | 100 % | ██████████ |
 | Command line | 24 | 6 | 8 | 38 | **63 %** | 79 % | ██████▒▒░░ |
 | Integrations | 0 | 5 | 11 | 16 | **0 %** | 31 % | ▒▒▒░░░░░░░ |
@@ -291,6 +291,7 @@ These features are grouped by subject, as the documentation of TestComplete does
 | Distributing tests among computers | ❌ | |
 | Self-healing | ✅ | With `--heal`, a control that has changed is found by its class, by texts like those it had and by its picture in the name mapping, with a warning, and Studio takes the change to the map from the log. Tested with WinForms, WPF and Swing. A control that is not in the map is looked for by its Delphi name |
 | Log with details and pictures | ✅ | Kept in the `Log` folder in the format of TestComplete, and those of TestComplete are read |
+| Converting the suites of older versions | 🟡 | A copy, from TestComplete 7 to 14, also when some of its files are missing. Not the stored objects nor the low-level procedures |
 | Accepting the new value from a failure | ✅ | Properties, tables, pictures, files, XML, PDF and workbooks |
 
 <!-- table: Exporting results -->

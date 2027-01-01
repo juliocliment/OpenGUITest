@@ -60,8 +60,8 @@ impl Doc {
         if text.is_empty() || text == GONE || self.is_plain(text) {
             return Ok(());
         }
-        if text.contains("<!DOCTYPE Nodes") {
-            return Err(tf!("{}: an old version of TestComplete wrote it, in another format. Opening and saving it with a newer one changes it", self.path.display()));
+        if is_old(&self.path, text) {
+            return Err(tf!("{}: an old version of TestComplete wrote it, in another format. It has to be converted before", self.path.display()));
         }
         roxmltree::Document::parse(text.trim_start_matches(BOM)).map(drop).map_err(|e| format!("{}: {e}", self.path.display()))
     }
@@ -207,8 +207,16 @@ impl Doc {
     }
 }
 
+/// Whether it is in the format of TestComplete 11 and before, that `convert` changes. Without what it usually says of its own format, only a file of TestComplete is:
+/// other programs may have `Nodes` too.
+pub fn is_old(path: &Path, text: &str) -> bool {
+    let extension = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+    let first = || text.match_indices('<').map(|(i, _)| &text[i + 1..]).find(|t| t.starts_with(|c: char| c.is_alphabetic()));
+    text.contains("<!DOCTYPE Nodes") || (extension.starts_with("tc") || extension == "pjs" || extension == "mds") && first().is_some_and(|t| t.starts_with("Nodes version="))
+}
+
 /// The new text, and the edits that would bring back the old one.
-fn splice(text: &str, mut edits: Vec<Edit>) -> (String, Vec<Edit>) {
+pub(crate) fn splice(text: &str, mut edits: Vec<Edit>) -> (String, Vec<Edit>) {
     // An insertion goes before what is replaced at the same place.
     edits.sort_by_key(|e| (e.range.start, e.range.end));
     let (mut out, mut back, mut at) = (String::with_capacity(text.len()), Vec::new(), 0);

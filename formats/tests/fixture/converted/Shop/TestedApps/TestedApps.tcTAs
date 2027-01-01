@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{90D101C8-80C7-48D4-9055-2E451B9BCD75}" version="1400" key="{0000000B-0000-4000-8000-000000000000}" typeId="{90D101C8-80C7-48D4-9055-2E451B9BCD75}">
+	<config nodeName="TestedApps" />
+	<testData />
+	<data />
+	<children>
+		<child key="{00000029-0000-4000-8000-000000000000}">
+			<config nodeName="Till" autorunOnRecording="True" enabled="True" count="1" useFeaturedRuntimeObject="True" userChangeName="False">
+				<runModeParams activeRunMode="Simple">
+					<param name="RunAs" parameters="" workFolder="C:\Shop" userName="" password="" domain="" />
+					<param name="Profile" parameters="" workFolder="C:\Shop" useProject="False" projectFileName="" overrideProfiler="False" profilerName="" profileRunMode="Silent" AQtimeVersion="0" forceRunMode="False" />
+					<param name="Debug" parameters="" workFolder="C:\Shop" />
+					<param name="Simple" fileName="Till.exe" filePath="C:\Shop\bin\" parameters="" workFolder="C:\Shop" />
+				</runModeParams>
+			</config>
+			<testData />
+			<data />
+		</child>
+		<child key="{0000002A-0000-4000-8000-000000000000}">
+			<config nodeName="Menu" autorunOnRecording="False" enabled="True" count="1" useFeaturedRuntimeObject="True" userChangeName="False">
+				<runModeParams activeRunMode="Java">
+					<param name="Java" parameters="" workFolder="" jvmExecutable="C:\Java\bin\javaw.exe" runAsJar="True" jarFileName="C:\Shop\menu.jar" entryPoint="" classPaths="" applicationArguments="-fast" options="" />
+				</runModeParams>
+			</config>
+			<testData />
+			<data />
+		</child>
+	</children>
+</Root>

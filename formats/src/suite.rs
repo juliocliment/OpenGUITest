@@ -177,6 +177,10 @@ fn child<'a, 'b>(n: Node<'a, 'b>, tag: &str) -> Option<Node<'a, 'b>> {
 }
 
 pub(crate) fn resolve(base: &Path, relative: &str) -> PathBuf {
+    // TestComplete writes the whole path of what is in another disk.
+    if Path::new(relative).is_absolute() {
+        return std::path::absolute(relative).unwrap_or_else(|_| relative.into());
+    }
     let mut out = base.parent().unwrap_or(Path::new("")).to_path_buf();
     for part in relative.split(['\\', '/']) {
         match part {
@@ -371,7 +375,7 @@ pub fn order(doc: &Doc) -> Vec<Placed> {
     doc.read(|root, offset| {
         let files: HashMap<&str, PathBuf> = child(root, "children").into_iter().flat_map(|c| c.descendants())
             // They may be inside folders of the suite.
-            .filter(|c| c.has_tag_name("child")).filter_map(|c| Some((c.attribute("key")?, resolve(&doc.path, c.attribute("path")?)))).collect();
+            .filter(|c| c.has_tag_name("child")).filter_map(|c| Some((c.attribute("key")?, resolve(&doc.path, placed(c).attribute("path")?)))).collect();
         root.descendants().filter(|n| n.has_tag_name("testItem")).filter_map(|n| {
             let field = |name: &str| Field::attribute(n, offset, name, name, Format::Bool);
             Some(Placed { path: files.get(n.attribute("key")?)?.clone(), enabled: field("enabled"), stops: field("stopOnError"), timeout: minutes(n), limit: Field::attribute(n, offset, "timeout", "timeout", Format::Int), description: n.attribute("description").unwrap_or("").into() })

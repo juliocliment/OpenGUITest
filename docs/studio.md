@@ -18,7 +18,7 @@ Each language is a text file of the folder `lang`, next to the program. A transl
 **The bar at the top**, from left to right:
 
 - **New:** a suite, a project or, in the project that is being seen, a test, a script, a table and the rest of what can be added.
-- **Open** (`Ctrl+O`): a suite or a project. A project is opened inside its suite; if it is in several, one of them is chosen.
+- **Open** (`Ctrl+O`): a suite or a project. A project is opened inside its suite; if it is in several, one of them is chosen. One of TestComplete 11 or earlier is in another format: Studio offers to **convert a copy** in a new folder, says what it has converted and what is missing, and opens it. The original does not change. What is converted, in the [guide of the runner](runner.md#suites-of-older-versions).
 - **The open suite**, to change to another one of its folder or to a recent one, or to close it.
 - **Save**, with the number of changed files, undo and redo.
 - **Run** (`F5`): it has the name of the last thing opened, whether a test, a project or the whole suite, and runs it. With a script, a table or an auxiliary test in front it keeps the previous one, because those do not run by

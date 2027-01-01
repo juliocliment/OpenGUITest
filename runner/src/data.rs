@@ -331,11 +331,22 @@ pub struct TableVariable {
     first: Rc<Rows>,
     /// What its file has and is not understood: the log says it when it is used.
     unknown: Option<String>,
+    /// Its file cannot be read: whatever asks it for something fails.
+    wrong: Option<String>,
 }
 
 impl TableVariable {
+    /// Why it cannot be used, for `check`.
+    pub fn wrong(&self) -> Option<&str> {
+        self.wrong.as_deref()
+    }
+
+    fn usable(&self) -> Res<()> {
+        self.wrong.as_ref().map_or(Ok(()), |why| fail(why.clone()))
+    }
+
     fn original(&self) -> TableVariable {
-        TableVariable { data: RefCell::new(self.first.clone()), at: Cell::new(0), first: self.first.clone(), unknown: self.unknown.clone() }
+        TableVariable { data: RefCell::new(self.first.clone()), at: Cell::new(0), first: self.first.clone(), unknown: self.unknown.clone(), wrong: self.wrong.clone() }
     }
 
     /// With the rows that its file has.
@@ -351,7 +362,7 @@ impl TableVariable {
         };
         let first = Rc::new(Rows { columns: inside.columns.clone(), rows: inside.rows.iter().map(|r| r.iter().map(value).collect()).collect() });
         let unknown = (!inside.unknown.is_empty()).then(|| format!("the table {name} has values of a type that is not known here, and they are taken as they are written: {}. TestComplete does not read that table, and leaves it without rows", inside.unknown.join(", ")));
-        TableVariable { data: RefCell::new(first.clone()), at: Cell::new(0), first, unknown }
+        TableVariable { data: RefCell::new(first.clone()), at: Cell::new(0), first, unknown, wrong: inside.wrong.as_ref().map(|why| format!("the table {name} is not right: {why}")) }
     }
 
     fn resize(&self, rows: Option<usize>, columns: Option<usize>) {
@@ -388,6 +399,7 @@ impl Object for TableVariable {
         self
     }
     fn invoke(&self, rt: &Runtime, name: &str, a: &[Value]) -> Res<Value> {
+        self.usable()?;
         if let Some(why) = &self.unknown && rt.told.borrow_mut().insert(why.clone()) {
             rt.log.add(crate::report::Level::Warning, why, "");
         }
@@ -427,6 +439,7 @@ impl Object for TableVariable {
         })
     }
     fn assign(&self, _rt: &Runtime, name: &str, a: &[Value], value: Value) -> Res<()> {
+        self.usable()?;
         let count = || value.to_int().and_then(|n| usize::try_from(n).map_err(|_| Flow::Error("it cannot be less than 0".into())));
         match name.to_ascii_lowercase().as_str() {
             "rowcount" => self.resize(Some(count()?), None),

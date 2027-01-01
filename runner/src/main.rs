@@ -105,6 +105,8 @@ Usage: OpenGUITestRunner, and:
   list  <suite.pjs | project.mds>         Tests that would run, in order
   run   <suite.pjs | project.mds>         Runs the tests, and nothing else
   open  <project.mds> <program>           Opens a program of TestedApps
+  convert <suite.pjs | project.mds> <folder>  Copies to a new folder a suite of an older TestComplete, in the format of now, and says what
+                                                 it could not convert and what is missing. The original does not change
   logs  <suite.pjs | project.mds>...      Puts again its runs in the list of TestComplete, that may have lost them
   export <folder of a run> <file>         Takes a run to another format, by the ending of the file: html (all in one file), pdf,
                                                  mht, htmlx, tclogx, xml (JUnit) or txt
@@ -408,6 +410,7 @@ fn main() -> ExitCode {
         Some(library::ORDER) => library::host::serve(),
         Some("check") => options(&args[1..]).and_then(|o| check::run(&o.files)),
         Some("list") => options(&args[1..]).and_then(|o| list(&o)),
+        Some("convert") => convert(&args[1..]),
         Some("logs") => options(&args[1..]).and_then(|o| logs(&o.files)),
         Some("tree") => tree(&args[1..]),
         Some("try") => try_code(&args[1..]),
@@ -450,6 +453,18 @@ fn main() -> ExitCode {
             ExitCode::from(if e == turn::BUSY { 3 } else { 2 })
         }
     }
+}
+
+/// Converts a copy of an old suite, and says what has been done. It is right when nothing is missing in the copy.
+fn convert(args: &[String]) -> Result<bool, String> {
+    let [from, to] = args else { return Err("the suite or the project, and the folder for the copy, are missing".into()) };
+    let report = openguitest_formats::convert::convert(Path::new(from), Path::new(to), &mut tclog::new_id)?;
+    println!("{}: {} files, {} converted", report.written.display(), report.files, report.converted.len());
+    for (title, lines) in report.told() {
+        println!("\n{title}: {}", lines.len());
+        lines.iter().for_each(|l| println!("  {l}"));
+    }
+    Ok(report.whole())
 }
 
 /// Says what the engine of its language does not understand of a script that comes through the standard input: its line, a tabulator and why. Nothing when it is right.

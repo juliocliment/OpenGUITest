@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{9252F941-DB23-4FCA-AA50-858B33BB4A19}" version="11.40">
+	<children>
+		<folder name="Hot">
+			<child name="Kitchen" key="{00000022-0000-4000-8000-000000000000}" path="Kitchen.sd" />
+		</folder>
+		<child name="Bar" key="{00000021-0000-4000-8000-000000000000}" path="Bar.sd" />
+	</children>
+</Root>

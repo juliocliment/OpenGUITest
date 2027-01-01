@@ -4,7 +4,7 @@ What is known of them, from files that TestComplete 14 and 15 have written. They
 
 ## Rules for changing them
 
-- Nothing is written from a tree: only what changes is replaced, and the rest stays the same, byte by byte.
+- Nothing is written from a tree: only what changes is replaced, and the rest stays the same, byte by byte. The one exception is converting a file of another format, where a new file is made and nothing of the old text can stay (see [Older versions](#older-versions)).
 - An element without contents is closed in its own tag. A step without steps inside has no `Children`.
 - A key (`{…}`) is unique in its suite. TestComplete does not open one with the same key twice. New things have new keys.
 - A test, a script or a stored file is found by its key from the lists, and by its name from the steps and the scripts. A new name has to reach the latter.
@@ -128,7 +128,7 @@ In `Stores`, the list is of the type `30501691`, and each of its `child` has a `
 `Local="True"` its value is kept in this computer, and not in the project.
 
 - The older versions write a code as the type: `{8ECBD24A-6DA1-4476-A473-EE3A52F06A83}` is `DB Table`, with the same inside, `{4AD4881B-176C-4C96-8288-FBBB7E3D1FE3}`, a `Table` with its texts in hexadecimal, and `{123F0C0F-44B4-4BAF-B0E6-F3F89FD873B5}`, a text in hexadecimal.
-- **`Table`** has its rows in `DefValue`, with `RowCount` and `ColumnCount`: `Columns`, with `ColumnName0`, `ColumnName1`…, that may not be there, and a `Row` for each one, with `No`, `Cell0`, `Cell1`… One that is not a text has `Cell1Type` before it, with the type of COM: 3 a whole number, 2 one of 16 bits, 5 a decimal, 11 a true or a false, 8 a text, 1 a null and 0 nothing. A cell that is not there is an empty text. TestComplete does not read 6, 7 nor 20, an amount, a date and a whole number of 64 bits: they are shown as they are, and the log says it. They are read and not written.
+- **`Table`** has its rows in `DefValue`, with `RowCount` and `ColumnCount`: `Columns`, with `ColumnName0`, `ColumnName1`…, that may not be there, and a `Row` for each one, with `No`, `Cell0`, `Cell1`… One that is not a text has `Cell1Type` before it, with the type of COM: 3 a whole number, 2 one of 16 bits, 5 a decimal, 11 a true or a false, 8 a text, 1 a null and 0 nothing. A cell that is not there is an empty text. TestComplete does not read 6, 7 nor 20, an amount, a date and a whole number of 64 bits: they are shown as they are, and the log says it. They are read and not written. The rows that `RowCount` says and are not written are empty, up to a million cells; more than that, or a `No` out of it, is an error of the table.
 - **`DB Table`** with a CSV file: `DefValue Kind="{CE6E0605-AE4F-45D5-8174-7C99555F214B}"`, with a `ConnectionInfo` that says its file, its separators and whether its first row has the names. The other places have another `Kind`:
   - `{94ACFE87-…}`, Excel: `FileName`, `Table`, that is the sheet with a `$` at its end, and `HasColumnNames`.
   - `{E41F84FB-…}`, a table of a database: `ConnectionString` and `Table`.
@@ -141,6 +141,50 @@ In `Stores`, the list is of the type `30501691`, and each of its `child` has a `
 
 A `.tcAX` has controls, that are groups of events. In the `config` of each one there is an `eventInfo` for each event and, after them, a `handlerInfo` for each one that is answered, with the moniker in `handlerMoniker`. The identifiers of the events are those of the type library of
 TestComplete, and are in `events.rs`.
+
+## Older versions
+
+`formats/src/convert.rs` makes a copy of a suite in the format of now. Each kind of file has a function that gives its new elements, and a new one is one line more in `convert::file`. Everything is made before anything is written. What follows was measured with TestComplete 15.86, that converts a suite when it opens and saves it, comparing 18 suites of the oldest format and 12 of the others, file by file.
+
+**TestComplete 7 to 11** (`<Nodes version="1">`). Everything is a `Node` with a name or a `Prp` with a name, a type and a value, all the names in small letters:
+
+```xml
+<Node name="child list">
+	<Node name="item0000000000">
+		<Node name="item data">
+			<Prp name="relpath" type="S" value="Shop\Shop.mds"/>
+		</Node>
+		<Prp name="index" type="I" value="0"/>
+		<Prp name="key" type="S" value="{00000002-0000-4000-8000-000000000000}"/>
+	</Node>
+</Node>
+```
+
+- **Types:** `S` a text, `I` a whole number, `D` a decimal, `B` -1 or 0, now `True` and `False`, and `H` a text in hexadecimal, in UTF-16; a space is an empty one.
+- **Lists:** the name of an item is now that of its file. Those of a list are put by name: signs, numbers and letters, in that order. What is in a folder, and the files, pictures and controls of the stores, follow their `index`. In the oldest files it is not there, and the name of the node is that of the item; TestComplete puts those in an order that the file does not say, and here they stay as they are in it.
+- **Folders** were apart, in `folders`, with the keys of what each one has in `references`. Now they have it inside, and go first.
+- **A list of programs or of events** says in `item count` how many it has. What goes after was taken away, and is not converted.
+- **Numbered names,** as `event10info` or `var2`, are in the order of the alphabet in the file, and in that of their number in the new one.
+- **Programs:** the file, its parameters and its folder may be in `config` or in each way of opening it. Now all the ways say the parameters and the folder. Of the other ways only `Java` is known.
+- **Variables:** their type was a GUID, and is now a name.
+- **Settings:** some had a name, and most, a GUID. The list of `SETTINGS` comes from a suite with another value in each one, that TestComplete converted, and from comparing each project before and after. Those of `GONE` are the ones that it leaves out, and so are the lists of virtual browsers and of `Object Mapping` that had other columns. Two lists of WPF, always empty in what has been seen, may be one or the other (`UNSURE`): with something inside they are said, and not carried. The third choice of the two `CollectMode` of the Visualizer is now `CaptureProperties`. `Playback_ErrHandling_OnError` did not exist: it comes from `Playback_StopOnError`. `OpenApps_PriorityOfObjects` gets at its end the kinds of objects that there were not.
+- **Keyword tests** (`convert/steps.rs`): the same as now, with the names of each attribute in small letters. `paramtype` is only kept when it is not the one of a literal. The pictures of the steps begin with other bytes. A test with anything that is not known is left as it was: its steps could do something else.
+- **Name mapping** (`convert/map.rs`), also that of TestComplete 9 to 11, that is already a `Root` with `NameMappingVersion="4"`: the value of each property was apart, in `Storages`, and the property had its number (`Cookie`). TestComplete does not convert it. It is written as version 7, with the same information but for `TypeInfo`, that is what TestComplete keeps of the methods of each control.
+- **`lnID`,** in the entries of the plan, has zeros in the files that TestComplete brings up to date, and a number without meaning in those of this format. Here, zeros.
+
+**TestComplete 12 and 14** (`<Root … version="12.0">`): a file is copied element by element, and only what is known to have changed is another thing.
+
+- In 12, the path of an item was in a `data` inside of it, the folders were also apart, and the settings had GUIDs. Each item said its `type` in every list.
+- In the plan of 12, a `stopOnError` of 2 is now 3, what the project says, when the project stops with an error. `testItems` has a `version` since 14.
+- An entry that is a group has no `environments`.
+- Variables of version 3: an empty list is not written, and the texts of those whose type was a GUID were in hexadecimal.
+- `extender`, in the suite, is not kept.
+
+**What is around a suite** is not of it, although it may be `<Nodes>` in all the versions: `.tcLog`, `.tcLogs`, `.tcLS`, `.tcVis` and `.tcCfgExtender` are never converted, and a folder inside of `Log` with the list of the runs, or with one of them, is not copied, unless it has something of a suite.
+
+**Paths.** After converting, `pointed` looks at the paths of every list, the new ones too: one that is whole, or that goes out of the folder and comes back (`..\Old\Shop\Shop.mds`), would lead from the copy to the original. `way` has the attributes that are a path, and from where each one begins. In the connections the folder is replaced wherever it is. What is left, in scripts and steps, is counted by `named_in`.
+
+**What a file says is not believed:** the size of a table is that of what it has, and one that is more than 400 levels deep is left as it was, with a notice.
 
 ## The log
 

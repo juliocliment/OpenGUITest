@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Root signature="{24B6FA0B-0143-461A-9758-AEB9E9A9428B}" version="15.0" key="{00000007-0000-4000-8000-000000000000}">
+	<children>
+		<child name="Other" key="{00000003-0000-4000-8000-000000000000}" path="..\Other\Other.mds" />
+		<child name="Shop" key="{00000002-0000-4000-8000-000000000000}" path="Shop\Shop.mds" />
+	</children>
+	<testItems key="{00000005-0000-4000-8000-000000000000}">
+		<children>
+			<testItem key="{00000003-0000-4000-8000-000000000000}" enabled="False" timeout="0" stopOnError="False" description="" />
+			<testItem key="{00000002-0000-4000-8000-000000000000}" enabled="True" timeout="5" stopOnError="True" description="Tea &amp; coffee" />
+		</children>
+	</testItems>
+	<variables key="{00000006-0000-4000-8000-000000000000}" />
+	<analysis key="{00000001-0000-4000-8000-000000000000}" />
+	<scc key="{00000000-0000-0000-0000-000000000000}" name="">
+		<data />
+	</scc>
+</Root>

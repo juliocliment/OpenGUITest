@@ -11,6 +11,7 @@ pub mod apps;
 pub mod around;
 pub mod code;
 pub mod complete;
+pub mod convert;
 pub mod create;
 pub mod dbtable;
 pub mod describe;

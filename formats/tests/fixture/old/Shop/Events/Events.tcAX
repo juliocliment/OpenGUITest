@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE Nodes [
+
+<!ENTITY % NameValue "CDATA">
+<!ENTITY % PropType "(I|S|D|L|H|B)">
+<!ENTITY % VersionValue "CDATA">
+
+<!ELEMENT Prp (#PCDATA)>
+<!ELEMENT Node (Node|Prp)*>
+<!ELEMENT Nodes (Node)+>
+
+<!ATTLIST Nodes version CDATA "1">
+
+<!ATTLIST Node name CDATA #REQUIRED>
+
+<!ATTLIST Prp name CDATA #REQUIRED>
+<!ATTLIST Prp type CDATA #REQUIRED>
+<!ATTLIST Prp value CDATA #REQUIRED>
+]>
+<Nodes version="1">
+	<Node name="root">
+		<Node name="child list">
+			<Node name="item0">
+				<Node name="config">
+					<Node name="event0info">
+						<Prp name="info_controlname" type="S" value="General Events"/>
+						<Prp name="info_description" type="S" value="Occurs with OnTimeout."/>
+						<Prp name="info_eventname" type="S" value="OnTimeout"/>
+						<Prp name="info_eventrealname" type="S" value="OnTimeout"/>
+						<Prp name="info_guid" type="S" value="{4C03E9F2-BB22-4E21-B2E7-E51B754FCBBA}"/>
+						<Prp name="info_id" type="I" value="1610743820"/>
+						<Prp name="info_tlbver" type="S" value="version.dll"/>
+					</Node>
+					<Node name="event10info">
+						<Prp name="info_controlname" type="S" value="General Events"/>
+						<Prp name="info_description" type="S" value="Occurs with OnLogError."/>
+						<Prp name="info_eventname" type="S" value="OnLogError"/>
+						<Prp name="info_eventrealname" type="S" value="OnLogError"/>
+						<Prp name="info_guid" type="S" value="{4C03E9F2-BB22-4E21-B2E7-E51B754FCBBA}"/>
+						<Prp name="info_id" type="I" value="1610743811"/>
+						<Prp name="info_tlbver" type="S" value="version.dll"/>
+					</Node>
+					<Node name="event2info">
+						<Prp name="info_controlname" type="S" value="General Events"/>
+						<Prp name="info_description" type="S" value="Occurs with OnLogLink."/>
+						<Prp name="info_eventname" type="S" value="OnLogLink"/>
+						<Prp name="info_eventrealname" type="S" value="OnLogLink"/>
+						<Prp name="info_guid" type="S" value="{4C03E9F2-BB22-4E21-B2E7-E51B754FCBBA}"/>
+						<Prp name="info_id" type="I" value="1610743815"/>
+						<Prp name="info_tlbver" type="S" value="version.dll"/>
+					</Node>
+					<Node name="handler0info">
+						<Prp name="handler_eventname" type="S" value="OnLogError"/>
+						<Prp name="handler_moniker" type="S" value="{00000021-0000-4000-8000-000000000000}Broken"/>
+						<Prp name="handler_name" type="S" value="Broken"/>
+						<Prp name="handler_realdispid" type="I" value="1610743811"/>
+						<Prp name="handler_realiid" type="S" value="{4C03E9F2-BB22-4E21-B2E7-E51B754FCBBA}"/>
+					</Node>
+					<Prp name="eventinfocount" type="I" value="3"/>
+					<Prp name="generatedclsid" type="S" value="{00000033-0000-4000-8000-000000000000}"/>
+					<Prp name="generatedeventskey" type="S" value="{00000034-0000-4000-8000-000000000000}"/>
+					<Prp name="generatedtlbdesc" type="S" value="TestComplete GeneralEvents Control"/>
+					<Prp name="generatedtlbkey" type="S" value="{00000035-0000-4000-8000-000000000000}"/>
+					<Prp name="handlerinfocount" type="I" value="1"/>
+					<Prp name="lastopenedtlb" type="S" value=""/>
+					<Prp name="node name" type="S" value="GeneralEvents"/>
+				</Node>
+				<Node name="data"/>
+				<Node name="test data"/>
+				<Prp name="key" type="S" value="{00000032-0000-4000-8000-000000000000}"/>
+				<Prp name="type" type="S" value="{8A98BAC4-2A89-4883-AAE7-F07337DF59D1}"/>
+				<Prp name="typename" type="S" value="Event control"/>
+			</Node>
+			<Prp name="item count" type="I" value="1"/>
+		</Node>
+		<Node name="config">
+			<Prp name="node name" type="S" value="Events"/>
+			<Prp name="tlbhistory" type="S" value=""/>
+		</Node>
+		<Node name="data"/>
+		<Node name="folders">
+			<Node name="folders"/>
+		</Node>
+		<Node name="test data"/>
+		<Prp name="key" type="S" value="{0000000E-0000-4000-8000-000000000000}"/>
+		<Prp name="signature" type="S" value="{E7ABA87F-E873-4452-9921-6F4BAAEB2BCC}"/>
+		<Prp name="type" type="S" value="{E7ABA87F-E873-4452-9921-6F4BAAEB2BCC}"/>
+		<Prp name="typename" type="S" value="Events"/>
+		<Prp name="version" type="I" value="1"/>
+	</Node>
+</Nodes>

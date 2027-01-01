@@ -241,6 +241,10 @@ impl Studio {
             return Err("a run is in progress: opening another suite would leave it".into());
         }
         self.open_suite(suite);
+        // Nobody has asked for the window: the agent is told, and who wants it opens the suite.
+        if self.converting.take().is_some() {
+            return Err("TestComplete 11 or an earlier version wrote it, in another format. Opening it by hand in Studio offers to convert a copy, and `OpenGUITestRunner convert` does it too".into());
+        }
         if is(self) { Ok(()) } else { Err(self.message.take().map_or_else(|| "it could not be opened".into(), |m| m.1)) }
     }
 
